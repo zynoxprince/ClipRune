@@ -46,6 +46,9 @@ test("sample editing, undo, persistence, caption download and project backup", a
   expect(data.aspect).toBe("1:1");
   expect(data.clips[0].title).toBe("My first clip");
   await page.getByRole("button", { name: "Back to projects" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+  ).toBeVisible();
   await page.reload();
   await page
     .getByRole("button", { name: "Open A different kind of creative workflow" })
