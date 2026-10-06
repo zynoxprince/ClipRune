@@ -14,3 +14,8 @@ Transformers.js is Apache-2.0. Whisper Tiny model weights are Apache-2.0
 as published at https://huggingface.co/onnx-community/whisper-tiny.
 DM Sans and Manrope fonts are distributed under SIL Open Font License 1.1.
 Dependency license terms remain applicable to their respective components.
+
+Mediabunny 1.61.3 provides the optional native browser encoding path.
+It is licensed under Mozilla Public License 2.0 (MPL-2.0).
+Source: https://github.com/Vanilagy/mediabunny/tree/v1.61.3
+License: /licenses/mediabunny-MPL-2.0.txt

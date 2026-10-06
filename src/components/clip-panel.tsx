@@ -13,6 +13,11 @@ import {
 import { type Project, type Clip, type Cue, uid } from "@/lib/types";
 import { formatTime, splitCue, reflowCues } from "@/lib/transcript";
 import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
+import {
+  resolveTranscriptSelection,
+  type TranscriptSelection,
+} from "@/lib/transcript-selection";
+import selectionStyles from "./transcript-selection.module.css";
 type ClipPanelProps = {
   project: Project;
   time: number;
@@ -26,6 +31,7 @@ type ClipPanelProps = {
   onAnalyze: () => void;
   onTranscript: () => void;
   onTranslate: () => void;
+  onCreateClip?: (start: number, end: number, title: string) => void | boolean;
 };
 export function ClipPanel({
   project,
@@ -40,11 +46,46 @@ export function ClipPanel({
   onAnalyze,
   onTranscript,
   onTranslate,
+  onCreateClip,
 }: ClipPanelProps) {
   const [transcriptSearch, setTranscriptSearch] = useState("");
   const [transcriptError, setTranscriptError] = useState("");
   const [page, setPage] = useState(0);
+  const [selection, setSelection] = useState<TranscriptSelection>({
+    startId: null,
+    endId: null,
+  });
   const transcriptList = useRef<HTMLDivElement>(null);
+  const range = useMemo(
+    () => resolveTranscriptSelection(project.cues, selection, project.duration),
+    [project.cues, project.duration, selection],
+  );
+  const selectedCueIds = useMemo(
+    () => new Set(range?.cues.map((cue) => cue.id)),
+    [range],
+  );
+  const startCue = project.cues.find(
+    (cue) => cue.id === (range?.startId ?? selection.startId),
+  );
+  const endCue = project.cues.find(
+    (cue) => cue.id === (range?.endId ?? selection.endId),
+  );
+  const selectionMessage = range
+    ? `${formatTime(range.start, true)} – ${formatTime(range.end, true)} · ${range.cues.length} ${range.cues.length === 1 ? "caption" : "captions"}`
+    : startCue
+      ? `Start set at ${formatTime(startCue.start, true)}. Choose an End caption.`
+      : endCue
+        ? `End set at ${formatTime(endCue.end, true)}. Choose a Start caption.`
+        : selection.startId || selection.endId
+          ? "The selected captions were removed. Choose Start and End again."
+          : "Choose Start and End on any captions to make a clip.";
+  function setBoundary(boundary: "startId" | "endId", cueId: string) {
+    setSelection({
+      startId: startCue?.id ?? null,
+      endId: endCue?.id ?? null,
+      [boundary]: cueId,
+    });
+  }
   const matches = useMemo(() => {
     const query = transcriptSearch.trim().toLowerCase();
     return project.cues
@@ -234,6 +275,49 @@ export function ClipPanel({
               Shorten long captions · estimated timing
             </button>
           )}
+          {onCreateClip && project.cues.length > 0 && (
+            <section
+              className={selectionStyles.selection}
+              aria-label="Transcript clip selection"
+            >
+              <div className={selectionStyles.selectionHeading}>
+                <Scissors size={13} aria-hidden="true" />
+                <span>Clip from transcript</span>
+                {(selection.startId || selection.endId) && (
+                  <button
+                    aria-label="Clear transcript clip selection"
+                    onClick={() => setSelection({ startId: null, endId: null })}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <p role="status">{selectionMessage}</p>
+              {range && (
+                <>
+                  {transcriptSearch.trim() && (
+                    <p>Includes every caption between the boundaries.</p>
+                  )}
+                  <div className={selectionStyles.selectionActions}>
+                    <span>
+                      {Number((range.end - range.start).toFixed(1))}s selected
+                    </span>
+                    <button
+                      onClick={() => {
+                        if (
+                          onCreateClip(range.start, range.end, range.title) !==
+                          false
+                        )
+                          setSelection({ startId: null, endId: null });
+                      }}
+                    >
+                      Create clip
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
           <div className="transcript-list" ref={transcriptList}>
             {!project.cues.length ? (
               <div className="panel-empty">
@@ -254,21 +338,44 @@ export function ClipPanel({
               visibleCues.map(({ cue, index }) => (
                 <div
                   key={cue.id}
-                  className={`cue ${time >= cue.start && time < cue.end ? "current" : ""}`}
+                  className={`cue ${time >= cue.start && time < cue.end ? "current" : ""} ${selectedCueIds.has(cue.id) ? selectionStyles.selectedCue : ""}`}
                 >
-                  <button
-                    className="cue-time"
-                    onClick={() => seek(cue.start)}
-                    aria-label={`Seek to ${formatTime(cue.start)}`}
-                  >
-                    {formatTime(cue.start, true)}
-                  </button>
+                  <div className={selectionStyles.cueHeader}>
+                    <button
+                      className="cue-time"
+                      onClick={() => seek(cue.start)}
+                      aria-label={`Seek to ${formatTime(cue.start)}`}
+                    >
+                      {formatTime(cue.start, true)}
+                    </button>
+                    {onCreateClip && (
+                      <div className={selectionStyles.boundaries}>
+                        <button
+                          aria-label={`Start clip at caption ${index + 1}`}
+                          aria-pressed={startCue?.id === cue.id}
+                          onClick={() => setBoundary("startId", cue.id)}
+                        >
+                          Start
+                        </button>
+                        <button
+                          aria-label={`End clip at caption ${index + 1}`}
+                          aria-pressed={endCue?.id === cue.id}
+                          onClick={() => setBoundary("endId", cue.id)}
+                        >
+                          End
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <textarea
                     dir="auto"
                     aria-label={`Caption ${index + 1}`}
                     value={cue.text}
                     maxLength={PROJECT_LIMITS.captionCharacters}
-                    rows={Math.max(2, Math.ceil(cue.text.length / 32))}
+                    rows={Math.min(
+                      8,
+                      Math.max(2, Math.ceil(cue.text.length / 32)),
+                    )}
                     onChange={(e) =>
                       updateCues(
                         project.cues.map((c) =>

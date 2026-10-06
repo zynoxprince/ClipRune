@@ -5,6 +5,7 @@ import { Dialog } from "./dialog";
 import { projectStorage, removeProjectMedia } from "@/lib/storage";
 import { download, safeName } from "@/lib/media";
 import type { Project } from "@/lib/types";
+import { serializeProjectBackup } from "@/lib/project-backup";
 function bytes(value: number) {
   return value >= 1024 ** 3
     ? `${(value / 1024 ** 3).toFixed(1)} GB`
@@ -16,10 +17,12 @@ export function StorageDialog({
   activeProject,
   onClose,
   onRemoved,
+  onSaveError,
 }: {
   activeProject?: Project | null;
   onClose: () => void;
   onRemoved: (id: string) => void;
+  onSaveError?: (error: unknown, id: string) => void;
 }) {
   const [items, setItems] = useState<
     Awaited<ReturnType<typeof projectStorage>>
@@ -65,7 +68,13 @@ export function StorageDialog({
     setError("");
     setMessage("");
     try {
-      await removeProjectMedia(id);
+      const revision = items.find((item) => item.project.id === id)?.revision;
+      if (activeProject?.id !== id && revision === undefined)
+        throw new Error("Reload device storage before removing this video.");
+      await removeProjectMedia(
+        id,
+        activeProject?.id === id ? undefined : revision,
+      );
       onRemoved(id);
       setItems((previous) =>
         previous.map((item) =>
@@ -77,8 +86,13 @@ export function StorageDialog({
         "Stored video removed. Your captions, clips, and other edits are still saved. Reattach the original video to export again.",
       );
       setEstimate(await navigator.storage?.estimate?.().catch(() => undefined));
-    } catch {
-      setError("Could not remove the stored video. Try again.");
+    } catch (cause) {
+      onSaveError?.(cause, id);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not remove the stored video. Try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -109,7 +123,10 @@ export function StorageDialog({
   }
   const rows =
     activeProject && !items.some((item) => item.project.id === activeProject.id)
-      ? [{ project: activeProject, videoBytes: 0 }, ...items]
+      ? [
+          { project: activeProject, videoBytes: 0, revision: undefined },
+          ...items,
+        ]
       : items;
   const videoBytes = items.reduce((n, item) => n + item.videoBytes, 0);
   return (
@@ -205,14 +222,23 @@ export function StorageDialog({
                   <button
                     className="button secondary"
                     disabled={busy}
-                    onClick={() =>
-                      download(
-                        new Blob([JSON.stringify(project, null, 2)], {
-                          type: "application/json",
-                        }),
-                        `${safeName(project.name)}.openclip.json`,
-                      )
-                    }
+                    onClick={() => {
+                      try {
+                        download(
+                          new Blob([serializeProjectBackup(project)], {
+                            type: "application/json",
+                          }),
+                          `${safeName(project.name)}.openclip.json`,
+                        );
+                        setError("");
+                      } catch (error) {
+                        setError(
+                          error instanceof Error
+                            ? error.message
+                            : "Could not create a backup.",
+                        );
+                      }
+                    }}
                   >
                     <Download size={14} />
                     Back up edits

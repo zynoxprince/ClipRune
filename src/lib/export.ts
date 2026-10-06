@@ -5,6 +5,7 @@ import {
   exportSize,
   maxExportSeconds,
   type ExportResolution,
+  type ExportEngine,
 } from "./export-settings";
 import { waitForMediaEvent, abortableMediaTask } from "./media-wait";
 import fixWebmDuration from "fix-webm-duration";
@@ -36,6 +37,8 @@ export async function exportClip(
   format: "mp4" | "webm" = "mp4",
   onStage?: (stage: string) => void,
   resolution: ExportResolution = 720,
+  sourceBlob?: Blob,
+  engine: ExportEngine = "auto",
 ): Promise<{ blob: Blob; extension: string; width: number; height: number }> {
   const project = projectForClip(baseProject, clip);
   signal.throwIfAborted();
@@ -53,6 +56,35 @@ export async function exportClip(
     );
   if (!sourceUrl && !project.demo)
     throw new Error("Reattach the source video before exporting.");
+  const { width, height } = exportSize(project.aspect, resolution);
+  if (engine === "auto" && sourceBlob && !project.demo) {
+    const { exportWithWebCodecs } = await import("./export-webcodecs");
+    signal.throwIfAborted();
+    const result = await exportWithWebCodecs({
+      sourceBlob,
+      start: clip.start,
+      end: clip.end,
+      width,
+      height,
+      format,
+      videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
+      signal,
+      onProgress,
+      onStage,
+      renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
+        drawFrame(
+          context,
+          source,
+          project,
+          sourceTime,
+          frameWidth,
+          frameHeight,
+        ),
+    });
+    if (result) return result;
+    signal.throwIfAborted();
+    onStage?.("Using compatibility recording");
+  }
   if (typeof MediaRecorder === "undefined")
     throw new Error(
       "Video export needs a browser with MediaRecorder support. Try the latest Chrome or Edge.",
@@ -68,7 +100,6 @@ export async function exportClip(
     );
   const needsConversion = format === "mp4" && !mime.startsWith("video/mp4");
   const canvas = document.createElement("canvas");
-  const { width, height } = exportSize(project.aspect, resolution);
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");

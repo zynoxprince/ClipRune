@@ -1,0 +1,207 @@
+import { describe, expect, it, vi } from "vitest";
+import { demoProject } from "../src/lib/demo";
+import {
+  encodedProjectBytes,
+  MAX_PROJECT_BACKUP_BYTES,
+  parseProjectBackup,
+  projectBackupError,
+  serializeProjectBackup,
+} from "../src/lib/project-backup";
+import type { Project } from "../src/lib/types";
+
+const actualBytes = (project: Project) =>
+  new TextEncoder().encode(JSON.stringify(project)).byteLength;
+
+describe("portable project backups", () => {
+  it("counts JSON escaping, Unicode, lone surrogates, and optional fields exactly", () => {
+    for (const text of [
+      "plain text",
+      'Quotes: " \\ \n\t\r\b\f\u0000\u001f',
+      "字幕 · مرحبا · नमस्ते · 👩🏽‍💻",
+      "\ud800 incomplete \udfff",
+      "\u2028\u2029",
+    ]) {
+      const project: Project = {
+        ...demoProject(),
+        name: text,
+        cropY: undefined,
+        cues: [{ id: text, start: 0, end: 2.5, text }],
+        clips: [
+          {
+            id: "clip",
+            title: text,
+            start: 0,
+            end: 2.5,
+            score: undefined,
+            appearance: { aspect: "1:1", cropY: 0, fontSize: undefined },
+          },
+        ],
+        waveform: { duration: 72, peaks: [0, 1, 0.3, 1e-7] },
+        demo: false,
+      };
+      expect(encodedProjectBytes(project)).toBe(actualBytes(project));
+    }
+  });
+
+  it("reuses unchanged histories while accurately counting immutable edits", () => {
+    const readFocus = vi.fn(() => "A detailed focus, 字幕 included");
+    const run = {
+      id: "run",
+      createdAt: 1,
+      model: "test/model",
+      status: "complete" as const,
+      get focus() {
+        return readFocus();
+      },
+      minDuration: 1,
+      maxDuration: 60,
+      count: 1,
+      clips: [],
+    };
+    const initial = { ...demoProject(), analyses: [run] };
+    const initialBytes = actualBytes(initial);
+    readFocus.mockClear();
+    expect(encodedProjectBytes(initial)).toBe(initialBytes);
+    expect(readFocus).toHaveBeenCalledTimes(1);
+    const changed = { ...initial, name: `${initial.name} — edited` };
+    expect(encodedProjectBytes(changed)).toBe(
+      initialBytes + new TextEncoder().encode(" — edited").byteLength,
+    );
+    expect(readFocus).toHaveBeenCalledTimes(1);
+
+    const revisedRun = { ...run, focus: "Changed focus" };
+    const revised = { ...changed, analyses: [revisedRun] };
+    expect(encodedProjectBytes(revised)).toBe(actualBytes(revised));
+    expect(encodedProjectBytes(initial)).toBe(initialBytes);
+  });
+
+  it("round-trips the complete project, including per-clip styles and AI results", async () => {
+    const project: Project = {
+      ...demoProject(),
+      analyses: [
+        {
+          id: "analysis",
+          createdAt: 1,
+          model: "test/model",
+          status: "complete",
+          focus: "Useful moments",
+          minDuration: 10,
+          maxDuration: 60,
+          count: 1,
+          clips: [demoProject().clips[0]],
+          usage: { promptTokens: 120, completionTokens: 40, cost: 0.0001 },
+        },
+      ],
+      translations: [
+        {
+          id: "translation",
+          createdAt: 1,
+          model: "test/model",
+          language: "Japanese",
+          status: "complete",
+          source: [{ id: "cue", start: 0, end: 2, text: "Hello" }],
+          translated: [{ id: "cue", text: "こんにちは" }],
+          cost: 0.01,
+        },
+      ],
+      clips: [
+        {
+          ...demoProject().clips[0],
+          appearance: { aspect: "1:1", captionStyle: "clean", cropY: 30 },
+        },
+      ],
+      waveform: { peaks: [0, 0.2, 0.8, 1], duration: 72 },
+    };
+    const json = serializeProjectBackup(project);
+    expect(new Blob([json]).size).toBe(encodedProjectBytes(project));
+    expect(json).not.toContain("\n");
+    expect(await parseProjectBackup(new Blob([json]))).toEqual(project);
+    expect(project.analyses![0].usage!.cost).toBe(0.0001);
+  });
+
+  it("continues to read pretty legacy JSON, including a text-editor BOM", async () => {
+    const project = demoProject();
+    expect(
+      await parseProjectBackup(
+        new Blob(["\uFEFF", JSON.stringify(project, null, 2)]),
+      ),
+    ).toEqual(project);
+  });
+
+  it("accepts the exact byte boundary and rejects an extra byte without truncating", async () => {
+    const base = { ...demoProject(), fileName: "" };
+    const project = {
+      ...base,
+      fileName: "x".repeat(MAX_PROJECT_BACKUP_BYTES - actualBytes(base)),
+    };
+    expect(encodedProjectBytes(project)).toBe(MAX_PROJECT_BACKUP_BYTES);
+    expect(projectBackupError(project)).toBeUndefined();
+    const json = serializeProjectBackup(project);
+    expect(new Blob([json]).size).toBe(MAX_PROJECT_BACKUP_BYTES);
+    expect((await parseProjectBackup(new Blob([json]))).fileName).toBe(
+      project.fileName,
+    );
+    const over = { ...project, fileName: `${project.fileName}x` };
+    expect(projectBackupError(over)).toContain("20 MB");
+    expect(() => serializeProjectBackup(over)).toThrow("not been truncated");
+    expect(over.fileName.length).toBe(project.fileName.length + 1);
+  });
+
+  it("keeps reserved AI result space unavailable to new edits", () => {
+    const project = demoProject();
+    const available = MAX_PROJECT_BACKUP_BYTES - encodedProjectBytes(project);
+    expect(projectBackupError(project, available)).toBeUndefined();
+    expect(projectBackupError(project, available + 1)).toContain(
+      "reserved for work",
+    );
+    for (const invalid of [-1, 0.5, Infinity, NaN])
+      expect(() => projectBackupError(project, invalid)).toThrow(
+        "nonnegative byte count",
+      );
+  });
+
+  it("rejects aggregate caption data even when every individual cue fits its limit", () => {
+    const text = "x".repeat(20_000);
+    const project = {
+      ...demoProject(),
+      cues: Array.from({ length: 1_001 }, (_, i) => ({
+        id: `cue-${i}`,
+        start: 0,
+        end: 1,
+        text,
+      })),
+    };
+    expect(projectBackupError(project)).toContain("20 MB");
+    expect(() => serializeProjectBackup(project)).toThrow("not been truncated");
+    expect(project.cues).toHaveLength(1_001);
+    expect(project.cues.at(-1)!.text).toBe(text);
+  });
+
+  it("rejects an oversized file before reading or parsing its contents", async () => {
+    const text = vi.fn(async () => JSON.stringify(demoProject()));
+    const file = {
+      size: MAX_PROJECT_BACKUP_BYTES + 1,
+      text,
+    } as unknown as Blob;
+    await expect(parseProjectBackup(file)).rejects.toThrow("20 MB or smaller");
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it("reports malformed JSON separately from invalid project contents", async () => {
+    await expect(parseProjectBackup(new Blob(["not JSON"]))).rejects.toThrow(
+      "not a valid OpenClip project JSON",
+    );
+    await expect(
+      parseProjectBackup(new Blob([JSON.stringify({ name: "Missing data" })])),
+    ).rejects.toThrow("invalid OpenClip project data");
+    const invalid = { ...demoProject(), duration: 0 };
+    expect(() => serializeProjectBackup(invalid)).toThrow("cannot be restored");
+  });
+
+  it("verifies actual export bytes even if an external caller mutates cached data", () => {
+    const project = demoProject();
+    expect(encodedProjectBytes(project)).toBeLessThan(MAX_PROJECT_BACKUP_BYTES);
+    project.fileName = "x".repeat(MAX_PROJECT_BACKUP_BYTES);
+    expect(() => serializeProjectBackup(project)).toThrow("not been truncated");
+  });
+});

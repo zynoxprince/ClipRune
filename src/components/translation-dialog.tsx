@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Languages, LoaderCircle } from "lucide-react";
+import { Download, Languages, LoaderCircle, Trash2 } from "lucide-react";
 import { Dialog } from "./dialog";
 import {
   LANGUAGES,
@@ -9,6 +9,7 @@ import {
   sameCaptionSource,
 } from "@/lib/translation";
 import { uid, type Cue, type Project, type TranslationRun } from "@/lib/types";
+import { download, safeName } from "@/lib/media";
 export function TranslationDialog({
   project,
   apiKey,
@@ -17,7 +18,10 @@ export function TranslationDialog({
   onClose,
   onSettings,
   onSave,
+  onReserve,
+  onRelease,
   onApply,
+  onDelete,
 }: {
   project: Project;
   apiKey: string;
@@ -26,7 +30,10 @@ export function TranslationDialog({
   onClose: () => void;
   onSettings: () => void;
   onSave: (run: TranslationRun) => Promise<void>;
+  onReserve: (runId: string, bytes: number) => void;
+  onRelease: (runId: string) => void;
   onApply: (cues: Cue[]) => void;
+  onDelete: (id: string) => Promise<void>;
 }) {
   const [language, setLanguage] = useState<string>("Spanish");
   const [selected, setSelected] = useState<string | undefined>(
@@ -37,15 +44,32 @@ export function TranslationDialog({
   const [error, setError] = useState("");
   const [linkStatus, setLinkStatus] = useState("");
   const [volatileRun, setVolatileRun] = useState<TranslationRun>();
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const active = useRef(false);
+  const reservedRunId = useRef<string | null>(null);
+  const releaseOnUnmount = useRef(onRelease);
   const run =
     volatileRun?.id === selected
       ? volatileRun
       : project.translations?.find((r) => r.id === selected);
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    releaseOnUnmount.current = onRelease;
+  }, [onRelease]);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+      if (reservedRunId.current) {
+        releaseOnUnmount.current(reservedRunId.current);
+        reservedRunId.current = null;
+      }
+    },
+    [],
+  );
   async function translate(existing?: TranslationRun) {
-    if (active.current) return;
+    if (active.current || deleting) return;
+    setConfirmDeleteId(null);
     setError("");
     if (!apiKey) {
       onSettings();
@@ -90,6 +114,11 @@ export function TranslationDialog({
           throw new Error(
             "A caption is too long to translate. Shorten it and start a new translation.",
           );
+        // Reserve the largest valid response before a paid request starts.
+        // 4,000 UTF-16 characters can occupy 24,000 escaped JSON bytes; IDs,
+        // structure, status and bounded errors fit in the remaining allowance.
+        onReserve(current.id, cues.length * 25_000 + 16 * 1024);
+        reservedRunId.current = current.id;
         const response = await fetch("/api/translate", {
           method: "POST",
           signal: abort.signal,
@@ -122,13 +151,20 @@ export function TranslationDialog({
         };
         setVolatileRun(current);
         await onSave(current);
+        // Keep the final batch's reservation until its complete status is saved.
+        if (current.translated.length < current.source.length) {
+          onRelease(current.id);
+          reservedRunId.current = null;
+        }
       }
+      abort.signal.throwIfAborted();
       current = { ...current, status: "complete" };
       setVolatileRun(current);
       await onSave(current);
     } catch (e) {
-      const message =
-        e instanceof Error ? e.message : "Translation could not finish.";
+      const message = (
+        e instanceof Error ? e.message : "Translation could not finish."
+      ).slice(0, 2000);
       current = {
         ...current,
         status: abort.signal.aborted ? "cancelled" : "error",
@@ -139,12 +175,63 @@ export function TranslationDialog({
         await onSave(current);
       } catch {
         setError(
-          "Could not save translation on this device. Keep this dialog open and back up the project before leaving.",
+          "Could not save translation on this device. Download this translation JSON before leaving or selecting another result to keep every completed caption.",
         );
       }
     } finally {
+      if (reservedRunId.current === current.id) {
+        onRelease(current.id);
+        reservedRunId.current = null;
+      }
+      if (controller.current === abort) controller.current = null;
       active.current = false;
       setBusy(false);
+    }
+  }
+  function downloadResult(result: TranslationRun) {
+    try {
+      const archive = {
+        application: "OpenClip",
+        version: 1,
+        kind: "translation-result",
+        exportedAt: new Date().toISOString(),
+        project: {
+          name: project.name,
+          duration: project.duration,
+          fileName: project.fileName,
+        },
+        run: result,
+      };
+      download(
+        new Blob([JSON.stringify(archive, null, 2)], {
+          type: "application/json",
+        }),
+        `${safeName(project.name)}.${safeName(result.language)}-${safeName(result.id)}.translation.json`,
+      );
+    } catch {
+      setError(
+        "Could not download this translation. Keep this dialog open and try again.",
+      );
+    }
+  }
+  async function deleteResult(id: string) {
+    if (active.current || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(id);
+      setVolatileRun(undefined);
+      setSelected(
+        project.translations?.filter((saved) => saved.id !== id).at(-1)?.id,
+      );
+      setConfirmDeleteId(null);
+      setError("");
+      setLinkStatus("");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not delete this translation.",
+      );
+    } finally {
+      setDeleting(false);
     }
   }
   const translatedCues = run?.source.map((c) => ({
@@ -178,7 +265,7 @@ export function TranslationDialog({
           </label>
           <select
             id="translation-language"
-            disabled={busy}
+            disabled={busy || deleting}
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
           >
@@ -189,7 +276,7 @@ export function TranslationDialog({
         </div>
         <button
           className="button primary"
-          disabled={busy}
+          disabled={busy || deleting}
           onClick={() => void translate()}
         >
           <Languages size={16} />
@@ -207,12 +294,14 @@ export function TranslationDialog({
           </label>
           <select
             id="translation-history"
-            disabled={busy}
+            disabled={busy || deleting}
             value={selected ?? ""}
             onChange={(e) => {
               setSelected(e.target.value);
               setVolatileRun(undefined);
               setError("");
+              setConfirmDeleteId(null);
+              setLinkStatus("");
             }}
           >
             {[...project.translations].reverse().map((r) => (
@@ -272,6 +361,56 @@ export function TranslationDialog({
               {linkStatus}
             </p>
           )}
+          <div className="button-row">
+            <button className="text-link" onClick={() => downloadResult(run)}>
+              <Download size={13} />
+              Download translation JSON
+            </button>
+            {project.translations?.some((saved) => saved.id === run.id) && (
+              <button
+                className="text-link"
+                disabled={busy || deleting}
+                onClick={() => setConfirmDeleteId(run.id)}
+              >
+                <Trash2 size={13} />
+                Delete saved result
+              </button>
+            )}
+          </div>
+          <p className="hint">
+            Translation JSON includes the original captions and every completed
+            translation for reading outside OpenClip. Use project Backup to
+            restore editable projects.
+          </p>
+          {confirmDeleteId === run.id && (
+            <div
+              className="storage-confirm"
+              role="group"
+              aria-label="Confirm deleting saved translation"
+            >
+              <p className="hint">
+                Delete this saved translation? Captions already applied to your
+                project will remain. Download its JSON first if you need the
+                originals or translated results. This cannot be undone.
+              </p>
+              <div className="button-row">
+                <button
+                  className="button danger compact"
+                  disabled={busy || deleting}
+                  onClick={() => void deleteResult(run.id)}
+                >
+                  {deleting ? "Deleting…" : "Confirm delete"}
+                </button>
+                <button
+                  className="button secondary compact"
+                  disabled={deleting}
+                  onClick={() => setConfirmDeleteId(null)}
+                >
+                  Keep result
+                </button>
+              </div>
+            </div>
+          )}
           <div className="translation-review">
             {run.source.map((c) => (
               <div className="translation-row" key={c.id}>
@@ -294,6 +433,7 @@ export function TranslationDialog({
             {busy ? (
               <button
                 className="button secondary"
+                disabled={deleting}
                 onClick={() => controller.current?.abort()}
               >
                 Stop translation
@@ -303,6 +443,7 @@ export function TranslationDialog({
                 {run.translated.length < run.source.length && (
                   <button
                     className="button secondary"
+                    disabled={deleting}
                     onClick={() => void translate(run)}
                   >
                     Resume translation
@@ -311,6 +452,7 @@ export function TranslationDialog({
                 {matchesTranslated && !matchesOriginal && (
                   <button
                     className="button secondary"
+                    disabled={deleting}
                     onClick={() => onApply(run.source)}
                   >
                     Restore original captions
@@ -319,6 +461,7 @@ export function TranslationDialog({
                 <button
                   className="button primary"
                   disabled={
+                    deleting ||
                     !matchesOriginal ||
                     run.translated.length !== run.source.length
                   }

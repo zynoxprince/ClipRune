@@ -17,15 +17,18 @@ import {
   exportSize,
   maxExportSeconds,
   type ExportResolution,
+  type ExportEngine,
 } from "@/lib/export-settings";
 import type { ExportedClip } from "@/lib/export-bundle";
 export function BatchExportDialog({
   project,
   sourceUrl,
+  sourceBlob,
   onClose,
 }: {
   project: Project;
   sourceUrl?: string;
+  sourceBlob?: Blob;
   onClose: () => void;
 }) {
   const [selection, setSelection] = useState<string[]>(
@@ -33,6 +36,7 @@ export function BatchExportDialog({
     ),
     [format, setFormat] = useState<"mp4" | "webm">("mp4");
   const [resolution, setResolution] = useState<ExportResolution>(720);
+  const [engine, setEngine] = useState<ExportEngine>("auto");
   const [results, setResults] = useState<ExportedClip[]>([]),
     [running, setRunning] = useState(false),
     [packing, setPacking] = useState(false),
@@ -75,6 +79,8 @@ export function BatchExportDialog({
           format,
           setStage,
           resolution,
+          sourceBlob,
+          engine,
         );
         if (signal.aborted) break;
         if (alive.current)
@@ -143,6 +149,18 @@ export function BatchExportDialog({
           {selection.length} selected · {formatTime(duration)}
         </span>
       </div>
+      <label className="field-label" htmlFor="batch-engine">
+        Export method
+      </label>
+      <select
+        id="batch-engine"
+        value={engine}
+        disabled={busy || results.length > 0}
+        onChange={(event) => setEngine(event.target.value as ExportEngine)}
+      >
+        <option value="auto">Automatic</option>
+        <option value="capture">Compatibility recording</option>
+      </select>
       <label className="field-label" htmlFor="batch-resolution">
         Resolution
       </label>

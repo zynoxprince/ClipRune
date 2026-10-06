@@ -7,6 +7,7 @@ import {
   exportSize,
   maxExportSeconds,
   type ExportResolution,
+  type ExportEngine,
 } from "@/lib/export-settings";
 import { formatTime, serializeSubtitles } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
@@ -14,11 +15,13 @@ export function ExportDialog({
   project,
   clip,
   sourceUrl,
+  sourceBlob,
   onClose,
 }: {
   project: Project;
   clip: Clip;
   sourceUrl?: string;
+  sourceBlob?: Blob;
   onClose: () => void;
 }) {
   const [progress, setProgress] = useState<number | null>(null),
@@ -26,16 +29,19 @@ export function ExportDialog({
     [done, setDone] = useState(false);
   const [format, setFormat] = useState<"mp4" | "webm">("mp4");
   const [resolution, setResolution] = useState<ExportResolution>(720);
+  const [engine, setEngine] = useState<ExportEngine>("auto");
   const dimensions = exportSize(project.aspect, resolution);
   const tooLong = clip.end - clip.start > maxExportSeconds(resolution);
   const [stage, setStage] = useState("Preparing your clip");
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   async function render() {
+    if (controller.current) return;
     setError("");
     setDone(false);
     setProgress(0);
-    controller.current = new AbortController();
+    const abort = new AbortController();
+    controller.current = abort;
     try {
       const { exportClip } = await import("@/lib/export");
       const result = await exportClip(
@@ -43,16 +49,20 @@ export function ExportDialog({
         clip,
         sourceUrl,
         setProgress,
-        controller.current.signal,
+        abort.signal,
         format,
         setStage,
         resolution,
+        sourceBlob,
+        engine,
       );
+      abort.signal.throwIfAborted();
       download(result.blob, `${safeName(clip.title)}.${result.extension}`);
       setDone(true);
     } catch (e) {
       if (e instanceof Error && e.name !== "AbortError") setError(e.message);
     } finally {
+      if (controller.current === abort) controller.current = null;
       setProgress(null);
     }
   }
@@ -92,6 +102,23 @@ export function ExportDialog({
         <option value="mp4">MP4 · best for social platforms</option>
         <option value="webm">WebM · faster, no conversion</option>
       </select>
+      <label className="field-label" htmlFor="export-engine">
+        Export method
+      </label>
+      <select
+        id="export-engine"
+        value={engine}
+        disabled={progress !== null}
+        onChange={(event) => setEngine(event.target.value as ExportEngine)}
+      >
+        <option value="auto">Automatic</option>
+        <option value="capture">Compatibility recording</option>
+      </select>
+      <p className="hint">
+        Automatic renders directly when your browser supports it. Choose
+        compatibility recording if automatic export has trouble with your
+        source.
+      </p>
       <label className="field-label" htmlFor="export-resolution">
         Resolution
       </label>
@@ -113,15 +140,16 @@ export function ExportDialog({
       </p>
       {format === "mp4" && (
         <p className="hint">
-          MP4 uses native H.264 capture where available, or a local video
+          MP4 uses native H.264/AAC encoding where available, or a local video
           converter (a 31 MB download on first use). Conversion adds processing
           time and needs available device memory.
         </p>
       )}
       <div className="notice">
         <p>
-          Export runs in real time. Keep this tab visible and your device awake
-          for at least {Math.ceil(clip.end - clip.start)} seconds.{" "}
+          {engine === "capture" || project.demo
+            ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(clip.end - clip.start)} seconds.`
+            : "Keep this tab visible until export finishes. Automatic uses direct encoding when available, with real-time recording as a fallback."}{" "}
           {project.demo
             ? "The sample exports an animated visual with captions and no audio."
             : ""}

@@ -1,0 +1,93 @@
+.selection {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #f5f8ee;
+  flex-shrink: 0;
+}
+
+.selectionHeading,
+.selectionActions,
+.cueHeader,
+.boundaries {
+  display: flex;
+  align-items: center;
+}
+
+.selectionHeading {
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #344629;
+}
+
+.selectionHeading button {
+  margin-left: auto;
+  padding: 3px 0 3px 8px;
+  font-size: 11px;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.selection p {
+  margin-top: 5px;
+  color: #526247;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.selectionActions {
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 9px;
+}
+
+.selectionActions span {
+  font-size: 11px;
+  color: #435538;
+  font-variant-numeric: tabular-nums;
+}
+
+.selectionActions button {
+  padding: 7px 10px;
+  font-size: 11px;
+  border-radius: 7px;
+  background: var(--dark);
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.cueHeader {
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.boundaries {
+  gap: 3px;
+}
+
+.boundaries button {
+  padding: 4px 7px;
+  min-height: 27px;
+  border: 1px solid #dce4d2;
+  border-radius: 5px;
+  font-size: 10px;
+  color: #455b32;
+  background: #fff;
+}
+
+.boundaries button:hover {
+  background: #eaf3db;
+}
+
+.boundaries button[aria-pressed="true"] {
+  border-color: #5d7a36;
+  background: #e3f2c8;
+  color: #2c441c;
+  font-weight: 650;
+}
+
+.selectedCue {
+  box-shadow: inset 3px 0 0 #799d48;
+  background: #f4f8eb;
+}

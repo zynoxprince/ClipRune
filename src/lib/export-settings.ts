@@ -1,5 +1,6 @@
 import { ASPECTS, type Aspect } from "./types";
 export type ExportResolution = 720 | 1080;
+export type ExportEngine = "auto" | "capture";
 export function maxExportSeconds(resolution: ExportResolution) {
   return resolution === 1080 ? 300 : 600;
 }

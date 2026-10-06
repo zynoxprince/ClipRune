@@ -11,20 +11,20 @@ OpenClip uses your own OpenRouter key for editorial suggestions and caption tran
 ## What works
 
 - Import local MP4, WebM, and other video formats your browser can decode, up to 500 MB.
-- Save projects and source video in IndexedDB; restore edits after refresh. Inspect device storage, request persistent storage, and remove video copies while retaining edits.
+- Save projects and source video in IndexedDB; restore edits after refresh. Revision checks prevent another tab from silently overwriting a project. A conflict keeps local edits and AI results available for backup before explicitly loading the saved version. Inspect device storage, request persistent storage, and remove video copies while retaining edits.
 - Discover clips with OpenRouter, with duration limits, an editorial focus, titles, rationales, and suggested post hooks.
-- Keep an AI notebook with results, model, timestamps, token usage, and provider-reported cost. Restore suggestions without regenerating them.
+- Keep an AI notebook with results, model, timestamps, token usage, and provider-reported cost. Restore suggestions without regenerating them, download result archives, and delete saved history to free project space.
 - Transcribe privately with Whisper Tiny in a browser worker; download the model only when requested.
 - Import SRT/VTT or paste text. Edit, search, add, and split captions with precise timing controls. Long transcripts use pages of 50 captions with a jump-to-playhead action.
 - Translate captions into 13 languages with review, unchanged timing, batch recovery, and saved originals. Translation uses OpenRouter; voice audio is unchanged.
 - Generate a real audio waveform locally, saved with the project (manual decoding: up to 100 MB / 20 minutes). Transcription reuses its decoded audio for the waveform.
-- Create and trim clips manually; undo and redo edits.
+- Create and trim clips manually, or choose **Start** and **End** captions to create a clip from the transcript. Selection spans search results and pages; undo and redo edits.
 - Choose caption presets, color, size, and position, including estimated word highlighting. Save reusable channel styles.
 - Apply style and layout changes to all clips or just one. Custom clip settings survive backups, undo, and mixed-aspect batch exports.
 - Reframe to 9:16, 1:1, 16:9, or 4:5; adjust horizontal or vertical crop focus. Fit the whole source with a solid or blurred background.
-- Export captioned **H.264/AAC MP4**, or **WebM** without conversion. Choose 720p or 1080p and download clip-relative SRT/VTT files.
+- Export captioned **H.264/AAC MP4**, or **WebM** without conversion. Automatic export uses direct browser encoding when supported, with compatibility recording as a fallback. Choose 720p or 1080p and download clip-relative SRT/VTT files.
 - Queue up to 10 clips for batch export (10 minutes at 720p or 5 minutes at 1080p) and download a ZIP with videos, captions, and a manifest. Completed clips remain downloadable after cancellation.
-- Download portable JSON project backups and reattach the original source on another device.
+- Download compact, portable JSON project backups and reattach the original source on another device. Editing, backup creation, and restore share a 20 MB metadata budget; AI requests reserve space for their results before being sent.
 - Try a built-in animated sample without an API key or video file.
 
 ## Run locally
@@ -58,11 +58,13 @@ A local project URL works only in the browser profile where its data is saved. T
 
 1. **Import** your source video.
 2. **Add a transcript** using a subtitle file, pasted text, or on-device speech recognition.
-3. **Find clips with AI** or create one manually.
+3. **Find clips with AI**, create one manually, or use **Start** and **End** beside transcript captions, then **Create clip**. The range includes every caption between the boundaries, including captions hidden by search.
 4. **Polish** the in/out points, captions, and framing. Choose **All clips** or **This clip** before changing appearance; reset a custom clip with **Use project defaults**.
-5. **Export** video and captions. MP4 uses explicit H.264/AAC native capture when available, otherwise it renders and converts the clip locally.
+5. **Export** video and captions. Leave **Export method** on **Automatic** to use direct encoding when the browser supports the source and output codecs. Choose **Compatibility recording** if a source has trouble with automatic export. MP4 uses H.264/AAC; a local FFmpeg converter is used when recording cannot produce that combination directly.
 
 Space toggles playback outside form controls. Left/right arrows seek one second. Keep this tab visible during video export.
+
+Project backups contain captions, clips, appearance, and saved AI history, but no source video or API key. They use compact JSON with an exact limit of **20,000,000 UTF-8 bytes**. Near that limit, export a backup or individual AI result archives before deleting unneeded history. Result archives are JSON for reading outside OpenClip; use a project backup to restore an editable project.
 
 ## Tests
 
@@ -76,16 +78,20 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Core tests cover subtitle parsing/re-timing, AI schema validation, request limits, upstream error handling, project backups, and database migration. Browser tests cover desktop/mobile layout, import, transcript editing, undo/redo, persistence, AI integration with a controlled response, recoverable caption translation, caption presets, batch ZIP export, save failures, background transcription races, and real H.264/AAC video export. Automated accessibility checks cover the dashboard, editor, transcript, and dialogs. CI runs those checks on every push and PR.
+Core tests cover subtitle parsing/re-timing, transcript range selection, AI schema validation, request limits, upstream error handling, exact backup byte accounting, database migration, and native export cancellation. Browser tests cover desktop/mobile layout, import, transcript editing and clip creation, undo/redo, persistence, AI integration with controlled responses, recoverable caption translation, caption presets, batch ZIP export, save failures, background transcription races, backup-budget enforcement, and real video export. Automated accessibility checks cover the dashboard, editor, transcript, and dialogs. CI runs those checks on every push and PR.
 
-The test video is generated locally at test startup from FFmpeg's test pattern and sine sources. No media fixture is uploaded to the repository.
+Native export checks disable MediaRecorder to verify the direct path: WebM preserves a nonzero two-second trim, 60 frames at 30 fps, the selected audio tone, and framing; a video-only MP4 contains 30 H.264 frames for a one-second selection. A separate check verifies automatic recording fallback when WebCodecs is unavailable. These tests do not establish a performance advantage on every device.
+
+Synthetic test videos are generated locally at test startup from FFmpeg's test pattern and sine sources, including a three-tone audio fixture and a video-only derivative. No media fixture is uploaded to the repository. OpenRouter tests use controlled responses; live paid generation has not been validated.
 
 ## Architecture
 
 - **Next.js App Router + React + TypeScript** — interface and stateless OpenRouter routes.
 - **IndexedDB / idb** — local project metadata and video in separate stores.
 - **Transformers.js / Whisper Tiny** — on-demand local speech recognition in a worker.
-- **Canvas + Web Audio + MediaRecorder** — one renderer for preview and video export.
+- **Canvas** — one caption and framing renderer for preview and both export methods.
+- **Mediabunny + WebCodecs** — direct decoding, trimmed audio, compositing, and encoding when supported; loaded on demand.
+- **Web Audio + MediaRecorder** — compatibility recording and fallback for unsupported native codec combinations.
 - **FFmpeg.wasm** — optional browser MP4 conversion, downloaded from this app on demand.
 - **Zod** — validation at API and project-file boundaries.
 - **Vitest + Playwright** — logic, API, migration, and browser checks.
@@ -94,17 +100,18 @@ No video file passes through Vercel's function body limits. Application backend 
 
 ## Current limitations
 
-- Export is real-time capture followed by optional MP4 conversion, not an offline frame-perfect renderer. Keep the tab visible; export stops if the tab is hidden to prevent missing frames. Large exports need substantial memory. Desktop Chromium is the most thoroughly tested browser.
+- Direct export depends on the browser's source decoders and output encoders; WebCodecs availability alone is insufficient. The tested Linux Chromium build lacks native AAC encoding, so MP4 with audio falls back to compatibility recording and may require local conversion. Desktop Chromium is the most thoroughly tested browser.
+- Compatibility recording runs in real time and stops if the tab is hidden to prevent missing frames. Direct encoding uses explicit frame timestamps; its speed depends on the source, effects, device, and codecs. Keep the tab visible during export. Direct output is limited to 100 MiB and recording capture to 300 MiB; total memory use can exceed the output size.
 - Speech recognition downloads approximately 100 MB on first use and runs on the CPU. Accuracy varies; review all generated captions. Long recordings may exhaust browser memory. Whisper can hallucinate speech over non-speech audio.
 - Pasted plain text, shortened speech segments, and word highlighting use estimated timing. Imported timed captions and speech-model timestamps are preferable.
 - Cropping is manually positioned; there is no face tracking, automatic B-roll, dubbing, voice cloning, or eye-contact correction yet.
 - AI editorial scores are estimates, not predictions of views. Live model quality and availability depend on your OpenRouter provider.
-- Project backup imports are limited to 20 MB. Very large projects or accumulated AI history can exceed that aggregate limit even within individual editing limits; aggregate backup-size enforcement remains to be implemented.
+- Project metadata is limited to 20,000,000 bytes of compact JSON. Oversized edits and AI requests without enough reserved result space are blocked before submission. Existing projects from older versions may need history or captions removed before creating a backup; data is never silently truncated.
 - Local storage can be evicted or cleared. Save backups and keep your original media. No authentication, cloud sync, URL downloading, team collaboration, or social publishing is implemented.
 - Analysis is not a durable server job: closing the tab can interrupt the response. Completed results are saved locally; pending history records make interruptions visible.
 
 ## Open source
 
-OpenClip's application code is MIT licensed. FFmpeg core is a separately distributed **GPL-2.0-or-later** component. Dependency licenses still apply; see [third-party notices](public/licenses/NOTICE.txt). The repository's visibility is controlled by its owner; adding a license does not make a private GitHub repository public.
+OpenClip's application code is MIT licensed. Mediabunny is **MPL-2.0**, and FFmpeg core is a separately distributed **GPL-2.0-or-later** component. Dependency licenses still apply; see [third-party notices](public/licenses/NOTICE.txt). The repository's visibility is controlled by its owner; adding a license does not make a private GitHub repository public.
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

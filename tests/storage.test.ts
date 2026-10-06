@@ -4,6 +4,10 @@ import { openDB, deleteDB } from "idb";
 import { demoProject } from "../src/lib/demo";
 import { PROJECT_LIMITS } from "../src/lib/project-limits";
 import {
+  encodedProjectBytes,
+  MAX_PROJECT_BACKUP_BYTES,
+} from "../src/lib/project-backup";
+import {
   listProjects,
   loadProject,
   saveProject,
@@ -78,6 +82,27 @@ it("removes and reattaches source media without overwriting newer edits", async 
   ).rejects.toThrow("no longer saved");
 });
 
+it("rejects oversized replacement metadata without changing the saved source video", async () => {
+  const { attachProjectMedia } = await import("../src/lib/storage");
+  const project = { ...demoProject(), fileName: "original.mp4" };
+  const original = new Blob(["original source"]);
+  await saveProject(project, original);
+  const before = (await loadProject(project.id))!.project;
+  await expect(
+    attachProjectMedia(project.id, new Blob(["replacement source"]), {
+      width: 1920,
+      height: 1080,
+      fileName: "x".repeat(
+        MAX_PROJECT_BACKUP_BYTES - encodedProjectBytes(project) + 100,
+      ),
+    }),
+  ).rejects.toThrow("20 MB");
+  const after = (await loadProject(project.id))!;
+  expect(after.project).toEqual(before);
+  expect(await after.media!.text()).toBe("original source");
+  await deleteProject(project.id);
+});
+
 it("late AI persistence merges only generation fields and never resurrects a deleted project", async () => {
   const { persistAnalysisRun } = await import("../src/lib/storage");
   const project = demoProject();
@@ -102,7 +127,9 @@ it("late AI persistence merges only generation fields and never resurrects a del
   expect(saved.clips.filter((c) => c.id === clip.id)).toHaveLength(1);
   expect(saved.analyses).toEqual([run]);
   await deleteProject(project.id);
-  await persistAnalysisRun(project.id, run, [clip]);
+  await expect(persistAnalysisRun(project.id, run, [clip])).rejects.toThrow(
+    "no longer saved",
+  );
   expect(await loadProject(project.id)).toBeUndefined();
 });
 

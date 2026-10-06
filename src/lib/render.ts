@@ -8,7 +8,7 @@ export function outputSize(project: Project, height = 1280) {
 }
 export function drawFrame(
   ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement | null,
+  video: HTMLVideoElement | HTMLCanvasElement | null,
   project: Project,
   time: number,
   width: number,
@@ -17,16 +17,16 @@ export function drawFrame(
   ctx.direction = "ltr";
   ctx.fillStyle = project.backgroundColor ?? "#111817";
   ctx.fillRect(0, 0, width, height);
-  if (video && video.readyState >= 2) {
+  const sourceReady =
+    video && (!("readyState" in video) || video.readyState >= 2);
+  const sourceWidth =
+    video && ("videoWidth" in video ? video.videoWidth : video.width);
+  const sourceHeight =
+    video && ("videoHeight" in video ? video.videoHeight : video.height);
+  if (sourceReady && video && sourceWidth && sourceHeight) {
     const mode = project.frameMode ?? "fill";
     if (mode === "fit" && project.frameBackground === "blur") {
-      const back = frameRect(
-        video.videoWidth,
-        video.videoHeight,
-        width,
-        height,
-        "fill",
-      );
+      const back = frameRect(sourceWidth, sourceHeight, width, height, "fill");
       const bleed = Math.max(width, height) * 0.035;
       ctx.save();
       ctx.filter = `blur(${bleed / 2}px)`;
@@ -46,8 +46,8 @@ export function drawFrame(
       ctx.fillRect(0, 0, width, height);
     }
     const r = frameRect(
-      video.videoWidth,
-      video.videoHeight,
+      sourceWidth,
+      sourceHeight,
       width,
       height,
       mode,

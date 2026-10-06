@@ -4,20 +4,37 @@ The original repository was empty. This implementation starts with a local-first
 
 ## Verified baseline
 
-- Production Next.js build, strict TypeScript, and ESLint.
-- 67 unit/API/storage/rendering/export/translation tests.
-- Twenty-seven Playwright desktop/mobile/accessibility flows, including real video exports, clip-specific appearance, paused seeking, and backup boundary handling.
-- FFprobe inspection: H.264 + AAC MP4, 720 × 1280 and 1080 × 1920. Two-second 720p selection produced approximately 2.03 seconds of media.
+- Production Next.js build, strict TypeScript, ESLint, formatting, 118 unit/API/storage tests, and 39 browser workflows pass for the current checkpoint. Six selected workflows also pass against the production server.
+- Unit/API/storage/rendering/export/translation checks include transcript range resolution, compact JSON byte accounting, and native export cancellation, stalled encoders, missing audio tracks, and output-size bounds.
+- Playwright desktop/mobile/accessibility flows include real video exports, clip-specific appearance, paused seeking, transcript clip creation across search and pagination, and backup-budget handling.
+- Compatibility export FFprobe inspection: H.264 + AAC MP4, 720 × 1280 and 1080 × 1920. A two-second 720p selection produced approximately 2.03 seconds of media.
+- Direct WebM export, with MediaRecorder disabled: a 4.25–6.25-second selection produced 60 VP9 frames at 30 fps, 720 × 1280, approximately two seconds of media, the expected 880 Hz Opus audio, and the selected solid fit background. Direct video-only MP4 produced 30 H.264 frames for a one-second selection with both MediaRecorder and AudioEncoder disabled. Automatic fallback was also verified with VideoEncoder disabled. All three browser checks passed; they are correctness checks, not performance benchmarks.
 - Real browser Whisper test: the public-domain JFK sample was transcribed correctly. The compact ONNX model lacks cross-attention outputs for true word timestamps; readable caption groups use estimated timing within its speech segments.
 - OpenRouter analysis and translation routes tested with controlled upstream responses. A live paid generation has not been tested because no user API key was supplied.
 
+## Current implementation
+
+- Transcript **Start** and **End** controls select cue IDs against the full chronological transcript. The selection survives filtering and pagination, normalizes reversed boundaries, and is invalidated when an endpoint is deleted. Clip creation uses the normal editor update path and supports undo.
+- `project-backup.ts` owns compact backup serialization and the exact 20,000,000-byte UTF-8 budget. Immutable subtree byte counts avoid serializing full histories on each edit; backup downloads verify the actual serialized output. The same budget applies to accepted edits and restore. Oversized legacy projects can be reduced without losing data silently.
+- Analysis reserves result space before its request; translation reserves space before each paid batch. Reservations also constrain concurrent edits. Analysis and translation histories support JSON result archives and confirmed deletion. These archives can be read outside OpenClip; they are not project backup files.
+- Automatic video export lazily loads Mediabunny 1.61.3 and checks source decoding plus the requested encoding combination. It uses the shared Canvas renderer with source-relative caption timing, explicit 30 fps output, and transcoded trimmed audio. The required primary audio track must survive preflight. Unsupported cases use the existing recording path; runtime errors remain visible so the user can choose compatibility recording.
+- Direct WebM uses VP9 or VP8 with Opus; direct MP4 uses AVC/AAC. The tested Linux Chromium build supports AVC but lacks native AAC encoding, so its MP4 exports with audio use the compatibility path. No AAC polyfill is installed. The animated demo also uses compatibility recording.
+- Direct export has a 100 MiB output limit, a 20-second stall watchdog, and a source-frame size bound. Buffer allocation and finalization can use substantially more memory than the output file. Cancellation suppresses late downloads and releases available resources; immediate interruption of native finalization would require a worker that can be terminated.
+- Browser fixtures are synthetic and generated locally by FFmpeg, including a 12-second video with successive 440/880/1320 Hz segments and a silent derivative. The generated videos remain ignored by Git. No user media or paid OpenRouter call is needed for these checks.
+
 ## Next work
 
-- Conversion-download cancellation, retry, and hidden-tab interruption are covered. Extend to long sources and additional codecs.
-- Transcript pagination, search across pages, jump-to-playhead navigation, and real audio peaks are implemented. Extend transcript-based range editing.
-- Make export resilient to backgrounding and stalls; test long clips and varied source codecs.
+- Conversion-download cancellation, retry, hidden-tab recording interruption, native preflight fallback, and direct trimmed exports are covered. Extend to long sources, variable frame rates, rotated/HDR inputs, additional codecs, and browsers beyond Chromium.
+- Benchmark direct and compatibility export with fixed sources and resolutions before making speed claims. Consider a dedicated worker and streaming output to reduce finalization cancellation and memory limits.
+- Transcript range clipping, pagination, search across pages, jump-to-playhead navigation, and real audio peaks are implemented. Continue testing editing behavior with long transcripts and overlapping cues.
 - Dashboard and clip/transcript panel are extracted. Continue extracting the studio coordinator into smaller state/controllers and panels.
 - Caption and framing controls are extracted. Clip-specific styling and mixed-aspect batch exports share the same effective settings as preview.
-- Unify backup serialization and the aggregate byte budget: restore currently accepts files up to 20 MB, while large accumulated histories can make an exported backup exceed that limit. Individual editor/import limits now agree with the backup schema, but they do not bound the aggregate serialized size.
-- Explore deterministic WebCodecs export, subject tracking, and flexible layouts.
+- The shared backup byte budget and generation reservations are implemented. Expand recovery checks for storage quota failures and large legacy histories.
+- Explore subject tracking and additional layouts after validating the existing export paths across more devices.
 - Do not declare this a complete commercial-editor replacement or claim the requested ten-hour polish period has elapsed.
+
+## Concurrent editing
+
+IndexedDB v4 keeps a revision record for every saved project, including deletion tombstones. A per-tab queue serializes local writes; each mutation compares its expected revision and updates metadata/media plus the new revision in one transaction. Any failure aborts the transaction, including synchronous Blob clone errors. Listing projects never changes the editor session's revision. Opening or explicitly reloading a project adopts the revision read with that snapshot.
+
+A conflict blocks further writes and paid requests from that tab. The editor retains its in-memory edits and completed results for project backup or result archives. Loading the saved version is explicit and clears the conflict only while replacing the editor contents. Project deletion and detached media removal check the version shown when the action was prepared. Autosave drops superseded in-memory snapshots, and navigation waits for source reattachment before flushing the latest metadata and media.

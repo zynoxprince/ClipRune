@@ -39,8 +39,19 @@ import {
   listProjects,
   loadProject,
   saveProject,
-  projectSchema,
 } from "@/lib/storage";
+import {
+  encodedProjectBytes,
+  parseProjectBackup,
+  projectBackupError,
+  serializeProjectBackup,
+} from "@/lib/project-backup";
+import {
+  getProjectSession,
+  ProjectConflictError,
+  ProjectSessionSupersededError,
+} from "@/lib/project-session";
+import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
 import { formatTime, speechChunksToCues } from "@/lib/transcript";
 import { audioSamples, download, inspectVideo, safeName } from "@/lib/media";
@@ -97,6 +108,11 @@ export function Studio() {
     [tab, setTab] = useState<"clips" | "transcript">("clips"),
     [inspector, setInspector] = useState<"captions" | "frame">("captions");
   const [styleScope, setStyleScope] = useState<"all" | "clip">("all");
+  const [activeAnalysisId, setActiveAnalysisId] = useState<string>();
+  const [conflictId, setConflictId] = useState<string>();
+  const [deleteRevision, setDeleteRevision] = useState<number>();
+  const editorEpoch = useRef(0);
+  const [editorVersion, setEditorVersion] = useState(0);
   const [mediaFrame, setMediaFrame] = useState(0);
   const [saveState, setSaveState] = useState("Saved on this device"),
     [deleteId, setDeleteId] = useState<string | null>(null);
@@ -116,6 +132,15 @@ export function Studio() {
     relinkRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<Project | null>(null),
     transcriptionRun = useRef(0);
+  const generationReservations = useRef(new Map<string, number>());
+  const pendingMedia = useRef<Promise<void> | null>(null);
+  const mediaRef = useRef<Blob | undefined>(undefined);
+  const mediaNeedsSave = useRef(false);
+  const navigationVersion = useRef(0);
+  const setSourceMedia = useCallback((blob: Blob | undefined) => {
+    mediaRef.current = blob;
+    setMedia(blob);
+  }, []);
   const replaceProject = useCallback((next: Project | null) => {
     projectRef.current = next;
     setProject(next);
@@ -124,11 +149,69 @@ export function Studio() {
   const selected = project?.clips.find((c) => c.id === selectedId);
   const visualProject = project ? projectForClip(project, selected) : null;
   const notify = useCallback((message: string) => setToast(message), []);
+  const reportStorageError = useCallback(
+    (error: unknown, id: string, fallback: string) => {
+      if (error instanceof ProjectSessionSupersededError) return;
+      const conflict =
+        error instanceof ProjectConflictError ||
+        getProjectSession(id).blockedError;
+      if (projectRef.current?.id === id) {
+        unsaved.current = true;
+        setSaveState(conflict ? "Changes in another tab" : "Save failed");
+        if (conflict) setConflictId(id);
+      }
+      notify(
+        conflict
+          ? "This project changed in another tab. Back up your edits before loading the saved version."
+          : fallback,
+      );
+    },
+    [notify],
+  );
+  const reservedBytes = useCallback((except?: string) => {
+    let total = 0;
+    for (const [id, bytes] of generationReservations.current)
+      if (id !== except) total += bytes;
+    return total;
+  }, []);
+  const mutationError = useCallback(
+    (next: Project, except?: string) => {
+      const limitError = projectLimitError(next);
+      if (limitError) return limitError;
+      const current = projectRef.current;
+      // Old browser projects may predate the byte budget. Permit reductions so
+      // they can be repaired without silently dropping any existing work.
+      if (
+        !reservedBytes(except) &&
+        current?.id === next.id &&
+        encodedProjectBytes(next) < encodedProjectBytes(current)
+      )
+        return;
+      return projectBackupError(next, reservedBytes(except));
+    },
+    [reservedBytes],
+  );
+  const reserveGeneration = useCallback(
+    (id: string, bytes: number) => {
+      const current = projectRef.current;
+      if (!current) throw new Error("Open a project before starting AI work.");
+      getProjectSession(current.id).assertWritable();
+      const error = projectBackupError(current, reservedBytes(id) + bytes);
+      if (error) throw new Error(error);
+      generationReservations.current.set(id, bytes);
+    },
+    [reservedBytes],
+  );
+  const releaseGeneration = useCallback((id: string) => {
+    generationReservations.current.delete(id);
+  }, []);
   useEffect(() => {
     let mounted = true;
+    const initialEpoch = editorEpoch.current;
+    const initialNavigation = navigationVersion.current;
     listProjects()
-      .then((items) => {
-        if (mounted) setProjects(items);
+      .then(async (items) => {
+        if (mounted && editorEpoch.current === initialEpoch) setProjects(items);
         try {
           const model = localStorage.getItem("openclip:model");
           if (mounted && model && /^[a-zA-Z0-9_.:/-]{3,150}$/.test(model))
@@ -138,17 +221,29 @@ export function Studio() {
         }
         const id = new URL(window.location.href).searchParams.get("project");
         if (id)
-          void loadProject(id)
-            .then((stored) => {
-              if (!mounted) return;
+          await loadProject(id)
+            .then(async (stored) => {
+              if (
+                !mounted ||
+                editorEpoch.current !== initialEpoch ||
+                navigationVersion.current !== initialNavigation
+              )
+                return;
               if (!stored) {
                 notify(
                   "This project is not saved in this browser. Restore its backup to open it here.",
                 );
                 return;
               }
+              await getProjectSession(id).adoptRevision(stored.revision);
+              if (
+                !mounted ||
+                editorEpoch.current !== initialEpoch ||
+                navigationVersion.current !== initialNavigation
+              )
+                return;
               replaceProject(stored.project);
-              setMedia(stored.media);
+              setSourceMedia(stored.media);
               setSourceUrl(
                 stored.media ? URL.createObjectURL(stored.media) : undefined,
               );
@@ -174,32 +269,43 @@ export function Studio() {
     return () => {
       mounted = false;
     };
-  }, [notify, replaceProject]);
+  }, [notify, replaceProject, setSourceMedia]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 6500);
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
-    if (!project) return;
-    const timer = setTimeout(() => {
+    if (
+      !project ||
+      !unsaved.current ||
+      getProjectSession(project.id).blockedError
+    )
+      return;
+    const timer = setTimeout(async () => {
+      await pendingMedia.current;
+      if (projectRef.current !== project) return;
       setSaveState("Saving…");
-      saveProject({ ...project, updatedAt: Date.now() })
+      const source = mediaNeedsSave.current ? mediaRef.current : undefined;
+      saveProject({ ...project, updatedAt: Date.now() }, source)
         .then(() => {
+          if (source && mediaRef.current === source)
+            mediaNeedsSave.current = false;
           if (projectRef.current === project) {
             unsaved.current = false;
             setSaveState("Saved on this device");
           }
         })
-        .catch(() => {
-          setSaveState("Save failed");
-          notify(
+        .catch((error) =>
+          reportStorageError(
+            error,
+            project.id,
             "Storage is full or unavailable. Download a project backup to keep your edits.",
-          );
-        });
+          ),
+        );
     }, 500);
     return () => clearTimeout(timer);
-  }, [project, notify]);
+  }, [project, reportStorageError]);
   useEffect(() => {
     const protectEdits = (event: BeforeUnloadEvent) => {
       if (!unsaved.current) return;
@@ -227,7 +333,7 @@ export function Studio() {
       const current = projectRef.current;
       if (!current) return false;
       const next = { ...current, ...changes, updatedAt: Date.now() };
-      const error = projectLimitError(next);
+      const error = mutationError(next);
       if (error) {
         notify(error);
         return false;
@@ -239,36 +345,50 @@ export function Studio() {
       replaceProject(next);
       return true;
     },
-    [replaceProject, notify],
+    [replaceProject, notify, mutationError],
   );
   const undo = () => {
     const previous = history.at(-1);
     if (previous && project) {
-      unsaved.current = true;
-      setSaveState("Saving…");
-      setFuture((f) => [project, ...f]);
-      setHistory((h) => h.slice(0, -1));
-      replaceProject({
+      const next = {
         ...previous,
         analyses: project.analyses,
         translations: project.translations,
         waveform: project.waveform,
-      });
+        updatedAt: Date.now(),
+      };
+      const error = mutationError(next);
+      if (error) {
+        notify(error);
+        return;
+      }
+      unsaved.current = true;
+      setSaveState("Saving…");
+      setFuture((f) => [project, ...f]);
+      setHistory((h) => h.slice(0, -1));
+      replaceProject(next);
     }
   };
   const redo = () => {
     const next = future[0];
     if (next && project) {
-      unsaved.current = true;
-      setSaveState("Saving…");
-      setHistory((h) => [...h, project]);
-      setFuture((f) => f.slice(1));
-      replaceProject({
+      const restored = {
         ...next,
         analyses: project.analyses,
         translations: project.translations,
         waveform: project.waveform,
-      });
+        updatedAt: Date.now(),
+      };
+      const error = mutationError(restored);
+      if (error) {
+        notify(error);
+        return;
+      }
+      unsaved.current = true;
+      setSaveState("Saving…");
+      setHistory((h) => [...h, project]);
+      setFuture((f) => f.slice(1));
+      replaceProject(restored);
     }
   };
   const seek = useCallback((value: number) => {
@@ -356,6 +476,8 @@ export function Studio() {
     return () => window.removeEventListener("keydown", key);
   }, [modal, project, togglePlayback, seek, time]);
   function stopWork() {
+    generationReservations.current.clear();
+    setActiveAnalysisId(undefined);
     setPlaying(false);
     videoRef.current?.pause();
     workerRef.current?.terminate();
@@ -365,18 +487,54 @@ export function Studio() {
     analysisController.current?.abort();
     setAnalyzing(false);
   }
-  async function open(p: Project, blob?: Blob) {
-    // Switching projects must not discard edits still waiting for autosave.
-    if (projectRef.current && projectRef.current.id !== p.id) {
+  async function flushForNavigation(request: number) {
+    await pendingMedia.current;
+    const id = projectRef.current?.id;
+    while (request === navigationVersion.current) {
+      const latest = projectRef.current;
+      if (!latest) return true;
+      if (latest.id !== id) return false;
+      if (!unsaved.current) return true;
+      const source = mediaNeedsSave.current ? mediaRef.current : undefined;
+      await saveProject(latest, source);
+      if (source && mediaRef.current === source) mediaNeedsSave.current = false;
+      // Edits made during a slow save need their own completed save before leaving.
+      if (projectRef.current === latest) {
+        unsaved.current = false;
+        return request === navigationVersion.current;
+      }
+    }
+    return false;
+  }
+  async function open(
+    p: Project,
+    blob?: Blob,
+    loadedRevision?: number,
+    navigationRequest?: number,
+  ) {
+    const request = navigationRequest ?? ++navigationVersion.current;
+    await pendingMedia.current;
+    if (request !== navigationVersion.current) return;
+    const previousId = projectRef.current?.id;
+    // Explicit reload of the same project replaces its conflict snapshot.
+    if (previousId && previousId !== p.id) {
       try {
-        await saveProject(projectRef.current, media);
-      } catch {
-        notify(
+        if (!(await flushForNavigation(request))) return;
+      } catch (error) {
+        reportStorageError(
+          error,
+          previousId,
           "Could not save this project. Download a backup before switching projects.",
         );
         return;
       }
     }
+    if (loadedRevision !== undefined)
+      await getProjectSession(p.id).adoptRevision(loadedRevision);
+    if (request !== navigationVersion.current) return;
+    editorEpoch.current++;
+    setEditorVersion(editorEpoch.current);
+    setConflictId(undefined);
     const url = new URL(window.location.href);
     url.searchParams.set("project", p.id);
     url.searchParams.delete("run");
@@ -384,6 +542,7 @@ export function Studio() {
     window.history.replaceState(null, "", url);
     stopWork();
     unsaved.current = false;
+    mediaNeedsSave.current = false;
     setHistory([]);
     setFuture([]);
     setStyleScope("all");
@@ -395,18 +554,41 @@ export function Studio() {
     ]);
     setSelectedId(p.clips[0]?.id ?? null);
     setTime(p.clips[0]?.start ?? 0);
-    setMedia(blob);
+    setSourceMedia(blob);
     setSourceUrl(blob ? URL.createObjectURL(blob) : undefined);
     setModal(null);
     setTab(p.clips.length ? "clips" : "transcript");
   }
   async function openSaved(id: string) {
+    const request = ++navigationVersion.current;
     try {
+      await getProjectSession(id).waitForIdle();
       const stored = await loadProject(id);
-      if (stored) await open(stored.project, stored.media);
+      if (request !== navigationVersion.current) return;
+      if (stored)
+        await open(stored.project, stored.media, stored.revision, request);
+      else notify("This project is no longer saved on this device.");
     } catch {
       notify("Could not open this project from browser storage.");
     }
+  }
+  async function reloadSavedVersion() {
+    const current = projectRef.current;
+    if (!current) return;
+    await pendingMedia.current;
+    if (analyzing || transcribing)
+      throw new Error(
+        "Finish or cancel active work before loading the saved version.",
+      );
+    await getProjectSession(current.id).waitForIdle();
+    const stored = await loadProject(current.id);
+    if (!stored)
+      throw new Error(
+        "This project was deleted in another tab. Download a backup here, then restore it as a new project after reloading the page.",
+      );
+    if (projectRef.current?.id !== current.id) return;
+    await open(stored.project, stored.media, stored.revision);
+    notify("Loaded the version saved on this device.");
   }
   async function importVideo(file: File) {
     if (file.size > 500 * 1024 * 1024) {
@@ -425,14 +607,21 @@ export function Studio() {
         info.width,
         info.height,
       );
+      let saved = true;
       try {
         await saveProject(p, file);
       } catch {
+        saved = false;
+      }
+      await open(p, file);
+      if (!saved && projectRef.current?.id === p.id) {
+        mediaNeedsSave.current = true;
+        unsaved.current = true;
+        setSaveState("Save failed");
         notify(
           "Video could not be saved to browser storage. You can still edit it; download a project backup before leaving.",
         );
       }
-      await open(p, file);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not import this video.");
     } finally {
@@ -441,48 +630,72 @@ export function Studio() {
   }
   async function restore(file: File) {
     try {
-      if (file.size > 20000000)
-        throw new Error("Project files must be under 20 MB.");
-      const data = projectSchema.parse(JSON.parse(await file.text()));
+      const data = await parseProjectBackup(file);
       // Called only by the file-input event, never during render.
       const p = { ...data, id: uid(), updatedAt: Date.now() };
+      const error = projectBackupError(p);
+      if (error) throw new Error(error);
       await saveProject(p);
       await open(p);
       notify(
         "Project restored. Reattach its source video to preview and export.",
       );
-    } catch {
-      notify("This is not a valid OpenClip project file.");
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : "This is not a valid OpenClip project file.",
+      );
     }
   }
   async function goHome() {
+    const request = ++navigationVersion.current;
+    await pendingMedia.current;
+    if (request !== navigationVersion.current) return;
     stopWork();
-    if (project)
-      try {
-        await saveProject(project, media);
-      } catch {
-        notify(
+    const current = projectRef.current;
+    try {
+      if (!(await flushForNavigation(request))) return;
+    } catch (error) {
+      if (current)
+        reportStorageError(
+          error,
+          current.id,
           "Could not save the project. Download a backup before leaving this device.",
         );
-        return;
-      }
+      return;
+    }
+    if (request !== navigationVersion.current) return;
     unsaved.current = false;
+    mediaNeedsSave.current = false;
     const url = new URL(window.location.href);
     url.searchParams.delete("project");
     url.searchParams.delete("run");
     url.searchParams.delete("translation");
     window.history.replaceState(null, "", url);
+    editorEpoch.current++;
+    setEditorVersion(editorEpoch.current);
+    setConflictId(undefined);
     replaceProject(null);
-    setMedia(undefined);
+    setSourceMedia(undefined);
     setSourceUrl(undefined);
     setProjects(await listProjects().catch(() => []));
   }
-  async function relink(file: File) {
+  function relink(file: File) {
+    if (pendingMedia.current) return;
+    const operation = attachSource(file);
+    pendingMedia.current = operation;
+    void operation.finally(() => {
+      if (pendingMedia.current === operation) pendingMedia.current = null;
+    });
+  }
+  async function attachSource(file: File) {
     if (!project) return;
     if (file.size > 500 * 1024 * 1024) {
       notify("Choose a video under 500 MB.");
       return;
     }
+    const reservationId = `media:${uid()}`;
     try {
       const info = await inspectVideo(file);
       if (Math.abs(info.duration - project.duration) > 1)
@@ -490,24 +703,53 @@ export function Studio() {
           "This video has a different duration. Reattach the original source video.",
         );
       if (projectRef.current?.id !== project.id) return;
-      await attachProjectMedia(project.id, file);
+      const details = {
+        width: info.width,
+        height: info.height,
+        fileName: file.name,
+      };
+      const before = projectRef.current;
+      const proposed = {
+        ...before,
+        ...details,
+        demo: false,
+        updatedAt: Date.now(),
+      };
+      const preflightError = mutationError(proposed);
+      if (preflightError) throw new Error(preflightError);
+      const growth = Math.max(
+        0,
+        encodedProjectBytes(proposed) - encodedProjectBytes(before),
+      );
+      reserveGeneration(reservationId, growth + 64);
+      await attachProjectMedia(project.id, file, details);
       const current = projectRef.current;
       if (current?.id !== project.id) return;
       unsaved.current = true;
       setSaveState("Saving…");
-      replaceProject({
+      const next = {
         ...current,
         width: info.width,
         height: info.height,
         fileName: file.name,
         demo: false,
         updatedAt: Date.now(),
-      });
-      setMedia(file);
+      };
+      const error = mutationError(next, reservationId);
+      if (error) throw new Error(error);
+      replaceProject(next);
+      setSourceMedia(file);
+      mediaNeedsSave.current = false;
       setSourceUrl(URL.createObjectURL(file));
       notify("Source video attached.");
     } catch (e) {
-      notify(e instanceof Error ? e.message : "Could not attach video.");
+      reportStorageError(
+        e,
+        project.id,
+        e instanceof Error ? e.message : "Could not attach video.",
+      );
+    } finally {
+      releaseGeneration(reservationId);
     }
   }
   function selectClip(clip: Clip) {
@@ -529,6 +771,67 @@ export function Studio() {
     setSelectedId(clip.id);
     setTab("clips");
     seek(start);
+  }
+  function clipFromTranscript(start: number, end: number, title: string) {
+    const current = projectRef.current;
+    if (!current || start < 0 || end > current.duration || end <= start)
+      return false;
+    const clip: Clip = { id: uid(), start, end, title };
+    if (!update({ clips: [...current.clips, clip] })) return false;
+    selectClip(clip);
+    setTab("clips");
+    notify(
+      "Clip created from your transcript selection. Fine-tune its timing before exporting.",
+    );
+    return true;
+  }
+  function backupProject() {
+    const current = projectRef.current;
+    if (!current) return;
+    try {
+      download(
+        new Blob([serializeProjectBackup(current)], {
+          type: "application/json",
+        }),
+        `${safeName(current.name)}.openclip.json`,
+      );
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not create a backup.",
+      );
+    }
+  }
+  async function deleteSavedResult(
+    kind: "analyses" | "translations",
+    id: string,
+  ) {
+    const current = projectRef.current;
+    if (!current) throw new Error("The project is no longer open.");
+    getProjectSession(current.id).assertWritable();
+    if (generationReservations.current.has(id) || activeAnalysisId === id)
+      throw new Error(
+        "Wait for this AI request to finish before deleting its result.",
+      );
+    const next = {
+      ...current,
+      [kind]: current[kind]?.filter((run) => run.id !== id),
+      updatedAt: Date.now(),
+    };
+    const error = mutationError(next);
+    if (error) throw new Error(error);
+    unsaved.current = true;
+    setSaveState("Saving…");
+    replaceProject(next);
+    try {
+      await saveProject(next);
+    } catch (error) {
+      reportStorageError(
+        error,
+        next.id,
+        "Could not save the updated history. Download a backup.",
+      );
+      throw error;
+    }
   }
   function updateAppearance(changes: Partial<VisualSettings>) {
     const current = projectRef.current;
@@ -553,7 +856,8 @@ export function Studio() {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
     if (!current) return;
-    const error = transcriptLimitError(cues);
+    const next = { ...current, cues, updatedAt: Date.now() };
+    const error = transcriptLimitError(cues) ?? mutationError(next);
     if (error) {
       notify(error);
       return;
@@ -562,7 +866,7 @@ export function Studio() {
     setFuture([]);
     unsaved.current = true;
     setSaveState("Saving…");
-    replaceProject({ ...current, cues, updatedAt: Date.now() });
+    replaceProject(next);
     setModal((currentModal) =>
       currentModal === "transcript" ? null : currentModal,
     );
@@ -575,6 +879,11 @@ export function Studio() {
     const current = projectRef.current;
     if (!current || current.id !== project?.id) return;
     const next = { ...current, waveform, updatedAt: Date.now() };
+    const error = mutationError(next);
+    if (error) {
+      notify(error);
+      return;
+    }
     unsaved.current = true;
     setSaveState("Saving…");
     replaceProject(next);
@@ -658,6 +967,17 @@ export function Studio() {
       notify("Add your OpenRouter key, then choose Find clips.");
       return;
     }
+    try {
+      getProjectSession(project.id).assertWritable();
+    } catch (error) {
+      setAnalysisError(
+        error instanceof Error
+          ? error.message
+          : "Resolve the project conflict before starting AI work.",
+      );
+      return;
+    }
+    const generation = editorEpoch.current;
     const run: AnalysisRun = {
       id: uid(),
       createdAt: Date.now(),
@@ -673,7 +993,9 @@ export function Studio() {
       ...project,
       analyses: [...(project.analyses ?? []), run],
     };
-    const limitError = projectLimitError(pending);
+    const limitError =
+      projectLimitError(pending) ??
+      projectBackupError(pending, reservedBytes() + 256 * 1024);
     if (limitError || project.clips.length + clipCount > PROJECT_LIMITS.clips) {
       setAnalysisError(
         limitError ??
@@ -685,13 +1007,18 @@ export function Studio() {
     setAnalysisError("");
     const controller = new AbortController();
     analysisController.current = controller;
+    setActiveAnalysisId(run.id);
+    generationReservations.current.set(run.id, 256 * 1024);
     replaceProject(pending);
     unsaved.current = true;
     setSaveState("Saving…");
     try {
       await saveProject(pending);
       controller.signal.throwIfAborted();
-      if (projectRef.current?.id !== project.id)
+      if (
+        projectRef.current?.id !== project.id ||
+        editorEpoch.current !== generation
+      )
         throw new DOMException("Analysis cancelled", "AbortError");
       const response = await fetch("/api/analyze", {
         method: "POST",
@@ -732,7 +1059,7 @@ export function Studio() {
         },
       };
       const base = projectRef.current;
-      if (!base || base.id !== project.id)
+      if (!base || base.id !== project.id || editorEpoch.current !== generation)
         throw new DOMException("Analysis cancelled", "AbortError");
       // Editing can add clips while the model is working. Keep every result in
       // the notebook even if the project no longer has room to insert them.
@@ -746,6 +1073,8 @@ export function Studio() {
         ),
         updatedAt: Date.now(),
       };
+      const budgetError = mutationError(updated, run.id);
+      if (budgetError) throw new Error(budgetError);
       unsaved.current = true;
       setSaveState("Saving…");
       replaceProject(updated);
@@ -763,21 +1092,25 @@ export function Studio() {
               ? `Found ${clips.length} new moments. Results and usage saved to your AI notebook.`
               : "Suggestions saved to your AI notebook. Remove some clips before restoring them; this project has reached its clip limit.",
           );
-      } catch {
-        notify(
-          "Your suggestions are ready, but storage is full. Download a project backup to keep them.",
+      } catch (error) {
+        reportStorageError(
+          error,
+          project.id,
+          "Your suggestions are ready, but could not be saved. Download a project backup to keep them.",
         );
       }
     } catch (e) {
       const cancelled = controller.signal.aborted;
-      const message = e instanceof Error ? e.message : "Analysis failed.";
+      const message = (
+        e instanceof Error ? e.message : "Analysis failed."
+      ).slice(0, 2000);
       const failedRun: AnalysisRun = {
         ...run,
         status: cancelled ? "cancelled" : "error",
         error: cancelled ? undefined : message,
       };
       const current = projectRef.current;
-      if (current?.id === project.id) {
+      if (current?.id === project.id && editorEpoch.current === generation) {
         unsaved.current = true;
         setSaveState("Saving…");
         replaceProject({
@@ -787,13 +1120,21 @@ export function Studio() {
           ),
         });
       }
-      await persistAnalysisRun(project.id, failedRun).catch(() =>
-        notify("Could not save analysis history. Download a project backup."),
-      );
-      if (!cancelled) setAnalysisError(message);
+      if (editorEpoch.current === generation) {
+        await persistAnalysisRun(project.id, failedRun).catch((error) =>
+          reportStorageError(
+            error,
+            project.id,
+            "Could not save analysis history. Download a project backup.",
+          ),
+        );
+        if (!cancelled) setAnalysisError(message);
+      }
     } finally {
+      releaseGeneration(run.id);
       if (analysisController.current === controller) {
         analysisController.current = null;
+        setActiveAnalysisId(undefined);
         setAnalyzing(false);
       }
     }
@@ -897,11 +1238,33 @@ export function Studio() {
             onHelp={() => setModal("help")}
             onDemo={async () => {
               const p = demoProject();
-              await saveProject(p).catch(() => {});
+              let saved = true;
+              await saveProject(p).catch(() => {
+                saved = false;
+              });
               await open(p);
+              if (!saved && projectRef.current?.id === p.id) {
+                unsaved.current = true;
+                setSaveState("Save failed");
+                notify(
+                  "The sample could not be saved to browser storage. Download a backup to keep your edits.",
+                );
+              }
             }}
             onOpen={openSaved}
-            onDelete={setDeleteId}
+            onDelete={async (id) => {
+              try {
+                const stored = await loadProject(id);
+                if (!stored) {
+                  setProjects(await listProjects());
+                  return;
+                }
+                setDeleteRevision(stored.revision);
+                setDeleteId(id);
+              } catch {
+                notify("Could not read this project before deletion.");
+              }
+            }}
           />
         ) : (
           <div className="editor">
@@ -925,9 +1288,11 @@ export function Studio() {
                   />
                   <span className="save-status">
                     <span
-                      className={`status-dot ${saveState === "Save failed" ? "danger" : ""}`}
+                      className={`status-dot ${saveState === "Save failed" || conflictId === project.id ? "danger" : ""}`}
                     />
-                    {saveState}
+                    {conflictId === project.id
+                      ? "Changes in another tab"
+                      : saveState}
                   </span>
                 </div>
               </div>
@@ -957,14 +1322,7 @@ export function Studio() {
                 </button>
                 <button
                   className="button secondary compact"
-                  onClick={() =>
-                    download(
-                      new Blob([JSON.stringify(project, null, 2)], {
-                        type: "application/json",
-                      }),
-                      `${safeName(project.name)}.openclip.json`,
-                    )
-                  }
+                  onClick={backupProject}
                 >
                   <Download size={15} />
                   <span>Backup</span>
@@ -995,6 +1353,13 @@ export function Studio() {
                 </button>
               </div>
             </div>
+            {conflictId === project.id && (
+              <ProjectConflictNotice
+                onBackup={backupProject}
+                onReload={reloadSavedVersion}
+                working={analyzing || transcribing}
+              />
+            )}
             {!sourceUrl && !project.demo && (
               <div className="missing-media">
                 <Film size={17} />
@@ -1031,6 +1396,7 @@ export function Studio() {
                 setTab={setTab}
                 selectClip={selectClip}
                 newClip={newClip}
+                onCreateClip={clipFromTranscript}
                 seek={seek}
                 update={update}
                 onAnalyze={() => setModal("analyze")}
@@ -1293,11 +1659,15 @@ export function Studio() {
         <StorageDialog
           activeProject={project}
           onClose={() => setModal(null)}
+          onSaveError={(error, id) =>
+            reportStorageError(error, id, "Could not remove the stored video.")
+          }
           onRemoved={(id) => {
             if (project?.id === id) {
               setPlaying(false);
               videoRef.current?.pause();
-              setMedia(undefined);
+              setSourceMedia(undefined);
+              mediaNeedsSave.current = false;
               setSourceUrl(undefined);
             }
           }}
@@ -1351,15 +1721,22 @@ export function Studio() {
           }
           apiKey={settings.key}
           model={settings.model}
+          onReserve={reserveGeneration}
+          onRelease={releaseGeneration}
+          onDelete={(id) => deleteSavedResult("translations", id)}
           onClose={() => setModal(null)}
           onSettings={() => setModal("settings")}
           onApply={(cues) => {
-            update({ cues });
-            notify("Captions updated. You can undo this change.");
+            if (update({ cues }))
+              notify("Captions updated. You can undo this change.");
           }}
           onSave={async (run) => {
             const current = projectRef.current;
-            if (!current || current.id !== project.id)
+            if (
+              !current ||
+              current.id !== project.id ||
+              editorEpoch.current !== editorVersion
+            )
               throw new Error(
                 "Project changed. Open the original project to resume.",
               );
@@ -1372,10 +1749,21 @@ export function Studio() {
                 : [...translations, run]
               ).slice(-10),
             };
+            const error = mutationError(next, run.id);
+            if (error) throw new Error(error);
             unsaved.current = true;
             setSaveState("Saving…");
             replaceProject(next);
-            await saveProject(next);
+            try {
+              await saveProject(next);
+            } catch (error) {
+              reportStorageError(
+                error,
+                next.id,
+                "Could not save the translation. Download its result JSON before closing.",
+              );
+              throw error;
+            }
           }}
         />
       )}
@@ -1383,6 +1771,7 @@ export function Studio() {
         <BatchExportDialog
           project={project}
           sourceUrl={sourceUrl}
+          sourceBlob={media}
           onClose={() => setModal(null)}
         />
       )}
@@ -1391,6 +1780,7 @@ export function Studio() {
           project={projectForClip(project, selected)}
           clip={selected}
           sourceUrl={sourceUrl}
+          sourceBlob={media}
           onClose={() => setModal(null)}
         />
       )}
@@ -1499,6 +1889,8 @@ export function Studio() {
       {modal === "history" && project && (
         <AnalysisHistory
           project={project}
+          activeRunId={activeAnalysisId}
+          onDelete={(id) => deleteSavedResult("analyses", id)}
           onClose={() => setModal(null)}
           onNotify={notify}
           onRestore={(clips) => {
@@ -1584,12 +1976,18 @@ export function Studio() {
               className="button destructive"
               onClick={async () => {
                 try {
-                  await deleteProject(deleteId);
+                  await deleteProject(deleteId, deleteRevision);
                   setProjects(await listProjects());
                   setDeleteId(null);
                   notify("Project deleted.");
-                } catch {
-                  notify("Could not delete this project.");
+                } catch (error) {
+                  setDeleteId(null);
+                  setProjects(await listProjects().catch(() => []));
+                  notify(
+                    error instanceof ProjectConflictError
+                      ? "This project changed after you opened the delete dialog. Review it before deleting."
+                      : "Could not delete this project.",
+                  );
                 }
               }}
             >
