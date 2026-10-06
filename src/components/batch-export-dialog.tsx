@@ -21,9 +21,9 @@ import {
 } from "@/lib/export-settings";
 import type { ExportedClip } from "@/lib/export-bundle";
 export function BatchExportDialog({
-  project,
-  sourceUrl,
-  sourceBlob,
+  project: currentProject,
+  sourceUrl: currentSourceUrl,
+  sourceBlob: currentSourceBlob,
   onClose,
 }: {
   project: Project;
@@ -31,6 +31,16 @@ export function BatchExportDialog({
   sourceBlob?: Blob;
   onClose: () => void;
 }) {
+  // A batch owns its render inputs until this dialog closes. Background speech
+  // may update the editor while clips finish, but sidecars and retries must
+  // still describe the same videos. Blob bytes are immutable and need no copy.
+  const [snapshot] = useState(() => ({
+    project: structuredClone(currentProject),
+    originalProject: currentProject,
+    sourceUrl: currentSourceUrl,
+    sourceBlob: currentSourceBlob,
+  }));
+  const { project, sourceBlob } = snapshot;
   const [selection, setSelection] = useState<string[]>(
       project.clips.slice(0, 10).map((c) => c.id),
     ),
@@ -46,23 +56,32 @@ export function BatchExportDialog({
     [error, setError] = useState("");
   const controller = useRef<AbortController | null>(null),
     alive = useRef(true);
+  const ownedSourceUrl = useRef<string | undefined>(undefined);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       controller.current?.abort();
+      if (ownedSourceUrl.current) URL.revokeObjectURL(ownedSourceUrl.current);
+      ownedSourceUrl.current = undefined;
     };
   }, []);
   const clips = project.clips.filter((c) => selection.includes(c.id));
   const duration = clips.reduce((n, c) => n + c.end - c.start, 0);
   const readyIds = new Set(results.map((r) => r.clip.id));
   async function run() {
-    if (running) return;
+    if (controller.current) return;
     setError("");
     setRunning(true);
-    controller.current = new AbortController();
-    const signal = controller.current.signal;
+    const operation = new AbortController();
+    controller.current = operation;
+    const signal = operation.signal;
     try {
+      // Do not borrow the editor's URL: it may be revoked when a pending source
+      // replacement commits while this batch is running.
+      if (sourceBlob && !ownedSourceUrl.current)
+        ownedSourceUrl.current = URL.createObjectURL(sourceBlob);
+      const sourceUrl = ownedSourceUrl.current ?? snapshot.sourceUrl;
       const { exportClip } = await import("@/lib/export");
       for (const clip of clips) {
         if (readyIds.has(clip.id)) continue;
@@ -94,6 +113,7 @@ export function BatchExportDialog({
             : "Export failed. Finished clips are still available below.",
         );
     } finally {
+      if (controller.current === operation) controller.current = null;
       if (alive.current) {
         setRunning(false);
         setActive("");
@@ -101,20 +121,21 @@ export function BatchExportDialog({
     }
   }
   async function bundle() {
+    if (controller.current) return;
     setPacking(true);
     setError("");
-    controller.current = new AbortController();
+    const operation = new AbortController();
+    controller.current = operation;
     try {
       const { bundleExports } = await import("@/lib/export-bundle");
-      const blob = await bundleExports(
-        project,
-        results,
-        controller.current.signal,
-      );
+      const blob = await bundleExports(project, results, operation.signal);
+      operation.signal.throwIfAborted();
       if (alive.current) download(blob, `${safeName(project.name)}-clips.zip`);
     } catch (e) {
-      if (e instanceof Error && e.name !== "AbortError") setError(e.message);
+      if (alive.current && e instanceof Error && e.name !== "AbortError")
+        setError(e.message);
     } finally {
+      if (controller.current === operation) controller.current = null;
       if (alive.current) setPacking(false);
     }
   }
@@ -132,6 +153,12 @@ export function BatchExportDialog({
         Export clips one at a time, then download one ZIP with videos, captions,
         and a clip manifest. Finished clips stay available if you cancel.
       </p>
+      {currentProject !== snapshot.originalProject && (
+        <p className="hint" role="status">
+          This batch keeps its original captions and framing. Close and reopen
+          to include newer edits.
+        </p>
+      )}
       <div className="batch-options">
         <label className="field-label" htmlFor="batch-format">
           Format
@@ -300,7 +327,7 @@ export function BatchExportDialog({
             selection.length > 10 ||
             duration > maxExportSeconds(resolution) ||
             clips.every((c) => readyIds.has(c.id)) ||
-            (!sourceUrl && !project.demo)
+            (!sourceBlob && !snapshot.sourceUrl && !project.demo)
           }
           onClick={run}
         >

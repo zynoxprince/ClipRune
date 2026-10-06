@@ -23,11 +23,15 @@ Transformers.js 4.3.0 public model, processor, and tokenizer loaders receive the
 
 The existing overlapping-window processor and attributed token merger are shared by both models. Changing the model does not alter source-time decoding, clip limits, or caption insertion safeguards.
 
+Leading windows containing only exact digital zero are skipped before feature extraction and inference, while still advancing progress and the original source timeline. Once any nonzero sample appears, all subsequent windows use the normal model path, including later silence. There is no loudness threshold: even an arbitrarily quiet nonzero sample keeps inference enabled. This avoids invented captions for completely zero-valued recordings; it is not voice activity detection and does not prevent hallucinations over background noise. Model files still load before processing.
+
 ## Evidence and limits
 
 Matched scratch comparisons used one public-domain JFK recording, its delayed version, five repetitions totaling 55 seconds, and an all-zero control. Both models recognized the single recording correctly. Base handled the repeated recording better in this particular test. Browser WASM and native Node execution produced different Tiny errors; these backend differences are a reason to verify the actual browser flow.
 
-In a fresh-browser, single-thread WASM comparison, mean warm inference for the 55-second repeated input was about 10.45 seconds for Tiny and 20.38 seconds for Base. These measurements exclude model loading and source decoding. They are not a broad accuracy study, multilingual benchmark, or prediction for another device. Both models emitted the word “you” for the all-zero control; Base is not a silence detector or a timing repair.
+In a fresh-browser, single-thread WASM comparison, mean warm inference for the 55-second repeated input was about 10.45 seconds for Tiny and 20.38 seconds for Base. These measurements exclude model loading and source decoding. They are not a broad accuracy study, multilingual benchmark, or prediction for another device. Both unguarded models emitted the word “you” for the all-zero control; Base is not a silence detector or a timing repair.
+
+The exact-zero guard was then checked with real native AAC decoding and both models. A 55-second silence file decoded to 880,000 exact-zero samples, returned no text or segments, and made no feature or inference calls. In a 66-second fixture with speech delayed to roughly 55 seconds, two leading windows were skipped and the remaining output exactly matched an independently run copy of the captured final PCM window with its source-time offset restored. The models still assigned coarse segment timing around leading silence, identically in that control. Skipping arbitrary later zero windows was rejected because pending overlap tokens can merge repeated phrases across long silent gaps.
 
 Real native app checks also verify each model's captions reach the editor, with one waveform before completion and no fallback. See [the verification script](TRANSCRIPTION-VERIFICATION.md) for source, cache, reporting, and timing details:
 

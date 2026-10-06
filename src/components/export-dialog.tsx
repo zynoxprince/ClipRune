@@ -12,10 +12,10 @@ import {
 import { formatTime, serializeSubtitles } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 export function ExportDialog({
-  project,
-  clip,
-  sourceUrl,
-  sourceBlob,
+  project: currentProject,
+  clip: currentClip,
+  sourceUrl: currentSourceUrl,
+  sourceBlob: currentSourceBlob,
   onClose,
 }: {
   project: Project;
@@ -24,6 +24,17 @@ export function ExportDialog({
   sourceBlob?: Blob;
   onClose: () => void;
 }) {
+  // Video, companion subtitles, and retries must share one caption/timing
+  // snapshot even when background transcription updates the open editor.
+  const [snapshot] = useState(() => ({
+    project: structuredClone(currentProject),
+    clip: structuredClone(currentClip),
+    originalProject: currentProject,
+    originalClip: currentClip,
+    sourceUrl: currentSourceUrl,
+    sourceBlob: currentSourceBlob,
+  }));
+  const { project, clip, sourceBlob } = snapshot;
   const [progress, setProgress] = useState<number | null>(null),
     [error, setError] = useState(""),
     [done, setDone] = useState(false);
@@ -34,7 +45,19 @@ export function ExportDialog({
   const tooLong = clip.end - clip.start > maxExportSeconds(resolution);
   const [stage, setStage] = useState("Preparing your clip");
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  const ownedSourceUrl = useRef<string | undefined>(undefined);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+      if (ownedSourceUrl.current) URL.revokeObjectURL(ownedSourceUrl.current);
+      ownedSourceUrl.current = undefined;
+    },
+    [],
+  );
+  const newerEdits =
+    currentProject.updatedAt !== snapshot.originalProject.updatedAt ||
+    currentProject.cues !== snapshot.originalProject.cues ||
+    currentClip !== snapshot.originalClip;
   async function render() {
     if (controller.current) return;
     setError("");
@@ -43,6 +66,9 @@ export function ExportDialog({
     const abort = new AbortController();
     controller.current = abort;
     try {
+      if (sourceBlob && !ownedSourceUrl.current)
+        ownedSourceUrl.current = URL.createObjectURL(sourceBlob);
+      const sourceUrl = ownedSourceUrl.current ?? snapshot.sourceUrl;
       const { exportClip } = await import("@/lib/export");
       const result = await exportClip(
         project,
@@ -90,6 +116,12 @@ export function ExportDialog({
         Export with your framing and captions baked in. No uploads, no
         watermark.
       </p>
+      {newerEdits && (
+        <p className="hint" role="status">
+          This export keeps its original captions and framing. Close and reopen
+          to include newer edits.
+        </p>
+      )}
       <label className="field-label" htmlFor="export-format">
         Video format
       </label>
@@ -183,7 +215,9 @@ export function ExportDialog({
         <button
           className="button primary full"
           onClick={render}
-          disabled={tooLong || (!sourceUrl && !project.demo)}
+          disabled={
+            tooLong || (!sourceBlob && !snapshot.sourceUrl && !project.demo)
+          }
         >
           {done ? <Check size={18} /> : <Download size={18} />}{" "}
           {done ? "Export again" : "Export video"}

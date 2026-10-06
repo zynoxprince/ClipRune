@@ -48,6 +48,40 @@ describe("subtitle imports", () => {
       ).toEqual(cues);
     }
   });
+  it.each(["\n", "\r\n", "\r"])(
+    "keeps all words after blank and whitespace-only caption lines with %j line endings",
+    (newline) => {
+      const text = [
+        "",
+        "First paragraph",
+        "",
+        " \t ",
+        "Second paragraph",
+        "مرحبا 世界 🌍",
+        "",
+      ].join(newline);
+      const cues = [
+        { id: "paragraphs", start: 4, end: 7, text },
+        { id: "next", start: 8, end: 10, text: "A separate caption" },
+      ];
+      for (const vtt of [false, true]) {
+        const exported = serializeSubtitles(cues, 5, 9, vtt);
+        expect(exported).toContain(
+          "First paragraph\nSecond paragraph\nمرحبا 世界 🌍",
+        );
+        expect(parseSubtitles(exported)).toEqual([
+          {
+            id: "cue-0",
+            start: 0,
+            end: 2,
+            text: "First paragraph Second paragraph مرحبا 世界 🌍",
+          },
+          { id: "cue-1", start: 3, end: 4, text: "A separate caption" },
+        ]);
+      }
+      expect(cues[0].text).toBe(text);
+    },
+  );
   it("carries millisecond rounding into the next minute", () => {
     expect(
       serializeSubtitles([{ id: "a", start: 59.9999, end: 61, text: "Hi" }]),

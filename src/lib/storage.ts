@@ -275,16 +275,16 @@ export async function attachProjectMedia(
 ) {
   return writeProject(id, true, async (transaction, project) => {
     requireSaved(project);
-    if (details) {
-      const next = {
-        ...project,
-        ...details,
-        demo: false,
-        updatedAt: Date.now(),
-      } as Project;
-      checkProjectBudget(next, project);
-      await transaction.objectStore("metadata").put(next);
-    }
+    const next = {
+      ...project,
+      ...details,
+      ...(details ? { demo: false } : {}),
+      // A replacement Blob may contain different audio, even at the same duration.
+      waveform: undefined,
+      updatedAt: Date.now(),
+    } as Project;
+    checkProjectBudget(next, project);
+    await transaction.objectStore("metadata").put(next);
     await transaction.objectStore("media").put(media, id);
   });
 }

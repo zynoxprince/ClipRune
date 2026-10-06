@@ -58,6 +58,14 @@ function subtitleTime(seconds: number, vtt: boolean) {
       "0",
     )}:${(Math.floor(ms / 60000) % 60).toString().padStart(2, "0")}:${(Math.floor(ms / 1000) % 60).toString().padStart(2, "0")}${vtt ? "." : ","}${(ms % 1000).toString().padStart(3, "0")}`;
 }
+function subtitlePayload(text: string) {
+  // A blank payload line terminates a cue in both SRT and VTT. Preserve every
+  // nonblank line while keeping paragraph spacing from splitting the cue.
+  return text
+    .split(/\r\n?|\n/)
+    .filter((line) => line.trim().length > 0)
+    .join("\n");
+}
 export function serializeSubtitles(
   cues: Cue[],
   start = 0,
@@ -70,7 +78,7 @@ export function serializeSubtitles(
     selected
       .map(
         (c, i) =>
-          `${i + 1}\n${subtitleTime(Math.max(0, c.start - start), vtt)} --> ${subtitleTime(Math.min(c.end, end) - start, vtt)}\n${c.text}`,
+          `${i + 1}\n${subtitleTime(Math.max(0, c.start - start), vtt)} --> ${subtitleTime(Math.min(c.end, end) - start, vtt)}\n${subtitlePayload(c.text)}`,
       )
       .join("\n\n") +
     "\n"

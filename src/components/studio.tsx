@@ -369,6 +369,12 @@ export function Studio() {
     if (previous && project) {
       const next = {
         ...previous,
+        // Editing history does not replace the currently attached media.
+        width: project.width,
+        height: project.height,
+        fileName: project.fileName,
+        duration: project.duration,
+        demo: project.demo,
         analyses: project.analyses,
         translations: project.translations,
         waveform: project.waveform,
@@ -391,6 +397,11 @@ export function Studio() {
     if (next && project) {
       const restored = {
         ...next,
+        width: project.width,
+        height: project.height,
+        fileName: project.fileName,
+        duration: project.duration,
+        demo: project.demo,
         analyses: project.analyses,
         translations: project.translations,
         waveform: project.waveform,
@@ -732,6 +743,7 @@ export function Studio() {
         ...before,
         ...details,
         demo: false,
+        waveform: undefined,
         updatedAt: Date.now(),
       };
       const preflightError = mutationError(proposed);
@@ -752,6 +764,7 @@ export function Studio() {
         height: info.height,
         fileName: file.name,
         demo: false,
+        waveform: undefined,
         updatedAt: Date.now(),
       };
       const error = mutationError(next, reservationId);

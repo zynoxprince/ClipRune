@@ -66,6 +66,8 @@ For a moving crop, open **Layout → Fill frame**, pause at a chosen moment, adj
 
 Space toggles playback outside form controls. Left/right arrows seek one second. Keep this tab visible during video export.
 
+An open export dialog keeps one snapshot of your video, captions, and framing, including retries and batch subtitle files. If background transcription finishes during export, close and reopen the dialog to export those newer captions. Reattaching source media retains your editing history, clears the old waveform, and keeps the new source metadata through Undo and Redo.
+
 Project backups contain captions, clips, appearance, and saved AI history, but no source video or API key. They use compact JSON with an exact limit of **20,000,000 UTF-8 bytes**. Near that limit, export a backup or individual AI result archives before deleting unneeded history. Result archives are JSON for reading outside OpenClip; use a project backup to restore an editable project.
 
 ## Tests

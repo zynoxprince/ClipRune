@@ -19,6 +19,7 @@ const allowed = new Set([
   "model-cache",
   "model",
   "expect-text",
+  "expect-empty",
   "min-windows",
   "require-native",
   "timeout-seconds",
@@ -28,7 +29,7 @@ const args = Object.fromEntries(
     const match = /^--([^=]+)=(.*)$/.exec(argument);
     if (!match || !allowed.has(match[1]))
       throw new Error(
-        `Unknown argument: ${argument}. Use --source=path and optional --url, --output, --model, --model-cache, --expect-text, --min-windows, --require-native, --timeout-seconds.`,
+        `Unknown argument: ${argument}. Use --source=path and optional --url, --output, --model, --model-cache, --expect-text, --expect-empty, --min-windows, --require-native, --timeout-seconds.`,
       );
     return [match[1], match[2]];
   }),
@@ -66,6 +67,14 @@ if (
 )
   throw new Error("--require-native must be true or false.");
 const nativeRequired = args["require-native"] === "true";
+if (
+  args["expect-empty"] !== undefined &&
+  !["true", "false"].includes(args["expect-empty"])
+)
+  throw new Error("--expect-empty must be true or false.");
+const expectEmpty = args["expect-empty"] === "true";
+if (expectEmpty && args["expect-text"])
+  throw new Error("--expect-empty=true cannot be combined with --expect-text.");
 const model = args.model ?? "tiny";
 assert(["tiny", "base"].includes(model), "--model must be tiny or base.");
 if (cache) {
@@ -120,6 +129,7 @@ const report = {
   cacheAssets: {},
   model,
   requireNative: nativeRequired,
+  expectEmpty,
   minWindows,
   commit: execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repository,
@@ -346,20 +356,50 @@ try {
     `Observed ${windows.size} processing windows; expected at least ${minWindows}.`,
   );
   const text = completed[0].output.text;
-  assert(text.trim(), "No speech was recognized in the supplied recording.");
+  if (expectEmpty) {
+    assert.equal(text, "", "Expected no recognized speech.");
+    assert.deepEqual(
+      completed[0].output.chunks,
+      [],
+      "The worker generated segments for the expected-empty recording.",
+    );
+    await page
+      .getByText("No speech detected. Try importing a transcript.", {
+        exact: true,
+      })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "Download model & transcribe" })
+      .waitFor();
+    assert(
+      await page
+        .getByRole("button", { name: "Download model & transcribe" })
+        .isEnabled(),
+      "The completed empty job left transcription busy.",
+    );
+  } else {
+    assert(text.trim(), "No speech was recognized in the supplied recording.");
+    await page.getByLabel("Caption 1", { exact: true }).waitFor();
+  }
   if (args["expect-text"])
     assert(
       text.toLowerCase().includes(args["expect-text"].toLowerCase()),
       "The expected speech text was not found.",
     );
-  await page.getByLabel("Caption 1", { exact: true }).waitFor();
   report.visibleCaptions = await page
     .locator(".cue textarea")
     .evaluateAll((nodes) => nodes.map((node) => node.value));
-  assert(
-    report.visibleCaptions.length > 0,
-    "The editor did not apply generated captions.",
-  );
+  if (expectEmpty)
+    assert.equal(
+      report.visibleCaptions.length,
+      0,
+      "The editor inserted captions for the expected-empty recording.",
+    );
+  else
+    assert(
+      report.visibleCaptions.length > 0,
+      "The editor did not apply generated captions.",
+    );
   assert.deepEqual(report.pageErrors, [], "The browser reported page errors.");
   await page.screenshot({
     path: path.join(output, "result.png"),

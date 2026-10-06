@@ -23,6 +23,8 @@ async function* samples(length: number, size = 10) {
     };
 }
 const modelSamples = new Float32Array(30 * SPEECH_SAMPLE_RATE);
+// Generation/cleanup tests must exercise a window containing actual signal.
+modelSamples[0] = 0.1;
 function* modelWindows(count: number): Generator<SpeechWindow> {
   for (let i = 0; i < count; i++)
     yield {

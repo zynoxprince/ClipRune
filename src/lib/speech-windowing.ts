@@ -203,6 +203,7 @@ export async function transcribeSpeechWindows(
   const chunks: SpeechChunk[] = [];
   let characters = 0;
   let windowsProcessed = 0;
+  let encounteredSignal = false;
   const collect = (segments: SpeechChunk[]) => {
     const nextCharacters =
       characters +
@@ -219,6 +220,17 @@ export async function transcribeSpeechWindows(
   };
   for await (const window of windows) {
     signal?.throwIfAborted();
+    // Before any signal, empty model output can only advance the timeline.
+    // After speech begins, pending overlap state makes skipping unsafe: it can
+    // merge repeated phrases across silence. Never apply a loudness threshold.
+    if (!encounteredSignal) {
+      if (window.samples.every((sample) => sample === 0)) {
+        collect(merger.push([], window.stride));
+        onWindow?.(++windowsProcessed);
+        continue;
+      }
+      encounteredSignal = true;
+    }
     let features: { input_features: Tensor } | undefined;
     let output: unknown;
     try {

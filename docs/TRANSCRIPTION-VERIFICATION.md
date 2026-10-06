@@ -11,7 +11,7 @@ node scripts/verify-transcription.mjs \
   --expect-text=words-you-expect
 ```
 
-Choose an English recording up to 100 MiB and 20 minutes. `--expect-text` is optional and performs a case-insensitive substring check; recognition errors can legitimately fail it. A recording with no recognized speech fails this verification. The source remains in the browser's local project storage within a temporary browser profile; the script does not send media to an external server.
+Choose an English recording up to 100 MiB and 20 minutes. `--expect-text` is optional and performs a case-insensitive substring check; recognition errors can legitimately fail it. By default, a recording with no recognized speech fails this verification. Use `--expect-empty=true` for an intentional silence control: it instead requires empty text and segments, no editor captions, a visible no-speech message, and an available retry action. It cannot be combined with `--expect-text`. The source remains in the browser's local project storage within a temporary browser profile; the script does not send media to an external server.
 
 The default is `--model=tiny`. Use `--model=base` to select the larger model through the actual dialog. The script checks that source and fallback requests retain the selection, and that every Hugging Face model request uses the selected repository and one immutable revision. Base has roughly 80 MB of model files compared with Tiny's 44 MB, plus separately loaded engine files; it takes longer and uses more memory.
 

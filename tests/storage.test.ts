@@ -70,9 +70,14 @@ it("removes and reattaches source media without overwriting newer edits", async 
   await removeProjectMedia(project.id);
   expect((await loadProject(project.id))?.media).toBeUndefined();
   expect((await loadProject(project.id))?.project.cues).toEqual(project.cues);
-  await saveProject({ ...project, name: "Newer title" });
+  await saveProject({
+    ...project,
+    name: "Newer title",
+    waveform: { duration: project.duration, peaks: [0.2, 0.8] },
+  });
   await attachProjectMedia(project.id, new Blob(["reattached"]));
   expect((await loadProject(project.id))?.project.name).toBe("Newer title");
+  expect((await loadProject(project.id))?.project.waveform).toBeUndefined();
   expect(await (await loadProject(project.id))?.media?.text()).toBe(
     "reattached",
   );
@@ -84,7 +89,12 @@ it("removes and reattaches source media without overwriting newer edits", async 
 
 it("rejects oversized replacement metadata without changing the saved source video", async () => {
   const { attachProjectMedia } = await import("../src/lib/storage");
-  const project = { ...demoProject(), fileName: "original.mp4" };
+  const originalProject = demoProject();
+  const project = {
+    ...originalProject,
+    fileName: "original.mp4",
+    waveform: { duration: originalProject.duration, peaks: [0.2, 0.8] },
+  };
   const original = new Blob(["original source"]);
   await saveProject(project, original);
   const before = (await loadProject(project.id))!.project;
