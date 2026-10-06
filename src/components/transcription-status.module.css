@@ -1,0 +1,50 @@
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  border: 1px solid #d8e3cb;
+  border-radius: 10px;
+  background: #eef3e8;
+  color: #33452b;
+}
+
+.indicator {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.message strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.message p {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #526348;
+}
+
+.cancel {
+  flex-shrink: 0;
+  min-height: 36px;
+}
+
+@media (max-width: 600px) {
+  .notice {
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .cancel {
+    min-height: 44px;
+  }
+}

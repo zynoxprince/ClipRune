@@ -1,6 +1,7 @@
 import { mkdirSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { ensureAudioTimingFixtures } from "./helpers/audio-timing-fixtures";
 export default function setup() {
   const directory = path.join(process.cwd(), "e2e/fixtures");
   mkdirSync(directory, { recursive: true });
@@ -97,6 +98,7 @@ export default function setup() {
         ],
         { stdio: "inherit" },
       );
+    ensureAudioTimingFixtures(directory);
   } catch {
     throw new Error(
       "Browser tests need FFmpeg to generate synthetic media. Install ffmpeg and run npm run test:e2e again.",

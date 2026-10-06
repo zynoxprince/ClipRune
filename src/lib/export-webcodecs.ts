@@ -1,4 +1,6 @@
 import type { Conversion, Input, Output, VideoCodec } from "mediabunny";
+import type { NativeAudioSource } from "./native-audio-source";
+import { createWindowedAudioPump } from "./export-audio-pump";
 
 export const WEBCODECS_MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 4096 * 2160;
@@ -7,6 +9,7 @@ const VIDEO_COVERAGE_EPSILON = 1 / 30 + 1e-6;
 
 export type WebCodecsExportOptions = {
   sourceBlob: Blob;
+  sourceDuration: number;
   start: number;
   end: number;
   width: number;
@@ -48,6 +51,7 @@ export async function exportWithWebCodecs(
 ): Promise<WebCodecsExportResult | null> {
   const {
     sourceBlob,
+    sourceDuration,
     start,
     end,
     width,
@@ -88,6 +92,9 @@ export async function exportWithWebCodecs(
   let input: Input | undefined;
   let output: Output | undefined;
   let conversion: Conversion | undefined;
+  let nativeAudio: NativeAudioSource | undefined;
+  let audioPump: ReturnType<typeof createWindowedAudioPump> | undefined;
+  const nativeAudioController = new AbortController();
   let sourceCanvas: HTMLCanvasElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   let stopReason: Error | undefined;
@@ -101,6 +108,9 @@ export async function exportWithWebCodecs(
   void interruption.catch(() => {});
 
   function release() {
+    nativeAudioController.abort(stopReason ?? cancelled());
+    audioPump?.cancel(stopReason ?? cancelled());
+    nativeAudio?.dispose();
     if (input && !input.disposed) input.dispose();
     if (
       conversion &&
@@ -242,6 +252,35 @@ export async function exportWithWebCodecs(
       }
     }
 
+    if (audioTrack && (await audioTrack.getCodec()) === "aac") {
+      checkRunning();
+      const { openNativeAudioSource, NativeAudioUnsupportedError } =
+        await import("./native-audio-source");
+      checkRunning();
+      try {
+        nativeAudio = await openNativeAudioSource(sourceBlob, {
+          duration: sourceDuration,
+          signal: nativeAudioController.signal,
+          maxSourceBytes: 500 * 1024 * 1024,
+          maxDurationSeconds: 86_400,
+        });
+      } catch (error) {
+        // Unknown codec/container configurations keep their existing conversion
+        // path. Invalid presentation timing is terminal: recording is not a
+        // reliable repair for packet gaps or unsupported MP4 edit lists.
+        if (!(error instanceof NativeAudioUnsupportedError)) throw error;
+      }
+      if (stopReason || signal.aborted) release();
+      checkRunning();
+      if (
+        nativeAudio &&
+        nativeAudio.metadata.numberOfChannels !== numberOfChannels
+      )
+        throw new Error(
+          "Corrected audio channels differ from export preflight",
+        );
+    }
+
     canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -274,7 +313,7 @@ export async function exportWithWebCodecs(
       tracks: "primary",
       copy: false,
       trim: { start, end },
-      tags: {},
+      ...(nativeAudio ? { composable: true } : { tags: {} }),
       showWarnings: false,
       video: {
         codec: videoCodec,
@@ -319,12 +358,14 @@ export async function exportWithWebCodecs(
           return canvas!;
         },
       },
-      audio: {
-        codec: audioCodec,
-        sampleRate: 48_000,
-        numberOfChannels,
-        quality: audioQuality,
-      },
+      audio: nativeAudio
+        ? { discard: true }
+        : {
+            codec: audioCodec,
+            sampleRate: 48_000,
+            numberOfChannels,
+            quality: audioQuality,
+          },
     });
     // init() can finish after cancellation; release its newly created resources.
     if (stopReason || signal.aborted) {
@@ -334,19 +375,90 @@ export async function exportWithWebCodecs(
     if (
       !conversion.isValid ||
       !conversion.utilizedTracks.includes(videoTrack) ||
-      (audioTrack && !conversion.utilizedTracks.includes(audioTrack))
+      (audioTrack &&
+        !nativeAudio &&
+        !conversion.utilizedTracks.includes(audioTrack))
     )
       return null;
 
-    let progress = 0;
+    let progress = 0,
+      videoProgress = 0,
+      audioProgress = nativeAudio ? 0 : 1;
+    const reportProgress = () => {
+      checkRunning();
+      progress = Math.max(
+        progress,
+        Math.min(0.98, Math.min(videoProgress, audioProgress) * 0.98),
+      );
+      onProgress(progress);
+    };
     conversion.onProgress = (value) => {
       checkRunning();
       touch();
-      progress = Math.max(progress, Math.min(0.98, Math.max(0, value) * 0.98));
-      onProgress(progress);
+      videoProgress = Math.min(1, Math.max(videoProgress, value));
+      reportProgress();
     };
+    let manualAudio: InstanceType<typeof bunny.AudioSampleSource> | undefined;
+    if (nativeAudio) {
+      manualAudio = new bunny.AudioSampleSource({
+        codec: audioCodec,
+        quality: audioQuality,
+        transform: { sampleRate: 48_000, numberOfChannels },
+      });
+      output.addAudioTrack(manualAudio);
+      audioPump = createWindowedAudioPump({
+        source: nativeAudio,
+        startTime: start,
+        endTime: end,
+        signal,
+        makeSample(chunk, timestamp) {
+          const data = new Float32Array(
+            chunk.numberOfFrames * chunk.numberOfChannels,
+          );
+          for (let channel = 0; channel < chunk.numberOfChannels; channel++)
+            data.set(chunk.planes[channel], channel * chunk.numberOfFrames);
+          return new bunny.AudioSample({
+            data,
+            format: "f32-planar",
+            sampleRate: chunk.sampleRate,
+            numberOfChannels: chunk.numberOfChannels,
+            timestamp,
+          });
+        },
+        addSample: (sample) => manualAudio!.add(sample),
+        onProgress(value) {
+          audioProgress = value;
+          reportProgress();
+        },
+        onActivity: touch,
+      });
+    }
+    checkRunning();
     onStage?.("Encoding your clip on your device");
-    await conversion.execute();
+    if (audioPump) {
+      await output.start();
+      checkRunning();
+      const duration = end - start;
+      for (
+        let until = Math.min(0.5, duration);
+        ;
+        until = Math.min(duration, until + 0.5)
+      ) {
+        await Promise.all([
+          conversion.execute({ until }),
+          audioPump.advanceUntil(until),
+        ]);
+        checkRunning();
+        if (until >= duration) break;
+      }
+      // A final resume drains Conversion's source after its last bounded pause.
+      await Promise.all([conversion.execute(), audioPump.finish()]);
+      checkRunning();
+      manualAudio!.close();
+      await output.finalize();
+    } else {
+      await conversion.execute();
+    }
     checkRunning();
     if (!renderedFrames)
       throw new Error(

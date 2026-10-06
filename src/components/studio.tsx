@@ -64,6 +64,7 @@ import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
 import { SettingsDialog, type Settings } from "./settings";
 import { TranscriptDialog } from "./transcript-dialog";
+import { TranscriptionStatus } from "./transcription-status";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { FramingControls } from "./framing-controls";
@@ -1352,6 +1353,7 @@ export function Studio() {
                 <button
                   className="button secondary compact"
                   onClick={backupProject}
+                  aria-label="Backup"
                 >
                   <Download size={15} />
                   <span>Backup</span>
@@ -1382,6 +1384,12 @@ export function Studio() {
                 </button>
               </div>
             </div>
+            {transcribing && modal !== "transcript" && (
+              <TranscriptionStatus
+                message={transcribeStatus}
+                onCancel={cancelTranscription}
+              />
+            )}
             {conflictId === project.id && (
               <ProjectConflictNotice
                 onBackup={backupProject}

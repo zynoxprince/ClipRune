@@ -5,6 +5,7 @@ import {
   speechAudioWindows,
   speechWindowCount,
   transcribeSpeechWindows,
+  type SpeechAudioChunk,
 } from "../lib/speech-windowing";
 import {
   MAX_AUDIO_PREPARATION_BYTES,
@@ -14,6 +15,15 @@ import type {
   TranscriptionRequest,
   TranscriptionResponse,
 } from "../lib/transcription-protocol";
+
+import {
+  openNativeAudioSource,
+  NativeAudioUnsupportedError,
+  type NativeAudioSource,
+} from "../lib/native-audio-source";
+import { Mono16kResampler } from "../lib/audio-resampler";
+import { SpeechChannel } from "../lib/speech-channel";
+import { createWaveformAccumulator } from "../lib/waveform";
 
 env.allowLocalModels = false;
 let transcriber:
@@ -31,6 +41,11 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   const post = (message: TranscriptionResponse) => self.postMessage(message);
   if (fallbackJobId && fallbackJobId !== jobId) return;
   busy = true;
+  const controller = new AbortController();
+  let source: NativeAudioSource | undefined;
+  let channel: SpeechChannel<SpeechAudioChunk> | undefined;
+  let decode: Promise<void> | undefined;
+  let waveform: ReturnType<typeof createWaveformAccumulator> | undefined;
   try {
     if (typeof language !== "string" || !language.trim())
       throw new Error("Choose a spoken language before transcribing.");
@@ -46,26 +61,32 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
         throw new Error(
           "Local transcription supports sources up to 20 minutes.",
         );
-      // The source protocol is established separately from incremental decode.
-      // Request the existing bounded compatibility path before loading a model.
-      fallbackJobId = jobId;
-      post({
-        type: "needs-audio",
-        jobId,
-        reason: "Use browser audio preparation.",
-      });
-      return;
-    }
-    if (request.type !== "transcribe-audio")
+      try {
+        source = await openNativeAudioSource(request.source, {
+          duration: request.duration,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (!(error instanceof NativeAudioUnsupportedError)) throw error;
+        // Compatibility is a preflight-only choice. Never restart after decoding.
+        fallbackJobId = jobId;
+        post({ type: "needs-audio", jobId, reason: error.message });
+        return;
+      }
+    } else if (request.type === "transcribe-audio") {
+      fallbackJobId = undefined;
+      if (!(request.audio instanceof Float32Array) || !request.audio.length)
+        throw new Error("This source has no readable audio samples.");
+      if (
+        request.audio.length >
+        MAX_AUDIO_PREPARATION_SECONDS * SPEECH_SAMPLE_RATE
+      )
+        throw new Error(
+          "Local transcription supports sources up to 20 minutes. Import captions for a longer recording.",
+        );
+    } else {
       throw new Error("Unsupported transcription request.");
-    fallbackJobId = undefined;
-    const { audio } = request;
-    if (!(audio instanceof Float32Array) || !audio.length)
-      throw new Error("This source has no readable audio samples.");
-    if (audio.length > MAX_AUDIO_PREPARATION_SECONDS * SPEECH_SAMPLE_RATE)
-      throw new Error(
-        "Local transcription supports sources up to 20 minutes. Import captions for a longer recording.",
-      );
+    }
     if (!transcriber)
       transcriber = await pipeline(
         "automatic-speech-recognition",
@@ -86,14 +107,59 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       typeof tokenizer.timestamp_begin !== "number"
     )
       throw new Error("The speech model did not load the expected components.");
-    const total = speechWindowCount(audio.length);
+    const frames =
+      request.type === "transcribe-source"
+        ? Math.round(request.duration * SPEECH_SAMPLE_RATE)
+        : request.audio.length;
+    const total = speechWindowCount(frames);
+    let chunks: AsyncIterable<SpeechAudioChunk> | Iterable<SpeechAudioChunk>;
+    if (source && request.type === "transcribe-source") {
+      const nativeSource = source;
+      const nativeChannel = new SpeechChannel<SpeechAudioChunk>(
+        controller.signal,
+      );
+      channel = nativeChannel;
+      const accumulator = createWaveformAccumulator(frames, SPEECH_SAMPLE_RATE);
+      waveform = accumulator;
+      const resampler = new Mono16kResampler(nativeSource.metadata.sampleRate, {
+        signal: controller.signal,
+        onChunk(chunk) {
+          accumulator.add(chunk.samples, chunk.startFrame);
+          return nativeChannel.write(chunk);
+        },
+      });
+      const mono = new Float32Array(4096);
+      decode = (async () => {
+        await nativeSource.decode(async (chunk) => {
+          mono.fill(0, 0, chunk.numberOfFrames);
+          for (const plane of chunk.planes)
+            for (let index = 0; index < chunk.numberOfFrames; index++)
+              mono[index] += plane[index] / chunk.numberOfChannels;
+          await resampler.add(
+            mono.subarray(0, chunk.numberOfFrames),
+            chunk.startFrame,
+          );
+        });
+        await resampler.finish(request.duration);
+      })();
+      // Observe producer failure immediately, including while inference is busy.
+      void decode.then(
+        () => nativeChannel.finish(),
+        (error) => nativeChannel.fail(error),
+      );
+      chunks = nativeChannel;
+    } else if (request.type === "transcribe-audio") {
+      chunks = speechAudioChunks(request.audio);
+    } else {
+      throw new Error("Native audio preparation did not initialize.");
+    }
     post({
       type: "status",
       jobId,
       message: `Transcribing audio on your device… window 1 of ${total}`,
     });
     const output = await transcribeSpeechWindows(
-      speechAudioWindows(speechAudioChunks(audio)),
+      speechAudioWindows(chunks, { signal: controller.signal }),
       {
         model,
         processor,
@@ -105,6 +171,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       },
       {
         language,
+        signal: controller.signal,
         onWindow: (completed) =>
           post({
             type: "status",
@@ -116,14 +183,21 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
           }),
       },
     );
+    await decode;
+    if (waveform)
+      post({ type: "waveform", jobId, waveform: waveform.finish() });
     post({ type: "complete", jobId, output });
   } catch (error) {
+    controller.abort(error);
+    channel?.fail(error);
+    await decode?.catch(() => {});
     post({
       type: "error",
       jobId,
       message: error instanceof Error ? error.message : "Transcription failed.",
     });
   } finally {
+    source?.dispose();
     busy = false;
   }
 };

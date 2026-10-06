@@ -3,6 +3,7 @@ import type { transcribeSpeechWindows } from "../src/lib/speech-windowing";
 
 const state = vi.hoisted(() => ({
   pipeline: vi.fn(),
+  openNative: vi.fn(),
   transcribe: vi.fn<typeof transcribeSpeechWindows>(),
   environment: { allowLocalModels: true },
 }));
@@ -13,6 +14,11 @@ vi.mock("@huggingface/transformers", () => ({
 vi.mock("../src/lib/speech-windowing", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/speech-windowing")>()),
   transcribeSpeechWindows: state.transcribe,
+}));
+
+vi.mock("../src/lib/native-audio-source", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/native-audio-source")>()),
+  openNativeAudioSource: state.openNative,
 }));
 
 type Request = import("../src/lib/transcription-protocol").TranscriptionRequest;
@@ -45,6 +51,16 @@ function loadedComponents() {
 beforeEach(async () => {
   vi.resetModules();
   state.pipeline.mockReset().mockResolvedValue(loadedComponents());
+  const { NativeAudioUnsupportedError } =
+    await import("../src/lib/native-audio-source");
+  state.openNative
+    .mockReset()
+    .mockRejectedValue(
+      new NativeAudioUnsupportedError(
+        "container",
+        "Use browser audio preparation.",
+      ),
+    );
   state.transcribe.mockReset().mockResolvedValue({
     text: "hello",
     chunks: [{ text: "hello", timestamp: [0, 1] }],
@@ -212,5 +228,175 @@ describe("transcription worker protocol", () => {
       expect.objectContaining({ type: "complete" }),
     );
     expect(state.pipeline).toHaveBeenCalledOnce();
+  });
+});
+
+function sourceRequest(duration = 2) {
+  return worker.onmessage!(
+    new MessageEvent("message", {
+      data: {
+        type: "transcribe-source",
+        jobId: "test-job",
+        source: new Blob(["source"]),
+        duration,
+        language: "english",
+      },
+    }),
+  );
+}
+function nativeSource(duration = 2) {
+  const source = {
+    metadata: { sampleRate: 16000 },
+    dispose: vi.fn(),
+    decode: vi.fn(
+      async (
+        consume: (chunk: {
+          startFrame: number;
+          sampleRate: number;
+          numberOfChannels: number;
+          numberOfFrames: number;
+          planes: Float32Array[];
+        }) => Promise<void>,
+      ) => {
+        for (
+          let startFrame = 0;
+          startFrame < duration * 16000;
+          startFrame += 4096
+        ) {
+          const length = Math.min(4096, duration * 16000 - startFrame);
+          const plane = Float32Array.from({ length }, (_, index) =>
+            startFrame + index < 16000 ? 0 : 0.5,
+          );
+          await consume({
+            startFrame,
+            sampleRate: 16000,
+            numberOfChannels: 1,
+            numberOfFrames: length,
+            planes: [plane],
+          });
+        }
+      },
+    ),
+  };
+  return source;
+}
+function consumeWindows() {
+  state.transcribe.mockImplementation(async (windows, _components, options) => {
+    let count = 0;
+    for await (const window of windows) {
+      expect(window.samples.length).toBeGreaterThan(0);
+      options.onWindow?.(++count);
+    }
+    return { text: "hello", chunks: [{ text: "hello", timestamp: [0, 1] }] };
+  });
+}
+
+describe("native source transcription", () => {
+  it("preflights before model initialization, sends one waveform before complete, and disposes the source", async () => {
+    const source = nativeSource();
+    state.openNative.mockResolvedValue(source);
+    consumeWindows();
+    await sourceRequest();
+    expect(state.openNative.mock.invocationCallOrder[0]).toBeLessThan(
+      state.pipeline.mock.invocationCallOrder[0],
+    );
+    expect(source.decode).toHaveBeenCalledOnce();
+    expect(source.dispose).toHaveBeenCalledOnce();
+    const messages = worker.postMessage.mock.calls.map(([message]) => message);
+    expect(messages.filter((m) => m.type === "needs-audio")).toEqual([]);
+    const waveform = messages.find((m) => m.type === "waveform").waveform;
+    expect(waveform.duration).toBe(2);
+    expect(waveform.peaks.slice(0, 600)).toEqual(new Array(600).fill(0));
+    expect(waveform.peaks.slice(600)).toEqual(new Array(600).fill(1));
+    expect(messages.slice(-2).map((m) => m.type)).toEqual([
+      "waveform",
+      "complete",
+    ]);
+    expect(messages.every((m) => m.jobId === "test-job")).toBe(true);
+  });
+  it("does not fall back for unsafe presentation metadata", async () => {
+    state.openNative.mockRejectedValue(
+      new Error("Unsupported MP4 audio presentation: repeated edits."),
+    );
+    await sourceRequest();
+    expect(state.pipeline).not.toHaveBeenCalled();
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringContaining("presentation"),
+      }),
+    );
+  });
+  it("disposes a preflighted source when model initialization fails before decoding", async () => {
+    const source = nativeSource();
+    state.openNative.mockResolvedValue(source);
+    state.pipeline.mockRejectedValue(new Error("Model unavailable"));
+    await sourceRequest();
+    expect(source.decode).not.toHaveBeenCalled();
+    expect(source.dispose).toHaveBeenCalledOnce();
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "error", message: "Model unavailable" }),
+    );
+  });
+  it("treats decode failures as terminal and never publishes a partial waveform", async () => {
+    const source = nativeSource();
+    source.decode.mockRejectedValue(new Error("Bad packet clock"));
+    state.openNative.mockResolvedValue(source);
+    consumeWindows();
+    await sourceRequest();
+    expect(source.dispose).toHaveBeenCalledOnce();
+    const messages = worker.postMessage.mock.calls.map(([m]) => m);
+    expect(
+      messages.some((m) =>
+        ["needs-audio", "waveform", "complete"].includes(m.type),
+      ),
+    ).toBe(false);
+    expect(messages.at(-1)).toEqual({
+      type: "error",
+      jobId: "test-job",
+      message: "Bad packet clock",
+    });
+  });
+  it("holds native production while inference owns a window", async () => {
+    const source = nativeSource(55);
+    state.openNative.mockResolvedValue(source);
+    let producedFrames = 0;
+    const original = source.decode.getMockImplementation()!;
+    source.decode.mockImplementation((consumer) =>
+      original(async (chunk) => {
+        await consumer(chunk);
+        producedFrames += chunk.numberOfFrames;
+      }),
+    );
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    state.transcribe.mockImplementation(async (windows) => {
+      let count = 0;
+      for await (const window of windows) {
+        expect(window.samples.length).toBeGreaterThan(0);
+        if (++count === 1) {
+          entered();
+          await blocked;
+        }
+      }
+      return { text: "", chunks: [] };
+    });
+    const run = sourceRequest(55);
+    await ready;
+    const atPause = producedFrames;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(producedFrames).toBe(atPause);
+    expect(producedFrames).toBeLessThan(33 * 16000);
+    release();
+    await run;
+    expect(producedFrames).toBe(55 * 16000);
+    expect(source.dispose).toHaveBeenCalledOnce();
   });
 });

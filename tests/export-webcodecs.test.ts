@@ -5,6 +5,12 @@ import {
   type WebCodecsExportOptions,
 } from "../src/lib/export-webcodecs";
 
+import { NativeAudioUnsupportedError } from "../src/lib/native-audio-source";
+import type {
+  NativeAudioChunk,
+  NativeAudioDecodeOptions,
+} from "../src/lib/native-audio-source";
+
 type FakeSample = {
   displayWidth: number;
   displayHeight: number;
@@ -12,6 +18,7 @@ type FakeSample = {
   draw: () => void;
 };
 type FakeConfig = {
+  composable?: boolean;
   video: { process: (sample: FakeSample) => unknown };
   output: { state: string; target: { buffer: ArrayBuffer | null } };
 };
@@ -35,6 +42,27 @@ const state = vi.hoisted(() => ({
   firstVideoTimestamp: 0,
   videoEndTimestamp: 60,
   computeDuration: vi.fn(async () => 60),
+  sourceAudioCodec: "opus",
+  openNativeAudio: vi.fn(),
+  nativeDisposed: vi.fn(),
+  audioAdded: vi.fn<(sample: unknown) => Promise<void>>(),
+  audioConfig: vi.fn(),
+  audioClosed: vi.fn(),
+  sampleClosed: vi.fn(),
+  outputStarted: vi.fn(),
+  outputFinalized: vi.fn(),
+}));
+
+vi.mock("../src/lib/native-audio-source", () => ({
+  openNativeAudioSource: state.openNativeAudio,
+  NativeAudioUnsupportedError: class extends Error {
+    constructor(
+      public code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
 }));
 
 vi.mock("mediabunny", () => {
@@ -46,6 +74,7 @@ vi.mock("mediabunny", () => {
     computeDuration: state.computeDuration,
   };
   const audioTrack = {
+    getCodec: async () => state.sourceAudioCodec,
     canDecode: async () => true,
     getNumberOfChannels: async () => 1,
   };
@@ -87,6 +116,23 @@ vi.mock("mediabunny", () => {
       constructor(public options: unknown) {}
     },
     WebMOutputFormat: class {},
+    AudioSample: class {
+      constructor(public options: unknown) {}
+      close() {
+        state.sampleClosed();
+      }
+    },
+    AudioSampleSource: class {
+      constructor(options: unknown) {
+        state.audioConfig(options);
+      }
+      add(sample: unknown) {
+        return state.audioAdded(sample);
+      }
+      close() {
+        state.audioClosed();
+      }
+    },
     Output: class {
       state = "pending";
       constructor(public options: { target: unknown }) {}
@@ -95,6 +141,15 @@ vi.mock("mediabunny", () => {
       }
       async cancel() {
         this.state = "canceled";
+      }
+      addAudioTrack() {}
+      async start() {
+        this.state = "started";
+        state.outputStarted();
+      }
+      async finalize() {
+        this.state = "finalized";
+        state.outputFinalized();
       }
     },
     Conversion: {
@@ -119,6 +174,7 @@ vi.mock("mediabunny", () => {
             state.cancelled();
           },
           async execute() {
+            if (this.state === "done") return;
             state.executing = true;
             this.state = "executing";
             if (state.execute) await state.execute();
@@ -133,7 +189,7 @@ vi.mock("mediabunny", () => {
               config.output.target.buffer = new ArrayBuffer(20);
             }
             this.state = "done";
-            config.output.state = "finalized";
+            if (!config.composable) config.output.state = "finalized";
           },
         };
       },
@@ -146,6 +202,7 @@ function options(
 ): WebCodecsExportOptions {
   return {
     sourceBlob: new Blob(["source"]),
+    sourceDuration: 60,
     start: 10.2,
     end: 12.1,
     width: 720,
@@ -174,7 +231,30 @@ beforeEach(() => {
   state.resolveInit = null;
   state.firstVideoTimestamp = 0;
   state.videoEndTimestamp = 60;
+  state.sourceAudioCodec = "opus";
   vi.clearAllMocks();
+  state.openNativeAudio.mockImplementation(async () => ({
+    metadata: { sampleRate: 48_000, numberOfChannels: 1 },
+    dispose: state.nativeDisposed,
+    async decode(
+      consume: (chunk: NativeAudioChunk) => Promise<void>,
+      range: NativeAudioDecodeOptions,
+    ) {
+      const first = Math.round(range.startTime! * 48_000);
+      const end = Math.round(range.endTime! * 48_000);
+      for (let start = first; start < end; start += 1024) {
+        const count = Math.min(1024, end - start);
+        await consume({
+          startFrame: start,
+          sampleRate: 48_000,
+          numberOfChannels: 1,
+          numberOfFrames: count,
+          planes: [new Float32Array(count)],
+        });
+      }
+    },
+  }));
+  state.audioAdded.mockResolvedValue(undefined);
   state.computeDuration.mockImplementation(async () => state.videoEndTimestamp);
   state.encodeVideo.mockResolvedValue(true);
   for (const api of [
@@ -198,6 +278,111 @@ afterEach(() => {
 });
 
 describe("native export adapter contract", () => {
+  it("drives corrected AAC alongside video and finalizes both tracks", async () => {
+    state.sourceAudioCodec = "aac";
+    const request = options();
+    const result = await exportWithWebCodecs(request);
+    expect(result?.extension).toBe("webm");
+    expect(state.openNativeAudio).toHaveBeenCalledWith(request.sourceBlob, {
+      duration: 60,
+      signal: expect.any(AbortSignal),
+      maxSourceBytes: 500 * 1024 * 1024,
+      maxDurationSeconds: 86400,
+    });
+    expect(state.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        composable: true,
+        audio: { discard: true },
+        video: expect.objectContaining({ frameRate: 30 }),
+      }),
+    );
+    expect(state.init.mock.calls[0][0]).not.toHaveProperty("tags");
+    expect(state.audioConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        codec: "opus",
+        transform: { sampleRate: 48000, numberOfChannels: 1 },
+      }),
+    );
+    expect(state.outputStarted).toHaveBeenCalledOnce();
+    expect(state.outputFinalized).toHaveBeenCalledOnce();
+    expect(state.audioClosed).toHaveBeenCalledOnce();
+    expect(state.sampleClosed).toHaveBeenCalledTimes(
+      state.audioAdded.mock.calls.length,
+    );
+    expect(state.audioAdded.mock.calls[0][0]).toMatchObject({
+      options: { timestamp: 0 },
+    });
+    expect(state.nativeDisposed).toHaveBeenCalledOnce();
+    const progress = vi
+      .mocked(request.onProgress)
+      .mock.calls.map(([value]) => value);
+    expect(progress.at(-1)).toBe(1);
+    expect(
+      progress.every(
+        (value, index) =>
+          value >= 0 && value <= 1 && (!index || value >= progress[index - 1]),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps an unsupported AAC configuration on its existing conversion path", async () => {
+    state.sourceAudioCodec = "aac";
+    state.openNativeAudio.mockRejectedValueOnce(
+      new NativeAudioUnsupportedError("sample-rate", "Not enabled"),
+    );
+    expect(await exportWithWebCodecs(options())).not.toBeNull();
+    expect(state.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audio: expect.objectContaining({ codec: "opus" }),
+      }),
+    );
+    expect(state.init.mock.calls[0][0]).not.toHaveProperty("composable");
+    expect(state.audioAdded).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsafe AAC presentation before conversion without recording fallback", async () => {
+    state.sourceAudioCodec = "aac";
+    const error = new Error("Multiple MP4 presentation edits are unsupported");
+    state.openNativeAudio.mockRejectedValueOnce(error);
+    await expect(exportWithWebCodecs(options())).rejects.toBe(error);
+    expect(state.init).not.toHaveBeenCalled();
+  });
+
+  it("does not finalize when the corrected audio encoder fails", async () => {
+    state.sourceAudioCodec = "aac";
+    const error = new Error("Audio encode failed");
+    state.audioAdded.mockRejectedValueOnce(error);
+    await expect(exportWithWebCodecs(options())).rejects.toBe(error);
+    expect(state.outputFinalized).not.toHaveBeenCalled();
+    expect(state.nativeDisposed).toHaveBeenCalledOnce();
+    expect(state.sampleClosed).toHaveBeenCalledOnce();
+  });
+
+  it("aborts pending AAC preflight and releases a source returned after cancellation", async () => {
+    state.sourceAudioCodec = "aac";
+    let finish: (source: unknown) => void = () => {};
+    state.openNativeAudio.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const controller = new AbortController();
+    const result = exportWithWebCodecs(options({ signal: controller.signal }));
+    await vi.waitFor(() =>
+      expect(state.openNativeAudio).toHaveBeenCalledOnce(),
+    );
+    const internalSignal = state.openNativeAudio.mock.calls[0][1]
+      .signal as AbortSignal;
+    expect(internalSignal.aborted).toBe(false);
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(internalSignal.aborted).toBe(true);
+    finish({ dispose: state.nativeDisposed });
+    await vi.waitFor(() => expect(state.nativeDisposed).toHaveBeenCalledOnce());
+    expect(state.init).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       name: "a video tail ending before the requested clip",
@@ -407,14 +592,18 @@ describe("native export adapter contract", () => {
     expect(state.executing).toBe(false);
   });
 
-  it("stops on the file-size bound even if an encoder is still waiting", async () => {
-    state.execute = () => new Promise(() => {});
-    const result = exportWithWebCodecs(options());
-    await vi.waitFor(() => expect(state.executing).toBe(true));
-    state.write?.({ end: WEBCODECS_MAX_OUTPUT_BYTES + 1 });
-    await expect(result).rejects.toThrow("100 MB");
-    expect(state.cancelled).toHaveBeenCalledOnce();
-  });
+  it.each(["opus", "aac"])(
+    "stops %s on the file-size bound even if an encoder is still waiting",
+    async (codec) => {
+      state.sourceAudioCodec = codec;
+      state.execute = () => new Promise(() => {});
+      const result = exportWithWebCodecs(options());
+      await vi.waitFor(() => expect(state.executing).toBe(true));
+      state.write?.({ end: WEBCODECS_MAX_OUTPUT_BYTES + 1 });
+      await expect(result).rejects.toThrow("100 MB");
+      expect(state.cancelled).toHaveBeenCalledOnce();
+    },
+  );
 
   it("releases a stalled operation after the watchdog expires", async () => {
     vi.useFakeTimers();

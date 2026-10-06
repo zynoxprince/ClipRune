@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -548,4 +549,70 @@ test("reopening the same project ignores the previous editor's speech events", a
   expect(backup.project.cues.map((cue) => cue.text)).toEqual([freshCaption]);
   expect(backup.project.waveform).toEqual({ peaks, duration: 6 });
   expect(downloads).toEqual([backup.filename]);
+});
+
+test("background speech progress stays visible and can be cancelled from the mobile editor", async ({
+  page,
+}, testInfo) => {
+  await installSpeechHarness(page, { nativeSource: true });
+  await importVideo(page);
+  await startTranscription(page);
+  await waitForSourceWorker(page, 0);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await expect(
+    page.getByText("Transcribing on your device", { exact: true }),
+  ).toBeVisible();
+  const message = "Transcribing audio on your device… window 2 of 10";
+  await page.evaluate((message) => {
+    const worker = (window as unknown as SpeechHarnessWindow)
+      .__speechWorkers[0];
+    worker.queuedMessage?.({
+      data: { type: "status", jobId: worker.jobId, message },
+    });
+  }, message);
+  await expect(
+    page.getByRole("status").filter({ hasText: message }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("speech-status-desktop.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", { name: "Cancel transcription", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  const accessibility = await new AxeBuilder({ page })
+    .include(".editor")
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.screenshot({
+    path: testInfo.outputPath("speech-status-mobile.png"),
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "Cancel transcription", exact: true })
+    .click();
+  await expect(
+    page.getByText("Transcription cancelled.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Transcribing on your device", { exact: true }),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as SpeechHarnessWindow).__speechWorkers[0]
+          .terminated,
+    ),
+  ).toBe(true);
+  await deliverWaveform(page, 0, [1, 0, 1]);
+  await completeWorker(page, 0, "Cancelled speech cannot return.");
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveCount(0);
+  const backup = await readBackup(page);
+  expect(backup.project.cues).toEqual([]);
+  expect(backup.project.waveform).toBeUndefined();
 });

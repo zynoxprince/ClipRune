@@ -63,6 +63,7 @@ export async function exportClip(
     signal.throwIfAborted();
     const result = await exportWithWebCodecs({
       sourceBlob,
+      sourceDuration: project.duration,
       start: clip.start,
       end: clip.end,
       width,
