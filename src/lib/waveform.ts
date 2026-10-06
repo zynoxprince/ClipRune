@@ -28,3 +28,84 @@ export function buildWaveform(
     ),
   };
 }
+
+/** Accumulate source-ordered PCM into a bounded peak envelope without retaining chunks. */
+export function createWaveformAccumulator(
+  totalFrames: number,
+  sampleRate = 16000,
+  bins = 1200,
+): {
+  add: (samples: Float32Array, startFrame: number) => void;
+  finish: () => Waveform;
+} {
+  if (!Number.isSafeInteger(totalFrames) || totalFrames <= 0)
+    throw new Error("Waveform frame count must be a positive safe integer.");
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0)
+    throw new Error("Waveform sample rate must be finite and positive.");
+  const duration = totalFrames / sampleRate;
+  if (!Number.isFinite(duration) || duration > 24 * 60 * 60)
+    throw new Error("Waveform audio must be no longer than 24 hours.");
+  const count = Math.min(Math.max(1, Math.floor(bins)), 4096, totalFrames);
+  if (!Number.isSafeInteger(count))
+    throw new Error("Choose a valid waveform bin count.");
+
+  // Only these <=4096 values survive an add call. Boundaries are defined from
+  // the complete source length, so packet partitioning cannot move a transient.
+  const peaks = new Array<number>(count).fill(0);
+  let maximum = 0;
+  let consumedFrames = 0;
+  let bin = 0;
+  const binEnd = () =>
+    bin === count - 1
+      ? totalFrames
+      : Math.floor(((bin + 1) * totalFrames) / count);
+  let nextBinEnd = binEnd();
+  let finished = false;
+
+  return {
+    add(samples, startFrame) {
+      if (finished) throw new Error("This waveform has already finished.");
+      if (!(samples instanceof Float32Array) || !samples.length)
+        throw new Error("Supply a non-empty Float32Array waveform chunk.");
+      if (!Number.isSafeInteger(startFrame) || startFrame < 0)
+        throw new Error(
+          "Waveform chunk start must be a nonnegative safe integer.",
+        );
+      if (startFrame !== consumedFrames)
+        throw new Error(
+          "Waveform chunks must be contiguous, without gaps or overlaps.",
+        );
+      if (samples.length > totalFrames - consumedFrames)
+        throw new Error(
+          "Waveform chunk exceeds the declared source frame count.",
+        );
+
+      for (let index = 0; index < samples.length; index++) {
+        while (consumedFrames >= nextBinEnd) {
+          bin++;
+          nextBinEnd = binEnd();
+        }
+        const value = Math.abs(samples[index]);
+        if (Number.isFinite(value) && value > peaks[bin]) {
+          peaks[bin] = value;
+          maximum = Math.max(maximum, value);
+        }
+        consumedFrames++;
+      }
+    },
+    finish() {
+      if (finished) throw new Error("This waveform has already finished.");
+      if (consumedFrames !== totalFrames)
+        throw new Error(
+          "Waveform audio is incomplete; add all source frames before finishing.",
+        );
+      finished = true;
+      return {
+        duration,
+        peaks: peaks.map((peak) =>
+          maximum ? Math.round((peak / maximum) * 1000) / 1000 : 0,
+        ),
+      };
+    },
+  };
+}

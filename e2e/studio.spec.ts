@@ -406,7 +406,7 @@ test("background transcription completion preserves newer project edits", async 
   await page.addInitScript(`{
   const NativeWorker=window.Worker;
   window.Worker=function(url,options){
-   if(options?.name==='openclip-transcription'){const worker={onmessage:null,onerror:null,postMessage(){},terminate(){}};window.__speechWorker=worker;return worker;}
+   if(options?.name==='openclip-transcription'){const worker={onmessage:null,onerror:null,jobId:'',postMessage(message){this.jobId=message.jobId;},terminate(){}};window.__speechWorker=worker;return worker;}
    return new NativeWorker(url,options);
   };
  }`);
@@ -429,7 +429,7 @@ test("background transcription completion preserves newer project edits", async 
   await page.getByRole("button", { name: "Layout", exact: true }).click();
   await page.getByRole("button", { name: "1:1 Square", exact: true }).click();
   await page.evaluate(
-    "window.__speechWorker.onmessage({data:{type:'complete',output:{chunks:[{text:'Hello from the background.',timestamp:[0,2]}]}}})",
+    "window.__speechWorker.onmessage({data:{type:'complete',jobId:window.__speechWorker.jobId,output:{chunks:[{text:'Hello from the background.',timestamp:[0,2]}]}}})",
   );
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     "Hello from the background.",

@@ -15,14 +15,16 @@ vi.mock("../src/lib/speech-windowing", async (importOriginal) => ({
   transcribeSpeechWindows: state.transcribe,
 }));
 
-type Request = { audio: Float32Array; language: string };
+type Request = import("../src/lib/transcription-protocol").TranscriptionRequest;
 let worker: {
   onmessage: ((event: MessageEvent<Request>) => Promise<void>) | null;
   postMessage: ReturnType<typeof vi.fn>;
 };
 function request(audio = new Float32Array(16000), language = "english") {
   return worker.onmessage!(
-    new MessageEvent("message", { data: { audio, language } }),
+    new MessageEvent("message", {
+      data: { type: "transcribe-audio", jobId: "test-job", audio, language },
+    }),
   );
 }
 function loadedComponents() {
@@ -55,6 +57,43 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("transcription worker protocol", () => {
+  it("requests compatibility audio once before model loading and accepts only that pending job", async () => {
+    const source = {
+      type: "transcribe-source" as const,
+      jobId: "test-job",
+      source: new Blob(["source"]),
+      duration: 2,
+      language: "english",
+    };
+    await worker.onmessage!(new MessageEvent("message", { data: source }));
+    await worker.onmessage!(new MessageEvent("message", { data: source }));
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+    expect(worker.postMessage).toHaveBeenLastCalledWith({
+      type: "needs-audio",
+      jobId: "test-job",
+      reason: "Use browser audio preparation.",
+    });
+    expect(state.pipeline).not.toHaveBeenCalled();
+    await worker.onmessage!(
+      new MessageEvent("message", {
+        data: {
+          type: "transcribe-audio",
+          jobId: "another-job",
+          audio: new Float32Array(16000),
+          language: "english",
+        },
+      }),
+    );
+    expect(state.pipeline).not.toHaveBeenCalled();
+    await request();
+    expect(state.transcribe).toHaveBeenCalledOnce();
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "complete",
+        jobId: "test-job",
+      }),
+    );
+  });
   it("initializes the same private local model and preserves complete output", async () => {
     await request(undefined, "japanese");
     expect(state.environment.allowLocalModels).toBe(false);
@@ -70,6 +109,7 @@ describe("transcription worker protocol", () => {
     );
     expect(worker.postMessage).toHaveBeenLastCalledWith({
       type: "complete",
+      jobId: "test-job",
       output: { text: "hello", chunks: [{ text: "hello", timestamp: [0, 1] }] },
     });
   });
@@ -89,22 +129,26 @@ describe("transcription worker protocol", () => {
     expect(statuses).toEqual([
       {
         type: "status",
+        jobId: "test-job",
         message: "Transcribing audio on your device… window 1 of 3",
       },
       {
         type: "status",
+        jobId: "test-job",
         message: "Transcribing audio on your device… window 2 of 3",
       },
       {
         type: "status",
+        jobId: "test-job",
         message: "Transcribing audio on your device… window 3 of 3",
       },
-      { type: "status", message: "Finishing transcript…" },
+      { type: "status", jobId: "test-job", message: "Finishing transcript…" },
     ]);
     const progress = { status: "progress", progress: 50 };
     state.pipeline.mock.calls[0][2].progress_callback(progress);
     expect(worker.postMessage).toHaveBeenLastCalledWith({
       type: "progress",
+      jobId: "test-job",
       progress,
     });
   });
@@ -133,6 +177,7 @@ describe("transcription worker protocol", () => {
     expect(worker.postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
         type: "error",
+        jobId: "test-job",
         message: expect.stringContaining("samples"),
       }),
     );
@@ -140,6 +185,7 @@ describe("transcription worker protocol", () => {
     expect(worker.postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
         type: "error",
+        jobId: "test-job",
         message: expect.stringContaining("20 minutes"),
       }),
     );
@@ -147,6 +193,7 @@ describe("transcription worker protocol", () => {
     expect(worker.postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
         type: "error",
+        jobId: "test-job",
         message: expect.stringContaining("language"),
       }),
     );
@@ -157,6 +204,7 @@ describe("transcription worker protocol", () => {
     await request();
     expect(worker.postMessage).toHaveBeenLastCalledWith({
       type: "error",
+      jobId: "test-job",
       message: "model failed",
     });
     await request();

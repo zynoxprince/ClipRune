@@ -58,7 +58,8 @@ import {
   speechChunksToCues,
   serializeSubtitles,
 } from "@/lib/transcript";
-import { audioSamples, download, inspectVideo, safeName } from "@/lib/media";
+import { download, inspectVideo, safeName } from "@/lib/media";
+import { runTranscriptionJob } from "@/lib/transcription-job";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
 import { SettingsDialog, type Settings } from "./settings";
@@ -67,7 +68,7 @@ import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { FramingControls } from "./framing-controls";
 import { EditorTimeline } from "./editor-timeline";
-import { buildWaveform, type Waveform } from "@/lib/waveform";
+import type { Waveform } from "@/lib/waveform";
 import { Preview } from "./preview";
 import { ClipPanel } from "./clip-panel";
 import { Dashboard } from "./dashboard";
@@ -131,7 +132,6 @@ export function Studio() {
   const [history, setHistory] = useState<Project[]>([]),
     [future, setFuture] = useState<Project[]>([]);
   const videoRef = useRef<HTMLVideoElement>(null),
-    workerRef = useRef<Worker | null>(null),
     analysisController = useRef<AbortController | null>(null),
     relinkRef = useRef<HTMLInputElement>(null);
   const transcriptionController = useRef<AbortController | null>(null);
@@ -331,8 +331,6 @@ export function Studio() {
       transcriptionRun.current++;
       transcriptionController.current?.abort();
       transcriptionController.current = null;
-      workerRef.current?.terminate();
-      workerRef.current = null;
       analysisController.current?.abort();
     },
     [],
@@ -494,12 +492,7 @@ export function Studio() {
     setActiveAnalysisId(undefined);
     setPlaying(false);
     videoRef.current?.pause();
-    transcriptionController.current?.abort();
-    transcriptionController.current = null;
-    workerRef.current?.terminate();
-    workerRef.current = null;
-    transcriptionRun.current++;
-    setTranscribing(false);
+    stopTranscription();
     analysisController.current?.abort();
     setAnalyzing(false);
   }
@@ -931,91 +924,45 @@ export function Studio() {
         setTranscribing(false);
       }
     };
-    let activeWorker: Worker | null = null;
-    const releaseWorker = () => {
-      activeWorker?.terminate();
-      if (workerRef.current === activeWorker) workerRef.current = null;
-      activeWorker = null;
-      finish();
-    };
     setTranscribing(true);
     setTranscribeStatus("Preparing audio…");
     try {
-      const audio = await audioSamples(source, {
+      const output = await runTranscriptionJob({
+        source,
         duration: sourceProject.duration,
+        language,
         signal: controller.signal,
-        onStage: (message) => {
+        onStatus: (message) => {
           if (active()) setTranscribeStatus(message);
         },
+        onWaveform: (waveform) => {
+          if (active() && source === mediaRef.current)
+            storeWaveform(waveform, source);
+        },
       });
-      if (!active() || source !== mediaRef.current) {
-        finish();
-        return;
-      }
-      storeWaveform(buildWaveform(audio), source);
-      const worker = new Worker(
-        new URL("../workers/transcribe.ts", import.meta.url),
-        { type: "module", name: "openclip-transcription" },
-      );
-      activeWorker = worker;
-      workerRef.current = worker;
-      worker.onmessage = (event) => {
-        if (!active()) return;
-        const data = event.data;
-        if (data.type === "progress") {
-          const p = data.progress;
-          setTranscribeStatus(
-            p.status === "progress"
-              ? `Downloading speech model… ${Math.round(p.progress ?? 0)}%`
-              : "Loading speech model…",
+      if (!active()) return;
+      const cues = speechChunksToCues(
+        output.chunks ?? [],
+        sourceProject.duration,
+      ).map((cue) => ({ ...cue, id: uid() }));
+      if (cues.length) {
+        const changed =
+          projectRef.current?.cues !== originalCues ||
+          mediaRef.current !== source;
+        if (changed || !importCues(cues)) {
+          download(
+            new Blob([serializeSubtitles(cues)], {
+              type: "application/x-subrip",
+            }),
+            `${safeName(sourceProject.name)}-generated.srt`,
           );
-        } else if (data.type === "status") setTranscribeStatus(data.message);
-        else if (data.type === "complete") {
-          try {
-            const cues = speechChunksToCues(
-              data.output.chunks ?? [],
-              sourceProject.duration,
-            ).map((cue) => ({ ...cue, id: uid() }));
-            if (cues.length) {
-              const changed =
-                projectRef.current?.cues !== originalCues ||
-                mediaRef.current !== source;
-              if (changed || !importCues(cues)) {
-                download(
-                  new Blob([serializeSubtitles(cues)], {
-                    type: "application/x-subrip",
-                  }),
-                  `${safeName(sourceProject.name)}-generated.srt`,
-                );
-                notify(
-                  changed
-                    ? "Your captions or source changed during transcription. Downloaded the generated SRT without replacing your edits."
-                    : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
-                );
-              }
-            } else notify("No speech detected. Try importing a transcript.");
-          } catch (error) {
-            notify(
-              error instanceof Error
-                ? error.message
-                : "Could not read the generated transcript. Try transcribing again.",
-            );
-          } finally {
-            releaseWorker();
-          }
-        } else if (data.type === "error") {
-          notify(`Transcription failed: ${data.message}`);
-          releaseWorker();
-        }
-      };
-      worker.onerror = () => {
-        if (active())
           notify(
-            "The speech model could not load. Check your connection or import an SRT file.",
+            changed
+              ? "Your captions or source changed during transcription. Downloaded the generated SRT without replacing your edits."
+              : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
           );
-        releaseWorker();
-      };
-      worker.postMessage({ audio, language }, [audio.buffer]);
+        }
+      } else notify("No speech detected. Try importing a transcript.");
     } catch (error) {
       if (active())
         notify(
@@ -1023,16 +970,18 @@ export function Studio() {
             ? error.message
             : "Could not prepare audio for transcription.",
         );
-      releaseWorker();
+    } finally {
+      finish();
     }
   }
-  function cancelTranscription() {
+  function stopTranscription() {
     transcriptionRun.current++;
     transcriptionController.current?.abort();
     transcriptionController.current = null;
-    workerRef.current?.terminate();
-    workerRef.current = null;
     setTranscribing(false);
+  }
+  function cancelTranscription() {
+    stopTranscription();
     notify("Transcription cancelled.");
   }
   async function analyze() {
@@ -1750,7 +1699,8 @@ export function Studio() {
             reportStorageError(error, id, "Could not remove the stored video.")
           }
           onRemoved={(id) => {
-            if (project?.id === id) {
+            if (projectRef.current?.id === id) {
+              stopTranscription();
               setPlaying(false);
               videoRef.current?.pause();
               setSourceMedia(undefined);

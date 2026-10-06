@@ -7,9 +7,16 @@ const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 type SpeechWorker = {
   onmessage: ((event: { data: unknown }) => void) | null;
   onerror: ((event: unknown) => void) | null;
-  postMessage: (message: { audio: Float32Array }) => void;
+  postMessage: (message: {
+    type: string;
+    jobId: string;
+    audio?: Float32Array;
+  }) => void;
+  jobId: string;
+  queuedMessage: ((event: { data: unknown }) => void) | null;
   terminate: () => void;
   requests: number;
+  sourceRequests: number;
   audioSamples: number;
   terminated: boolean;
 };
@@ -21,9 +28,12 @@ type SpeechHarnessWindow = Window & {
   __releaseFirstDecode: () => void;
 };
 
-async function installSpeechHarness(page: Page, gateFirstDecode = false) {
+async function installSpeechHarness(
+  page: Page,
+  { gateFirstDecode = false, nativeSource = false } = {},
+) {
   await page.addInitScript(
-    ({ gateFirstDecode }) => {
+    ({ gateFirstDecode, nativeSource }) => {
       const state = window as unknown as SpeechHarnessWindow;
       state.__speechWorkers = [];
       state.__decodeCalls = 0;
@@ -39,14 +49,35 @@ async function installSpeechHarness(page: Page, gateFirstDecode = false) {
           onmessage: null,
           onerror: null,
           requests: 0,
+          sourceRequests: 0,
+          jobId: "",
+          queuedMessage: null,
           audioSamples: 0,
           terminated: false,
           postMessage(message) {
+            worker.jobId = message.jobId;
+            worker.queuedMessage = worker.onmessage;
+            if (message.type === "transcribe-source") {
+              worker.sourceRequests += 1;
+              if (!nativeSource)
+                queueMicrotask(() =>
+                  worker.onmessage?.({
+                    data: {
+                      type: "needs-audio",
+                      jobId: message.jobId,
+                      reason: "Exercise Web Audio fallback.",
+                    },
+                  }),
+                );
+              return;
+            }
+            if (message.type !== "transcribe-audio")
+              throw new Error(`Unexpected speech request: ${message.type}`);
             worker.requests += 1;
-            worker.audioSamples = message.audio.length;
+            worker.audioSamples = message.audio!.length;
           },
           terminate() {
-            // Retain onmessage to simulate an already queued worker event.
+            // queuedMessage preserves a callback captured before helper cleanup.
             worker.terminated = true;
           },
         };
@@ -73,7 +104,7 @@ async function installSpeechHarness(page: Page, gateFirstDecode = false) {
         };
       }
     },
-    { gateFirstDecode },
+    { gateFirstDecode, nativeSource },
   );
 }
 
@@ -118,8 +149,9 @@ async function waitForWorker(page: Page, count: number) {
   expect(
     await page.evaluate(
       (index) =>
-        (window as unknown as SpeechHarnessWindow).__speechWorkers[index]
-          .audioSamples,
+        (window as unknown as SpeechHarnessWindow).__speechWorkers.filter(
+          (worker) => worker.requests === 1,
+        )[index].audioSamples,
       count - 1,
     ),
   ).toBeGreaterThan(0);
@@ -131,16 +163,71 @@ async function completeWorker(page: Page, index: number, text: string) {
       const worker = (window as unknown as SpeechHarnessWindow).__speechWorkers[
         index
       ];
-      if (!worker.onmessage) throw new Error("Speech worker has no listener");
-      worker.onmessage({
+      const deliver = worker.queuedMessage;
+      if (!deliver) throw new Error("Speech worker has no queued listener");
+      deliver({
         data: {
           type: "complete",
-          output: { chunks: [{ text, timestamp: [0, 2] }] },
+          jobId: worker.jobId,
+          output: { text, chunks: [{ text, timestamp: [0, 2] }] },
         },
       });
     },
     { index, text },
   );
+}
+
+async function waitForSourceWorker(page: Page, index: number) {
+  await expect
+    .poll(() =>
+      page.evaluate((index) => {
+        const worker = (window as unknown as SpeechHarnessWindow)
+          .__speechWorkers[index];
+        return (
+          worker && {
+            sourceRequests: worker.sourceRequests,
+            audioRequests: worker.requests,
+            terminated: worker.terminated,
+          }
+        );
+      }, index),
+    )
+    .toEqual({ sourceRequests: 1, audioRequests: 0, terminated: false });
+}
+
+async function deliverWaveform(page: Page, index: number, peaks: number[]) {
+  await page.evaluate(
+    ({ index, peaks }) => {
+      const worker = (window as unknown as SpeechHarnessWindow).__speechWorkers[
+        index
+      ];
+      if (!worker.queuedMessage)
+        throw new Error("Speech worker has no queued listener");
+      worker.queuedMessage({
+        data: {
+          type: "waveform",
+          jobId: worker.jobId,
+          waveform: { peaks, duration: 6 },
+        },
+      });
+    },
+    { index, peaks },
+  );
+}
+
+async function readBackup(page: Page) {
+  const pending = page.waitForEvent("download", {
+    predicate: (download) =>
+      download.suggestedFilename().endsWith(".openclip.json"),
+  });
+  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  const download = await pending;
+  const project: {
+    name: string;
+    cues: { text: string }[];
+    waveform?: { peaks: number[]; duration: number };
+  } = JSON.parse(await fs.readFile((await download.path())!, "utf8"));
+  return { project, filename: download.suggestedFilename() };
 }
 
 async function importCaption(page: Page, text: string) {
@@ -250,7 +337,7 @@ test("source reattachment cancels speech and ignores a terminated worker's late 
 test("cancelling audio preparation queues a restart until the native decode finishes", async ({
   page,
 }) => {
-  await installSpeechHarness(page, true);
+  await installSpeechHarness(page, { gateFirstDecode: true });
   await importVideo(page);
   await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
   await startTranscription(page);
@@ -278,7 +365,7 @@ test("cancelling audio preparation queues a restart until the native decode fini
         workers: state.__speechWorkers.length,
       };
     }),
-  ).toEqual({ decodes: 1, workers: 0 });
+  ).toEqual({ decodes: 1, workers: 2 });
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveCount(0);
   await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
 
@@ -294,12 +381,171 @@ test("cancelling audio preparation queues a restart until the native decode fini
         workers: state.__speechWorkers.length,
       };
     }),
-  ).toEqual({ decodes: 2, workers: 1 });
+  ).toEqual({ decodes: 2, workers: 2 });
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveCount(0);
   await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
-  await completeWorker(page, 0, "Only the restarted transcription completes.");
+  await completeWorker(page, 1, "Only the restarted transcription completes.");
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     "Only the restarted transcription completes.",
   );
+});
+
+test("natural speech success preserves unrelated edits and ignores queued duplicate success", async ({
+  page,
+}) => {
+  await installSpeechHarness(page, { nativeSource: true });
+  await importVideo(page);
+  await startTranscription(page);
+  await waitForSourceWorker(page, 0);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  const downloads: string[] = [];
+  page.on("download", (download) =>
+    downloads.push(download.suggestedFilename()),
+  );
+  const name = "Named while speech was running";
+  await page.getByLabel("Project name").fill(name);
+  const peaks = [0.2, 1, 0.4];
+  await deliverWaveform(page, 0, peaks);
+  const caption = "Speech preserves my project name.";
+  await completeWorker(page, 0, caption);
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
+    caption,
+  );
+  await expect(page.getByLabel("Project name")).toHaveValue(name);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as SpeechHarnessWindow).__speechWorkers[0]
+          .terminated,
+    ),
+  ).toBe(true);
+
+  // The saved callback represents messages already queued before terminate().
+  await deliverWaveform(page, 0, [1, 0, 0, 0]);
+  await completeWorker(page, 0, "Duplicate queued words must be discarded.");
+  await completeWorker(page, 0, caption);
+  const backup = await readBackup(page);
+  expect(backup.project.name).toBe(name);
+  expect(backup.project.cues.map((cue) => cue.text)).toEqual([caption]);
+  expect(backup.project.waveform).toEqual({ peaks, duration: 6 });
+  expect(downloads).toEqual([backup.filename]);
+  await expect(
+    page.getByText(/Your captions or source changed during transcription/),
+  ).toHaveCount(0);
+});
+
+test("removing the active source cancels speech and ignores its late waveform and completion", async ({
+  page,
+}) => {
+  await installSpeechHarness(page, { nativeSource: true });
+  await importVideo(page);
+  const caption = "Keep the existing captions when the source is removed.";
+  await importCaption(page, caption);
+  await startTranscription(page, true);
+  await waitForSourceWorker(page, 0);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  const downloads: string[] = [];
+  page.on("download", (download) =>
+    downloads.push(download.suggestedFilename()),
+  );
+
+  await page
+    .getByRole("button", { name: "Device storage", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Remove video copy", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Remove stored video", exact: true })
+    .click();
+  await expect(page.getByText(/No video copy stored/)).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as SpeechHarnessWindow).__speechWorkers[0]
+          .terminated,
+    ),
+  ).toBe(true);
+
+  await deliverWaveform(page, 0, [0.3, 1, 0.6]);
+  await completeWorker(page, 0, "Removed source speech must not return.");
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
+    caption,
+  );
+  const backup = await readBackup(page);
+  expect(backup.project.cues.map((cue) => cue.text)).toEqual([caption]);
+  expect(backup.project.waveform).toBeUndefined();
+  expect(downloads).toEqual([backup.filename]);
+  await openTranscript(page, true);
+  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await expect(
+    page.getByRole("button", { name: "Download model & transcribe" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Cancel", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("reopening the same project ignores the previous editor's speech events", async ({
+  page,
+}) => {
+  await installSpeechHarness(page, { nativeSource: true });
+  await importVideo(page);
+  const originalCaption = "Saved captions before leaving the editor.";
+  await importCaption(page, originalCaption);
+  const projectId = new URL(page.url()).searchParams.get("project")!;
+  await startTranscription(page, true);
+  await waitForSourceWorker(page, 0);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  const downloads: string[] = [];
+  page.on("download", (download) =>
+    downloads.push(download.suggestedFilename()),
+  );
+  await page
+    .getByRole("button", { name: "Back to projects", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as SpeechHarnessWindow).__speechWorkers[0]
+          .terminated,
+    ),
+  ).toBe(true);
+  await page
+    .getByRole("button", { name: "Open test-video", exact: true })
+    .click();
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
+    originalCaption,
+  );
+  expect(new URL(page.url()).searchParams.get("project")).toBe(projectId);
+  await deliverWaveform(page, 0, [1, 0, 0]);
+  await completeWorker(
+    page,
+    0,
+    "Old editor completion must not reach the reopened project.",
+  );
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
+    originalCaption,
+  );
+
+  await startTranscription(page, true);
+  await waitForSourceWorker(page, 1);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  const freshCaption = "Fresh speech from the reopened editor.";
+  const peaks = [0.25, 1];
+  await deliverWaveform(page, 1, peaks);
+  await completeWorker(page, 1, freshCaption);
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
+    freshCaption,
+  );
+  await completeWorker(page, 0, "Another old queued completion.");
+  const backup = await readBackup(page);
+  expect(backup.project.cues.map((cue) => cue.text)).toEqual([freshCaption]);
+  expect(backup.project.waveform).toEqual({ peaks, duration: 6 });
+  expect(downloads).toEqual([backup.filename]);
 });
