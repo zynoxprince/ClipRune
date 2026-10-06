@@ -128,6 +128,71 @@ describe("portable project backups", () => {
     ).toEqual(project);
   });
 
+  it("preserves precise source-time crop tracks, empty overrides, history, and captions", async () => {
+    const base = demoProject();
+    const project: Project = {
+      ...base,
+      cropKeyframes: [
+        { time: 0.0000001, x: 0.0000001, y: 99.9999999 },
+        { time: 71.99999999, x: 83.125, y: 26.875 },
+      ],
+      cues: base.cues.map((cue, index) =>
+        index === 0
+          ? {
+              ...cue,
+              start: 0.0000001,
+              end: 4.99999999,
+              text: 'Precise framing: "字幕" · 👩🏽‍💻',
+            }
+          : cue,
+      ),
+      clips: [
+        {
+          ...base.clips[0],
+          appearance: {
+            cropKeyframes: [
+              { time: 11.123456789, x: 12.3456789, y: 67.8912345 },
+              { time: 34.99999999, x: 87.654321, y: 32.1098765 },
+            ],
+          },
+        },
+        { ...base.clips[1], appearance: { cropKeyframes: [] } },
+        base.clips[2],
+      ],
+      analyses: [
+        {
+          id: "motion-analysis",
+          createdAt: 1,
+          model: "test/model",
+          status: "complete",
+          focus: "A moving subject",
+          minDuration: 10,
+          maxDuration: 30,
+          count: 1,
+          clips: [
+            {
+              ...base.clips[1],
+              appearance: {
+                cropKeyframes: [
+                  { time: 35.00000001, x: 20, y: 70 },
+                  { time: 52.123456789, x: 80, y: 30 },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const json = serializeProjectBackup(project);
+    expect(encodedProjectBytes(project)).toBe(actualBytes(project));
+    expect(new Blob([json]).size).toBe(encodedProjectBytes(project));
+    expect(json).not.toContain("\n");
+    const restored = await parseProjectBackup(new Blob([json]));
+    expect(restored).toEqual(project);
+    expect(restored.clips[1].appearance?.cropKeyframes).toEqual([]);
+    expect(restored.clips[2].appearance).toBeUndefined();
+  });
+
   it("accepts the exact byte boundary and rejects an extra byte without truncating", async () => {
     const base = { ...demoProject(), fileName: "" };
     const project = {

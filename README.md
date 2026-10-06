@@ -21,7 +21,7 @@ OpenClip uses your own OpenRouter key for editorial suggestions and caption tran
 - Create and trim clips manually, or choose **Start** and **End** captions to create a clip from the transcript. Selection spans search results and pages; undo and redo edits.
 - Choose caption presets, color, size, and position, including estimated word highlighting. Save reusable channel styles.
 - Apply style and layout changes to all clips or just one. Custom clip settings survive backups, undo, and mixed-aspect batch exports.
-- Reframe to 9:16, 1:1, 16:9, or 4:5; adjust horizontal or vertical crop focus. Fit the whole source with a solid or blurred background.
+- Reframe to 9:16, 1:1, 16:9, or 4:5; adjust horizontal or vertical crop focus. Add manual focus points to move smoothly between positions over time, globally or per clip. Fit the whole source with a solid or blurred background.
 - Export captioned **H.264/AAC MP4**, or **WebM** without conversion. Automatic export uses direct browser encoding when supported, with compatibility recording as a fallback. Choose 720p or 1080p and download clip-relative SRT/VTT files.
 - Queue up to 10 clips for batch export (10 minutes at 720p or 5 minutes at 1080p) and download a ZIP with videos, captions, and a manifest. Completed clips remain downloadable after cancellation.
 - Download compact, portable JSON project backups and reattach the original source on another device. Editing, backup creation, and restore share a 20 MB metadata budget; AI requests reserve space for their results before being sent.
@@ -62,6 +62,8 @@ A local project URL works only in the browser profile where its data is saved. T
 4. **Polish** the in/out points, captions, and framing. Choose **All clips** or **This clip** before changing appearance; reset a custom clip with **Use project defaults**.
 5. **Export** video and captions. Leave **Export method** on **Automatic** to use direct encoding when the browser supports the source and output codecs. Choose **Compatibility recording** if a source has trouble with automatic export. MP4 uses H.264/AAC. When direct encoding supports H.264 and Opus but lacks AAC, local FFmpeg converts only the audio and preserves the encoded video. Compatibility recording also uses local conversion when needed.
 
+For a moving crop, open **Layout → Fill frame**, pause at a chosen moment, adjust focus, and select **Add focus point**. At another moment, moving the focus slider adds another point. Select a listed time to revisit it. Points use source-video time, so trimming a clip preserves the same motion; **Clear focus points** holds the current position. These are manually placed points, not automatic subject detection.
+
 Space toggles playback outside form controls. Left/right arrows seek one second. Keep this tab visible during video export.
 
 Project backups contain captions, clips, appearance, and saved AI history, but no source video or API key. They use compact JSON with an exact limit of **20,000,000 UTF-8 bytes**. Near that limit, export a backup or individual AI result archives before deleting unneeded history. Result archives are JSON for reading outside OpenClip; use a project backup to restore an editable project.
@@ -84,6 +86,8 @@ Native export checks disable MediaRecorder to verify the direct path: WebM prese
 
 Synthetic test videos are generated locally at test startup from FFmpeg's test pattern and sine sources, including a three-tone audio fixture and a video-only derivative. No media fixture is uploaded to the repository. OpenRouter tests use controlled responses; live paid generation has not been validated.
 
+See the [export benchmark](docs/EXPORT-BENCHMARK.md) for a reproducible production comparison, output validation, and measurements from the development environment.
+
 ## Architecture
 
 - **Next.js App Router + React + TypeScript** — interface and stateless OpenRouter routes.
@@ -102,7 +106,7 @@ No video file passes through Vercel's function body limits. Application backend 
 
 - Direct export depends on the browser's source decoders and output encoders; WebCodecs availability alone is insufficient. The tested Linux Chromium build lacks native AAC encoding, so direct MP4 with audio uses native H.264/Opus followed by local audio conversion to AAC. Unsupported codec combinations fall back to compatibility recording. Desktop Chromium is the most thoroughly tested browser.
 - Compatibility recording runs in real time and stops if the tab is hidden to prevent missing frames. Direct encoding uses explicit frame timestamps; its speed depends on the source, effects, device, and codecs. Keep the tab visible during export. Direct output is limited to 100 MiB and recording capture to 300 MiB; total memory use can exceed the output size.
-- Speech recognition downloads approximately 100 MB on first use and runs on the CPU. Local audio preparation supports sources up to 100 MiB and 20 minutes; longer sources need an imported transcript. Cancellation responds immediately, but another preparation waits until any native decoding already in progress finishes. If captions change during transcription, the generated SRT downloads separately and preserves your edits. Accuracy varies; review all generated captions. Whisper can hallucinate speech over non-speech audio.
+- Speech recognition downloads approximately 100 MB on first use and runs on the CPU. Local audio preparation supports sources up to 100 MiB and 20 minutes; longer sources need an imported transcript. The speech worker computes one 30-second feature window at a time, while the decoded audio is still held in memory. Cancellation responds immediately, but another preparation waits until any native decoding already in progress finishes. If captions change during transcription, the generated SRT downloads separately and preserves your edits. Accuracy varies; review all generated captions. Whisper can hallucinate speech over non-speech audio.
 - Pasted plain text, shortened speech segments, and word highlighting use estimated timing. Imported timed captions and speech-model timestamps are preferable.
 - Cropping is manually positioned; there is no face tracking, automatic B-roll, dubbing, voice cloning, or eye-contact correction yet.
 - AI editorial scores are estimates, not predictions of views. Live model quality and availability depend on your OpenRouter provider.
@@ -112,6 +116,6 @@ No video file passes through Vercel's function body limits. Application backend 
 
 ## Open source
 
-OpenClip's application code is MIT licensed. Mediabunny is **MPL-2.0**, and FFmpeg core is a separately distributed **GPL-2.0-or-later** component. Dependency licenses still apply; see [third-party notices](public/licenses/NOTICE.txt). The repository's visibility is controlled by its owner; adding a license does not make a private GitHub repository public.
+OpenClip's original application code is MIT licensed. The speech overlap merger adapted from Transformers.js is **Apache-2.0**. Mediabunny is **MPL-2.0**, and FFmpeg core is a separately distributed **GPL-2.0-or-later** component. Dependency licenses still apply; see [third-party notices](public/licenses/NOTICE.txt). The repository's visibility is controlled by its owner; adding a license does not make a private GitHub repository public.
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

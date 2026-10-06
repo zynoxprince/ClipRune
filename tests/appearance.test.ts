@@ -36,3 +36,90 @@ it("rejects invalid per-clip styling when restoring a project", () => {
   project.clips[0].appearance = { cropY: 200 };
   expect(projectSchema.safeParse(project).success).toBe(false);
 });
+
+it("inherits crop motion unless a clip explicitly disables it, and restores inheritance on reset", () => {
+  const project = {
+    ...demoProject(),
+    cropKeyframes: [
+      { time: 0, x: 20, y: 30 },
+      { time: 72, x: 80, y: 70 },
+    ],
+  };
+  const clip = {
+    ...project.clips[0],
+    appearance: { cropKeyframes: undefined, accent: "#ff0000" },
+  };
+  expect(projectForClip(project, clip).cropKeyframes).toEqual(
+    project.cropKeyframes,
+  );
+  expect(
+    projectForClip(project, {
+      ...clip,
+      appearance: { ...clip.appearance, cropKeyframes: [] },
+    }).cropKeyframes,
+  ).toEqual([]);
+  expect(
+    projectForClip(project, { ...clip, appearance: undefined }).cropKeyframes,
+  ).toEqual(project.cropKeyframes);
+});
+
+it("replaces the whole clip crop track without merging parent or previous points", () => {
+  const project = {
+    ...demoProject(),
+    cropKeyframes: [{ time: 0, x: 50, y: 50 }],
+  };
+  const firstTrack = [
+    { time: 11, x: 10, y: 20 },
+    { time: 35, x: 90, y: 80 },
+  ];
+  const custom = applyAppearance(
+    project,
+    { cropKeyframes: firstTrack },
+    project.clips[0].id,
+  );
+  const replacement = [{ time: 23.125, x: 40, y: 60 }];
+  const updated = applyAppearance(
+    custom,
+    { cropKeyframes: replacement },
+    project.clips[0].id,
+  );
+  expect(projectForClip(updated, updated.clips[0]).cropKeyframes).toEqual(
+    replacement,
+  );
+  expect(projectForClip(updated, updated.clips[1]).cropKeyframes).toEqual(
+    project.cropKeyframes,
+  );
+  expect(custom.clips[0].appearance?.cropKeyframes).toEqual(firstTrack);
+  expect(project.clips[0].appearance).toBeUndefined();
+});
+
+it("global static framing clears clip crop overrides and preserves unrelated styling", () => {
+  const project = demoProject();
+  const custom = applyAppearance(
+    project,
+    {
+      cropX: 15,
+      cropY: 25,
+      cropKeyframes: [{ time: 12.5, x: 80, y: 10 }],
+      aspect: "1:1",
+      accent: "#ff0000",
+    },
+    project.clips[0].id,
+  );
+  const global = applyAppearance(custom, {
+    cropX: 60,
+    cropY: 40,
+    cropKeyframes: [],
+  });
+  expect(global.clips[0].appearance).toEqual({
+    aspect: "1:1",
+    accent: "#ff0000",
+  });
+  expect(projectForClip(global, global.clips[0])).toMatchObject({
+    cropX: 60,
+    cropY: 40,
+    cropKeyframes: [],
+    aspect: "1:1",
+    accent: "#ff0000",
+  });
+});

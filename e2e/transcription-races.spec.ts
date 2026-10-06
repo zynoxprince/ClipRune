@@ -32,7 +32,7 @@ async function installSpeechHarness(page: Page, gateFirstDecode = false) {
 
       const NativeWorker = window.Worker;
       window.Worker = function (url: string | URL, options?: WorkerOptions) {
-        if (!String(url).includes("transcribe")) {
+        if (options?.name !== "openclip-transcription") {
           return new NativeWorker(url, options);
         }
         const worker: SpeechWorker = {

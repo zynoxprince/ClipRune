@@ -1,4 +1,5 @@
 import type { Cue, Project } from "./types";
+import { cropKeyframesError, MAX_CROP_KEYFRAMES } from "./crop-motion";
 
 export const PROJECT_LIMITS = {
   cues: 20_000,
@@ -7,6 +8,7 @@ export const PROJECT_LIMITS = {
   analysisRuns: 1_000,
   projectNameCharacters: 300,
   clipTitleCharacters: 300,
+  cropKeyframes: MAX_CROP_KEYFRAMES,
 } as const;
 
 /** Reject oversized edits before saving; never silently truncate a creator's work. */
@@ -21,7 +23,10 @@ export function transcriptLimitError(cues: readonly Cue[]): string | undefined {
 }
 
 export function projectLimitError(
-  project: Pick<Project, "cues" | "clips" | "analyses">,
+  project: Pick<
+    Project,
+    "cues" | "clips" | "analyses" | "duration" | "cropKeyframes"
+  >,
 ): string | undefined {
   const transcriptError = transcriptLimitError(project.cues);
   if (transcriptError) return transcriptError;
@@ -29,4 +34,26 @@ export function projectLimitError(
     return `A project can contain up to ${PROJECT_LIMITS.clips.toLocaleString("en-US")} clips. Delete some clips before adding more.`;
   if ((project.analyses?.length ?? 0) > PROJECT_LIMITS.analysisRuns)
     return `A project can retain up to ${PROJECT_LIMITS.analysisRuns.toLocaleString("en-US")} AI analyses. Start a new project before running another analysis.`;
+  const motionError = cropKeyframesError(
+    project.cropKeyframes,
+    project.duration,
+  );
+  if (motionError) return `Project focus: ${motionError}`;
+  for (const [index, clip] of project.clips.entries()) {
+    const error = cropKeyframesError(
+      clip.appearance?.cropKeyframes,
+      project.duration,
+    );
+    if (error) return `Clip ${index + 1} focus: ${error}`;
+  }
+  for (const [runIndex, run] of (project.analyses ?? []).entries()) {
+    for (const [clipIndex, clip] of run.clips.entries()) {
+      const error = cropKeyframesError(
+        clip.appearance?.cropKeyframes,
+        project.duration,
+      );
+      if (error)
+        return `Analysis ${runIndex + 1}, clip ${clipIndex + 1} focus: ${error}`;
+    }
+  }
 }

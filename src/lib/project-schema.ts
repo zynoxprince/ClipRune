@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { LANGUAGES } from "./translation";
 import { PROJECT_LIMITS } from "./project-limits";
+import { cropKeyframesError } from "./crop-motion";
 
 const seconds = z.number().finite().nonnegative();
 const cue = z
@@ -11,6 +12,22 @@ const cue = z
     text: z.string().max(PROJECT_LIMITS.captionCharacters),
   })
   .refine((c) => c.end > c.start);
+const cropKeyframes = z
+  .array(
+    z.object({
+      time: seconds,
+      x: z.number().finite().min(0).max(100),
+      y: z.number().finite().min(0).max(100),
+    }),
+  )
+  .max(PROJECT_LIMITS.cropKeyframes)
+  .refine(
+    (points) =>
+      points.every(
+        (point, index) => index === 0 || point.time > points[index - 1].time,
+      ),
+    "Focus point times must be unique and in increasing order",
+  );
 const visualSchema = z.object({
   aspect: z.enum(["9:16", "1:1", "16:9", "4:5"]),
   captionStyle: z.enum(["pop", "clean", "boxed", "serif", "karaoke", "none"]),
@@ -19,6 +36,7 @@ const visualSchema = z.object({
   fontSize: z.number().min(3).max(12),
   cropX: z.number().min(0).max(100),
   cropY: z.number().min(0).max(100).optional(),
+  cropKeyframes: cropKeyframes.optional(),
   frameMode: z.enum(["fill", "fit"]).optional(),
   frameBackground: z.enum(["blur", "solid"]).optional(),
   backgroundColor: z
@@ -130,4 +148,17 @@ export const projectSchema = z
         run.source.every((c) => c.end <= p.duration + 0.1),
       ),
     "Timestamps exceed video duration",
+  )
+  .refine(
+    (p) =>
+      !cropKeyframesError(p.cropKeyframes, p.duration) &&
+      p.clips.every(
+        (c) => !cropKeyframesError(c.appearance?.cropKeyframes, p.duration),
+      ) &&
+      (p.analyses ?? []).every((run) =>
+        run.clips.every(
+          (c) => !cropKeyframesError(c.appearance?.cropKeyframes, p.duration),
+        ),
+      ),
+    "Focus points must be within the source video",
   );

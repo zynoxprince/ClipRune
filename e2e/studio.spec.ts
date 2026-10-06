@@ -406,7 +406,7 @@ test("background transcription completion preserves newer project edits", async 
   await page.addInitScript(`{
   const NativeWorker=window.Worker;
   window.Worker=function(url,options){
-   if(String(url).includes('transcribe')){const worker={onmessage:null,onerror:null,postMessage(){},terminate(){}};window.__speechWorker=worker;return worker;}
+   if(options?.name==='openclip-transcription'){const worker={onmessage:null,onerror:null,postMessage(){},terminate(){}};window.__speechWorker=worker;return worker;}
    return new NativeWorker(url,options);
   };
  }`);

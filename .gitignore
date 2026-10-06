@@ -5,6 +5,7 @@ out
 !.env.example
 playwright-report
 test-results
+benchmark-results/
 *.tsbuildinfo
 .DS_Store
 public/ffmpeg/

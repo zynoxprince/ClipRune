@@ -1,4 +1,6 @@
 export type Cue = { id: string; start: number; end: number; text: string };
+/** Focus percentages use the available crop travel; time is in source seconds. */
+export type CropKeyframe = { time: number; x: number; y: number };
 export type Clip = {
   id: string;
   title: string;
@@ -44,6 +46,8 @@ export type VisualSettings = {
   fontSize: number;
   cropX: number;
   cropY?: number;
+  /** undefined inherits defaults; an empty clip track explicitly disables motion. */
+  cropKeyframes?: CropKeyframe[];
   frameMode?: "fill" | "fit";
   frameBackground?: "blur" | "solid";
   backgroundColor?: string;

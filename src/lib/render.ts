@@ -2,6 +2,7 @@ import { wrapCaption, captionDirection } from "./caption-layout";
 import { ASPECTS, type Project } from "./types";
 import { frameRect } from "./framing";
 import { activeCue } from "./transcript";
+import { cropFocusAtTime } from "./crop-motion";
 export function outputSize(project: Project, height = 1280) {
   const ratio = ASPECTS[project.aspect];
   return { width: Math.round((height * ratio) / 2) * 2, height };
@@ -45,14 +46,15 @@ export function drawFrame(
       ctx.fillStyle = "#00000044";
       ctx.fillRect(0, 0, width, height);
     }
+    const focus = cropFocusAtTime(project, time);
     const r = frameRect(
       sourceWidth,
       sourceHeight,
       width,
       height,
       mode,
-      project.cropX,
-      project.cropY ?? 50,
+      focus.x,
+      focus.y,
     );
     ctx.drawImage(video, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
   } else if (project.demo) {

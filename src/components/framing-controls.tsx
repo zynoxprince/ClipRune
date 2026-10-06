@@ -6,12 +6,19 @@ import {
   ASPECTS,
 } from "@/lib/types";
 import { formatTime } from "@/lib/transcript";
+import { FocusPoints } from "./focus-points";
 export function FramingControls({
   project,
   update,
+  time,
+  playing,
+  seek,
 }: {
   project: Project;
   update: (changes: Partial<VisualSettings>) => void;
+  time: number;
+  playing: boolean;
+  seek: (time: number) => void;
 }) {
   const mode = project.frameMode ?? "fill";
   const needsCrop =
@@ -77,45 +84,15 @@ export function FramingControls({
             </button>
           </div>
           {mode === "fill" ? (
-            <>
-              <div className="range-heading">
-                <label htmlFor="crop-position">
-                  {cropAxis === "horizontal"
-                    ? "Horizontal focus"
-                    : "Vertical focus"}
-                </label>
-                <span>
-                  {cropAxis === "horizontal"
-                    ? project.cropX
-                    : (project.cropY ?? 50)}
-                  %
-                </span>
-              </div>
-              <input
-                id="crop-position"
-                disabled={!needsCrop}
-                type="range"
-                min={0}
-                max={100}
-                value={
-                  cropAxis === "horizontal"
-                    ? project.cropX
-                    : (project.cropY ?? 50)
-                }
-                onChange={(e) =>
-                  update(
-                    cropAxis === "horizontal"
-                      ? { cropX: Number(e.target.value) }
-                      : { cropY: Number(e.target.value) },
-                  )
-                }
-              />
-              <p className="hint">
-                {needsCrop
-                  ? "Move the crop to keep your subject in frame. Fill crops the edges to cover the canvas."
-                  : "Your source already matches this aspect ratio."}
-              </p>
-            </>
+            <FocusPoints
+              project={project}
+              update={update}
+              time={time}
+              playing={playing}
+              seek={seek}
+              axis={cropAxis}
+              needsCrop={needsCrop}
+            />
           ) : (
             <>
               <label className="field-label" htmlFor="frame-background">

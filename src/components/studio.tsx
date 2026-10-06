@@ -410,8 +410,13 @@ export function Studio() {
   }, []);
   const togglePlayback = useCallback(() => {
     if (playing) {
+      const pausedTime = videoRef.current?.currentTime;
       videoRef.current?.pause();
       setPlaying(false);
+      if (pausedTime !== undefined && Number.isFinite(pausedTime))
+        setTime(
+          Math.min(project?.duration ?? pausedTime, Math.max(0, pausedTime)),
+        );
     } else {
       const end = selected?.end ?? project?.duration ?? 0;
       if (time >= end - 0.05) seek(selected?.start ?? 0);
@@ -950,7 +955,7 @@ export function Studio() {
       storeWaveform(buildWaveform(audio), source);
       const worker = new Worker(
         new URL("../workers/transcribe.ts", import.meta.url),
-        { type: "module" },
+        { type: "module", name: "openclip-transcription" },
       );
       activeWorker = worker;
       workerRef.current = worker;
@@ -1667,8 +1672,15 @@ export function Studio() {
                     />
                   ) : (
                     <FramingControls
-                      project={visualProject ?? project}
+                      project={
+                        styleScope === "clip" && selected
+                          ? (visualProject ?? project)
+                          : project
+                      }
                       update={updateAppearance}
+                      time={time}
+                      playing={playing}
+                      seek={seek}
                     />
                   )}
                   {selected && (
