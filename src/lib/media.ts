@@ -1,3 +1,8 @@
+import {
+  prepareAudioSamples,
+  type AudioPreparationOptions,
+} from "./audio-preparation";
+
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -63,21 +68,9 @@ export async function inspectVideo(
     video.src = url;
   });
 }
-export async function audioSamples(file: Blob): Promise<Float32Array> {
-  const context = new AudioContext({ sampleRate: 16000 });
-  try {
-    const decoded = await context.decodeAudioData(await file.arrayBuffer());
-    const offline = new OfflineAudioContext(
-      1,
-      Math.ceil(decoded.duration * 16000),
-      16000,
-    );
-    const source = offline.createBufferSource();
-    source.buffer = decoded;
-    source.connect(offline.destination);
-    source.start();
-    return (await offline.startRendering()).getChannelData(0);
-  } finally {
-    await context.close();
-  }
+export function audioSamples(
+  file: Blob,
+  options?: AudioPreparationOptions,
+): Promise<Float32Array> {
+  return prepareAudioSamples(file, options);
 }

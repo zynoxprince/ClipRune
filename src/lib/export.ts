@@ -58,7 +58,8 @@ export async function exportClip(
     throw new Error("Reattach the source video before exporting.");
   const { width, height } = exportSize(project.aspect, resolution);
   if (engine === "auto" && sourceBlob && !project.demo) {
-    const { exportWithWebCodecs } = await import("./export-webcodecs");
+    const { exportWithWebCodecs, WEBCODECS_MAX_OUTPUT_BYTES } =
+      await import("./export-webcodecs");
     signal.throwIfAborted();
     const result = await exportWithWebCodecs({
       sourceBlob,
@@ -69,7 +70,8 @@ export async function exportClip(
       format,
       videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
       signal,
-      onProgress,
+      // Keep room for audio conversion until the actual encoder choice is known.
+      onProgress: (value) => onProgress(value * (format === "mp4" ? 0.8 : 1)),
       onStage,
       renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
         drawFrame(
@@ -81,7 +83,32 @@ export async function exportClip(
           frameHeight,
         ),
     });
-    if (result) return result;
+    if (result) {
+      let blob = result.blob;
+      signal.throwIfAborted();
+      if (result.requiresAudioConversion) {
+        onStage?.("Converting audio to AAC on your device");
+        const { toMp4 } = await import("./transcode");
+        signal.throwIfAborted();
+        blob = await toMp4(
+          blob,
+          (value) => onProgress(0.8 + value * 0.2),
+          signal,
+          {
+            copyVideo: true,
+            maxOutputBytes: WEBCODECS_MAX_OUTPUT_BYTES,
+          },
+        );
+      }
+      signal.throwIfAborted();
+      onProgress(1);
+      return {
+        blob,
+        extension: result.extension,
+        width: result.width,
+        height: result.height,
+      };
+    }
     signal.throwIfAborted();
     onStage?.("Using compatibility recording");
   }

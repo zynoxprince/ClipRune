@@ -60,7 +60,7 @@ A local project URL works only in the browser profile where its data is saved. T
 2. **Add a transcript** using a subtitle file, pasted text, or on-device speech recognition.
 3. **Find clips with AI**, create one manually, or use **Start** and **End** beside transcript captions, then **Create clip**. The range includes every caption between the boundaries, including captions hidden by search.
 4. **Polish** the in/out points, captions, and framing. Choose **All clips** or **This clip** before changing appearance; reset a custom clip with **Use project defaults**.
-5. **Export** video and captions. Leave **Export method** on **Automatic** to use direct encoding when the browser supports the source and output codecs. Choose **Compatibility recording** if a source has trouble with automatic export. MP4 uses H.264/AAC; a local FFmpeg converter is used when recording cannot produce that combination directly.
+5. **Export** video and captions. Leave **Export method** on **Automatic** to use direct encoding when the browser supports the source and output codecs. Choose **Compatibility recording** if a source has trouble with automatic export. MP4 uses H.264/AAC. When direct encoding supports H.264 and Opus but lacks AAC, local FFmpeg converts only the audio and preserves the encoded video. Compatibility recording also uses local conversion when needed.
 
 Space toggles playback outside form controls. Left/right arrows seek one second. Keep this tab visible during video export.
 
@@ -80,7 +80,7 @@ npm run test:e2e
 
 Core tests cover subtitle parsing/re-timing, transcript range selection, AI schema validation, request limits, upstream error handling, exact backup byte accounting, database migration, and native export cancellation. Browser tests cover desktop/mobile layout, import, transcript editing and clip creation, undo/redo, persistence, AI integration with controlled responses, recoverable caption translation, caption presets, batch ZIP export, save failures, background transcription races, backup-budget enforcement, and real video export. Automated accessibility checks cover the dashboard, editor, transcript, and dialogs. CI runs those checks on every push and PR.
 
-Native export checks disable MediaRecorder to verify the direct path: WebM preserves a nonzero two-second trim, 60 frames at 30 fps, the selected audio tone, and framing; a video-only MP4 contains 30 H.264 frames for a one-second selection. A separate check verifies automatic recording fallback when WebCodecs is unavailable. These tests do not establish a performance advantage on every device.
+Native export checks disable MediaRecorder to verify the direct path: WebM preserves a nonzero two-second trim, 60 frames at 30 fps, the selected audio tone, and framing; a video-only MP4 contains 30 H.264 frames for a one-second selection. The audio-conversion path produces H.264/AAC, preserves all video packet hashes, and keeps a known audio transition within 30 ms of its expected time. Separate checks cover converter cancellation/retry and automatic recording fallback when WebCodecs is unavailable. These tests do not establish a performance advantage on every device.
 
 Synthetic test videos are generated locally at test startup from FFmpeg's test pattern and sine sources, including a three-tone audio fixture and a video-only derivative. No media fixture is uploaded to the repository. OpenRouter tests use controlled responses; live paid generation has not been validated.
 
@@ -100,9 +100,9 @@ No video file passes through Vercel's function body limits. Application backend 
 
 ## Current limitations
 
-- Direct export depends on the browser's source decoders and output encoders; WebCodecs availability alone is insufficient. The tested Linux Chromium build lacks native AAC encoding, so MP4 with audio falls back to compatibility recording and may require local conversion. Desktop Chromium is the most thoroughly tested browser.
+- Direct export depends on the browser's source decoders and output encoders; WebCodecs availability alone is insufficient. The tested Linux Chromium build lacks native AAC encoding, so direct MP4 with audio uses native H.264/Opus followed by local audio conversion to AAC. Unsupported codec combinations fall back to compatibility recording. Desktop Chromium is the most thoroughly tested browser.
 - Compatibility recording runs in real time and stops if the tab is hidden to prevent missing frames. Direct encoding uses explicit frame timestamps; its speed depends on the source, effects, device, and codecs. Keep the tab visible during export. Direct output is limited to 100 MiB and recording capture to 300 MiB; total memory use can exceed the output size.
-- Speech recognition downloads approximately 100 MB on first use and runs on the CPU. Accuracy varies; review all generated captions. Long recordings may exhaust browser memory. Whisper can hallucinate speech over non-speech audio.
+- Speech recognition downloads approximately 100 MB on first use and runs on the CPU. Local audio preparation supports sources up to 100 MiB and 20 minutes; longer sources need an imported transcript. Cancellation responds immediately, but another preparation waits until any native decoding already in progress finishes. If captions change during transcription, the generated SRT downloads separately and preserves your edits. Accuracy varies; review all generated captions. Whisper can hallucinate speech over non-speech audio.
 - Pasted plain text, shortened speech segments, and word highlighting use estimated timing. Imported timed captions and speech-model timestamps are preferable.
 - Cropping is manually positioned; there is no face tracking, automatic B-roll, dubbing, voice cloning, or eye-contact correction yet.
 - AI editorial scores are estimates, not predictions of views. Live model quality and availability depend on your OpenRouter provider.

@@ -18,12 +18,14 @@ export function EditorTimeline({
   time: number;
   seek: (time: number) => void;
   media?: Blob;
-  onWaveform: (waveform: Waveform) => void;
+  onWaveform: (waveform: Waveform, source?: Blob) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
   const working = useRef(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), [media, project.id]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -62,13 +64,19 @@ export function EditorTimeline({
       return;
     }
     working.current = true;
+    const abort = new AbortController();
+    controller.current = abort;
     setBusy(true);
     setError("");
     try {
-      const samples = await audioSamples(media);
-      if (alive.current) onWaveform(buildWaveform(samples));
+      const samples = await audioSamples(media, {
+        duration: project.duration,
+        signal: abort.signal,
+      });
+      if (alive.current && !abort.signal.aborted)
+        onWaveform(buildWaveform(samples), media);
     } catch {
-      if (alive.current)
+      if (alive.current && !abort.signal.aborted)
         setError(
           "This browser could not decode an audio track. Try an MP4 with AAC audio.",
         );

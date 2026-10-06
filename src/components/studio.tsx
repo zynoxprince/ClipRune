@@ -53,7 +53,11 @@ import {
 } from "@/lib/project-session";
 import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
-import { formatTime, speechChunksToCues } from "@/lib/transcript";
+import {
+  formatTime,
+  speechChunksToCues,
+  serializeSubtitles,
+} from "@/lib/transcript";
 import { audioSamples, download, inspectVideo, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
@@ -130,6 +134,7 @@ export function Studio() {
     workerRef = useRef<Worker | null>(null),
     analysisController = useRef<AbortController | null>(null),
     relinkRef = useRef<HTMLInputElement>(null);
+  const transcriptionController = useRef<AbortController | null>(null);
   const projectRef = useRef<Project | null>(null),
     transcriptionRun = useRef(0);
   const generationReservations = useRef(new Map<string, number>());
@@ -323,7 +328,11 @@ export function Studio() {
   );
   useEffect(
     () => () => {
+      transcriptionRun.current++;
+      transcriptionController.current?.abort();
+      transcriptionController.current = null;
       workerRef.current?.terminate();
+      workerRef.current = null;
       analysisController.current?.abort();
     },
     [],
@@ -480,6 +489,8 @@ export function Studio() {
     setActiveAnalysisId(undefined);
     setPlaying(false);
     videoRef.current?.pause();
+    transcriptionController.current?.abort();
+    transcriptionController.current = null;
     workerRef.current?.terminate();
     workerRef.current = null;
     transcriptionRun.current++;
@@ -738,6 +749,7 @@ export function Studio() {
       const error = mutationError(next, reservationId);
       if (error) throw new Error(error);
       replaceProject(next);
+      if (transcriptionController.current) cancelTranscription();
       setSourceMedia(file);
       mediaNeedsSave.current = false;
       setSourceUrl(URL.createObjectURL(file));
@@ -855,12 +867,12 @@ export function Studio() {
   function importCues(cues: Cue[]) {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
-    if (!current) return;
+    if (!current) return false;
     const next = { ...current, cues, updatedAt: Date.now() };
     const error = transcriptLimitError(cues) ?? mutationError(next);
     if (error) {
       notify(error);
-      return;
+      return false;
     }
     setHistory((previous) => [...previous.slice(-39), current]);
     setFuture([]);
@@ -874,10 +886,16 @@ export function Studio() {
     notify(
       `Added ${cues.length} caption segments. Review the timing before exporting.`,
     );
+    return true;
   }
-  function storeWaveform(waveform: Waveform) {
+  function storeWaveform(waveform: Waveform, source?: Blob) {
     const current = projectRef.current;
-    if (!current || current.id !== project?.id) return;
+    if (
+      !current ||
+      current.id !== project?.id ||
+      (source && source !== mediaRef.current)
+    )
+      return;
     const next = { ...current, waveform, updatedAt: Date.now() };
     const error = mutationError(next);
     if (error) {
@@ -889,21 +907,55 @@ export function Studio() {
     replaceProject(next);
   }
   async function transcribe(language: string) {
-    if (!media || !project) return;
+    const source = mediaRef.current;
+    const sourceProject = projectRef.current;
+    if (!source || !sourceProject || transcriptionController.current) return;
+    const controller = new AbortController();
+    transcriptionController.current = controller;
     const run = ++transcriptionRun.current;
+    const generation = editorEpoch.current;
+    const originalCues = sourceProject.cues;
+    const active = () =>
+      run === transcriptionRun.current &&
+      generation === editorEpoch.current &&
+      projectRef.current?.id === sourceProject.id &&
+      !controller.signal.aborted;
+    const finish = () => {
+      if (transcriptionController.current === controller) {
+        transcriptionController.current = null;
+        setTranscribing(false);
+      }
+    };
+    let activeWorker: Worker | null = null;
+    const releaseWorker = () => {
+      activeWorker?.terminate();
+      if (workerRef.current === activeWorker) workerRef.current = null;
+      activeWorker = null;
+      finish();
+    };
     setTranscribing(true);
     setTranscribeStatus("Preparing audio…");
     try {
-      const audio = await audioSamples(media);
-      if (run !== transcriptionRun.current) return;
-      storeWaveform(buildWaveform(audio));
+      const audio = await audioSamples(source, {
+        duration: sourceProject.duration,
+        signal: controller.signal,
+        onStage: (message) => {
+          if (active()) setTranscribeStatus(message);
+        },
+      });
+      if (!active() || source !== mediaRef.current) {
+        finish();
+        return;
+      }
+      storeWaveform(buildWaveform(audio), source);
       const worker = new Worker(
         new URL("../workers/transcribe.ts", import.meta.url),
         { type: "module" },
       );
+      activeWorker = worker;
       workerRef.current = worker;
       worker.onmessage = (event) => {
-        if (run !== transcriptionRun.current) return;
+        if (!active()) return;
         const data = event.data;
         if (data.type === "progress") {
           const p = data.progress;
@@ -914,42 +966,65 @@ export function Studio() {
           );
         } else if (data.type === "status") setTranscribeStatus(data.message);
         else if (data.type === "complete") {
-          const chunks = data.output.chunks ?? [];
-          const cues = speechChunksToCues(chunks, project.duration).map(
-            (c) => ({ ...c, id: uid() }),
-          );
-          if (cues.length) importCues(cues);
-          else notify("No speech detected. Try importing a transcript.");
-          setTranscribing(false);
-          worker.terminate();
-          workerRef.current = null;
+          try {
+            const cues = speechChunksToCues(
+              data.output.chunks ?? [],
+              sourceProject.duration,
+            ).map((cue) => ({ ...cue, id: uid() }));
+            if (cues.length) {
+              const changed =
+                projectRef.current?.cues !== originalCues ||
+                mediaRef.current !== source;
+              if (changed || !importCues(cues)) {
+                download(
+                  new Blob([serializeSubtitles(cues)], {
+                    type: "application/x-subrip",
+                  }),
+                  `${safeName(sourceProject.name)}-generated.srt`,
+                );
+                notify(
+                  changed
+                    ? "Your captions or source changed during transcription. Downloaded the generated SRT without replacing your edits."
+                    : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
+                );
+              }
+            } else notify("No speech detected. Try importing a transcript.");
+          } catch (error) {
+            notify(
+              error instanceof Error
+                ? error.message
+                : "Could not read the generated transcript. Try transcribing again.",
+            );
+          } finally {
+            releaseWorker();
+          }
         } else if (data.type === "error") {
           notify(`Transcription failed: ${data.message}`);
-          setTranscribing(false);
-          worker.terminate();
+          releaseWorker();
         }
       };
       worker.onerror = () => {
-        notify(
-          "The speech model could not load. Check your connection or import an SRT file.",
-        );
-        setTranscribing(false);
-        worker.terminate();
+        if (active())
+          notify(
+            "The speech model could not load. Check your connection or import an SRT file.",
+          );
+        releaseWorker();
       };
       worker.postMessage({ audio, language }, [audio.buffer]);
-    } catch (e) {
-      if (run === transcriptionRun.current) {
-        setTranscribing(false);
+    } catch (error) {
+      if (active())
         notify(
-          e instanceof Error
-            ? e.message
+          error instanceof Error
+            ? error.message
             : "Could not prepare audio for transcription.",
         );
-      }
+      releaseWorker();
     }
   }
   function cancelTranscription() {
     transcriptionRun.current++;
+    transcriptionController.current?.abort();
+    transcriptionController.current = null;
     workerRef.current?.terminate();
     workerRef.current = null;
     setTranscribing(false);
@@ -1701,8 +1776,22 @@ export function Studio() {
         <TranscriptDialog
           duration={project.duration}
           hasMedia={!!media}
+          mediaBytes={media?.size}
           onClose={() => setModal(null)}
-          onImport={importCues}
+          onImport={(cues) => {
+            const current = projectRef.current;
+            if (
+              current?.id !== project.id ||
+              editorEpoch.current !== editorVersion ||
+              current.cues !== project.cues
+            ) {
+              notify(
+                "The project or captions changed. Import the transcript again to replace the current captions.",
+              );
+              return;
+            }
+            importCues(cues);
+          }}
           onTranscribe={transcribe}
           busy={transcribing}
           status={transcribeStatus}

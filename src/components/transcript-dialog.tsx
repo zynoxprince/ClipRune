@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileText, Upload, Mic, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
 import { parseSubtitles, plainTextCues } from "@/lib/transcript";
@@ -8,6 +8,7 @@ import type { Cue } from "@/lib/types";
 export function TranscriptDialog({
   duration,
   hasMedia,
+  mediaBytes,
   onClose,
   onImport,
   onTranscribe,
@@ -17,6 +18,7 @@ export function TranscriptDialog({
 }: {
   duration: number;
   hasMedia: boolean;
+  mediaBytes?: number;
   onClose: () => void;
   onImport: (c: Cue[]) => void;
   onTranscribe: (language: string) => void;
@@ -29,6 +31,20 @@ export function TranscriptDialog({
     [language, setLanguage] = useState("english"),
     [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
+  const readVersion = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      readVersion.current += 1;
+    };
+  }, []);
+  const close = () => {
+    readVersion.current++;
+    onClose();
+  };
+  const tooLarge = duration > 1200 || (mediaBytes ?? 0) > 100 * 1024 * 1024;
   const importCues = (cues: Cue[]) => {
     const limitError = transcriptLimitError(cues);
     if (limitError) {
@@ -49,7 +65,7 @@ export function TranscriptDialog({
     importCues(cues);
   };
   return (
-    <Dialog title="Give your video a voice" onClose={onClose}>
+    <Dialog title="Give your video a voice" onClose={close}>
       <div className="segmented wide">
         <button
           className={tab === "file" ? "active" : ""}
@@ -85,13 +101,25 @@ export function TranscriptDialog({
             type="file"
             accept=".srt,.vtt"
             onChange={async (e) => {
+              const version = ++readVersion.current;
               const f = e.target.files?.[0];
               if (f) {
                 if (f.size > 2000000) {
                   setError("Subtitle files must be under 2 MB.");
                   return;
                 }
-                parse(await f.text());
+                setError("");
+                const isCurrent = () =>
+                  mounted.current && readVersion.current === version;
+                try {
+                  const value = await f.text();
+                  if (isCurrent()) parse(value);
+                } catch {
+                  if (isCurrent())
+                    setError(
+                      "Could not read this subtitle file. Try choosing it again.",
+                    );
+                }
               }
             }}
           />
@@ -120,6 +148,7 @@ export function TranscriptDialog({
               className="button primary"
               disabled={!text.trim()}
               onClick={() => {
+                readVersion.current++;
                 if (text.includes("-->")) parse(text);
                 else importCues(plainTextCues(text, duration));
               }}
@@ -170,8 +199,9 @@ export function TranscriptDialog({
             ))}
           </select>
           <p className="hint">
-            Best for shorter videos. Long recordings can use significant memory.
-            Keep this tab open.
+            Local transcription currently supports sources up to 100 MB and 20
+            minutes. Keep this tab open. For longer recordings, import an SRT or
+            VTT transcript.
           </p>
           {busy ? (
             <div className="transcribing" role="status">
@@ -184,11 +214,17 @@ export function TranscriptDialog({
           ) : (
             <button
               className="button primary full"
-              disabled={!hasMedia}
+              disabled={!hasMedia || tooLarge}
               onClick={() => onTranscribe(language)}
             >
               <Mic size={16} /> Download model & transcribe
             </button>
+          )}
+          {tooLarge && (
+            <p className="error-text">
+              This source exceeds the local transcription limit. Import a
+              transcript to keep editing the full video.
+            </p>
           )}
           {!hasMedia && (
             <p className="hint">

@@ -17,6 +17,8 @@ type FakeConfig = {
 };
 const state = vi.hoisted(() => ({
   audioSupported: true,
+  opusSupported: true,
+  audioProbes: [] as string[],
   includeAudio: true,
   discardAudio: false,
   disposed: vi.fn(),
@@ -30,6 +32,9 @@ const state = vi.hoisted(() => ({
   executing: false,
   resolveInit: null as null | (() => void),
   holdInit: false,
+  firstVideoTimestamp: 0,
+  videoEndTimestamp: 60,
+  computeDuration: vi.fn(async () => 60),
 }));
 
 vi.mock("mediabunny", () => {
@@ -37,6 +42,8 @@ vi.mock("mediabunny", () => {
     canDecode: async () => true,
     getDisplayWidth: async () => 320,
     getDisplayHeight: async () => 180,
+    getFirstTimestamp: async () => state.firstVideoTimestamp,
+    computeDuration: state.computeDuration,
   };
   const audioTrack = {
     canDecode: async () => true,
@@ -66,7 +73,10 @@ vi.mock("mediabunny", () => {
       }
     },
     canEncodeVideo: state.encodeVideo,
-    canEncodeAudio: async () => state.audioSupported,
+    canEncodeAudio: async (codec: string) => {
+      state.audioProbes.push(codec);
+      return codec === "aac" ? state.audioSupported : state.opusSupported;
+    },
     BufferTarget: class {
       buffer: ArrayBuffer | null = null;
       on(_event: string, callback: (range: { end: number }) => void) {
@@ -151,6 +161,8 @@ function options(
 
 beforeEach(() => {
   state.audioSupported = true;
+  state.opusSupported = true;
+  state.audioProbes = [];
   state.includeAudio = true;
   state.discardAudio = false;
   state.execute = null;
@@ -160,7 +172,10 @@ beforeEach(() => {
   state.executing = false;
   state.holdInit = false;
   state.resolveInit = null;
+  state.firstVideoTimestamp = 0;
+  state.videoEndTimestamp = 60;
   vi.clearAllMocks();
+  state.computeDuration.mockImplementation(async () => state.videoEndTimestamp);
   state.encodeVideo.mockResolvedValue(true);
   for (const api of [
     "VideoEncoder",
@@ -183,6 +198,76 @@ afterEach(() => {
 });
 
 describe("native export adapter contract", () => {
+  it.each([
+    {
+      name: "a video tail ending before the requested clip",
+      first: 0,
+      end: 11,
+    },
+    { name: "an empty edit before the first video sample", first: 11, end: 60 },
+    { name: "a track without a finite end timestamp", first: 0, end: Infinity },
+    { name: "a track without a finite first timestamp", first: NaN, end: 60 },
+    { name: "a track containing no video duration", first: 0, end: 0 },
+  ])("falls back before encoding for $name", async ({ first, end }) => {
+    state.firstVideoTimestamp = first;
+    state.videoEndTimestamp = end;
+    expect(await exportWithWebCodecs(options())).toBeNull();
+    expect(state.computeDuration).toHaveBeenCalledWith({ skipLiveWait: true });
+    expect(state.init).not.toHaveBeenCalled();
+    expect(state.audioProbes).toEqual([]);
+    expect(state.disposed).toHaveBeenCalledOnce();
+  });
+
+  it("uses the actual end timestamp instead of adding an edit-list start offset", async () => {
+    state.firstVideoTimestamp = 10;
+    state.videoEndTimestamp = 11;
+    expect(await exportWithWebCodecs(options())).toBeNull();
+    expect(state.init).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "negative preroll timestamps", first: -0.2, end: 12.1 },
+    {
+      name: "an edit-list offset within the selected range",
+      first: 10,
+      end: 12.1,
+    },
+    {
+      name: "one output frame of boundary rounding",
+      first: 10.2 + 1 / 30,
+      end: 12.1 - 1 / 30,
+    },
+  ])("keeps native export for $name", async ({ first, end }) => {
+    state.firstVideoTimestamp = first;
+    state.videoEndTimestamp = end;
+    expect(await exportWithWebCodecs(options())).toMatchObject({
+      extension: "webm",
+      requiresAudioConversion: false,
+    });
+    expect(state.init).toHaveBeenCalledOnce();
+  });
+
+  it("aborts a pending coverage lookup before conversion can begin", async () => {
+    let finishLookup: (end: number) => void = () => {};
+    state.computeDuration.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          finishLookup = resolve;
+        }),
+    );
+    const controller = new AbortController();
+    const result = exportWithWebCodecs(options({ signal: controller.signal }));
+    await vi.waitFor(() =>
+      expect(state.computeDuration).toHaveBeenCalledOnce(),
+    );
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    finishLookup(60);
+    await Promise.resolve();
+    expect(state.init).not.toHaveBeenCalled();
+    expect(state.disposed).toHaveBeenCalledOnce();
+  });
+
   it("renders captions in original source time and returns the selected native format", async () => {
     const request = options();
     const result = await exportWithWebCodecs(request);
@@ -192,6 +277,8 @@ describe("native export adapter contract", () => {
       height: 1280,
     });
     expect(result?.blob.type).toBe("video/webm");
+    expect(result?.requiresAudioConversion).toBe(false);
+    expect(state.audioProbes).toEqual(["opus"]);
     expect(request.renderFrame).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
@@ -210,9 +297,49 @@ describe("native export adapter contract", () => {
     expect(state.disposed).toHaveBeenCalledOnce();
   });
 
-  it("falls back before conversion when MP4 audio encoding is unavailable", async () => {
+  it("prefers direct AAC and does not probe the hybrid codec when AAC is supported", async () => {
+    const result = await exportWithWebCodecs(options({ format: "mp4" }));
+    expect(result).toMatchObject({
+      extension: "mp4",
+      requiresAudioConversion: false,
+    });
+    expect(state.audioProbes).toEqual(["aac"]);
+    expect(state.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        video: expect.objectContaining({ codec: "avc" }),
+        audio: expect.objectContaining({ codec: "aac" }),
+      }),
+    );
+  });
+
+  it("marks AVC/Opus MP4 as requiring audio conversion when native AAC is unavailable", async () => {
     state.audioSupported = false;
+    const result = await exportWithWebCodecs(options({ format: "mp4" }));
+    expect(result).toMatchObject({
+      extension: "mp4",
+      requiresAudioConversion: true,
+    });
+    expect(result?.blob.type).toBe("video/mp4");
+    expect(state.audioProbes).toEqual(["aac", "opus"]);
+    expect(state.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        copy: false,
+        trim: { start: 10.2, end: 12.1 },
+        video: expect.objectContaining({ codec: "avc", frameRate: 30 }),
+        audio: expect.objectContaining({
+          codec: "opus",
+          sampleRate: 48_000,
+          numberOfChannels: 1,
+        }),
+      }),
+    );
+  });
+
+  it("falls back before conversion when neither MP4 audio path is supported", async () => {
+    state.audioSupported = false;
+    state.opusSupported = false;
     expect(await exportWithWebCodecs(options({ format: "mp4" }))).toBeNull();
+    expect(state.audioProbes).toEqual(["aac", "opus"]);
     expect(state.init).not.toHaveBeenCalled();
     expect(state.disposed).toHaveBeenCalledOnce();
   });
@@ -228,8 +355,9 @@ describe("native export adapter contract", () => {
     state.includeAudio = false;
     vi.stubGlobal("AudioEncoder", undefined);
     expect(await exportWithWebCodecs(options({ format: "mp4" }))).toMatchObject(
-      { extension: "mp4" },
+      { extension: "mp4", requiresAudioConversion: false },
     );
+    expect(state.audioProbes).toEqual([]);
     expect(state.init).toHaveBeenCalledWith(
       expect.objectContaining({
         output: expect.objectContaining({

@@ -3,6 +3,7 @@ import type { Conversion, Input, Output, VideoCodec } from "mediabunny";
 export const WEBCODECS_MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 4096 * 2160;
 const STALL_TIMEOUT_MS = 20_000;
+const VIDEO_COVERAGE_EPSILON = 1 / 30 + 1e-6;
 
 export type WebCodecsExportOptions = {
   sourceBlob: Blob;
@@ -29,6 +30,8 @@ export type WebCodecsExportResult = {
   extension: "mp4" | "webm";
   width: number;
   height: number;
+  /** AVC/Opus intermediate: convert audio to AAC before offering the MP4 download. */
+  requiresAudioConversion: boolean;
 };
 
 function cancelled() {
@@ -178,14 +181,31 @@ export async function exportWithWebCodecs(
     const videoDecodable = await videoTrack.canDecode();
     checkRunning();
     if (!videoDecodable) return null;
-    const [sourceWidth, sourceHeight] = await Promise.all([
-      videoTrack.getDisplayWidth(),
-      videoTrack.getDisplayHeight(),
-    ]);
+    const [sourceWidth, sourceHeight, firstVideoTimestamp, videoEndTimestamp] =
+      await Promise.all([
+        videoTrack.getDisplayWidth(),
+        videoTrack.getDisplayHeight(),
+        videoTrack.getFirstTimestamp(),
+        // This uses packet metadata, not decoded frames. The result is the last
+        // packet's end timestamp, including edit-list offsets, not a length.
+        videoTrack.computeDuration({ skipLiveWait: true }),
+      ]);
     checkRunning();
     if (sourceWidth * sourceHeight > MAX_SOURCE_PIXELS) return null;
+    // Conversion pads between video samples but stops at the video's own end,
+    // even when audio and HTMLMediaElement.duration continue much longer.
+    // Recording can keep drawing changing captions over the held source frame.
+    if (
+      !Number.isFinite(firstVideoTimestamp) ||
+      !Number.isFinite(videoEndTimestamp) ||
+      videoEndTimestamp <= firstVideoTimestamp ||
+      firstVideoTimestamp > start + VIDEO_COVERAGE_EPSILON ||
+      videoEndTimestamp < end - VIDEO_COVERAGE_EPSILON
+    )
+      return null;
 
-    const audioCodec = format === "mp4" ? "aac" : "opus";
+    let audioCodec: "aac" | "opus" = format === "mp4" ? "aac" : "opus";
+    let requiresAudioConversion = false;
     let numberOfChannels = 2;
     if (audioTrack) {
       if (
@@ -200,13 +220,26 @@ export async function exportWithWebCodecs(
       checkRunning();
       if (!audioDecodable) return null;
       numberOfChannels = Math.min(2, Math.max(1, sourceChannels));
-      const audioEncodable = await bunny.canEncodeAudio(audioCodec, {
+      const audioConfig = {
         sampleRate: 48_000,
         numberOfChannels,
         quality: audioQuality,
-      });
+      };
+      const audioEncodable = await bunny.canEncodeAudio(
+        audioCodec,
+        audioConfig,
+      );
       checkRunning();
-      if (!audioEncodable) return null;
+      if (!audioEncodable) {
+        if (format !== "mp4") return null;
+        // Keep the rendered AVC video intact when this browser cannot encode
+        // AAC. The caller must convert the intermediate's Opus audio to AAC.
+        const opusEncodable = await bunny.canEncodeAudio("opus", audioConfig);
+        checkRunning();
+        if (!opusEncodable) return null;
+        audioCodec = "opus";
+        requiresAudioConversion = true;
+      }
     }
 
     canvas = document.createElement("canvas");
@@ -328,7 +361,7 @@ export async function exportWithWebCodecs(
     const blob = new Blob([target.buffer], { type: `video/${format}` });
     checkRunning();
     onProgress(1);
-    return { blob, extension: format, width, height };
+    return { blob, extension: format, width, height, requiresAudioConversion };
   }
 
   const work = run();
