@@ -1,0 +1,106 @@
+export type Cue = { id: string; start: number; end: number; text: string };
+export type Clip = {
+  id: string;
+  title: string;
+  start: number;
+  end: number;
+  score?: number;
+  reason?: string;
+  hook?: string;
+  appearance?: Partial<VisualSettings>;
+};
+export type CaptionStyle =
+  "pop" | "clean" | "boxed" | "serif" | "karaoke" | "none";
+export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
+export type AnalysisRun = {
+  id: string;
+  createdAt: number;
+  model: string;
+  status: "pending" | "complete" | "error" | "cancelled";
+  focus: string;
+  minDuration: number;
+  maxDuration: number;
+  count: number;
+  clips: Clip[];
+  error?: string;
+  usage?: { promptTokens?: number; completionTokens?: number; cost?: number };
+};
+export type TranslationRun = {
+  id: string;
+  createdAt: number;
+  model: string;
+  language: string;
+  source: Cue[];
+  translated: { id: string; text: string }[];
+  status: "pending" | "complete" | "error" | "cancelled";
+  error?: string;
+  cost?: number;
+};
+export type VisualSettings = {
+  aspect: Aspect;
+  captionStyle: CaptionStyle;
+  accent: string;
+  captionPosition: number;
+  fontSize: number;
+  cropX: number;
+  cropY?: number;
+  frameMode?: "fill" | "fit";
+  frameBackground?: "blur" | "solid";
+  backgroundColor?: string;
+};
+export type Project = VisualSettings & {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  duration: number;
+  fileName: string;
+  width: number;
+  height: number;
+  cues: Cue[];
+  clips: Clip[];
+  demo?: boolean;
+  analyses?: AnalysisRun[];
+  translations?: TranslationRun[];
+  waveform?: { peaks: number[]; duration: number };
+};
+export type StoredProject = { project: Project; media?: Blob; poster?: Blob };
+export type BrandPreset = Pick<
+  Project,
+  "captionStyle" | "accent" | "captionPosition" | "fontSize"
+> & { id: string; name: string };
+export const ASPECTS: Record<Aspect, number> = {
+  "9:16": 9 / 16,
+  "1:1": 1,
+  "16:9": 16 / 9,
+  "4:5": 4 / 5,
+};
+export function uid() {
+  return crypto.randomUUID();
+}
+export function createProject(
+  name: string,
+  duration: number,
+  fileName: string,
+  width: number,
+  height: number,
+): Project {
+  return {
+    id: uid(),
+    name,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    duration,
+    fileName,
+    width,
+    height,
+    cues: [],
+    clips: [],
+    aspect: "9:16",
+    captionStyle: "pop",
+    accent: "#d4f77d",
+    captionPosition: 76,
+    fontSize: 6,
+    cropX: 50,
+  };
+}

@@ -1,0 +1,1615 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronDown,
+  History,
+  HardDrive,
+  Layers,
+  Download,
+  Film,
+  LayoutGrid,
+  LoaderCircle,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Plus,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  X,
+  RotateCcw,
+  RotateCw,
+} from "lucide-react";
+import {
+  type Project,
+  type AnalysisRun,
+  type Clip,
+  type Cue,
+  type VisualSettings,
+  createProject,
+  uid,
+} from "@/lib/types";
+import {
+  deleteProject,
+  attachProjectMedia,
+  persistAnalysisRun,
+  listProjects,
+  loadProject,
+  saveProject,
+  projectSchema,
+} from "@/lib/storage";
+import { demoProject } from "@/lib/demo";
+import { formatTime, speechChunksToCues } from "@/lib/transcript";
+import { audioSamples, download, inspectVideo, safeName } from "@/lib/media";
+import { Dialog } from "./dialog";
+import { ImportDialog } from "./import-dialog";
+import { SettingsDialog, type Settings } from "./settings";
+import { TranscriptDialog } from "./transcript-dialog";
+import { ExportDialog } from "./export-dialog";
+import { StorageDialog } from "./storage-dialog";
+import { FramingControls } from "./framing-controls";
+import { EditorTimeline } from "./editor-timeline";
+import { buildWaveform, type Waveform } from "@/lib/waveform";
+import { Preview } from "./preview";
+import { ClipPanel } from "./clip-panel";
+import { Dashboard } from "./dashboard";
+import { CaptionControls } from "./caption-controls";
+import { projectForClip, applyAppearance } from "@/lib/appearance";
+import {
+  PROJECT_LIMITS,
+  projectLimitError,
+  transcriptLimitError,
+} from "@/lib/project-limits";
+import { BatchExportDialog } from "./batch-export-dialog";
+import { TranslationDialog } from "./translation-dialog";
+import { AnalysisHistory } from "./analysis-history";
+export function Studio() {
+  const [projects, setProjects] = useState<Project[]>([]),
+    [project, setProject] = useState<Project | null>(null),
+    [ready, setReady] = useState(false);
+  const [modal, setModal] = useState<
+      | "import"
+      | "settings"
+      | "transcript"
+      | "analyze"
+      | "export"
+      | "help"
+      | "history"
+      | "batch"
+      | "translate"
+      | "storage"
+      | null
+    >(null),
+    [settings, setSettings] = useState<Settings>({
+      key: "",
+      model: "openai/gpt-4o-mini",
+    });
+  const [toast, setToast] = useState(""),
+    [busy, setBusy] = useState(false),
+    [sourceUrl, setSourceUrl] = useState<string>(),
+    [media, setMedia] = useState<Blob>();
+  const [selectedId, setSelectedId] = useState<string | null>(null),
+    [time, setTime] = useState(0),
+    [playing, setPlaying] = useState(false),
+    [tab, setTab] = useState<"clips" | "transcript">("clips"),
+    [inspector, setInspector] = useState<"captions" | "frame">("captions");
+  const [styleScope, setStyleScope] = useState<"all" | "clip">("all");
+  const [mediaFrame, setMediaFrame] = useState(0);
+  const [saveState, setSaveState] = useState("Saved on this device"),
+    [deleteId, setDeleteId] = useState<string | null>(null);
+  const [transcribing, setTranscribing] = useState(false),
+    [transcribeStatus, setTranscribeStatus] = useState(""),
+    [analyzing, setAnalyzing] = useState(false),
+    [analysisError, setAnalysisError] = useState("");
+  const [minDuration, setMinDuration] = useState(15),
+    [maxDuration, setMaxDuration] = useState(60),
+    [clipCount, setClipCount] = useState(5),
+    [focus, setFocus] = useState("");
+  const [history, setHistory] = useState<Project[]>([]),
+    [future, setFuture] = useState<Project[]>([]);
+  const videoRef = useRef<HTMLVideoElement>(null),
+    workerRef = useRef<Worker | null>(null),
+    analysisController = useRef<AbortController | null>(null),
+    relinkRef = useRef<HTMLInputElement>(null);
+  const projectRef = useRef<Project | null>(null),
+    transcriptionRun = useRef(0);
+  const replaceProject = useCallback((next: Project | null) => {
+    projectRef.current = next;
+    setProject(next);
+  }, []);
+  const unsaved = useRef(false);
+  const selected = project?.clips.find((c) => c.id === selectedId);
+  const visualProject = project ? projectForClip(project, selected) : null;
+  const notify = useCallback((message: string) => setToast(message), []);
+  useEffect(() => {
+    let mounted = true;
+    listProjects()
+      .then((items) => {
+        if (mounted) setProjects(items);
+        try {
+          const model = localStorage.getItem("openclip:model");
+          if (mounted && model && /^[a-zA-Z0-9_.:/-]{3,150}$/.test(model))
+            setSettings((previous) => ({ ...previous, model }));
+        } catch {
+          /* Model preferences are optional when storage is unavailable. */
+        }
+        const id = new URL(window.location.href).searchParams.get("project");
+        if (id)
+          void loadProject(id)
+            .then((stored) => {
+              if (!mounted) return;
+              if (!stored) {
+                notify(
+                  "This project is not saved in this browser. Restore its backup to open it here.",
+                );
+                return;
+              }
+              replaceProject(stored.project);
+              setMedia(stored.media);
+              setSourceUrl(
+                stored.media ? URL.createObjectURL(stored.media) : undefined,
+              );
+              setSelectedId(stored.project.clips[0]?.id ?? null);
+              setTime(stored.project.clips[0]?.start ?? 0);
+              if (new URL(window.location.href).searchParams.has("run"))
+                setModal("history");
+              else if (
+                new URL(window.location.href).searchParams.has("translation")
+              )
+                setModal("translate");
+            })
+            .catch(() => notify("Could not restore this project."));
+      })
+      .catch(() =>
+        notify(
+          "Browser storage is unavailable. Projects cannot be saved in this session.",
+        ),
+      )
+      .finally(() => {
+        if (mounted) setReady(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [notify, replaceProject]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 6500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => {
+    if (!project) return;
+    const timer = setTimeout(() => {
+      setSaveState("Saving…");
+      saveProject({ ...project, updatedAt: Date.now() })
+        .then(() => {
+          if (projectRef.current === project) {
+            unsaved.current = false;
+            setSaveState("Saved on this device");
+          }
+        })
+        .catch(() => {
+          setSaveState("Save failed");
+          notify(
+            "Storage is full or unavailable. Download a project backup to keep your edits.",
+          );
+        });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [project, notify]);
+  useEffect(() => {
+    const protectEdits = (event: BeforeUnloadEvent) => {
+      if (!unsaved.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", protectEdits);
+    return () => window.removeEventListener("beforeunload", protectEdits);
+  }, []);
+  useEffect(
+    () => () => {
+      if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+    },
+    [sourceUrl],
+  );
+  useEffect(
+    () => () => {
+      workerRef.current?.terminate();
+      analysisController.current?.abort();
+    },
+    [],
+  );
+  const update = useCallback(
+    (changes: Partial<Project>) => {
+      const current = projectRef.current;
+      if (!current) return false;
+      const next = { ...current, ...changes, updatedAt: Date.now() };
+      const error = projectLimitError(next);
+      if (error) {
+        notify(error);
+        return false;
+      }
+      setHistory((h) => [...h.slice(-39), current]);
+      setFuture([]);
+      unsaved.current = true;
+      setSaveState("Saving…");
+      replaceProject(next);
+      return true;
+    },
+    [replaceProject, notify],
+  );
+  const undo = () => {
+    const previous = history.at(-1);
+    if (previous && project) {
+      unsaved.current = true;
+      setSaveState("Saving…");
+      setFuture((f) => [project, ...f]);
+      setHistory((h) => h.slice(0, -1));
+      replaceProject({
+        ...previous,
+        analyses: project.analyses,
+        translations: project.translations,
+        waveform: project.waveform,
+      });
+    }
+  };
+  const redo = () => {
+    const next = future[0];
+    if (next && project) {
+      unsaved.current = true;
+      setSaveState("Saving…");
+      setHistory((h) => [...h, project]);
+      setFuture((f) => f.slice(1));
+      replaceProject({
+        ...next,
+        analyses: project.analyses,
+        translations: project.translations,
+        waveform: project.waveform,
+      });
+    }
+  };
+  const seek = useCallback((value: number) => {
+    setPlaying(false);
+    videoRef.current?.pause();
+    const duration = projectRef.current?.duration ?? 0;
+    const next = Math.min(Math.max(0, value), duration);
+    setTime(next);
+    if (videoRef.current) videoRef.current.currentTime = next;
+  }, []);
+  const togglePlayback = useCallback(() => {
+    if (playing) {
+      videoRef.current?.pause();
+      setPlaying(false);
+    } else {
+      const end = selected?.end ?? project?.duration ?? 0;
+      if (time >= end - 0.05) seek(selected?.start ?? 0);
+      if (videoRef.current)
+        videoRef.current
+          .play()
+          .then(() => setPlaying(true))
+          .catch(() =>
+            notify(
+              "Playback could not start. Check that the video is attached.",
+            ),
+          );
+      else if (project?.demo) setPlaying(true);
+    }
+  }, [playing, selected, project, time, seek, notify]);
+  useEffect(() => {
+    if (!playing || !project) return;
+    let frame = 0;
+    let last = performance.now();
+    let lastUiUpdate = last;
+    let localTime = time;
+    const tick = (now: number) => {
+      localTime = videoRef.current
+        ? videoRef.current.currentTime
+        : localTime + (now - last) / 1000;
+      last = now;
+      const end = selected?.end ?? project.duration;
+      if (localTime >= end) {
+        videoRef.current?.pause();
+        setPlaying(false);
+        setTime(end);
+        return;
+      }
+      // The canvas paints at display cadence; text and controls only need 10 Hz.
+      if (now - lastUiUpdate >= 100) {
+        setTime(localTime);
+        lastUiUpdate = now;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () =>
+      cancelAnimationFrame(
+        frame,
+      ); /* time intentionally seeds each playback session */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, project?.id, selected?.end]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        modal ||
+        !project ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        e.target instanceof HTMLButtonElement
+      )
+        return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlayback();
+      } else if (e.code === "ArrowRight") {
+        e.preventDefault();
+        seek(time + 1);
+      } else if (e.code === "ArrowLeft") {
+        e.preventDefault();
+        seek(time - 1);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [modal, project, togglePlayback, seek, time]);
+  function stopWork() {
+    setPlaying(false);
+    videoRef.current?.pause();
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    transcriptionRun.current++;
+    setTranscribing(false);
+    analysisController.current?.abort();
+    setAnalyzing(false);
+  }
+  async function open(p: Project, blob?: Blob) {
+    // Switching projects must not discard edits still waiting for autosave.
+    if (projectRef.current && projectRef.current.id !== p.id) {
+      try {
+        await saveProject(projectRef.current, media);
+      } catch {
+        notify(
+          "Could not save this project. Download a backup before switching projects.",
+        );
+        return;
+      }
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set("project", p.id);
+    url.searchParams.delete("run");
+    url.searchParams.delete("translation");
+    window.history.replaceState(null, "", url);
+    stopWork();
+    unsaved.current = false;
+    setHistory([]);
+    setFuture([]);
+    setStyleScope("all");
+    replaceProject(p);
+    setSaveState("Saved on this device");
+    setProjects((previous) => [
+      p,
+      ...previous.filter((item) => item.id !== p.id),
+    ]);
+    setSelectedId(p.clips[0]?.id ?? null);
+    setTime(p.clips[0]?.start ?? 0);
+    setMedia(blob);
+    setSourceUrl(blob ? URL.createObjectURL(blob) : undefined);
+    setModal(null);
+    setTab(p.clips.length ? "clips" : "transcript");
+  }
+  async function openSaved(id: string) {
+    try {
+      const stored = await loadProject(id);
+      if (stored) await open(stored.project, stored.media);
+    } catch {
+      notify("Could not open this project from browser storage.");
+    }
+  }
+  async function importVideo(file: File) {
+    if (file.size > 500 * 1024 * 1024) {
+      notify("Choose a video under 500 MB.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const info = await inspectVideo(file);
+      if (info.duration > 86400)
+        throw new Error("Please use a video shorter than 24 hours.");
+      const p = createProject(
+        file.name.replace(/\.[^.]+$/, ""),
+        info.duration,
+        file.name,
+        info.width,
+        info.height,
+      );
+      try {
+        await saveProject(p, file);
+      } catch {
+        notify(
+          "Video could not be saved to browser storage. You can still edit it; download a project backup before leaving.",
+        );
+      }
+      await open(p, file);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Could not import this video.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function restore(file: File) {
+    try {
+      if (file.size > 20000000)
+        throw new Error("Project files must be under 20 MB.");
+      const data = projectSchema.parse(JSON.parse(await file.text()));
+      // Called only by the file-input event, never during render.
+      const p = { ...data, id: uid(), updatedAt: Date.now() };
+      await saveProject(p);
+      await open(p);
+      notify(
+        "Project restored. Reattach its source video to preview and export.",
+      );
+    } catch {
+      notify("This is not a valid OpenClip project file.");
+    }
+  }
+  async function goHome() {
+    stopWork();
+    if (project)
+      try {
+        await saveProject(project, media);
+      } catch {
+        notify(
+          "Could not save the project. Download a backup before leaving this device.",
+        );
+        return;
+      }
+    unsaved.current = false;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("project");
+    url.searchParams.delete("run");
+    url.searchParams.delete("translation");
+    window.history.replaceState(null, "", url);
+    replaceProject(null);
+    setMedia(undefined);
+    setSourceUrl(undefined);
+    setProjects(await listProjects().catch(() => []));
+  }
+  async function relink(file: File) {
+    if (!project) return;
+    if (file.size > 500 * 1024 * 1024) {
+      notify("Choose a video under 500 MB.");
+      return;
+    }
+    try {
+      const info = await inspectVideo(file);
+      if (Math.abs(info.duration - project.duration) > 1)
+        throw new Error(
+          "This video has a different duration. Reattach the original source video.",
+        );
+      if (projectRef.current?.id !== project.id) return;
+      await attachProjectMedia(project.id, file);
+      const current = projectRef.current;
+      if (current?.id !== project.id) return;
+      unsaved.current = true;
+      setSaveState("Saving…");
+      replaceProject({
+        ...current,
+        width: info.width,
+        height: info.height,
+        fileName: file.name,
+        demo: false,
+        updatedAt: Date.now(),
+      });
+      setMedia(file);
+      setSourceUrl(URL.createObjectURL(file));
+      notify("Source video attached.");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Could not attach video.");
+    }
+  }
+  function selectClip(clip: Clip) {
+    setPlaying(false);
+    videoRef.current?.pause();
+    setSelectedId(clip.id);
+    seek(clip.start);
+  }
+  function newClip() {
+    if (!project) return;
+    const start = Math.min(time, Math.max(0, project.duration - 1));
+    const clip = {
+      id: uid(),
+      title: `Clip ${project.clips.length + 1}`,
+      start,
+      end: Math.min(start + 30, project.duration),
+    };
+    if (!update({ clips: [...project.clips, clip] })) return;
+    setSelectedId(clip.id);
+    setTab("clips");
+    seek(start);
+  }
+  function updateAppearance(changes: Partial<VisualSettings>) {
+    const current = projectRef.current;
+    if (!current) return;
+    update(
+      applyAppearance(
+        current,
+        changes,
+        styleScope === "clip" ? selected?.id : undefined,
+      ),
+    );
+  }
+  function updateClip(changes: Partial<Clip>) {
+    if (!project || !selected) return;
+    update({
+      clips: project.clips.map((c) =>
+        c.id === selected.id ? { ...c, ...changes } : c,
+      ),
+    });
+  }
+  function importCues(cues: Cue[]) {
+    // Transcription can finish after the user has made other edits.
+    const current = projectRef.current;
+    if (!current) return;
+    const error = transcriptLimitError(cues);
+    if (error) {
+      notify(error);
+      return;
+    }
+    setHistory((previous) => [...previous.slice(-39), current]);
+    setFuture([]);
+    unsaved.current = true;
+    setSaveState("Saving…");
+    replaceProject({ ...current, cues, updatedAt: Date.now() });
+    setModal((currentModal) =>
+      currentModal === "transcript" ? null : currentModal,
+    );
+    setTab("transcript");
+    notify(
+      `Added ${cues.length} caption segments. Review the timing before exporting.`,
+    );
+  }
+  function storeWaveform(waveform: Waveform) {
+    const current = projectRef.current;
+    if (!current || current.id !== project?.id) return;
+    const next = { ...current, waveform, updatedAt: Date.now() };
+    unsaved.current = true;
+    setSaveState("Saving…");
+    replaceProject(next);
+  }
+  async function transcribe(language: string) {
+    if (!media || !project) return;
+    const run = ++transcriptionRun.current;
+    setTranscribing(true);
+    setTranscribeStatus("Preparing audio…");
+    try {
+      const audio = await audioSamples(media);
+      if (run !== transcriptionRun.current) return;
+      storeWaveform(buildWaveform(audio));
+      const worker = new Worker(
+        new URL("../workers/transcribe.ts", import.meta.url),
+        { type: "module" },
+      );
+      workerRef.current = worker;
+      worker.onmessage = (event) => {
+        if (run !== transcriptionRun.current) return;
+        const data = event.data;
+        if (data.type === "progress") {
+          const p = data.progress;
+          setTranscribeStatus(
+            p.status === "progress"
+              ? `Downloading speech model… ${Math.round(p.progress ?? 0)}%`
+              : "Loading speech model…",
+          );
+        } else if (data.type === "status") setTranscribeStatus(data.message);
+        else if (data.type === "complete") {
+          const chunks = data.output.chunks ?? [];
+          const cues = speechChunksToCues(chunks, project.duration).map(
+            (c) => ({ ...c, id: uid() }),
+          );
+          if (cues.length) importCues(cues);
+          else notify("No speech detected. Try importing a transcript.");
+          setTranscribing(false);
+          worker.terminate();
+          workerRef.current = null;
+        } else if (data.type === "error") {
+          notify(`Transcription failed: ${data.message}`);
+          setTranscribing(false);
+          worker.terminate();
+        }
+      };
+      worker.onerror = () => {
+        notify(
+          "The speech model could not load. Check your connection or import an SRT file.",
+        );
+        setTranscribing(false);
+        worker.terminate();
+      };
+      worker.postMessage({ audio, language }, [audio.buffer]);
+    } catch (e) {
+      if (run === transcriptionRun.current) {
+        setTranscribing(false);
+        notify(
+          e instanceof Error
+            ? e.message
+            : "Could not prepare audio for transcription.",
+        );
+      }
+    }
+  }
+  function cancelTranscription() {
+    transcriptionRun.current++;
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setTranscribing(false);
+    notify("Transcription cancelled.");
+  }
+  async function analyze() {
+    if (
+      !project ||
+      analyzing ||
+      (analysisController.current && !analysisController.current.signal.aborted)
+    )
+      return;
+    if (!settings.key) {
+      setModal("settings");
+      notify("Add your OpenRouter key, then choose Find clips.");
+      return;
+    }
+    const run: AnalysisRun = {
+      id: uid(),
+      createdAt: Date.now(),
+      model: settings.model,
+      status: "pending",
+      focus,
+      minDuration,
+      maxDuration,
+      count: clipCount,
+      clips: [],
+    };
+    const pending = {
+      ...project,
+      analyses: [...(project.analyses ?? []), run],
+    };
+    const limitError = projectLimitError(pending);
+    if (limitError || project.clips.length + clipCount > PROJECT_LIMITS.clips) {
+      setAnalysisError(
+        limitError ??
+          `This project supports up to ${PROJECT_LIMITS.clips.toLocaleString()} clips. Remove clips or request fewer suggestions.`,
+      );
+      return;
+    }
+    setAnalyzing(true);
+    setAnalysisError("");
+    const controller = new AbortController();
+    analysisController.current = controller;
+    replaceProject(pending);
+    unsaved.current = true;
+    setSaveState("Saving…");
+    try {
+      await saveProject(pending);
+      controller.signal.throwIfAborted();
+      if (projectRef.current?.id !== project.id)
+        throw new DOMException("Analysis cancelled", "AbortError");
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${settings.key}`,
+        },
+        body: JSON.stringify({
+          model: settings.model,
+          duration: project.duration,
+          cues: project.cues.map(({ start, end, text }) => ({
+            start,
+            end,
+            text,
+          })),
+          minDuration,
+          maxDuration,
+          count: clipCount,
+          focus,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Analysis failed.");
+      if (controller.signal.aborted)
+        throw new DOMException("Analysis cancelled", "AbortError");
+      const clips: Clip[] = data.clips.map((c: Clip) => ({ ...c, id: uid() }));
+      const numeric = (n: unknown) =>
+        typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined;
+      const completed: AnalysisRun = {
+        ...run,
+        status: "complete",
+        clips,
+        usage: {
+          promptTokens: numeric(data.usage?.prompt_tokens),
+          completionTokens: numeric(data.usage?.completion_tokens),
+          cost: numeric(data.usage?.cost),
+        },
+      };
+      const base = projectRef.current;
+      if (!base || base.id !== project.id)
+        throw new DOMException("Analysis cancelled", "AbortError");
+      // Editing can add clips while the model is working. Keep every result in
+      // the notebook even if the project no longer has room to insert them.
+      const addedClips =
+        base.clips.length + clips.length <= PROJECT_LIMITS.clips ? clips : [];
+      const updated = {
+        ...base,
+        clips: [...base.clips, ...addedClips],
+        analyses: (base.analyses ?? [run]).map((r) =>
+          r.id === run.id ? completed : r,
+        ),
+        updatedAt: Date.now(),
+      };
+      unsaved.current = true;
+      setSaveState("Saving…");
+      replaceProject(updated);
+      if (addedClips.length) {
+        setSelectedId(addedClips[0].id);
+        seek(addedClips[0].start);
+      }
+      setTab("clips");
+      setModal((current) => (current === "analyze" ? null : current));
+      try {
+        await persistAnalysisRun(project.id, completed, addedClips);
+        if (projectRef.current?.id === project.id)
+          notify(
+            addedClips.length
+              ? `Found ${clips.length} new moments. Results and usage saved to your AI notebook.`
+              : "Suggestions saved to your AI notebook. Remove some clips before restoring them; this project has reached its clip limit.",
+          );
+      } catch {
+        notify(
+          "Your suggestions are ready, but storage is full. Download a project backup to keep them.",
+        );
+      }
+    } catch (e) {
+      const cancelled = controller.signal.aborted;
+      const message = e instanceof Error ? e.message : "Analysis failed.";
+      const failedRun: AnalysisRun = {
+        ...run,
+        status: cancelled ? "cancelled" : "error",
+        error: cancelled ? undefined : message,
+      };
+      const current = projectRef.current;
+      if (current?.id === project.id) {
+        unsaved.current = true;
+        setSaveState("Saving…");
+        replaceProject({
+          ...current,
+          analyses: (current.analyses ?? [run]).map((r) =>
+            r.id === run.id ? failedRun : r,
+          ),
+        });
+      }
+      await persistAnalysisRun(project.id, failedRun).catch(() =>
+        notify("Could not save analysis history. Download a project backup."),
+      );
+      if (!cancelled) setAnalysisError(message);
+    } finally {
+      if (analysisController.current === controller) {
+        analysisController.current = null;
+        setAnalyzing(false);
+      }
+    }
+  }
+  return (
+    <div className={`app ${project ? "editing" : ""}`}>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <aside className="sidebar">
+        <button className="brand" onClick={goHome} aria-label="OpenClip home">
+          <span className="brand-mark">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span>
+            openclip<span className="brand-dot">.</span>
+          </span>
+        </button>
+        <div className="workspace-label">
+          YOUR WORKSPACE <ChevronDown size={12} />
+        </div>
+        <nav>
+          <button
+            className={!project ? "nav-item active" : "nav-item"}
+            onClick={goHome}
+          >
+            <LayoutGrid size={18} /> All projects{" "}
+            <span className="nav-count">{projects.length}</span>
+          </button>
+          <button className="nav-item" onClick={() => setModal("import")}>
+            <Plus size={18} /> New project
+          </button>
+          <button className="nav-item" onClick={() => setModal("settings")}>
+            <Settings2 size={18} /> AI settings
+          </button>
+          <button className="nav-item" onClick={() => setModal("storage")}>
+            <HardDrive size={18} />
+            Device storage
+          </button>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="local-card">
+            <span className="status-dot" /> YOUR CONTENT. YOURS.
+            <p>
+              Local-first. Open-source.
+              <br />
+              Made for your next idea.
+            </p>
+            <a
+              href="https://github.com/zynoxprince/OpenClip"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Explore the source <ArrowUpRight size={13} />
+            </a>
+          </div>
+          <button className="profile" onClick={() => setModal("help")}>
+            <span className="avatar">Y</span>
+            <span>
+              Your personal studio<small>No account needed</small>
+            </span>
+            <MoreHorizontal size={17} />
+          </button>
+        </div>
+      </aside>
+      <main id="main" className="main">
+        <header className="topbar">
+          <div className="breadcrumbs">
+            <span>Workspace</span>
+            <span>/</span>
+            <strong>{project ? "Editor" : "All projects"}</strong>
+          </div>
+          <div className="top-actions">
+            <span className="local-badge">
+              <ShieldCheck size={13} /> On your device
+            </span>
+            <button
+              className="icon-button mobile-settings"
+              onClick={() => setModal("settings")}
+              aria-label="AI settings"
+            >
+              <Settings2 size={18} />
+            </button>
+            <a
+              className="github-link"
+              href="https://github.com/zynoxprince/OpenClip"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Star on GitHub <ArrowUpRight size={14} />
+            </a>
+          </div>
+        </header>
+        {!project ? (
+          <Dashboard
+            projects={projects}
+            ready={ready}
+            onImport={() => setModal("import")}
+            onHelp={() => setModal("help")}
+            onDemo={async () => {
+              const p = demoProject();
+              await saveProject(p).catch(() => {});
+              await open(p);
+            }}
+            onOpen={openSaved}
+            onDelete={setDeleteId}
+          />
+        ) : (
+          <div className="editor">
+            <h1 className="sr-only">OpenClip video editor</h1>
+            <div className="editor-heading">
+              <div className="editor-title">
+                <button
+                  className="icon-button"
+                  onClick={goHome}
+                  aria-label="Back to projects"
+                >
+                  <ArrowLeft size={19} />
+                </button>
+                <div>
+                  <input
+                    className="title-input"
+                    aria-label="Project name"
+                    value={project.name}
+                    maxLength={300}
+                    onChange={(e) => update({ name: e.target.value })}
+                  />
+                  <span className="save-status">
+                    <span
+                      className={`status-dot ${saveState === "Save failed" ? "danger" : ""}`}
+                    />
+                    {saveState}
+                  </span>
+                </div>
+              </div>
+              <div className="button-row">
+                <button
+                  className="icon-button"
+                  disabled={!history.length}
+                  onClick={undo}
+                  aria-label="Undo"
+                >
+                  <RotateCcw size={16} />
+                </button>
+                <button
+                  className="icon-button"
+                  disabled={!future.length}
+                  onClick={redo}
+                  aria-label="Redo"
+                >
+                  <RotateCw size={16} />
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label="Analysis history"
+                  onClick={() => setModal("history")}
+                >
+                  <History size={16} />
+                </button>
+                <button
+                  className="button secondary compact"
+                  onClick={() =>
+                    download(
+                      new Blob([JSON.stringify(project, null, 2)], {
+                        type: "application/json",
+                      }),
+                      `${safeName(project.name)}.openclip.json`,
+                    )
+                  }
+                >
+                  <Download size={15} />
+                  <span>Backup</span>
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label="Batch export"
+                  title="Batch export"
+                  disabled={!project.clips.length}
+                  onClick={() => {
+                    setPlaying(false);
+                    videoRef.current?.pause();
+                    setModal("batch");
+                  }}
+                >
+                  <Layers size={17} />
+                </button>
+                <button
+                  className="button primary compact"
+                  disabled={!selected}
+                  onClick={() => {
+                    setPlaying(false);
+                    videoRef.current?.pause();
+                    setModal("export");
+                  }}
+                >
+                  <ArrowUpRight size={16} /> Export clip
+                </button>
+              </div>
+            </div>
+            {!sourceUrl && !project.demo && (
+              <div className="missing-media">
+                <Film size={17} />
+                <span>
+                  Attach <strong>{project.fileName}</strong> to preview and
+                  export this project.
+                </span>
+                <button
+                  className="text-link"
+                  onClick={() => relinkRef.current?.click()}
+                >
+                  Attach video
+                </button>
+              </div>
+            )}
+            <input
+              ref={relinkRef}
+              className="sr-only"
+              type="file"
+              accept="video/*"
+              aria-label="Reattach source video"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) relink(f);
+              }}
+            />
+            <div className="editor-grid">
+              <ClipPanel
+                key={project.id}
+                project={project}
+                time={time}
+                selectedId={selectedId}
+                tab={tab}
+                setTab={setTab}
+                selectClip={selectClip}
+                newClip={newClip}
+                seek={seek}
+                update={update}
+                onAnalyze={() => setModal("analyze")}
+                onTranscript={() => setModal("transcript")}
+                onTranslate={() => setModal("translate")}
+              />
+              <section className="preview-panel">
+                <div className="preview-top">
+                  <span>
+                    <span className="status-dot" /> LIVE PREVIEW
+                  </span>
+                  <span>
+                    {(visualProject ?? project).aspect}{" "}
+                    <ChevronDown size={12} />
+                  </span>
+                </div>
+                <div className="preview-stage">
+                  <Preview
+                    project={visualProject ?? project}
+                    time={time}
+                    videoRef={videoRef}
+                    playing={playing}
+                    mediaFrame={mediaFrame}
+                  />
+                  {project.demo && (
+                    <span className="sample-badge">
+                      Animated sample · no audio
+                    </span>
+                  )}
+                </div>
+                {sourceUrl && (
+                  <video
+                    ref={videoRef}
+                    src={sourceUrl}
+                    className="source-video"
+                    playsInline
+                    preload="auto"
+                    onLoadedData={() => {
+                      if (videoRef.current) videoRef.current.currentTime = time;
+                      setMediaFrame((frame) => frame + 1);
+                    }}
+                    onSeeked={() => {
+                      setTime(videoRef.current?.currentTime ?? 0);
+                      setMediaFrame((frame) => frame + 1);
+                    }}
+                    onEnded={() => setPlaying(false)}
+                    onError={() =>
+                      notify(
+                        "The source video could not be decoded by this browser.",
+                      )
+                    }
+                  />
+                )}
+                <div className="playback-controls">
+                  <span>{formatTime(time, true)}</span>
+                  <button
+                    className="play-button"
+                    onClick={togglePlayback}
+                    aria-label={playing ? "Pause" : "Play"}
+                    disabled={!sourceUrl && !project.demo}
+                  >
+                    {playing ? (
+                      <Pause size={18} fill="currentColor" />
+                    ) : (
+                      <Play size={18} fill="currentColor" />
+                    )}
+                  </button>
+                  <span>{formatTime(project.duration, true)}</span>
+                </div>
+                <EditorTimeline
+                  key={`${project.id}:${sourceUrl ?? "demo"}`}
+                  project={project}
+                  selected={selected}
+                  time={time}
+                  seek={seek}
+                  media={media}
+                  onWaveform={storeWaveform}
+                />
+                {selected && (
+                  <div className="trim-controls">
+                    <label>
+                      IN{" "}
+                      <input
+                        aria-label="Clip start seconds"
+                        type="number"
+                        min={0}
+                        max={selected.end - 0.1}
+                        step={0.1}
+                        value={Number(selected.start.toFixed(2))}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          if (n >= 0 && n < selected.end)
+                            updateClip({ start: n });
+                        }}
+                      />
+                    </label>
+                    <button
+                      className="text-link"
+                      onClick={() => {
+                        if (time < selected.end) updateClip({ start: time });
+                      }}
+                    >
+                      Set in
+                    </button>
+                    <span className="trim-divider" />
+                    <button
+                      className="text-link"
+                      onClick={() => {
+                        if (time > selected.start) updateClip({ end: time });
+                      }}
+                    >
+                      Set out
+                    </button>
+                    <label>
+                      OUT{" "}
+                      <input
+                        aria-label="Clip end seconds"
+                        type="number"
+                        min={selected.start + 0.1}
+                        max={project.duration}
+                        step={0.1}
+                        value={Number(selected.end.toFixed(2))}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          if (n > selected.start && n <= project.duration)
+                            updateClip({ end: n });
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+              </section>
+              <section className="inspector">
+                <div className="panel-tabs">
+                  <button
+                    className={inspector === "captions" ? "active" : ""}
+                    aria-pressed={inspector === "captions"}
+                    onClick={() => setInspector("captions")}
+                  >
+                    Captions
+                  </button>
+                  <button
+                    className={inspector === "frame" ? "active" : ""}
+                    aria-pressed={inspector === "frame"}
+                    onClick={() => setInspector("frame")}
+                  >
+                    Layout
+                  </button>
+                </div>
+                <div className="inspector-body">
+                  <div className="style-scope">
+                    <span className="field-label">Apply style changes to</span>
+                    <div className="segmented wide">
+                      <button
+                        className={
+                          !selected || styleScope === "all" ? "active" : ""
+                        }
+                        aria-pressed={!selected || styleScope === "all"}
+                        onClick={() => setStyleScope("all")}
+                      >
+                        All clips
+                      </button>
+                      <button
+                        disabled={!selected}
+                        className={
+                          selected && styleScope === "clip" ? "active" : ""
+                        }
+                        aria-pressed={!!selected && styleScope === "clip"}
+                        onClick={() => setStyleScope("clip")}
+                      >
+                        This clip
+                      </button>
+                    </div>
+                    <p className="hint">
+                      {selected && styleScope === "clip"
+                        ? "Changes affect this clip only."
+                        : "Changes apply to every clip."}
+                    </p>
+                    {selected?.appearance && (
+                      <button
+                        className="text-link"
+                        onClick={() => updateClip({ appearance: undefined })}
+                      >
+                        Use project defaults for this clip
+                      </button>
+                    )}
+                  </div>
+                  {inspector === "captions" ? (
+                    <CaptionControls
+                      project={visualProject ?? project}
+                      update={updateAppearance}
+                      notify={notify}
+                    />
+                  ) : (
+                    <FramingControls
+                      project={visualProject ?? project}
+                      update={updateAppearance}
+                    />
+                  )}
+                  {selected && (
+                    <>
+                      <div className="divider" />
+                      <label className="field-label" htmlFor="clip-title">
+                        Clip title
+                      </label>
+                      <input
+                        id="clip-title"
+                        value={selected.title}
+                        maxLength={150}
+                        onChange={(e) => updateClip({ title: e.target.value })}
+                      />
+                      {selected.hook && (
+                        <div className="hook-card">
+                          <span>
+                            <Sparkles size={12} /> SUGGESTED POST HOOK
+                          </span>
+                          <p>{selected.hook}</p>
+                          <button
+                            className="text-link"
+                            onClick={() =>
+                              navigator.clipboard
+                                .writeText(selected.hook!)
+                                .then(() => notify("Hook copied."))
+                                .catch(() =>
+                                  notify(
+                                    "Clipboard is unavailable. Select and copy the hook text.",
+                                  ),
+                                )
+                            }
+                          >
+                            Copy hook
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        className="text-link danger-link"
+                        onClick={() => {
+                          update({
+                            clips: project.clips.filter(
+                              (c) => c.id !== selected.id,
+                            ),
+                          });
+                          setSelectedId(
+                            project.clips.find((c) => c.id !== selected.id)
+                              ?.id ?? null,
+                          );
+                        }}
+                      >
+                        <Trash2 size={13} /> Delete clip
+                      </button>
+                    </>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
+      {modal === "storage" && (
+        <StorageDialog
+          activeProject={project}
+          onClose={() => setModal(null)}
+          onRemoved={(id) => {
+            if (project?.id === id) {
+              setPlaying(false);
+              videoRef.current?.pause();
+              setMedia(undefined);
+              setSourceUrl(undefined);
+            }
+          }}
+        />
+      )}
+      {modal === "import" && (
+        <ImportDialog
+          busy={busy}
+          onClose={() => setModal(null)}
+          onFile={importVideo}
+          onRestore={restore}
+        />
+      )}
+      {modal === "settings" && (
+        <SettingsDialog
+          settings={settings}
+          onClose={() => setModal(null)}
+          onSave={(s) => {
+            setSettings(s);
+            try {
+              localStorage.setItem("openclip:model", s.model);
+            } catch {
+              /* The API key is deliberately never persisted. */
+            }
+            setModal(null);
+            notify("AI settings saved for this tab.");
+          }}
+        />
+      )}
+      {modal === "transcript" && project && (
+        <TranscriptDialog
+          duration={project.duration}
+          hasMedia={!!media}
+          onClose={() => setModal(null)}
+          onImport={importCues}
+          onTranscribe={transcribe}
+          busy={transcribing}
+          status={transcribeStatus}
+          onCancel={cancelTranscription}
+        />
+      )}
+      {modal === "translate" && project && (
+        <TranslationDialog
+          project={project}
+          initialRunId={
+            typeof window !== "undefined"
+              ? (new URL(window.location.href).searchParams.get(
+                  "translation",
+                ) ?? undefined)
+              : undefined
+          }
+          apiKey={settings.key}
+          model={settings.model}
+          onClose={() => setModal(null)}
+          onSettings={() => setModal("settings")}
+          onApply={(cues) => {
+            update({ cues });
+            notify("Captions updated. You can undo this change.");
+          }}
+          onSave={async (run) => {
+            const current = projectRef.current;
+            if (!current || current.id !== project.id)
+              throw new Error(
+                "Project changed. Open the original project to resume.",
+              );
+            const translations = current.translations ?? [];
+            const next = {
+              ...current,
+              updatedAt: Date.now(),
+              translations: (translations.some((r) => r.id === run.id)
+                ? translations.map((r) => (r.id === run.id ? run : r))
+                : [...translations, run]
+              ).slice(-10),
+            };
+            unsaved.current = true;
+            setSaveState("Saving…");
+            replaceProject(next);
+            await saveProject(next);
+          }}
+        />
+      )}
+      {modal === "batch" && project && (
+        <BatchExportDialog
+          project={project}
+          sourceUrl={sourceUrl}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === "export" && project && selected && (
+        <ExportDialog
+          project={projectForClip(project, selected)}
+          clip={selected}
+          sourceUrl={sourceUrl}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === "analyze" && project && (
+        <Dialog
+          title="Find the moments that matter"
+          onClose={() => {
+            analysisController.current?.abort();
+            setModal(null);
+          }}
+        >
+          <p className="muted">
+            AI reads your transcript to find self-contained stories with a
+            strong hook and a natural ending.
+          </p>
+          <div className="two-columns">
+            <div>
+              <label className="field-label" htmlFor="min-duration">
+                Minimum length (seconds)
+              </label>
+              <input
+                id="min-duration"
+                type="number"
+                min={5}
+                max={120}
+                value={minDuration}
+                onChange={(e) => setMinDuration(Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="max-duration">
+                Maximum length (seconds)
+              </label>
+              <input
+                id="max-duration"
+                type="number"
+                min={10}
+                max={180}
+                value={maxDuration}
+                onChange={(e) => setMaxDuration(Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <label className="field-label" htmlFor="clip-count">
+            Number of suggestions
+          </label>
+          <select
+            id="clip-count"
+            value={clipCount}
+            onChange={(e) => setClipCount(Number(e.target.value))}
+          >
+            {[3, 5, 8, 10].map((n) => (
+              <option key={n} value={n}>
+                Up to {n} clips
+              </option>
+            ))}
+          </select>
+          <label className="field-label" htmlFor="focus">
+            What are you looking for? <span className="muted">Optional</span>
+          </label>
+          <textarea
+            id="focus"
+            rows={3}
+            maxLength={1000}
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+            placeholder="Practical advice for first-time founders, surprising takes, funny moments…"
+          />
+          <p className="hint">
+            Using {settings.model}. Your transcript is sent to OpenRouter. New
+            suggestions are added to your existing clips.
+          </p>
+          {minDuration > project.duration && (
+            <p className="error-text">
+              This source is only {Math.floor(project.duration)} seconds long.
+              Choose a shorter minimum, or create a clip manually.
+            </p>
+          )}
+          {analysisError && (
+            <p role="alert" className="error-text">
+              {analysisError}
+            </p>
+          )}
+          <button
+            className="button primary full"
+            disabled={
+              analyzing ||
+              minDuration > maxDuration ||
+              minDuration < 5 ||
+              minDuration > 120 ||
+              maxDuration < 10 ||
+              maxDuration > 180 ||
+              minDuration > project.duration
+            }
+            onClick={analyze}
+          >
+            {analyzing ? (
+              <LoaderCircle size={17} className="spin" />
+            ) : (
+              <Sparkles size={17} />
+            )}{" "}
+            {analyzing ? "Looking for your best moments…" : "Find my clips"}
+          </button>
+        </Dialog>
+      )}
+      {modal === "history" && project && (
+        <AnalysisHistory
+          project={project}
+          onClose={() => setModal(null)}
+          onNotify={notify}
+          onRestore={(clips) => {
+            const restored = clips.map((c) => ({ ...c, id: uid() }));
+            if (!update({ clips: [...project.clips, ...restored] })) return;
+            setSelectedId(restored[0]?.id ?? null);
+            seek(restored[0]?.start ?? 0);
+            setModal(null);
+            setTab("clips");
+            notify("Saved suggestions restored. No new AI request was made.");
+          }}
+        />
+      )}
+      {modal === "help" && (
+        <Dialog title="Your creative shortcut" onClose={() => setModal(null)}>
+          <div className="help-steps">
+            <div>
+              <span>1</span>
+              <section>
+                <h3>Bring your video</h3>
+                <p>
+                  Import a browser-compatible video up to 500 MB. Files and
+                  edits are saved in this browser’s storage.
+                </p>
+              </section>
+            </div>
+            <div>
+              <span>2</span>
+              <section>
+                <h3>Find your story</h3>
+                <p>
+                  Import SRT/VTT captions, paste a transcript, or run Whisper on
+                  your device. Connect your OpenRouter key for AI clip
+                  suggestions.
+                </p>
+              </section>
+            </div>
+            <div>
+              <span>3</span>
+              <section>
+                <h3>Make it yours</h3>
+                <p>
+                  Adjust clip timing, edit words, choose captions and reframe.
+                  Space plays or pauses; arrow keys seek one second.
+                </p>
+              </section>
+            </div>
+            <div>
+              <span>4</span>
+              <section>
+                <h3>Take it anywhere</h3>
+                <p>
+                  Export captioned video or subtitle files. Download a project
+                  backup to move edits between devices; reattach the original
+                  video on the other device.
+                </p>
+              </section>
+            </div>
+          </div>
+          <div className="notice">
+            <ShieldCheck size={20} />
+            <p>
+              Clearing browser data deletes local projects. Keep your original
+              videos and download project backups for anything important.
+            </p>
+          </div>
+        </Dialog>
+      )}
+      {deleteId && (
+        <Dialog title="Delete this project?" onClose={() => setDeleteId(null)}>
+          <p className="muted">
+            This removes the project and its saved video from this browser. Your
+            original file is unaffected.
+          </p>
+          <div className="dialog-actions">
+            <button
+              className="button secondary"
+              onClick={() => setDeleteId(null)}
+            >
+              Keep project
+            </button>
+            <button
+              className="button destructive"
+              onClick={async () => {
+                try {
+                  await deleteProject(deleteId);
+                  setProjects(await listProjects());
+                  setDeleteId(null);
+                  notify("Project deleted.");
+                } catch {
+                  notify("Could not delete this project.");
+                }
+              }}
+            >
+              Delete project
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          <span>{toast}</span>
+          <button
+            aria-label="Dismiss notification"
+            className="icon-button"
+            onClick={() => setToast("")}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

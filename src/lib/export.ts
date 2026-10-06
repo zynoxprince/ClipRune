@@ -1,0 +1,224 @@
+import { projectForClip } from "./appearance";
+import type { Clip, Project } from "./types";
+import { drawFrame } from "./render";
+import {
+  exportSize,
+  maxExportSeconds,
+  type ExportResolution,
+} from "./export-settings";
+import { waitForMediaEvent, abortableMediaTask } from "./media-wait";
+import fixWebmDuration from "fix-webm-duration";
+export function chooseRecordingMime(
+  format: "mp4" | "webm",
+  supported: (mime: string) => boolean,
+): string | undefined {
+  const webm = [
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  const candidates =
+    format === "mp4"
+      ? [
+          "video/mp4;codecs=avc1.42E028,mp4a.40.2",
+          "video/mp4;codecs=avc1,mp4a.40.2",
+          ...webm,
+        ]
+      : webm;
+  return candidates.find(supported);
+}
+export async function exportClip(
+  baseProject: Project,
+  clip: Clip,
+  sourceUrl: string | undefined,
+  onProgress: (n: number) => void,
+  signal: AbortSignal,
+  format: "mp4" | "webm" = "mp4",
+  onStage?: (stage: string) => void,
+  resolution: ExportResolution = 720,
+): Promise<{ blob: Blob; extension: string; width: number; height: number }> {
+  const project = projectForClip(baseProject, clip);
+  signal.throwIfAborted();
+  if (
+    !Number.isFinite(clip.start) ||
+    !Number.isFinite(clip.end) ||
+    clip.start < 0 ||
+    clip.end <= clip.start ||
+    clip.end > project.duration + 0.1
+  )
+    throw new Error("Choose a valid clip range before exporting.");
+  if (clip.end - clip.start > maxExportSeconds(resolution))
+    throw new Error(
+      `Export up to ${maxExportSeconds(resolution) / 60} minutes at ${resolution}p. Shorten this clip to keep memory use manageable.`,
+    );
+  if (!sourceUrl && !project.demo)
+    throw new Error("Reattach the source video before exporting.");
+  if (typeof MediaRecorder === "undefined")
+    throw new Error(
+      "Video export needs a browser with MediaRecorder support. Try the latest Chrome or Edge.",
+    );
+  const mime = chooseRecordingMime(format, (m) =>
+    MediaRecorder.isTypeSupported(m),
+  );
+  if (!mime)
+    throw new Error(
+      format === "webm"
+        ? "This browser cannot export WebM. Try MP4 or use Chrome or Edge."
+        : "This browser does not support video recording. Try Chrome or Edge.",
+    );
+  const needsConversion = format === "mp4" && !mime.startsWith("video/mp4");
+  const canvas = document.createElement("canvas");
+  const { width, height } = exportSize(project.aspect, resolution);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas is unavailable.");
+  let video: HTMLVideoElement | null = null;
+  let audio: AudioContext | undefined;
+  let stream: MediaStream | undefined;
+  let recorder: MediaRecorder | undefined;
+  let frame = 0;
+  let abort: (() => void) | undefined;
+  let monitor: ReturnType<typeof setInterval> | undefined;
+  let onVisibility: (() => void) | undefined;
+  let recordingError: Error | undefined;
+  try {
+    if (sourceUrl) {
+      video = document.createElement("video");
+      video.playsInline = true;
+      video.preload = "auto";
+      const media = video;
+      await waitForMediaEvent(media, "loadeddata", signal, 20000, () => {
+        media.src = sourceUrl;
+      });
+      if (clip.start > 0)
+        await waitForMediaEvent(media, "seeked", signal, 10000, () => {
+          media.currentTime = clip.start;
+        });
+    }
+    if (signal.aborted)
+      throw new DOMException("Export cancelled", "AbortError");
+    drawFrame(ctx, video, project, clip.start, width, height);
+    stream = canvas.captureStream(30);
+    if (video) {
+      audio = new AudioContext();
+      const source = audio.createMediaElementSource(video);
+      const destination = audio.createMediaStreamDestination();
+      source.connect(destination);
+      for (const track of destination.stream.getAudioTracks())
+        stream.addTrack(track);
+      await abortableMediaTask(audio.resume(), signal);
+    }
+    recorder = new MediaRecorder(stream, {
+      mimeType: mime,
+      videoBitsPerSecond: resolution === 1080 ? 10000000 : 6000000,
+      audioBitsPerSecond: 192000,
+    });
+    const chunks: Blob[] = [];
+    let recordedBytes = 0;
+    const result = new Promise<Blob>((resolve, reject) => {
+      recorder!.ondataavailable = (e) => {
+        if (e.data.size) {
+          recordedBytes += e.data.size;
+          if (recordedBytes > 300 * 1024 * 1024) {
+            recordingError = new Error(
+              "This export exceeded the 300 MB capture limit. Try a shorter clip or 720p resolution.",
+            );
+            if (recorder?.state === "recording") recorder.stop();
+          } else chunks.push(e.data);
+        }
+      };
+      recorder!.onstop = () =>
+        recordingError
+          ? reject(recordingError)
+          : signal.aborted
+            ? reject(new DOMException("Export cancelled", "AbortError"))
+            : resolve(new Blob(chunks, { type: mime }));
+      recorder!.onerror = () =>
+        reject(new Error("The browser could not finish recording."));
+    });
+    // A playback failure can happen before we await the recorder result.
+    void result.catch(() => {});
+    abort = () => {
+      if (recorder?.state !== "inactive") recorder?.stop();
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    onStage?.("Rendering your clip");
+    recorder.start(1000);
+    const started = performance.now();
+    let lastMediaTime = clip.start;
+    let lastMovement = started;
+    const failRecording = (message: string) => {
+      recordingError = new Error(message);
+      video?.pause();
+      if (recorder?.state !== "inactive") recorder?.stop();
+    };
+    onVisibility = () => {
+      if (document.visibilityState === "hidden")
+        failRecording(
+          "Export stopped because this tab was hidden. Start again and keep the tab visible to avoid missing frames.",
+        );
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    monitor = setInterval(() => {
+      if (performance.now() - lastMovement > 20000)
+        failRecording(
+          "The source video stopped advancing. Try exporting a shorter clip or use a different source encoding.",
+        );
+    }, 1000);
+    if (video) await abortableMediaTask(video.play(), signal);
+    const paint = () => {
+      const time = video
+        ? video.currentTime
+        : clip.start + (performance.now() - started) / 1000;
+      if (time > lastMediaTime) {
+        lastMediaTime = time;
+        lastMovement = performance.now();
+      }
+      drawFrame(ctx, video, project, time, width, height);
+      onProgress(
+        Math.min(1, (time - clip.start) / (clip.end - clip.start)) *
+          (needsConversion ? 0.75 : 1),
+      );
+      if (time >= clip.end || video?.ended) {
+        if (recorder?.state === "recording") recorder.stop();
+        return;
+      }
+      if (!signal.aborted) frame = requestAnimationFrame(paint);
+    };
+    frame = requestAnimationFrame(paint);
+    let blob = await result;
+    clearInterval(monitor);
+    document.removeEventListener("visibilitychange", onVisibility);
+    cancelAnimationFrame(frame);
+    signal.removeEventListener("abort", abort);
+    // Stop capture resources before conversion to reduce memory and CPU use.
+    video?.pause();
+    stream.getTracks().forEach((track) => track.stop());
+    if (mime.startsWith("video/webm"))
+      blob = await fixWebmDuration(blob, (clip.end - clip.start) * 1000, {
+        logger: false,
+      });
+    if (needsConversion) {
+      onStage?.("Converting to MP4 on your device");
+      const { toMp4 } = await import("./transcode");
+      blob = await toMp4(blob, (n) => onProgress(0.75 + n * 0.25), signal);
+    }
+    if (signal.aborted)
+      throw new DOMException("Export cancelled", "AbortError");
+    onProgress(1);
+    return { blob, extension: format, width, height };
+  } finally {
+    if (monitor) clearInterval(monitor);
+    if (onVisibility)
+      document.removeEventListener("visibilitychange", onVisibility);
+    if (abort) signal.removeEventListener("abort", abort);
+    cancelAnimationFrame(frame);
+    if (recorder?.state === "recording") recorder.stop();
+    video?.pause();
+    video?.removeAttribute("src");
+    video?.load();
+    stream?.getTracks().forEach((track) => track.stop());
+    await audio?.close();
+  }
+}

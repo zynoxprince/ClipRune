@@ -1,0 +1,206 @@
+"use client";
+import { useRef, useState, useEffect } from "react";
+import { Download, FileText, Film, Check, LoaderCircle } from "lucide-react";
+import { Dialog } from "./dialog";
+import type { Clip, Project } from "@/lib/types";
+import {
+  exportSize,
+  maxExportSeconds,
+  type ExportResolution,
+} from "@/lib/export-settings";
+import { formatTime, serializeSubtitles } from "@/lib/transcript";
+import { download, safeName } from "@/lib/media";
+export function ExportDialog({
+  project,
+  clip,
+  sourceUrl,
+  onClose,
+}: {
+  project: Project;
+  clip: Clip;
+  sourceUrl?: string;
+  onClose: () => void;
+}) {
+  const [progress, setProgress] = useState<number | null>(null),
+    [error, setError] = useState(""),
+    [done, setDone] = useState(false);
+  const [format, setFormat] = useState<"mp4" | "webm">("mp4");
+  const [resolution, setResolution] = useState<ExportResolution>(720);
+  const dimensions = exportSize(project.aspect, resolution);
+  const tooLong = clip.end - clip.start > maxExportSeconds(resolution);
+  const [stage, setStage] = useState("Preparing your clip");
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  async function render() {
+    setError("");
+    setDone(false);
+    setProgress(0);
+    controller.current = new AbortController();
+    try {
+      const { exportClip } = await import("@/lib/export");
+      const result = await exportClip(
+        project,
+        clip,
+        sourceUrl,
+        setProgress,
+        controller.current.signal,
+        format,
+        setStage,
+        resolution,
+      );
+      download(result.blob, `${safeName(clip.title)}.${result.extension}`);
+      setDone(true);
+    } catch (e) {
+      if (e instanceof Error && e.name !== "AbortError") setError(e.message);
+    } finally {
+      setProgress(null);
+    }
+  }
+  return (
+    <Dialog
+      title="Ready for the world"
+      onClose={() => {
+        controller.current?.abort();
+        onClose();
+      }}
+    >
+      <div className="export-summary">
+        <div className="feature-icon">
+          <Film size={22} />
+        </div>
+        <div>
+          <h3>{clip.title}</h3>
+          <span className="muted">
+            {formatTime(clip.end - clip.start)} · {project.aspect} · No
+            watermark
+          </span>
+        </div>
+      </div>
+      <p className="muted">
+        Export with your framing and captions baked in. No uploads, no
+        watermark.
+      </p>
+      <label className="field-label" htmlFor="export-format">
+        Video format
+      </label>
+      <select
+        id="export-format"
+        value={format}
+        disabled={progress !== null}
+        onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
+      >
+        <option value="mp4">MP4 · best for social platforms</option>
+        <option value="webm">WebM · faster, no conversion</option>
+      </select>
+      <label className="field-label" htmlFor="export-resolution">
+        Resolution
+      </label>
+      <select
+        id="export-resolution"
+        value={resolution}
+        disabled={progress !== null}
+        onChange={(e) =>
+          setResolution(Number(e.target.value) as ExportResolution)
+        }
+      >
+        <option value="720">720p · smaller file, faster export</option>
+        <option value="1080">1080p · full HD</option>
+      </select>
+      <p className="hint">
+        {dimensions.width} × {dimensions.height} pixels · 30 fps target. A
+        higher resolution uses more memory and cannot recover detail missing
+        from the source.
+      </p>
+      {format === "mp4" && (
+        <p className="hint">
+          MP4 uses native H.264 capture where available, or a local video
+          converter (a 31 MB download on first use). Conversion adds processing
+          time and needs available device memory.
+        </p>
+      )}
+      <div className="notice">
+        <p>
+          Export runs in real time. Keep this tab visible and your device awake
+          for at least {Math.ceil(clip.end - clip.start)} seconds.{" "}
+          {project.demo
+            ? "The sample exports an animated visual with captions and no audio."
+            : ""}
+        </p>
+      </div>
+      {tooLong && (
+        <p className="error-text">
+          Export up to {maxExportSeconds(resolution) / 60} minutes at{" "}
+          {resolution}p. Shorten this clip to keep memory use manageable.
+        </p>
+      )}
+      {progress !== null ? (
+        <div className="export-progress" role="status">
+          <div className="progress-track">
+            <div style={{ width: `${progress * 100}%` }} />
+          </div>
+          <div>
+            <span>
+              <LoaderCircle size={15} className="spin" /> {stage}{" "}
+              {Math.round(progress * 100)}%
+            </span>
+            <button
+              className="text-link"
+              onClick={() => controller.current?.abort()}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          className="button primary full"
+          onClick={render}
+          disabled={tooLong || (!sourceUrl && !project.demo)}
+        >
+          {done ? <Check size={18} /> : <Download size={18} />}{" "}
+          {done ? "Export again" : "Export video"}
+        </button>
+      )}
+      {done && (
+        <p className="success-text" role="status">
+          Your video is ready. Check your browser’s downloads.
+        </p>
+      )}
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="divider" />
+      <h4>Take your captions with you</h4>
+      <div className="button-row">
+        {["SRT", "VTT"].map((type) => (
+          <button
+            key={type}
+            disabled={!project.cues.length}
+            className="button secondary"
+            onClick={() =>
+              download(
+                new Blob(
+                  [
+                    serializeSubtitles(
+                      project.cues,
+                      clip.start,
+                      clip.end,
+                      type === "VTT",
+                    ),
+                  ],
+                  { type: "text/plain;charset=utf-8" },
+                ),
+                `${safeName(clip.title)}.${type.toLowerCase()}`,
+              )
+            }
+          >
+            <FileText size={15} />
+            {type} captions
+          </button>
+        ))}
+      </div>
+    </Dialog>
+  );
+}

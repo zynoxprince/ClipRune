@@ -1,0 +1,295 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Download,
+  FileArchive,
+  LoaderCircle,
+  Play,
+  X,
+} from "lucide-react";
+import { projectForClip } from "@/lib/appearance";
+import { Dialog } from "./dialog";
+import type { Project } from "@/lib/types";
+import { formatTime } from "@/lib/transcript";
+import { download, safeName } from "@/lib/media";
+import {
+  exportSize,
+  maxExportSeconds,
+  type ExportResolution,
+} from "@/lib/export-settings";
+import type { ExportedClip } from "@/lib/export-bundle";
+export function BatchExportDialog({
+  project,
+  sourceUrl,
+  onClose,
+}: {
+  project: Project;
+  sourceUrl?: string;
+  onClose: () => void;
+}) {
+  const [selection, setSelection] = useState<string[]>(
+      project.clips.slice(0, 10).map((c) => c.id),
+    ),
+    [format, setFormat] = useState<"mp4" | "webm">("mp4");
+  const [resolution, setResolution] = useState<ExportResolution>(720);
+  const [results, setResults] = useState<ExportedClip[]>([]),
+    [running, setRunning] = useState(false),
+    [packing, setPacking] = useState(false),
+    [active, setActive] = useState(""),
+    [progress, setProgress] = useState(0),
+    [stage, setStage] = useState(""),
+    [error, setError] = useState("");
+  const controller = useRef<AbortController | null>(null),
+    alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      controller.current?.abort();
+    };
+  }, []);
+  const clips = project.clips.filter((c) => selection.includes(c.id));
+  const duration = clips.reduce((n, c) => n + c.end - c.start, 0);
+  const readyIds = new Set(results.map((r) => r.clip.id));
+  async function run() {
+    if (running) return;
+    setError("");
+    setRunning(true);
+    controller.current = new AbortController();
+    const signal = controller.current.signal;
+    try {
+      const { exportClip } = await import("@/lib/export");
+      for (const clip of clips) {
+        if (readyIds.has(clip.id)) continue;
+        if (signal.aborted) break;
+        setActive(clip.id);
+        setProgress(0);
+        setStage("Preparing clip");
+        const result = await exportClip(
+          project,
+          clip,
+          sourceUrl,
+          setProgress,
+          signal,
+          format,
+          setStage,
+          resolution,
+        );
+        if (signal.aborted) break;
+        if (alive.current)
+          setResults((previous) => [...previous, { clip, ...result }]);
+      }
+    } catch (e) {
+      if (!signal.aborted && alive.current)
+        setError(
+          e instanceof Error
+            ? e.message
+            : "Export failed. Finished clips are still available below.",
+        );
+    } finally {
+      if (alive.current) {
+        setRunning(false);
+        setActive("");
+      }
+    }
+  }
+  async function bundle() {
+    setPacking(true);
+    setError("");
+    controller.current = new AbortController();
+    try {
+      const { bundleExports } = await import("@/lib/export-bundle");
+      const blob = await bundleExports(
+        project,
+        results,
+        controller.current.signal,
+      );
+      if (alive.current) download(blob, `${safeName(project.name)}-clips.zip`);
+    } catch (e) {
+      if (e instanceof Error && e.name !== "AbortError") setError(e.message);
+    } finally {
+      if (alive.current) setPacking(false);
+    }
+  }
+  const busy = running || packing;
+  return (
+    <Dialog
+      title="A whole batch of good ideas"
+      onClose={() => {
+        controller.current?.abort();
+        onClose();
+      }}
+      wide
+    >
+      <p className="muted">
+        Export clips one at a time, then download one ZIP with videos, captions,
+        and a clip manifest. Finished clips stay available if you cancel.
+      </p>
+      <div className="batch-options">
+        <label className="field-label" htmlFor="batch-format">
+          Format
+        </label>
+        <select
+          id="batch-format"
+          disabled={busy || results.length > 0}
+          value={format}
+          onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
+        >
+          <option value="mp4">MP4 · social-ready</option>
+          <option value="webm">WebM · faster export</option>
+        </select>
+        <span>
+          {selection.length} selected · {formatTime(duration)}
+        </span>
+      </div>
+      <label className="field-label" htmlFor="batch-resolution">
+        Resolution
+      </label>
+      <select
+        id="batch-resolution"
+        value={resolution}
+        disabled={busy || results.length > 0}
+        onChange={(e) =>
+          setResolution(Number(e.target.value) as ExportResolution)
+        }
+      >
+        <option value="720">720p · smaller files</option>
+        <option value="1080">1080p · full HD</option>
+      </select>
+      <p className="hint">
+        Each clip uses its saved aspect ratio and caption style. Full HD uses
+        more memory and takes longer to process.
+      </p>
+      <div className="batch-list">
+        {project.clips.map((clip) => (
+          <div
+            key={clip.id}
+            className={`batch-item ${active === clip.id ? "batch-active" : ""}`}
+          >
+            <label>
+              <input
+                type="checkbox"
+                checked={selection.includes(clip.id)}
+                disabled={busy || readyIds.has(clip.id)}
+                onChange={(e) => {
+                  setSelection(
+                    e.target.checked
+                      ? [...selection, clip.id]
+                      : selection.filter((id) => id !== clip.id),
+                  );
+                }}
+              />
+              <span>
+                <strong>{clip.title}</strong>
+                <small>
+                  {formatTime(clip.start)} – {formatTime(clip.end)} ·{" "}
+                  {
+                    exportSize(projectForClip(project, clip).aspect, resolution)
+                      .width
+                  }{" "}
+                  ×{" "}
+                  {
+                    exportSize(projectForClip(project, clip).aspect, resolution)
+                      .height
+                  }
+                </small>
+              </span>
+            </label>
+            {readyIds.has(clip.id) ? (
+              <>
+                <Check size={16} />
+                <button
+                  className="icon-button"
+                  aria-label={`Download ${clip.title}`}
+                  onClick={() => {
+                    const result = results.find((r) => r.clip.id === clip.id)!;
+                    download(
+                      result.blob,
+                      `${safeName(clip.title)}.${result.extension}`,
+                    );
+                  }}
+                >
+                  <Download size={16} />
+                </button>
+              </>
+            ) : active === clip.id ? (
+              <span className="batch-status">
+                <LoaderCircle size={14} className="spin" />
+                {Math.round(progress * 100)}%
+              </span>
+            ) : (
+              <span className="batch-status">
+                {formatTime(clip.end - clip.start)}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      {busy && (
+        <div className="export-progress" role="status">
+          <div className="progress-track">
+            <div style={{ width: `${packing ? 100 : progress * 100}%` }} />
+          </div>
+          <div>
+            <span>{packing ? "Packing your downloads…" : stage}</span>
+            <button
+              className="text-link"
+              onClick={() => controller.current?.abort()}
+            >
+              <X size={12} />
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+      {(selection.length > 10 || duration > maxExportSeconds(resolution)) && (
+        <p className="error-text">
+          Choose up to 10 clips and {maxExportSeconds(resolution) / 60} minutes
+          total per batch to keep memory use manageable.
+        </p>
+      )}
+      <div className="notice">
+        <p>
+          Keep this tab visible while rendering. MP4 conversion adds processing
+          time. Download finished clips before closing this dialog. The first
+          MP4 export downloads the local converter.
+        </p>
+      </div>
+      <div className="dialog-actions">
+        <button
+          className="button secondary"
+          disabled={!results.length || busy}
+          onClick={bundle}
+        >
+          {packing ? (
+            <LoaderCircle size={16} className="spin" />
+          ) : (
+            <FileArchive size={16} />
+          )}
+          Download {results.length || ""} completed as ZIP
+        </button>
+        <button
+          className="button primary"
+          disabled={
+            busy ||
+            !selection.length ||
+            selection.length > 10 ||
+            duration > maxExportSeconds(resolution) ||
+            clips.every((c) => readyIds.has(c.id)) ||
+            (!sourceUrl && !project.demo)
+          }
+          onClick={run}
+        >
+          <Play size={15} />
+          {results.length ? "Continue batch" : "Export selected"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
