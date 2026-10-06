@@ -4,6 +4,12 @@ import { FileText, Upload, Mic, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
 import { parseSubtitles, plainTextCues } from "@/lib/transcript";
 import { transcriptLimitError } from "@/lib/project-limits";
+import {
+  SPEECH_MODELS,
+  getSpeechModel,
+  type SpeechModelId,
+} from "@/lib/speech-models";
+import { TranscriptionFailure } from "./transcription-status";
 import type { Cue } from "@/lib/types";
 export function TranscriptDialog({
   duration,
@@ -12,6 +18,12 @@ export function TranscriptDialog({
   onClose,
   onImport,
   onTranscribe,
+  language,
+  onLanguageChange,
+  model,
+  onModelChange,
+  transcriptionError,
+  onDismissError,
   busy,
   status,
   onCancel,
@@ -21,14 +33,21 @@ export function TranscriptDialog({
   mediaBytes?: number;
   onClose: () => void;
   onImport: (c: Cue[]) => void;
-  onTranscribe: (language: string) => void;
+  onTranscribe: () => void;
+  language: string;
+  onLanguageChange: (language: string) => void;
+  model: SpeechModelId;
+  onModelChange: (model: SpeechModelId) => void;
+  transcriptionError: string;
+  onDismissError: () => void;
   busy: boolean;
   status: string;
   onCancel: () => void;
 }) {
-  const [tab, setTab] = useState<"file" | "local">("file"),
+  const [tab, setTab] = useState<"file" | "local">(
+      busy || transcriptionError ? "local" : "file",
+    ),
     [text, setText] = useState(""),
-    [language, setLanguage] = useState("english"),
     [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
@@ -82,6 +101,21 @@ export function TranscriptDialog({
           On-device transcription
         </button>
       </div>
+      {transcriptionError && !busy && (
+        <TranscriptionFailure
+          message={transcriptionError}
+          onDismiss={onDismissError}
+        />
+      )}
+      {busy && (
+        <div className="transcribing" role="status">
+          <LoaderCircle className="spin" size={18} />
+          <span>{status}</span>
+          <button className="text-link" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      )}
       {tab === "file" ? (
         <>
           <p className="muted">
@@ -164,10 +198,33 @@ export function TranscriptDialog({
           </div>
           <h3>Private by design.</h3>
           <p className="muted">
-            Whisper Tiny runs directly in your browser. The first run downloads
-            a speech model (approximately 100 MB); your audio is never uploaded.
-            Accuracy varies by language and recording quality. Short caption
-            timing is estimated within speech segments.
+            Whisper transcribes on your device. First use downloads the model
+            and speech engine; your audio stays local. Review generated captions
+            and timing.
+          </p>
+          <label className="field-label" htmlFor="speech-model">
+            Speech model
+          </label>
+          <select
+            id="speech-model"
+            value={model}
+            onChange={(event) =>
+              onModelChange(getSpeechModel(event.target.value).id)
+            }
+            disabled={busy}
+            aria-describedby="speech-model-help"
+          >
+            {SPEECH_MODELS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label} —{" "}
+                {option.id === "tiny" ? "faster" : "larger model"}
+              </option>
+            ))}
+          </select>
+          <p id="speech-model-help" className="hint">
+            {model === "tiny"
+              ? "About 44 MB of model files, plus the speech engine. Faster processing and lower memory use."
+              : "About 80 MB of model files, plus the speech engine. May improve recognition; takes longer and uses more memory. Choose Tiny on slower devices."}
           </p>
           <label className="field-label" htmlFor="language">
             Spoken language
@@ -175,7 +232,7 @@ export function TranscriptDialog({
           <select
             id="language"
             value={language}
-            onChange={(e) => setLanguage(e.target.value)}
+            onChange={(e) => onLanguageChange(e.target.value)}
             disabled={busy}
           >
             {[
@@ -199,23 +256,14 @@ export function TranscriptDialog({
             ))}
           </select>
           <p className="hint">
-            Local transcription currently supports sources up to 100 MB and 20
-            minutes. Keep this tab open. For longer recordings, import an SRT or
-            VTT transcript.
+            Up to 100 MiB and 20 minutes. Keep this tab open. For longer videos,
+            import an SRT or VTT transcript.
           </p>
-          {busy ? (
-            <div className="transcribing" role="status">
-              <LoaderCircle className="spin" size={18} />
-              <span>{status}</span>
-              <button className="text-link" onClick={onCancel}>
-                Cancel
-              </button>
-            </div>
-          ) : (
+          {!busy && (
             <button
               className="button primary full"
               disabled={!hasMedia || tooLarge}
-              onClick={() => onTranscribe(language)}
+              onClick={onTranscribe}
             >
               <Mic size={16} /> Download model & transcribe
             </button>

@@ -1,3 +1,4 @@
+import type { SpeechModelId } from "./speech-models";
 import type { SpeechChunk } from "./transcript";
 import type { Waveform } from "./waveform";
 
@@ -10,12 +11,14 @@ export type TranscriptionRequest =
       source: Blob;
       duration: number;
       language: string;
+      model?: SpeechModelId;
     }
   | {
       type: "transcribe-audio";
       jobId: string;
       audio: Float32Array;
       language: string;
+      model?: SpeechModelId;
     };
 
 export type TranscriptionResponse = { jobId: string } & (

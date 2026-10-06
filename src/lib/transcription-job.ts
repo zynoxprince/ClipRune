@@ -1,3 +1,4 @@
+import { getSpeechModel, type SpeechModelId } from "./speech-models";
 import {
   MAX_AUDIO_PREPARATION_BYTES,
   MAX_AUDIO_PREPARATION_SECONDS,
@@ -14,6 +15,7 @@ type TranscriptionJobOptions = {
   source: Blob;
   duration: number;
   language: string;
+  model?: SpeechModelId;
   signal: AbortSignal;
   onStatus?: (message: string) => void;
   onWaveform?: (waveform: Waveform) => void;
@@ -24,6 +26,7 @@ export async function runTranscriptionJob({
   source,
   duration,
   language,
+  model,
   signal,
   onStatus,
   onWaveform,
@@ -43,6 +46,8 @@ export async function runTranscriptionJob({
   if (!language.trim())
     throw new Error("Choose a spoken language before transcribing.");
 
+  // Resolve once: source preflight and any later fallback must use one model.
+  const selectedModel = getSpeechModel(model);
   const jobId = crypto.randomUUID();
   const fallbackController = new AbortController();
   const worker = new Worker(
@@ -91,9 +96,16 @@ export async function runTranscriptionJob({
         });
         if (settled || signal.aborted) return;
         deliverWaveform(buildWaveform(audio));
-        post({ type: "transcribe-audio", jobId, audio, language }, [
-          audio.buffer as ArrayBuffer,
-        ]);
+        post(
+          {
+            type: "transcribe-audio",
+            jobId,
+            audio,
+            language,
+            model: selectedModel.id,
+          },
+          [audio.buffer as ArrayBuffer],
+        );
       } catch (error) {
         fail(error);
       }
@@ -163,7 +175,14 @@ export async function runTranscriptionJob({
       return;
     }
     try {
-      post({ type: "transcribe-source", jobId, source, duration, language });
+      post({
+        type: "transcribe-source",
+        jobId,
+        source,
+        duration,
+        language,
+        model: selectedModel.id,
+      });
     } catch (error) {
       fail(error);
     }

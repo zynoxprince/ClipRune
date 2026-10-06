@@ -38,6 +38,28 @@
   min-height: 36px;
 }
 
+.failure {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  border-color: #e7cbbf;
+  background: #fff5ef;
+  color: #753c2c;
+}
+
+.failure .message p {
+  color: #753c2c;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.actions button {
+  min-height: 36px;
+}
+
 @media (max-width: 600px) {
   .notice {
     gap: 9px;
@@ -46,5 +68,18 @@
 
   .cancel {
     min-height: 44px;
+  }
+
+  .failure .message {
+    flex-basis: calc(100% - 35px);
+  }
+
+  .actions {
+    margin-left: auto;
+  }
+
+  .actions button {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

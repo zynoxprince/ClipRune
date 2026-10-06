@@ -2,13 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { transcribeSpeechWindows } from "../src/lib/speech-windowing";
 
 const state = vi.hoisted(() => ({
-  pipeline: vi.fn(),
+  loadModel: vi.fn(),
+  loadProcessor: vi.fn(),
+  loadTokenizer: vi.fn(),
   openNative: vi.fn(),
   transcribe: vi.fn<typeof transcribeSpeechWindows>(),
-  environment: { allowLocalModels: true },
+  environment: {
+    allowLocalModels: true,
+    remotePathTemplate: "{model}/resolve/{revision}/",
+  },
 }));
 vi.mock("@huggingface/transformers", () => ({
-  pipeline: state.pipeline,
+  WhisperForConditionalGeneration: { from_pretrained: state.loadModel },
+  AutoProcessor: { from_pretrained: state.loadProcessor },
+  AutoTokenizer: { from_pretrained: state.loadTokenizer },
   env: state.environment,
 }));
 vi.mock("../src/lib/speech-windowing", async (importOriginal) => ({
@@ -26,16 +33,30 @@ let worker: {
   onmessage: ((event: MessageEvent<Request>) => Promise<void>) | null;
   postMessage: ReturnType<typeof vi.fn>;
 };
-function request(audio = new Float32Array(16000), language = "english") {
+function request(
+  audio = new Float32Array(16000),
+  language = "english",
+  model?: unknown,
+) {
   return worker.onmessage!(
     new MessageEvent("message", {
-      data: { type: "transcribe-audio", jobId: "test-job", audio, language },
+      data: {
+        type: "transcribe-audio",
+        jobId: "test-job",
+        audio,
+        language,
+        model: model as Request["model"],
+      },
     }),
   );
 }
 function loadedComponents() {
   return {
-    model: { config: { max_source_positions: 1500 }, generate: vi.fn() },
+    model: {
+      config: { max_source_positions: 1500 },
+      generate: vi.fn(),
+      dispose: vi.fn(),
+    },
     processor: Object.assign(vi.fn(), {
       feature_extractor: {
         config: { sampling_rate: 16000, chunk_length: 30, hop_length: 160 },
@@ -50,7 +71,10 @@ function loadedComponents() {
 }
 beforeEach(async () => {
   vi.resetModules();
-  state.pipeline.mockReset().mockResolvedValue(loadedComponents());
+  const components = loadedComponents();
+  state.loadModel.mockReset().mockResolvedValue(components.model);
+  state.loadProcessor.mockReset().mockResolvedValue(components.processor);
+  state.loadTokenizer.mockReset().mockResolvedValue(components.tokenizer);
   const { NativeAudioUnsupportedError } =
     await import("../src/lib/native-audio-source");
   state.openNative
@@ -66,6 +90,7 @@ beforeEach(async () => {
     chunks: [{ text: "hello", timestamp: [0, 1] }],
   });
   state.environment.allowLocalModels = true;
+  state.environment.remotePathTemplate = "{model}/resolve/{revision}/";
   worker = { onmessage: null, postMessage: vi.fn() };
   vi.stubGlobal("self", worker);
   await import("../src/workers/transcribe");
@@ -89,7 +114,7 @@ describe("transcription worker protocol", () => {
       jobId: "test-job",
       reason: "Use browser audio preparation.",
     });
-    expect(state.pipeline).not.toHaveBeenCalled();
+    expect(state.loadModel).not.toHaveBeenCalled();
     await worker.onmessage!(
       new MessageEvent("message", {
         data: {
@@ -100,7 +125,7 @@ describe("transcription worker protocol", () => {
         },
       }),
     );
-    expect(state.pipeline).not.toHaveBeenCalled();
+    expect(state.loadModel).not.toHaveBeenCalled();
     await request();
     expect(state.transcribe).toHaveBeenCalledOnce();
     expect(worker.postMessage).toHaveBeenLastCalledWith(
@@ -110,13 +135,16 @@ describe("transcription worker protocol", () => {
       }),
     );
   });
-  it("initializes the same private local model and preserves complete output", async () => {
+  it("loads the pinned Tiny default and preserves complete output", async () => {
     await request(undefined, "japanese");
     expect(state.environment.allowLocalModels).toBe(false);
-    expect(state.pipeline).toHaveBeenCalledWith(
-      "automatic-speech-recognition",
+    expect(state.loadModel).toHaveBeenCalledWith(
       "onnx-community/whisper-tiny",
-      expect.objectContaining({ dtype: "q8", device: "wasm" }),
+      expect.objectContaining({
+        dtype: "q8",
+        device: "wasm",
+        revision: "ff4177021cc41f7db950912b73ea4fdf7d01d8e7",
+      }),
     );
     expect(state.transcribe).toHaveBeenCalledWith(
       expect.anything(),
@@ -161,7 +189,7 @@ describe("transcription worker protocol", () => {
       { type: "status", jobId: "test-job", message: "Finishing transcript…" },
     ]);
     const progress = { status: "progress", progress: 50 };
-    state.pipeline.mock.calls[0][2].progress_callback(progress);
+    state.loadModel.mock.calls[0][1].progress_callback(progress);
     expect(worker.postMessage).toHaveBeenLastCalledWith({
       type: "progress",
       jobId: "test-job",
@@ -169,8 +197,8 @@ describe("transcription worker protocol", () => {
     });
   });
   it("ignores another request while loading or transcribing", async () => {
-    let load!: (value: ReturnType<typeof loadedComponents>) => void;
-    state.pipeline.mockImplementation(
+    let load!: (value: ReturnType<typeof loadedComponents>["model"]) => void;
+    state.loadModel.mockImplementation(
       () =>
         new Promise((resolve) => {
           load = resolve;
@@ -178,8 +206,8 @@ describe("transcription worker protocol", () => {
     );
     const first = request();
     await request();
-    expect(state.pipeline).toHaveBeenCalledOnce();
-    load(loadedComponents());
+    expect(state.loadModel).toHaveBeenCalledOnce();
+    load(loadedComponents().model);
     await first;
     expect(state.transcribe).toHaveBeenCalledOnce();
     expect(
@@ -213,7 +241,7 @@ describe("transcription worker protocol", () => {
         message: expect.stringContaining("language"),
       }),
     );
-    expect(state.pipeline).not.toHaveBeenCalled();
+    expect(state.loadModel).not.toHaveBeenCalled();
   });
   it("reports a model failure using the existing error protocol and releases the busy guard", async () => {
     state.transcribe.mockRejectedValueOnce(new Error("model failed"));
@@ -227,11 +255,11 @@ describe("transcription worker protocol", () => {
     expect(worker.postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: "complete" }),
     );
-    expect(state.pipeline).toHaveBeenCalledOnce();
+    expect(state.loadModel).toHaveBeenCalledOnce();
   });
 });
 
-function sourceRequest(duration = 2) {
+function sourceRequest(duration = 2, model?: unknown, language = "english") {
   return worker.onmessage!(
     new MessageEvent("message", {
       data: {
@@ -239,7 +267,8 @@ function sourceRequest(duration = 2) {
         jobId: "test-job",
         source: new Blob(["source"]),
         duration,
-        language: "english",
+        language,
+        model: model as Request["model"],
       },
     }),
   );
@@ -298,7 +327,7 @@ describe("native source transcription", () => {
     consumeWindows();
     await sourceRequest();
     expect(state.openNative.mock.invocationCallOrder[0]).toBeLessThan(
-      state.pipeline.mock.invocationCallOrder[0],
+      state.loadModel.mock.invocationCallOrder[0],
     );
     expect(source.decode).toHaveBeenCalledOnce();
     expect(source.dispose).toHaveBeenCalledOnce();
@@ -319,7 +348,7 @@ describe("native source transcription", () => {
       new Error("Unsupported MP4 audio presentation: repeated edits."),
     );
     await sourceRequest();
-    expect(state.pipeline).not.toHaveBeenCalled();
+    expect(state.loadModel).not.toHaveBeenCalled();
     expect(worker.postMessage).toHaveBeenCalledOnce();
     expect(worker.postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -331,7 +360,7 @@ describe("native source transcription", () => {
   it("disposes a preflighted source when model initialization fails before decoding", async () => {
     const source = nativeSource();
     state.openNative.mockResolvedValue(source);
-    state.pipeline.mockRejectedValue(new Error("Model unavailable"));
+    state.loadModel.mockRejectedValue(new Error("Model unavailable"));
     await sourceRequest();
     expect(source.decode).not.toHaveBeenCalled();
     expect(source.dispose).toHaveBeenCalledOnce();
@@ -399,4 +428,122 @@ describe("native source transcription", () => {
     expect(producedFrames).toBe(55 * 16000);
     expect(source.dispose).toHaveBeenCalledOnce();
   });
+});
+
+describe("speech model selection", () => {
+  it.each([
+    ["tiny", "ff4177021cc41f7db950912b73ea4fdf7d01d8e7"],
+    ["base", "1846881b6b3a3024392c1eea3ad983695bc23925"],
+  ])("pins every public component for %s", async (id, revision) => {
+    await request(undefined, "hindi", id);
+    const repository = `onnx-community/whisper-${id}`;
+    expect(state.environment.remotePathTemplate).toBe(
+      `{model}/resolve/${revision}/`,
+    );
+    expect(state.loadModel).toHaveBeenCalledWith(
+      repository,
+      expect.objectContaining({ revision, dtype: "q8", device: "wasm" }),
+    );
+    expect(state.loadProcessor).toHaveBeenCalledWith(
+      repository,
+      expect.objectContaining({ revision }),
+    );
+    expect(state.loadTokenizer).toHaveBeenCalledWith(
+      repository,
+      expect.objectContaining({ revision }),
+    );
+    expect(state.transcribe).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ language: "hindi" }),
+    );
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "complete" }),
+    );
+  });
+  it.each(["large", "https://example.com/model", null, {}, 1])(
+    "rejects unknown model %j before preflight or download",
+    async (model) => {
+      await sourceRequest(2, model);
+      expect(state.openNative).not.toHaveBeenCalled();
+      expect(state.loadModel).not.toHaveBeenCalled();
+      expect(state.loadProcessor).not.toHaveBeenCalled();
+      expect(state.loadTokenizer).not.toHaveBeenCalled();
+      expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          type: "error",
+          message: expect.stringContaining("supported speech model"),
+        }),
+      );
+    },
+  );
+  it("keeps the selected Base model through preflight fallback", async () => {
+    await sourceRequest(2, "base", "japanese");
+    expect(state.loadModel).not.toHaveBeenCalled();
+    await request(undefined, "japanese", "base");
+    expect(state.loadModel).toHaveBeenCalledWith(
+      "onnx-community/whisper-base",
+      expect.objectContaining({
+        revision: "1846881b6b3a3024392c1eea3ad983695bc23925",
+      }),
+    );
+    expect(state.transcribe).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ language: "japanese" }),
+    );
+  });
+  it.each([
+    ["tiny", "japanese"],
+    ["base", "english"],
+  ])(
+    "rejects changed fallback settings %s/%s before downloading",
+    async (model, language) => {
+      await sourceRequest(2, "base", "japanese");
+      await request(undefined, language, model);
+      expect(state.loadModel).not.toHaveBeenCalled();
+      expect(worker.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: "error",
+          message: expect.stringContaining("settings changed"),
+        }),
+      );
+    },
+  );
+  it("cannot reuse Tiny weights for a later Base request", async () => {
+    await request(undefined, "english", "tiny");
+    await request(undefined, "english", "base");
+    expect(state.loadModel).toHaveBeenCalledOnce();
+    expect(state.transcribe).toHaveBeenCalledOnce();
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringContaining("new transcription"),
+      }),
+    );
+  });
+  it.each(["processor", "tokenizer"] as const)(
+    "disposes initialized weights and source when the %s cannot load",
+    async (component) => {
+      const source = nativeSource();
+      const components = loadedComponents();
+      state.openNative.mockResolvedValue(source);
+      state.loadModel.mockResolvedValue(components.model);
+      (component === "processor"
+        ? state.loadProcessor
+        : state.loadTokenizer
+      ).mockRejectedValue(new Error(`${component} unavailable`));
+      await sourceRequest(2, "base");
+      expect(components.model.dispose).toHaveBeenCalledOnce();
+      expect(source.dispose).toHaveBeenCalledOnce();
+      expect(source.decode).not.toHaveBeenCalled();
+      expect(state.transcribe).not.toHaveBeenCalled();
+      expect(worker.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: "error",
+          message: `${component} unavailable`,
+        }),
+      );
+    },
+  );
 });

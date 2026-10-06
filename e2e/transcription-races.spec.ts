@@ -11,6 +11,8 @@ type SpeechWorker = {
   postMessage: (message: {
     type: string;
     jobId: string;
+    model?: string;
+    language?: string;
     audio?: Float32Array;
   }) => void;
   jobId: string;
@@ -20,6 +22,7 @@ type SpeechWorker = {
   sourceRequests: number;
   audioSamples: number;
   terminated: boolean;
+  commands: { type: string; model?: string; language?: string }[];
 };
 
 type SpeechHarnessWindow = Window & {
@@ -55,7 +58,13 @@ async function installSpeechHarness(
           queuedMessage: null,
           audioSamples: 0,
           terminated: false,
+          commands: [],
           postMessage(message) {
+            worker.commands.push({
+              type: message.type,
+              model: message.model,
+              language: message.language,
+            });
             worker.jobId = message.jobId;
             worker.queuedMessage = worker.onmessage;
             if (message.type === "transcribe-source") {
@@ -178,6 +187,22 @@ async function completeWorker(page: Page, index: number, text: string) {
   );
 }
 
+async function failWorker(page: Page, index: number, message: string) {
+  await page.evaluate(
+    ({ index, message }) => {
+      const worker = (window as unknown as SpeechHarnessWindow).__speechWorkers[
+        index
+      ];
+      if (!worker.queuedMessage)
+        throw new Error("Speech worker has no queued listener");
+      worker.queuedMessage({
+        data: { type: "error", jobId: worker.jobId, message },
+      });
+    },
+    { index, message },
+  );
+}
+
 async function waitForSourceWorker(page: Page, index: number) {
   await expect
     .poll(() =>
@@ -233,6 +258,9 @@ async function readBackup(page: Page) {
 
 async function importCaption(page: Page, text: string) {
   await openTranscript(page);
+  await page
+    .getByRole("button", { name: "Import transcript", exact: true })
+    .click();
   await page
     .getByLabel("Or paste a transcript")
     .fill(`1\n00:00:00,000 --> 00:00:03,000\n${text}`);
@@ -615,4 +643,215 @@ test("background speech progress stays visible and can be cancelled from the mob
   const backup = await readBackup(page);
   expect(backup.project.cues).toEqual([]);
   expect(backup.project.waveform).toBeUndefined();
+});
+
+test("speech failures persist across transcript tabs and dialog reopening until resolved", async ({
+  page,
+}, testInfo) => {
+  await installSpeechHarness(page, { nativeSource: true });
+  await importVideo(page);
+  await startTranscription(page);
+  await waitForSourceWorker(page, 0);
+  await page
+    .getByRole("button", { name: "Import transcript", exact: true })
+    .click();
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText(
+    "Preparing audio",
+  );
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Cancel", exact: true }),
+  ).toBeVisible();
+  const message =
+    "Transcription failed: The audio decoder could not finish this source.";
+  await failWorker(page, 0, "The audio decoder could not finish this source.");
+  const failure = page.getByRole("alert").filter({ hasText: message });
+  await expect(failure).toBeVisible();
+  // A failure must survive the old transient toast's 6.5-second lifetime.
+  await page.waitForTimeout(6700);
+  await expect(failure).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await expect(failure).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("speech-error-desktop.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  const accessibility = await new AxeBuilder({ page })
+    .include(".editor")
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.screenshot({
+    path: testInfo.outputPath("speech-error-mobile.png"),
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "Review options", exact: true })
+    .click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    message,
+  );
+  await expect(page.getByLabel("Speech model", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Import transcript", exact: true })
+    .click();
+  await page
+    .getByLabel("Or paste a transcript")
+    .fill("Replacement words for this video.");
+  await page
+    .getByRole("button", { name: "Use transcript", exact: true })
+    .click();
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
+    "Replacement words for this video.",
+  );
+  await expect(failure).toHaveCount(0);
+});
+
+test("reattaching a failed speech source and changing editor sessions clear scoped errors", async ({
+  page,
+}) => {
+  await installSpeechHarness(page, { nativeSource: true });
+  await importVideo(page);
+  await startTranscription(page);
+  await waitForSourceWorker(page, 0);
+  await failWorker(page, 0, "First source failed.");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "First source failed.",
+  );
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page
+    .getByLabel("Reattach source video", { exact: true })
+    .setInputFiles({
+      name: "replacement.mp4",
+      mimeType: "video/mp4",
+      buffer: await fs.readFile(fixture),
+    });
+  await expect(
+    page.getByText("Source video attached.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Transcription needs attention", { exact: true }),
+  ).toHaveCount(0);
+  await startTranscription(page);
+  await waitForSourceWorker(page, 1);
+  await failWorker(page, 0, "Old error after retry must stay ignored.");
+  await expect(
+    page.getByText("Transcription needs attention", { exact: true }),
+  ).toHaveCount(0);
+  await failWorker(page, 1, "Replacement source failed.");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "Replacement source failed.",
+  );
+  await page
+    .getByRole("button", { name: "Dismiss transcription error", exact: true })
+    .click();
+  await expect(
+    page.getByText("Transcription needs attention", { exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Download model & transcribe" })
+    .click();
+  await waitForSourceWorker(page, 2);
+  await failWorker(page, 2, "A failure scoped to the current editor.");
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page
+    .getByRole("button", { name: "Back to projects", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Open test-video", exact: true })
+    .click();
+  await expect(page.getByLabel("Project name", { exact: true })).toHaveValue(
+    "test-video",
+  );
+  await failWorker(page, 2, "Old error after reopening must stay ignored.");
+  await expect(
+    page.getByText("Transcription needs attention", { exact: true }),
+  ).toHaveCount(0);
+});
+
+test("speech model and language survive fallback and reopening an active job", async ({
+  page,
+}, testInfo) => {
+  await installSpeechHarness(page);
+  await importVideo(page);
+  await openTranscript(page);
+  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
+    "tiny",
+  );
+  await page.getByLabel("Speech model", { exact: true }).selectOption("base");
+  await page
+    .getByLabel("Spoken language", { exact: true })
+    .selectOption("hindi");
+  await expect(
+    page.getByRole("button", { name: "Download model & transcribe" }),
+  ).toBeInViewport({ ratio: 1 });
+  await page.screenshot({
+    path: testInfo.outputPath("speech-model-choice.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", { name: "Download model & transcribe" }),
+  ).toBeInViewport({ ratio: 1 });
+  const accessibility = await new AxeBuilder({ page })
+    .include("dialog")
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.screenshot({
+    path: testInfo.outputPath("speech-model-choice-mobile.png"),
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "Download model & transcribe" })
+    .click();
+  await waitForWorker(page, 1);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as SpeechHarnessWindow).__speechWorkers[0].commands,
+    ),
+  ).toEqual([
+    { type: "transcribe-source", model: "base", language: "hindi" },
+    { type: "transcribe-audio", model: "base", language: "hindi" },
+  ]);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await openTranscript(page);
+  await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
+    "base",
+  );
+  await expect(page.getByLabel("Speech model", { exact: true })).toBeDisabled();
+  await expect(page.getByLabel("Spoken language", { exact: true })).toHaveValue(
+    "hindi",
+  );
+  await expect(
+    page.getByLabel("Spoken language", { exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Import transcript", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
+    "base",
+  );
+  await expect(page.getByLabel("Speech model", { exact: true })).toBeEnabled();
+  await expect(page.getByLabel("Spoken language", { exact: true })).toHaveValue(
+    "hindi",
+  );
+  await expect(
+    page.getByText("Transcription needs attention", { exact: true }),
+  ).toHaveCount(0);
 });

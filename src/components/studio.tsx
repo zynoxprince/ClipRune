@@ -64,7 +64,11 @@ import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
 import { SettingsDialog, type Settings } from "./settings";
 import { TranscriptDialog } from "./transcript-dialog";
-import { TranscriptionStatus } from "./transcription-status";
+import {
+  TranscriptionFailure,
+  TranscriptionStatus,
+} from "./transcription-status";
+import { DEFAULT_SPEECH_MODEL, type SpeechModelId } from "@/lib/speech-models";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { FramingControls } from "./framing-controls";
@@ -124,6 +128,10 @@ export function Studio() {
     [deleteId, setDeleteId] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false),
     [transcribeStatus, setTranscribeStatus] = useState(""),
+    [transcribeError, setTranscribeError] = useState(""),
+    [speechLanguage, setSpeechLanguage] = useState("english"),
+    [speechModel, setSpeechModel] =
+      useState<SpeechModelId>(DEFAULT_SPEECH_MODEL),
     [analyzing, setAnalyzing] = useState(false),
     [analysisError, setAnalysisError] = useState("");
   const [minDuration, setMinDuration] = useState(15),
@@ -144,6 +152,7 @@ export function Studio() {
   const mediaNeedsSave = useRef(false);
   const navigationVersion = useRef(0);
   const setSourceMedia = useCallback((blob: Blob | undefined) => {
+    if (mediaRef.current !== blob) setTranscribeError("");
     mediaRef.current = blob;
     setMedia(blob);
   }, []);
@@ -873,6 +882,7 @@ export function Studio() {
       notify(error);
       return false;
     }
+    setTranscribeError("");
     setHistory((previous) => [...previous.slice(-39), current]);
     setFuture([]);
     unsaved.current = true;
@@ -905,7 +915,7 @@ export function Studio() {
     setSaveState("Saving…");
     replaceProject(next);
   }
-  async function transcribe(language: string) {
+  async function transcribe(language: string, model: SpeechModelId) {
     const source = mediaRef.current;
     const sourceProject = projectRef.current;
     if (!source || !sourceProject || transcriptionController.current) return;
@@ -926,12 +936,14 @@ export function Studio() {
       }
     };
     setTranscribing(true);
+    setTranscribeError("");
     setTranscribeStatus("Preparing audio…");
     try {
       const output = await runTranscriptionJob({
         source,
         duration: sourceProject.duration,
         language,
+        model,
         signal: controller.signal,
         onStatus: (message) => {
           if (active()) setTranscribeStatus(message);
@@ -966,7 +978,7 @@ export function Studio() {
       } else notify("No speech detected. Try importing a transcript.");
     } catch (error) {
       if (active())
-        notify(
+        setTranscribeError(
           error instanceof Error
             ? error.message
             : "Could not prepare audio for transcription.",
@@ -980,6 +992,7 @@ export function Studio() {
     transcriptionController.current?.abort();
     transcriptionController.current = null;
     setTranscribing(false);
+    setTranscribeError("");
   }
   function cancelTranscription() {
     stopTranscription();
@@ -1390,6 +1403,13 @@ export function Studio() {
                 onCancel={cancelTranscription}
               />
             )}
+            {transcribeError && !transcribing && modal !== "transcript" && (
+              <TranscriptionFailure
+                message={transcribeError}
+                onReview={() => setModal("transcript")}
+                onDismiss={() => setTranscribeError("")}
+              />
+            )}
             {conflictId === project.id && (
               <ProjectConflictNotice
                 onBackup={backupProject}
@@ -1762,7 +1782,13 @@ export function Studio() {
             }
             importCues(cues);
           }}
-          onTranscribe={transcribe}
+          onTranscribe={() => transcribe(speechLanguage, speechModel)}
+          language={speechLanguage}
+          onLanguageChange={setSpeechLanguage}
+          model={speechModel}
+          onModelChange={setSpeechModel}
+          transcriptionError={transcribeError}
+          onDismissError={() => setTranscribeError("")}
           busy={transcribing}
           status={transcribeStatus}
           onCancel={cancelTranscription}

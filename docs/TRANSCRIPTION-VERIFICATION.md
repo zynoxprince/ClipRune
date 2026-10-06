@@ -13,6 +13,8 @@ node scripts/verify-transcription.mjs \
 
 Choose an English recording up to 100 MiB and 20 minutes. `--expect-text` is optional and performs a case-insensitive substring check; recognition errors can legitimately fail it. A recording with no recognized speech fails this verification. The source remains in the browser's local project storage within a temporary browser profile; the script does not send media to an external server.
 
+The default is `--model=tiny`. Use `--model=base` to select the larger model through the actual dialog. The script checks that source and fallback requests retain the selection, and that every Hugging Face model request uses the selected repository and one immutable revision. Base has roughly 80 MB of model files compared with Tiny's 44 MB, plus separately loaded engine files; it takes longer and uses more memory.
+
 For an AAC-LC MP4 source supported by the native decoder, add `--require-native=true`. This requires the source request to complete without a Web Audio fallback request or a full PCM transfer from the main thread. It also checks that one bounded waveform arrives before completion and that its duration matches the source's 16 kHz frame count. It does **not** measure total process memory or prove timing accuracy for every container.
 
 ```sh
@@ -37,8 +39,8 @@ onnx/encoder_model_quantized.onnx
 onnx/decoder_model_merged_quantized.onnx
 ```
 
-Cache mode intercepts only the current Whisper Tiny model requests and serves these local files. It still runs the real model and browser worker. A missing file produces a failed verification instead of silently downloading a replacement. The report records whether a local model cache was supplied; cached-model elapsed time is not a first-download benchmark.
+Cache mode intercepts only the selected model's pinned asset requests and serves these local files. It still runs the real model and browser worker. Supply files matching that model and the revision in `src/lib/speech-models.ts`; Tiny and Base need separate directories. A mismatched model configuration or missing required file fails verification instead of silently downloading a replacement. The report records cache file sizes and SHA-256 hashes for comparison with the published snapshot, but does not independently certify supplied weights. Cached-model elapsed time is not a first-download benchmark.
 
-Reports default to the ignored `benchmark-results/speech-<timestamp>/` directory. Use `--output=/path/to/results` to choose another location. They include source hash and codec metadata, local checkout commit and working-tree state, worker messages, visible captions, browser errors, and elapsed wall time from page navigation through verification. Reports can contain the supplied recording's recognized words and local paths; keep them with your own project artifacts. The first page of editor captions is recorded, while the worker result includes all generated speech segments.
+Reports default to the ignored `benchmark-results/speech-<timestamp>/` directory. Use `--output=/path/to/results` to choose another location. They include source hash and codec metadata, selected model and observed revision, local checkout commit and working-tree state, worker messages, visible captions, browser errors, and elapsed wall time from page navigation through verification. Reports can contain the supplied recording's recognized words and local paths; keep them with your own project artifacts. The first page of editor captions is recorded, while the worker result includes all generated speech segments.
 
 The timeout defaults to 300 seconds; use `--timeout-seconds=600` on a slower device. A nonzero exit code, `failure.png`, and the report's `error` field identify a failed run. Results apply to the selected source, browser, serving build, and model files. Ensure the running server matches the checkout being recorded; the script cannot infer a remote deployment's Git revision.

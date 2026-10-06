@@ -49,12 +49,13 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-function start() {
+function start(model?: "tiny" | "base") {
   const controller = new AbortController();
   const options = {
     source: new Blob(["source"]),
     duration: 2,
     language: "english",
+    model,
     signal: controller.signal,
     onStatus: vi.fn(),
     onWaveform: vi.fn(),
@@ -83,6 +84,7 @@ describe("speech job ownership", () => {
       source: job.options.source,
       duration: 2,
       language: "english",
+      model: "tiny",
     });
     expect(job.worker.requests[0].transfer).toEqual([]);
     job.worker.emit({
@@ -197,6 +199,7 @@ describe("speech job ownership", () => {
         jobId: job.worker.jobId,
         audio,
         language: "english",
+        model: "tiny",
       },
       transfer: [audio.buffer],
     });
@@ -208,6 +211,107 @@ describe("speech job ownership", () => {
     await job.promise;
     expect(job.options.onWaveform).toHaveBeenCalledOnce();
   });
+
+  it("keeps the selected Base model through fallback when caller options change while preparation awaits", async () => {
+    const pending = deferred<Float32Array>();
+    state.prepare.mockReturnValue(pending.promise);
+    const job = start("base");
+    expect(job.worker.requests[0].message).toMatchObject({
+      type: "transcribe-source",
+      model: "base",
+    });
+    job.worker.emit({ type: "needs-audio", reason: "unsupported codec" });
+    expect(state.prepare).toHaveBeenCalledOnce();
+    job.options.model = "tiny";
+    const audio = new Float32Array([0, 0.5, -0.5]);
+    pending.resolve(audio);
+    await tick();
+    expect(job.worker.requests).toHaveLength(2);
+    expect(job.worker.requests[1]).toEqual({
+      message: {
+        type: "transcribe-audio",
+        jobId: job.worker.jobId,
+        audio,
+        language: "english",
+        model: "base",
+      },
+      transfer: [audio.buffer],
+    });
+    job.worker.emit({ type: "complete", output });
+    await expect(job.promise).resolves.toEqual(output);
+    expect(job.worker.terminate).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["base", "tiny"],
+    ["tiny", "base"],
+  ] as const)(
+    "lets a retry choose %s then %s without inheriting an aborted job's model or fallback work",
+    async (firstModel, retryModel) => {
+      const abandoned = deferred<Float32Array>();
+      const replacement = deferred<Float32Array>();
+      state.prepare
+        .mockReturnValueOnce(abandoned.promise)
+        .mockReturnValueOnce(replacement.promise);
+      const first = start(firstModel);
+      first.worker.emit({ type: "needs-audio", reason: "unsupported codec" });
+      const firstRejected = expect(first.promise).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      first.controller.abort();
+      await firstRejected;
+      const retry = start(retryModel);
+      retry.worker.emit({ type: "needs-audio", reason: "unsupported codec" });
+      expect(retry.worker.jobId).not.toBe(first.worker.jobId);
+      abandoned.resolve(new Float32Array([1]));
+      replacement.resolve(new Float32Array([0, 1]));
+      await tick();
+      expect(first.worker.requests).toHaveLength(1);
+      expect(first.worker.requests[0].message).toMatchObject({
+        type: "transcribe-source",
+        model: firstModel,
+      });
+      expect(retry.worker.requests.map(({ message }) => message)).toEqual([
+        {
+          type: "transcribe-source",
+          jobId: retry.worker.jobId,
+          source: retry.options.source,
+          duration: 2,
+          language: "english",
+          model: retryModel,
+        },
+        {
+          type: "transcribe-audio",
+          jobId: retry.worker.jobId,
+          audio: new Float32Array([0, 1]),
+          language: "english",
+          model: retryModel,
+        },
+      ]);
+      expect(first.options.onWaveform).not.toHaveBeenCalled();
+      expect(first.worker.terminate).toHaveBeenCalledOnce();
+      retry.worker.emit({ type: "complete", output });
+      await expect(retry.promise).resolves.toEqual(output);
+      expect(retry.worker.terminate).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["unknown", "", "onnx-community/whisper-base", null, 42, {}])(
+    "rejects unknown model %j before creating a worker or preparing audio",
+    async (model) => {
+      await expect(
+        runTranscriptionJob({
+          source: new Blob(["source"]),
+          duration: 2,
+          language: "english",
+          model: model as Parameters<typeof runTranscriptionJob>[0]["model"],
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toThrow();
+      expect(FakeWorker.workers).toHaveLength(0);
+      expect(state.prepare).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["resolve", "reject"] as const)(
     "observes late fallback %s without posting or publishing after abort",

@@ -11,8 +11,20 @@ https://github.com/ffmpegwasm/ffmpeg.wasm/releases/tag/v0.12.10
 FFmpeg source: https://github.com/FFmpeg/FFmpeg
 License: /licenses/FFmpeg-GPL-2.0.txt
 
-Transformers.js is Apache-2.0. Whisper Tiny model weights are Apache-2.0
-as published at https://huggingface.co/onnx-community/whisper-tiny.
+Transformers.js is Apache-2.0. On-device speech downloads the ONNX community
+conversions of OpenAI Whisper Tiny and Base; weights are not bundled here.
+Pinned conversions:
+https://huggingface.co/onnx-community/whisper-tiny/tree/ff4177021cc41f7db950912b73ea4fdf7d01d8e7
+https://huggingface.co/onnx-community/whisper-base/tree/1846881b6b3a3024392c1eea3ad983695bc23925
+These conversion cards do not declare a separate conversion license.
+OpenAI's original Whisper repository licenses its code and weights under MIT:
+https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/README.md#license
+Original copyright and permission notice: /licenses/Whisper-MIT.txt
+OpenAI's Hugging Face model distribution separately declares Apache-2.0:
+https://huggingface.co/openai/whisper-tiny/blob/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/README.md
+https://huggingface.co/openai/whisper-base/blob/e37978b90ca9030d5170a5c07aadb050351a65bb/README.md
+Apache-2.0 text: /licenses/Transformers-Apache-2.0.txt
+These upstream notices are distinct from the Transformers.js software license.
 DM Sans and Manrope fonts are distributed under SIL Open Font License 1.1.
 Dependency license terms remain applicable to their respective components.
 

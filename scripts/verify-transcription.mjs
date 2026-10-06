@@ -17,6 +17,7 @@ const allowed = new Set([
   "url",
   "output",
   "model-cache",
+  "model",
   "expect-text",
   "min-windows",
   "require-native",
@@ -27,7 +28,7 @@ const args = Object.fromEntries(
     const match = /^--([^=]+)=(.*)$/.exec(argument);
     if (!match || !allowed.has(match[1]))
       throw new Error(
-        `Unknown argument: ${argument}. Use --source=path and optional --url, --output, --model-cache, --expect-text, --min-windows, --require-native, --timeout-seconds.`,
+        `Unknown argument: ${argument}. Use --source=path and optional --url, --output, --model, --model-cache, --expect-text, --min-windows, --require-native, --timeout-seconds.`,
       );
     return [match[1], match[2]];
   }),
@@ -65,6 +66,19 @@ if (
 )
   throw new Error("--require-native must be true or false.");
 const nativeRequired = args["require-native"] === "true";
+const model = args.model ?? "tiny";
+assert(["tiny", "base"].includes(model), "--model must be tiny or base.");
+if (cache) {
+  const config = JSON.parse(
+    await readFile(path.join(cache, "config.json"), "utf8"),
+  );
+  const expected = model === "tiny" ? [384, 4, 4] : [512, 6, 6];
+  assert.deepEqual(
+    [config.d_model, config.encoder_layers, config.decoder_layers],
+    expected,
+    "The cached configuration does not match the selected speech model.",
+  );
+}
 const bytes = (await stat(source)).size;
 assert(bytes > 0 && bytes <= 100 * 1024 * 1024, "Use a source up to 100 MiB.");
 const metadata = JSON.parse(
@@ -103,6 +117,8 @@ const report = {
   baseURL,
   source: { path: source, bytes, sha256: hash.digest("hex"), metadata },
   modelCache: cache ?? null,
+  cacheAssets: {},
+  model,
   requireNative: nativeRequired,
   minWindows,
   commit: execFileSync("git", ["rev-parse", "HEAD"], {
@@ -122,10 +138,9 @@ const context = await browser.newContext({ serviceWorkers: "block" });
 const page = await context.newPage();
 page.setDefaultTimeout(30_000);
 page.on("pageerror", (error) => report.pageErrors.push(error.message));
-const modelPrefix =
-  "https://huggingface.co/onnx-community/whisper-tiny/resolve/";
+const modelPrefix = `https://huggingface.co/onnx-community/whisper-${model}/resolve/`;
 page.on("request", (request) => {
-  if (request.url().startsWith(modelPrefix))
+  if (new URL(request.url()).hostname === "huggingface.co")
     report.modelRequests.push({
       path: new URL(request.url()).pathname,
       method: request.method(),
@@ -141,10 +156,13 @@ if (cache) {
     "onnx/encoder_model_quantized.onnx",
     "onnx/decoder_model_merged_quantized.onnx",
   ]);
-  await context.route(`${modelPrefix}**`, async (route) => {
-    const relative = decodeURIComponent(
+  await context.route("https://huggingface.co/**", async (route) => {
+    if (!route.request().url().startsWith(modelPrefix)) return route.abort();
+    const resource = decodeURIComponent(
       new URL(route.request().url()).pathname,
-    ).split("/resolve/main/")[1];
+    ).split("/resolve/")[1];
+    const match = /^([a-f0-9]{40})\/(.+)$/.exec(resource ?? "");
+    const relative = match?.[2];
     if (!names.has(relative)) return route.abort();
     const headers = {
       "access-control-allow-origin": "*",
@@ -152,6 +170,10 @@ if (cache) {
     };
     try {
       const body = await readFile(path.join(cache, relative));
+      report.cacheAssets[relative] = {
+        bytes: body.length,
+        sha256: createHash("sha256").update(body).digest("hex"),
+      };
       await route.fulfill({
         status: 200,
         body,
@@ -192,6 +214,7 @@ await page.addInitScript(() => {
           type: message.type,
           jobId: message.jobId,
           duration: message.duration,
+          model: message.model,
           audioFrames: message.audio?.length,
         });
         return post(message, ...rest);
@@ -212,6 +235,7 @@ try {
     .first()
     .click();
   await page.getByRole("button", { name: "On-device transcription" }).click();
+  await page.getByLabel("Speech model", { exact: true }).selectOption(model);
   await page
     .getByRole("button", { name: "Download model & transcribe" })
     .click();
@@ -243,6 +267,34 @@ try {
     (request) => request.type === "transcribe-source",
   );
   assert(sourceRequest, "The source request was not observed.");
+  assert.equal(
+    sourceRequest.model,
+    model,
+    "The selected speech model changed.",
+  );
+  assert(
+    state.requests.every((request) => request.model === model),
+    "Worker fallback changed the selected model.",
+  );
+  assert(
+    report.modelRequests.length > 0,
+    "No model asset requests were observed.",
+  );
+  assert(
+    report.modelRequests.every((request) =>
+      request.path.startsWith(`/onnx-community/whisper-${model}/resolve/`),
+    ),
+    "A model request used an unexpected repository or discovery endpoint.",
+  );
+  const revisions = report.modelRequests.map(
+    (request) => /\/resolve\/([a-f0-9]{40})\//.exec(request.path)?.[1],
+  );
+  assert(
+    revisions.every(Boolean),
+    "A model request used an unpinned revision.",
+  );
+  assert.equal(new Set(revisions).size, 1, "Model requests changed revisions.");
+  report.modelRevision = revisions[0];
   assert(
     state.messages.every((message) => message.jobId === sourceRequest.jobId),
     "Worker responses changed job IDs.",
