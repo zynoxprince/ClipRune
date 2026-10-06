@@ -58,6 +58,9 @@ test("sample editing, undo, persistence, caption download and project backup", a
 test("real video import, transcript, clipping, and playable video export", async ({
   page,
 }) => {
+  // Cold FFmpeg WASM startup varies with runner CPU; inspect the actual output
+  // instead of imposing a 30-second download deadline on conversion.
+  test.setTimeout(90000);
   await page.goto("/");
   await page
     .getByRole("button", { name: "Import a video", exact: true })
@@ -86,7 +89,7 @@ test("real video import, transcript, clipping, and playable video export", async
   ).toBeVisible();
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await page.getByRole("button", { name: "Export clip", exact: true }).click();
-  const output = page.waitForEvent("download", { timeout: 30000 });
+  const output = page.waitForEvent("download", { timeout: 60000 });
   await page.getByRole("button", { name: "Export video", exact: true }).click();
   const download = await output;
   expect(download.suggestedFilename()).toMatch(/\.(mp4|webm)$/);
