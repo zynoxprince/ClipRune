@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
-import { bundleExports } from "../src/lib/export-bundle";
+import { bundleExports, prepareExportBundle } from "../src/lib/export-bundle";
+import { BATCH_ARCHIVE_MAX_BYTES } from "../src/lib/export-budget";
 import { demoProject } from "../src/lib/demo";
 describe("batch export packaging", () => {
   it("includes uniquely named videos, clip-relative captions, and a manifest", async () => {
@@ -41,5 +42,54 @@ describe("batch export packaging", () => {
         controller.signal,
       ),
     ).rejects.toThrow("cancelled");
+  });
+  it("reserves exact metadata and all selected captions before allocating video bytes", async () => {
+    const project = demoProject();
+    project.name = "日本語のプロジェクト";
+    const planned = project.clips
+      .slice(0, 2)
+      .map((clip) => ({ clip, extension: "webm", width: 720, height: 1280 }));
+    const plan = prepareExportBundle(project, planned);
+    expect(plan.entries).toHaveLength(5);
+    const completed = planned.map((item, i) => ({
+      ...item,
+      blob: new Blob(["video".repeat(i + 1)]),
+    }));
+    const output = await bundleExports(project, completed);
+    expect(output.size).toBe(
+      plan.bytes + completed.reduce((sum, item) => sum + item.blob.size, 0),
+    );
+    expect(plan.remainingVideoBytes).toBe(BATCH_ARCHIVE_MAX_BYTES - plan.bytes);
+    const resumed = prepareExportBundle(project, [completed[0], planned[1]]);
+    expect(resumed.remainingVideoBytes).toBe(
+      plan.remainingVideoBytes - completed[0].blob.size,
+    );
+    const partial = await bundleExports(project, [completed[0]]);
+    expect(partial.size).toBeLessThan(output.size);
+  });
+  it("refuses a video aggregate that leaves no room for captions, names and manifest before any payload read", () => {
+    const project = demoProject();
+    const descriptor = { clip: project.clips[0], extension: "webm" };
+    const plan = prepareExportBundle(project, [descriptor]);
+    const blob = new Blob();
+    Object.defineProperty(blob, "size", {
+      value: plan.remainingVideoBytes + 1,
+    });
+    expect(() =>
+      prepareExportBundle(project, [{ ...descriptor, blob }]),
+    ).toThrow("size limit");
+  });
+  it("enforces the clip count and video format at the packaging boundary", () => {
+    const project = demoProject();
+    const item = { clip: project.clips[0], extension: "webm" };
+    expect(() =>
+      prepareExportBundle(
+        project,
+        Array.from({ length: 11 }, () => item),
+      ),
+    ).toThrow("10 clips");
+    expect(() =>
+      prepareExportBundle(project, [{ ...item, extension: "../mp4" }]),
+    ).toThrow("Unsupported");
   });
 });

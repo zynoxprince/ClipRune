@@ -1,4 +1,5 @@
 import { FFmpeg } from "@ffmpeg/ffmpeg";
+import { ExportSizeLimitError } from "./export-budget";
 
 type Mp4Options = {
   copyVideo?: boolean;
@@ -148,10 +149,11 @@ export async function toMp4(
     if (!data.byteLength)
       throw new Error("MP4 conversion produced an empty file.");
     if (data.byteLength > maxOutputBytes)
-      throw new Error(
+      throw new ExportSizeLimitError(
+        maxOutputBytes,
         `The converted MP4 exceeds the ${Math.ceil(maxOutputBytes / (1024 * 1024))} MB output limit. Try a shorter clip or lower resolution.`,
       );
-    return new Blob([new Uint8Array(data)], { type: "video/mp4" });
+    return new Blob([data as Uint8Array<ArrayBuffer>], { type: "video/mp4" });
   } catch (error) {
     if (signal.aborted) throw cancelled();
     throw error;

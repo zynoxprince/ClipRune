@@ -600,10 +600,51 @@ describe("native export adapter contract", () => {
       const result = exportWithWebCodecs(options());
       await vi.waitFor(() => expect(state.executing).toBe(true));
       state.write?.({ end: WEBCODECS_MAX_OUTPUT_BYTES + 1 });
-      await expect(result).rejects.toThrow("100 MB");
+      await expect(result).rejects.toThrow("100 MiB");
       expect(state.cancelled).toHaveBeenCalledOnce();
     },
   );
+
+  it("stops at the smaller remaining batch limit during encoding", async () => {
+    state.execute = () => new Promise(() => {});
+    const result = exportWithWebCodecs(options({ maxOutputBytes: 17 }));
+    await vi.waitFor(() => expect(state.executing).toBe(true));
+    state.write?.({ end: 18 });
+    await expect(result).rejects.toMatchObject({
+      name: "ExportSizeLimitError",
+      limitBytes: 17,
+    });
+    expect(state.cancelled).toHaveBeenCalledOnce();
+  });
+
+  it("also checks final native output when no incremental write callback fires", async () => {
+    await expect(
+      exportWithWebCodecs(options({ maxOutputBytes: 19 })),
+    ).rejects.toMatchObject({ name: "ExportSizeLimitError", limitBytes: 19 });
+    expect(
+      (await exportWithWebCodecs(options({ maxOutputBytes: 20 })))?.blob.size,
+    ).toBe(20);
+  });
+
+  it("cannot raise the native ceiling through a larger requested limit", async () => {
+    state.execute = () => new Promise(() => {});
+    const result = exportWithWebCodecs(
+      options({ maxOutputBytes: WEBCODECS_MAX_OUTPUT_BYTES * 2 }),
+    );
+    await vi.waitFor(() => expect(state.executing).toBe(true));
+    state.write?.({ end: WEBCODECS_MAX_OUTPUT_BYTES + 1 });
+    await expect(result).rejects.toMatchObject({
+      limitBytes: WEBCODECS_MAX_OUTPUT_BYTES,
+    });
+  });
+
+  it("rejects invalid limits before probing or allocating encoder resources", async () => {
+    await expect(
+      exportWithWebCodecs(options({ maxOutputBytes: 0 })),
+    ).rejects.toThrow("positive whole byte");
+    expect(state.encodeVideo).not.toHaveBeenCalled();
+    expect(state.initialized).toBe(false);
+  });
 
   it("releases a stalled operation after the watchdog expires", async () => {
     vi.useFakeTimers();

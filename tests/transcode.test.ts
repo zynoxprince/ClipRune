@@ -34,6 +34,20 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("local MP4 conversion", () => {
+  it("preserves only the returned worker view without copying unrelated buffer bytes", async () => {
+    worker.readFile.mockResolvedValueOnce(
+      new Uint8Array([9, 1, 2, 3, 8]).subarray(1, 4),
+    );
+    const result = await toMp4(
+      new Blob(),
+      vi.fn(),
+      new AbortController().signal,
+    );
+    expect(new Uint8Array(await result.arrayBuffer())).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
   it("converts recorder WebM to 30fps H.264/AAC and deletes input before reading output", async () => {
     const signal = new AbortController().signal;
     const progress = vi.fn();

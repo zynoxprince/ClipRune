@@ -9,6 +9,11 @@ import {
 } from "./export-settings";
 import { waitForMediaEvent, abortableMediaTask } from "./media-wait";
 import fixWebmDuration from "fix-webm-duration";
+import {
+  boundedExportBytes,
+  CAPTURE_MAX_OUTPUT_BYTES,
+  ExportSizeLimitError,
+} from "./export-budget";
 export function chooseRecordingMime(
   format: "mp4" | "webm",
   supported: (mime: string) => boolean,
@@ -39,9 +44,14 @@ export async function exportClip(
   resolution: ExportResolution = 720,
   sourceBlob?: Blob,
   engine: ExportEngine = "auto",
+  options: { maxOutputBytes?: number } = {},
 ): Promise<{ blob: Blob; extension: string; width: number; height: number }> {
   const project = projectForClip(baseProject, clip);
   signal.throwIfAborted();
+  const captureLimit = boundedExportBytes(
+    options.maxOutputBytes,
+    CAPTURE_MAX_OUTPUT_BYTES,
+  );
   if (
     !Number.isFinite(clip.start) ||
     !Number.isFinite(clip.end) ||
@@ -71,6 +81,7 @@ export async function exportClip(
       format,
       videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
       signal,
+      maxOutputBytes: options.maxOutputBytes,
       // Keep room for audio conversion until the actual encoder choice is known.
       onProgress: (value) => onProgress(value * (format === "mp4" ? 0.8 : 1)),
       onStage,
@@ -97,7 +108,10 @@ export async function exportClip(
           signal,
           {
             copyVideo: true,
-            maxOutputBytes: WEBCODECS_MAX_OUTPUT_BYTES,
+            maxOutputBytes: boundedExportBytes(
+              options.maxOutputBytes,
+              WEBCODECS_MAX_OUTPUT_BYTES,
+            ),
           },
         );
       }
@@ -179,9 +193,10 @@ export async function exportClip(
       recorder!.ondataavailable = (e) => {
         if (e.data.size) {
           recordedBytes += e.data.size;
-          if (recordedBytes > 300 * 1024 * 1024) {
-            recordingError = new Error(
-              "This export exceeded the 300 MB capture limit. Try a shorter clip or 720p resolution.",
+          if (recordedBytes > captureLimit) {
+            recordingError = new ExportSizeLimitError(
+              captureLimit,
+              `This export exceeded the ${Math.ceil(captureLimit / (1024 * 1024))} MiB capture limit. Try a shorter clip or 720p resolution.`,
             );
             if (recorder?.state === "recording") recorder.stop();
           } else chunks.push(e.data);
@@ -258,10 +273,19 @@ export async function exportClip(
       blob = await fixWebmDuration(blob, (clip.end - clip.start) * 1000, {
         logger: false,
       });
+    // Fixing container duration can add header bytes beyond the recorder's
+    // accepted chunks. Keep the same budget before any conversion copy.
+    if (blob.size > captureLimit)
+      throw new ExportSizeLimitError(
+        captureLimit,
+        "This recorded video exceeds the output size limit. Try a shorter clip or 720p resolution.",
+      );
     if (needsConversion) {
       onStage?.("Converting to MP4 on your device");
       const { toMp4 } = await import("./transcode");
-      blob = await toMp4(blob, (n) => onProgress(0.75 + n * 0.25), signal);
+      blob = await toMp4(blob, (n) => onProgress(0.75 + n * 0.25), signal, {
+        maxOutputBytes: captureLimit,
+      });
     }
     if (signal.aborted)
       throw new DOMException("Export cancelled", "AbortError");

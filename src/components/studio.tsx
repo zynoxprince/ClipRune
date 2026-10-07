@@ -72,6 +72,9 @@ import { DEFAULT_SPEECH_MODEL, type SpeechModelId } from "@/lib/speech-models";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { FramingControls } from "./framing-controls";
+import { FaceFramingDialog } from "./face-framing-dialog";
+import { useFaceFraming } from "./use-face-framing";
+import { faceFramingUnavailableReason } from "@/lib/face-framing-target";
 import { EditorTimeline } from "./editor-timeline";
 import type { Waveform } from "@/lib/waveform";
 import { Preview } from "./preview";
@@ -102,6 +105,7 @@ export function Studio() {
       | "batch"
       | "translate"
       | "storage"
+      | "framing"
       | null
     >(null),
     [settings, setSettings] = useState<Settings>({
@@ -124,6 +128,7 @@ export function Studio() {
   const editorEpoch = useRef(0);
   const [editorVersion, setEditorVersion] = useState(0);
   const [mediaFrame, setMediaFrame] = useState(0);
+  const [waveformBusy, setWaveformBusy] = useState(false);
   const [saveState, setSaveState] = useState("Saved on this device"),
     [deleteId, setDeleteId] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false),
@@ -364,6 +369,58 @@ export function Studio() {
     },
     [replaceProject, notify, mutationError],
   );
+  const dismissFraming = useCallback(() => {
+    setModal((current) => (current === "framing" ? null : current));
+  }, []);
+  const faceFraming = useFaceFraming({
+    project,
+    sourceBlob: media,
+    selectedId,
+    projectRef,
+    sourceRef: mediaRef,
+    editorEpoch,
+    onDismiss: dismissFraming,
+    onNotice: notify,
+    onApply: (target, points) => {
+      const current = projectRef.current;
+      if (!current)
+        throw new Error("Open the source project before applying framing.");
+      getProjectSession(current.id).assertWritable();
+      const next = applyAppearance(
+        current,
+        { cropKeyframes: points },
+        target.clip.id,
+      );
+      const error = mutationError(next);
+      if (error) throw new Error(error);
+      if (!update({ clips: next.clips }))
+        throw new Error("Could not apply the proposed focus points.");
+      setStyleScope("clip");
+      setInspector("frame");
+      notify(
+        `Applied ${points.length} focus points to this clip. Undo restores its previous framing.`,
+      );
+    },
+  });
+  function suggestFaceFraming() {
+    const current = projectRef.current;
+    if (!current) return;
+    const clip = current.clips.find((entry) => entry.id === selectedId);
+    const reason = faceFramingUnavailableReason(
+      current,
+      clip,
+      mediaRef.current,
+    );
+    if (reason) return notify(reason);
+    if (transcriptionController.current || waveformBusy || pendingMedia.current)
+      return notify(
+        "Wait for the current audio or source operation to finish before suggesting framing.",
+      );
+    setPlaying(false);
+    videoRef.current?.pause();
+    setModal("framing");
+    void faceFraming.start();
+  }
   const undo = () => {
     const previous = history.at(-1);
     if (previous && project) {
@@ -514,6 +571,7 @@ export function Studio() {
     setPlaying(false);
     videoRef.current?.pause();
     stopTranscription();
+    faceFraming.stop();
     analysisController.current?.abort();
     setAnalyzing(false);
   }
@@ -606,7 +664,7 @@ export function Studio() {
     const current = projectRef.current;
     if (!current) return;
     await pendingMedia.current;
-    if (analyzing || transcribing)
+    if (analyzing || transcribing || faceFraming.session?.busy)
       throw new Error(
         "Finish or cancel active work before loading the saved version.",
       );
@@ -932,6 +990,12 @@ export function Studio() {
     const source = mediaRef.current;
     const sourceProject = projectRef.current;
     if (!source || !sourceProject || transcriptionController.current) return;
+    if (faceFraming.session?.busy || waveformBusy) {
+      notify(
+        "Wait for the current framing or waveform operation to finish before transcribing.",
+      );
+      return;
+    }
     const controller = new AbortController();
     transcriptionController.current = controller;
     const run = ++transcriptionRun.current;
@@ -1427,7 +1491,9 @@ export function Studio() {
               <ProjectConflictNotice
                 onBackup={backupProject}
                 onReload={reloadSavedVersion}
-                working={analyzing || transcribing}
+                working={
+                  analyzing || transcribing || !!faceFraming.session?.busy
+                }
               />
             )}
             {!sourceUrl && !project.demo && (
@@ -1544,6 +1610,8 @@ export function Studio() {
                   seek={seek}
                   media={media}
                   onWaveform={storeWaveform}
+                  onBusyChange={setWaveformBusy}
+                  blocked={transcribing || !!faceFraming.session?.busy}
                 />
                 {selected && (
                   <div className="trim-controls">
@@ -1661,17 +1729,50 @@ export function Studio() {
                       notify={notify}
                     />
                   ) : (
-                    <FramingControls
-                      project={
-                        styleScope === "clip" && selected
-                          ? (visualProject ?? project)
-                          : project
-                      }
-                      update={updateAppearance}
-                      time={time}
-                      playing={playing}
-                      seek={seek}
-                    />
+                    <>
+                      <FramingControls
+                        project={
+                          styleScope === "clip" && selected
+                            ? (visualProject ?? project)
+                            : project
+                        }
+                        update={updateAppearance}
+                        time={time}
+                        playing={playing}
+                        seek={seek}
+                      />
+                      <div className="divider" />
+                      <h4>Face framing</h4>
+                      <p className="hint">
+                        Preview a moving crop for the selected clip, then apply
+                        its focus points. Analysis stays on this device.
+                      </p>
+                      <button
+                        className="button secondary full"
+                        disabled={
+                          !!faceFramingUnavailableReason(
+                            project,
+                            selected,
+                            media,
+                          ) ||
+                          transcribing ||
+                          waveformBusy
+                        }
+                        onClick={suggestFaceFraming}
+                      >
+                        <Sparkles size={15} /> Suggest face framing
+                      </button>
+                      <p className="hint">
+                        {faceFramingUnavailableReason(
+                          project,
+                          selected,
+                          media,
+                        ) ??
+                          (transcribing || waveformBusy
+                            ? "Wait for audio processing to finish."
+                            : "This clip only · up to 90 seconds · MP4 sources up to 100 MiB.")}
+                      </p>
+                    </>
                   )}
                   {selected && (
                     <>
@@ -1773,6 +1874,20 @@ export function Studio() {
             setModal(null);
             notify("AI settings saved for this tab.");
           }}
+        />
+      )}
+      {modal === "framing" && faceFraming.session && (
+        <FaceFramingDialog
+          project={faceFraming.session.target.project}
+          clip={faceFraming.session.target.clip}
+          sourceBlob={faceFraming.session.target.sourceBlob}
+          progress={faceFraming.session.progress}
+          result={faceFraming.session.result}
+          error={faceFraming.session.error}
+          busy={faceFraming.session.busy}
+          onClose={faceFraming.stop}
+          onApply={faceFraming.apply}
+          onRetry={() => void faceFraming.start()}
         />
       )}
       {modal === "transcript" && project && (

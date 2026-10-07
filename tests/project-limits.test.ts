@@ -11,6 +11,7 @@ import {
   plainTextCues,
   reflowCues,
   splitCue,
+  SubtitleLimitError,
 } from "../src/lib/transcript";
 
 describe("editor and backup limits", () => {
@@ -88,19 +89,32 @@ describe("editor and backup limits", () => {
   });
 
   it("rejects a small subtitle file whose caption count exceeds backup limits", () => {
-    const source = Array.from(
+    const blocks = Array.from(
       { length: PROJECT_LIMITS.cues + 1 },
       (_, i) => `${i + 1}\n${i} --> ${i + 1}\nx`,
-    ).join("\n\n");
+    );
+    const source = blocks.join("\n\n");
     expect(new Blob([source]).size).toBeLessThan(2_000_000);
-    const cues = parseSubtitles(source, 30_000);
-    expect(cues).toHaveLength(PROJECT_LIMITS.cues + 1);
-    expect(transcriptLimitError(cues)).toContain("up to 20,000 captions");
-    const project = { ...demoProject(), duration: 30_000, cues };
-    expect(projectSchema.safeParse(project).success).toBe(false);
-    const atLimit = { ...project, cues: cues.slice(0, PROJECT_LIMITS.cues) };
+    expect(() => parseSubtitles(source, 30_000)).toThrow(SubtitleLimitError);
+    const cues = parseSubtitles(
+      blocks.slice(0, PROJECT_LIMITS.cues).join("\n\n"),
+      30_000,
+    );
+    expect(cues).toHaveLength(PROJECT_LIMITS.cues);
+    const atLimit = { ...demoProject(), duration: 30_000, cues };
     expect(projectLimitError(atLimit)).toBeUndefined();
     expect(projectSchema.safeParse(atLimit).success).toBe(true);
+    const oversized = {
+      ...atLimit,
+      cues: [
+        ...cues,
+        { id: "overflow", start: 20_000, end: 20_001, text: "x" },
+      ],
+    };
+    expect(transcriptLimitError(oversized.cues)).toContain(
+      "up to 20,000 captions",
+    );
+    expect(projectSchema.safeParse(oversized).success).toBe(false);
   });
 
   it("checks the resulting caption count after a split or reflow", () => {

@@ -1,0 +1,51 @@
+{
+  "package": "@mediapipe/tasks-vision",
+  "version": "0.10.35",
+  "license": "Apache-2.0",
+  "modelUrl": "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+  "modelLicense": "Apache-2.0",
+  "assets": [
+    {
+      "name": "vision_bundle.mjs",
+      "bytes": 136993,
+      "gzipEstimateBytes": 39589,
+      "sha256": "55d7ab624fbb70dcc5adc4ae6d7ea9cfcb569139d3dbfbf2b1deafcb966bc0fe"
+    },
+    {
+      "name": "vision_wasm_module_internal.js",
+      "bytes": 322082,
+      "gzipEstimateBytes": 77548,
+      "sha256": "1f1d6215324a1fe62f6742d49a3db911170987ca18ad8c1b75f1a1c82acf2b44"
+    },
+    {
+      "name": "vision_wasm_module_internal.wasm",
+      "bytes": 11153641,
+      "gzipEstimateBytes": 3273970,
+      "sha256": "617b8e0248dbd27e9d7ece4218004eae4cefb499196d1bb4fa0e3fef21708756"
+    },
+    {
+      "name": "blaze_face_short_range.tflite",
+      "bytes": 229746,
+      "gzipEstimateBytes": 198741,
+      "sha256": "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f"
+    },
+    {
+      "name": "vision_wasm_internal.js",
+      "bytes": 322044,
+      "gzipEstimateBytes": 77615,
+      "sha256": "e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c"
+    },
+    {
+      "name": "vision_wasm_internal.wasm",
+      "bytes": 11153617,
+      "gzipEstimateBytes": 3273964,
+      "sha256": "6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc"
+    }
+  ],
+  "publicPath": "/face-framing/mediapipe-0.10.35-blazeface-f16-v1",
+  "classicAssetBytes": 11842400,
+  "classicGzipEstimateBytes": 3589909,
+  "preparedAssetBytes": 23318123,
+  "moduleAssetBytes": 11842462,
+  "moduleGzipEstimateBytes": 3589848
+}

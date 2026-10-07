@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "postinstall": "node scripts/prepare-assets.mjs",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "prepare:face-framing": "node scripts/prepare-face-assets.mjs"
   },
   "repository": {
     "type": "git",
@@ -33,6 +34,8 @@
     "@fontsource-variable/dm-sans": "^5.3.0",
     "@fontsource-variable/manrope": "^5.3.0",
     "@huggingface/transformers": "4.3.0",
+    "@mediapipe/tasks-vision": "0.10.35",
+    "entities": "8.1.0",
     "fflate": "^0.8.3",
     "fix-webm-duration": "^1.0.6",
     "idb": "^8.0.3",

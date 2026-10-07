@@ -1,0 +1,211 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  native: vi.fn(),
+  convert: vi.fn(),
+  fixDuration: vi.fn(),
+  recorderBytes: 4,
+  recorderStarts: 0,
+  recordedMime: "video/mp4",
+  stoppedTracks: vi.fn(),
+  closedAudio: vi.fn(),
+}));
+vi.mock("../src/lib/export-webcodecs", () => ({
+  exportWithWebCodecs: state.native,
+  WEBCODECS_MAX_OUTPUT_BYTES: 100 * 1024 * 1024,
+}));
+vi.mock("../src/lib/transcode", () => ({ toMp4: state.convert }));
+vi.mock("../src/lib/render", () => ({ drawFrame: vi.fn() }));
+vi.mock("fix-webm-duration", () => ({ default: state.fixDuration }));
+
+import { exportClip } from "../src/lib/export";
+import { createProject } from "../src/lib/types";
+
+class Video extends EventTarget {
+  currentTime = 0;
+  ended = false;
+  set src(_value: string) {
+    queueMicrotask(() => this.dispatchEvent(new Event("loadeddata")));
+  }
+  play = async () => {
+    this.currentTime = 1;
+  };
+  pause() {}
+  removeAttribute() {}
+  load() {}
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.native.mockResolvedValue({
+    blob: new Blob(["four"]),
+    extension: "mp4",
+    width: 720,
+    height: 1280,
+    requiresAudioConversion: false,
+  });
+  state.convert.mockResolvedValue(new Blob(["mp4"]));
+  state.fixDuration.mockImplementation(async (blob: Blob) => blob);
+  state.recorderBytes = 4;
+  state.recorderStarts = 0;
+  state.recordedMime = "video/mp4";
+  const stream = {
+    getTracks: () => [{ stop: state.stoppedTracks }],
+    addTrack: vi.fn(),
+  };
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+    createElement: (tag: string) =>
+      tag === "video"
+        ? new Video()
+        : {
+            width: 0,
+            height: 0,
+            getContext: () => ({}),
+            captureStream: () => stream,
+          },
+  });
+  vi.stubGlobal("document", document);
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      createMediaElementSource() {
+        return { connect() {} };
+      }
+      createMediaStreamDestination() {
+        return { stream: { getAudioTracks: () => [] } };
+      }
+      resume = async () => {};
+      close = state.closedAudio;
+    },
+  );
+  vi.stubGlobal(
+    "MediaRecorder",
+    class {
+      static isTypeSupported(mime: string) {
+        return mime.startsWith(state.recordedMime);
+      }
+      state = "inactive";
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+      onerror?: () => void;
+      start() {
+        state.recorderStarts++;
+        this.state = "recording";
+        queueMicrotask(() =>
+          this.ondataavailable?.({
+            data: new Blob([new Uint8Array(state.recorderBytes)]),
+          }),
+        );
+      }
+      stop() {
+        this.state = "inactive";
+        queueMicrotask(() => this.onstop?.());
+      }
+    },
+  );
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+    queueMicrotask(callback);
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function run(
+  maxOutputBytes?: number,
+  engine: "auto" | "capture" = "auto",
+  format: "mp4" | "webm" = "mp4",
+) {
+  const project = createProject("Budget", 1, "video.mp4", 320, 180);
+  return exportClip(
+    project,
+    { id: "clip", title: "Clip", start: 0, end: 1 },
+    "blob:source",
+    vi.fn(),
+    new AbortController().signal,
+    format,
+    vi.fn(),
+    720,
+    new Blob(["source"]),
+    engine,
+    { maxOutputBytes },
+  );
+}
+
+describe("batch size limits through export pipelines", () => {
+  it("passes remaining bytes into native rendering and its AAC conversion", async () => {
+    state.native.mockResolvedValueOnce({
+      blob: new Blob(["four"]),
+      extension: "mp4",
+      width: 720,
+      height: 1280,
+      requiresAudioConversion: true,
+    });
+    await run(17);
+    expect(state.native).toHaveBeenCalledWith(
+      expect.objectContaining({ maxOutputBytes: 17 }),
+    );
+    expect(state.convert).toHaveBeenCalledWith(
+      expect.any(Blob),
+      expect.any(Function),
+      expect.any(AbortSignal),
+      { copyVideo: true, maxOutputBytes: 17 },
+    );
+  });
+  it("retains the100MiB native conversion ceiling for standalone exports", async () => {
+    state.native.mockResolvedValueOnce({
+      blob: new Blob(["four"]),
+      extension: "mp4",
+      width: 720,
+      height: 1280,
+      requiresAudioConversion: true,
+    });
+    await run();
+    expect(state.convert.mock.calls[0][3].maxOutputBytes).toBe(
+      100 * 1024 * 1024,
+    );
+  });
+  it("applies the remaining limit when Automatic falls back to capture", async () => {
+    state.native.mockResolvedValueOnce(null);
+    state.recorderBytes = 6;
+    await expect(run(5)).rejects.toMatchObject({
+      name: "ExportSizeLimitError",
+      limitBytes: 5,
+    });
+    expect(state.recorderStarts).toBe(1);
+    expect(state.stoppedTracks).toHaveBeenCalled();
+    expect(state.closedAudio).toHaveBeenCalledOnce();
+    expect(state.convert).not.toHaveBeenCalled();
+  });
+  it("allows an exact capture fit and checks bytes added while fixing WebM duration", async () => {
+    expect((await run(4, "capture")).blob.size).toBe(4);
+    state.recordedMime = "video/webm";
+    state.fixDuration.mockResolvedValueOnce(new Blob(["extra"]));
+    await expect(run(4, "capture", "webm")).rejects.toMatchObject({
+      limitBytes: 4,
+    });
+  });
+  it("passes the same remaining budget into Compatibility MP4 conversion", async () => {
+    state.recordedMime = "video/webm";
+    await run(17, "capture");
+    expect(state.convert).toHaveBeenCalledWith(
+      expect.any(Blob),
+      expect.any(Function),
+      expect.any(AbortSignal),
+      { maxOutputBytes: 17 },
+    );
+  });
+  it("retains the300MiB Compatibility conversion ceiling for standalone exports", async () => {
+    state.recordedMime = "video/webm";
+    await run(undefined, "capture");
+    expect(state.convert.mock.calls[0][3].maxOutputBytes).toBe(
+      300 * 1024 * 1024,
+    );
+  });
+  it("refuses invalid budgets before starting either pipeline", async () => {
+    await expect(run(0)).rejects.toThrow("positive whole byte");
+    expect(state.native).not.toHaveBeenCalled();
+    expect(state.recorderStarts).toBe(0);
+  });
+});

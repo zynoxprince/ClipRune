@@ -6,6 +6,7 @@ import {
   formatTime,
   plainTextCues,
   activeCue,
+  SubtitleLimitError,
 } from "../src/lib/transcript";
 const srt =
   "1\n00:00:01,250 --> 00:00:03,500\nHello world.\n\n2\n00:00:04,000 --> 00:00:07,000\nA second\nline.";
@@ -99,6 +100,359 @@ describe("subtitle imports", () => {
     expect(formatTime(61)).toBe("01:01");
     expect(parseTime("01:02:03,250")).toBe(3723.25);
     expect(parseTime("-1")).toBeNaN();
+  });
+});
+
+describe("subtitle plain text and markup", () => {
+  const parsePayload = (payload: string, vtt = false) =>
+    parseSubtitles(
+      `${vtt ? "WEBVTT\n\n" : ""}1\n00:00:01.000 --> 00:00:03.500\n${payload}`,
+    );
+
+  it.each([
+    "<Enter>",
+    "Press <Enter> & continue",
+    "1 < 2 > 0; x <= y & z >= w",
+    "AT&T, fish & chips, bare < and >",
+    "&lt;Enter&gt; &amp; &#38; &#x1F600;",
+    "<b>literal user text</b>",
+    '<script>alert("&lt;hello&gt;")</script>',
+    "مرحبا بالعالم 世界 한글 🌍 e\u0301 \u200fRTL\u200e",
+  ])("round trips literal caption text %j in both formats", (text) => {
+    const cues = [{ id: "source", start: 1.25, end: 3.5, text }];
+    for (const vtt of [false, true]) {
+      const firstImport = parseSubtitles(
+        serializeSubtitles(cues, 0, Infinity, vtt),
+      );
+      expect(firstImport).toEqual([
+        { id: "cue-0", start: 1.25, end: 3.5, text },
+      ]);
+      expect(
+        parseSubtitles(serializeSubtitles(firstImport, 0, Infinity, vtt)),
+      ).toEqual(firstImport);
+    }
+    expect(cues[0].text).toBe(text);
+  });
+
+  it("escapes plain text payloads without changing timing syntax", () => {
+    for (const vtt of [false, true]) {
+      const exported = serializeSubtitles(
+        [{ id: "source", start: 4, end: 7, text: "<Enter> & &lt;" }],
+        5,
+        6,
+        vtt,
+      );
+      expect(exported).toContain("\n&lt;Enter&gt; &amp; &amp;lt;\n");
+      expect(parseSubtitles(exported)).toEqual([
+        { id: "cue-0", start: 0, end: 1, text: "<Enter> & &lt;" },
+      ]);
+    }
+  });
+
+  it.each([
+    ["&am<b></b>p;", "&amp;"],
+    ["&<i></i>amp;", "&amp;"],
+    ["&#x<u></u>41;", "&#x41;"],
+    ["<b>&lt;i&gt;literal&lt;/i&gt;</b>", "<i>literal</i>"],
+    ["&lt;b&gt;&amp;lt;hi&amp;gt;&lt;/b&gt;", "<b>&lt;hi&gt;</b>"],
+  ])("decodes each original text run once: %s", (payload, expected) => {
+    for (const vtt of [false, true]) {
+      expect(parsePayload(payload, vtt)[0].text).toBe(expected);
+    }
+  });
+
+  it("strips balanced SRT formatting while retaining its text", () => {
+    expect(
+      parsePayload(
+        '<b>Bold <i>and</i></b> <u>underlined</u> <font color="#ffffff">white</font>',
+      )[0].text,
+    ).toBe("Bold and underlined white");
+  });
+
+  it("accepts SRT font attributes and case-insensitive formatting names", () => {
+    expect(
+      parsePayload(
+        '<B>Bold</B> <FONT COLOR=red FACE="Times New Roman" SIZE=4>Font</FONT>',
+      )[0].text,
+    ).toBe("Bold Font");
+    expect(
+      parsePayload('<font mystery="red">Unknown attribute</font>')[0].text,
+    ).toBe('<font mystery="red">Unknown attribute</font>');
+    expect(parsePayload("<B>Bold</B> <b>lowercase</b>", true)[0].text).toBe(
+      "<B>Bold</B> lowercase",
+    );
+  });
+
+  it("strips WebVTT formatting, classes, languages, ruby, and voice spans", () => {
+    expect(
+      parsePayload(
+        "<b.emphasis>Bold</b> <c.yellow>Gold</c> <ruby>漢<rt>kan</rt></ruby> <lang ja>日本語</lang> <v Speaker>Voice</v>",
+        true,
+      )[0].text,
+    ).toBe("Bold Gold 漢kan 日本語 Voice");
+    expect(
+      parsePayload("<v Speaker>Unclosed leading voice", true)[0].text,
+    ).toBe("Unclosed leading voice");
+    expect(parsePayload("<v O'Brien>Hello", true)[0].text).toBe("Hello");
+  });
+
+  it.each([
+    "<Enter>",
+    "1 < 2 > 0; x <= y & z >= w",
+    "<b>unclosed",
+    "orphan </b>",
+    '<b attr="x">text</b>',
+    "< b>spaced</ b>",
+    "<b/>self closing",
+    '<script>alert("hello")</script>',
+    '<widget title="<b>">x</widget>',
+  ])("preserves unknown or malformed source tags: %s", (payload) => {
+    for (const vtt of [false, true]) {
+      expect(parsePayload(payload, vtt)[0].text).toBe(payload);
+    }
+  });
+
+  it("keeps format-specific and ambiguous voice markup as literal text", () => {
+    expect(parsePayload("<c.yellow>Gold</c>")[0].text).toBe(
+      "<c.yellow>Gold</c>",
+    );
+    expect(parsePayload("<v Speaker>Voice")[0].text).toBe("<v Speaker>Voice");
+    expect(parsePayload("Text <v Speaker>Voice", true)[0].text).toBe(
+      "Text <v Speaker>Voice",
+    );
+    expect(parsePayload('<font color="red">Text</font>', true)[0].text).toBe(
+      '<font color="red">Text</font>',
+    );
+  });
+
+  it("retains crossed formatting wrappers instead of treating them as nested", () => {
+    const payload = "Before <b>bold <i>italic</b> rest</i> after";
+    for (const vtt of [false, true]) {
+      expect(parsePayload(payload, vtt)[0].text).toBe(payload);
+    }
+  });
+
+  it("strips valid WebVTT cue timestamps but retains malformed timestamps", () => {
+    expect(
+      parsePayload("First <00:00:02.000>second <00:99.000> <123>", true)[0]
+        .text,
+    ).toBe("First second <00:99.000> <123>");
+    expect(parsePayload("First <00:00:02.000>second")[0].text).toBe(
+      "First <00:00:02.000>second",
+    );
+  });
+
+  it("strips only increasing timestamps strictly inside the cue interval", () => {
+    expect(
+      parsePayload(
+        "A<00:01.000>B<00:02.000>C<00:02.000>D<00:01.500>E<00:03.000>F<00:03.500>G",
+        true,
+      )[0].text,
+    ).toBe("A<00:01.000>BC<00:02.000>D<00:01.500>EF<00:03.500>G");
+  });
+
+  it("validates cue timestamps against the original end before duration clamping", () => {
+    expect(
+      parseSubtitles(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nBefore <00:03.000>after",
+        2,
+      ),
+    ).toEqual([{ id: "cue-0", start: 1, end: 2, text: "Before after" }]);
+  });
+
+  it("preserves timestamp-like tags without the exact WebVTT clock syntax", () => {
+    const payload = "<2.000> <00:02.00> <0:02.000> <00:00:02.0000> <00:60.000>";
+    expect(parsePayload(payload, true)[0].text).toBe(payload);
+    expect(
+      parseSubtitles(
+        "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nBefore <99:00.000>after",
+      )[0].text,
+    ).toBe("Before <99:00.000>after");
+  });
+
+  it.each([
+    [
+      "&#60;Enter&#62; &#38; &#128512; &#x1F600; &#X1f600;",
+      "<Enter> & 😀 😀 😀",
+    ],
+    ["&#0; &#55296; &#xDFFF; &#1114112; &#x110000;", "� � � � �"],
+    ["&#128; &#x80;", "€ €"],
+    ["&CounterClockwiseContourIntegral; &NotEqualTilde;", "∳ \u2242\u0338"],
+    [
+      "&lrm;مرحبا&rlm; 世界 한글 &#x1F30D; e&#769; [&nbsp;]",
+      "\u200eمرحبا\u200f 世界 한글 🌍 e\u0301 [\u00a0]",
+    ],
+    ["&#-1; &#x; &#; &unknown;", "&#-1; &#x; &#; &unknown;"],
+  ])("applies HTML character reference rules: %s", (payload, expected) => {
+    for (const vtt of [false, true]) {
+      expect(parsePayload(payload, vtt)[0].text).toBe(expected);
+    }
+  });
+
+  it("requires semicolons in SRT and accepts legacy HTML references in WebVTT", () => {
+    const payload = "A &amp B &copy C &#65 D &#x41 E &lt F &notit;";
+    expect(parsePayload(payload)[0].text).toBe(payload);
+    expect(parsePayload(payload, true)[0].text).toBe(
+      "A & B © C A D A E < F ¬it;",
+    );
+  });
+
+  it("selects WebVTT decoding only for an actual WebVTT header", () => {
+    expect(
+      parseSubtitles("WEBVTTish\n00:00:01.000 --> 00:00:02.000\n&copy text")[0]
+        .text,
+    ).toBe("&copy text");
+    expect(
+      parseSubtitles(
+        "\uFEFFWEBVTT - exported captions\n\n00:00:01.000 --> 00:00:02.000\n&copy text",
+      )[0].text,
+    ).toBe("© text");
+  });
+
+  it("decodes entity newlines after identifying adjacent cues and their times", () => {
+    for (const vtt of [false, true]) {
+      const input = `${vtt ? "WEBVTT\n\n" : ""}1\n00:00:01.000 --> 00:00:02.000\nA&#10;&#10;2&#10;00:00:03,000 --&gt; 00:00:04,000&#10;B\n\n2\n00:00:04.000 --> 00:00:05.000\nActual next &amp; final`;
+      expect(parseSubtitles(input)).toEqual([
+        {
+          id: "cue-0",
+          start: 1,
+          end: 2,
+          text: "A\n\n2\n00:00:03,000 --> 00:00:04,000\nB",
+        },
+        {
+          id: "cue-1",
+          start: 4,
+          end: 5,
+          text: "Actual next & final",
+        },
+      ]);
+    }
+  });
+
+  it.each(["\n", "\r\n", "\r"])(
+    "imports adjacent cues with %j line endings",
+    (newline) => {
+      for (const vtt of [false, true]) {
+        const input =
+          `${vtt ? "WEBVTT\n\n" : ""}1\n00:00:01.000 --> 00:00:02.000\nFirst &amp; cue\n\n2\n00:00:03.000 --> 00:00:04.000\nSecond cue`.replaceAll(
+            "\n",
+            newline,
+          );
+        expect(parseSubtitles(input)).toEqual([
+          { id: "cue-0", start: 1, end: 2, text: "First & cue" },
+          { id: "cue-1", start: 3, end: 4, text: "Second cue" },
+        ]);
+      }
+    },
+  );
+
+  it.each(["NOTE", "NOTE comment", "NOTE\tcomment"])(
+    "ignores a WebVTT %j block even when it contains cue syntax",
+    (note) => {
+      const input = `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nBefore\n\n${note}\n00:00:02.000 --> 00:00:03.000\nComment only\n\n00:00:03.000 --> 00:00:04.000\nAfter`;
+      expect(parseSubtitles(input)).toEqual([
+        { id: "cue-0", start: 1, end: 2, text: "Before" },
+        { id: "cue-1", start: 3, end: 4, text: "After" },
+      ]);
+    },
+  );
+
+  it.each([
+    { vtt: true, identifier: "NOTEfoo" },
+    { vtt: false, identifier: "NOTE" },
+    { vtt: false, identifier: "NOTE comment" },
+  ])(
+    "retains the valid cue identifier $identifier with vtt=$vtt",
+    ({ vtt, identifier }) => {
+      const input = `${vtt ? "WEBVTT\n\n" : ""}${identifier}\n00:00:01.000 --> 00:00:02.000\nReal cue`;
+      expect(parseSubtitles(input)).toEqual([
+        { id: "cue-0", start: 1, end: 2, text: "Real cue" },
+      ]);
+    },
+  );
+});
+
+describe("subtitle parsing limits", () => {
+  const cue = (text: string, start = 0, end = 1) =>
+    `${start} --> ${end}\n${text}`;
+
+  it("counts accepted cues only and rejects the first cue beyond 20,000", () => {
+    const accepted = Array.from({ length: 20_000 }, (_, i) =>
+      cue("x", i, i + 1),
+    ).join("\n\n");
+    const ignored = [
+      cue("Backwards", 2, 1),
+      "invalid --> 1\nInvalid timestamp",
+      cue("Outside duration", 30_000, 30_001),
+      cue("<b></b>"),
+    ].join("\n\n");
+    const source = `${ignored}\n\n${accepted}\n\n${ignored}`;
+    const cues = parseSubtitles(source, 25_000);
+    expect(cues).toHaveLength(20_000);
+    expect(cues[0]).toEqual({ id: "cue-0", start: 0, end: 1, text: "x" });
+    expect(cues.at(-1)).toEqual({
+      id: "cue-19999",
+      start: 19_999,
+      end: 20_000,
+      text: "x",
+    });
+    expect(() =>
+      parseSubtitles(`${source}\n\n${cue("Extra", 20_000, 20_001)}`, 25_000),
+    ).toThrow(SubtitleLimitError);
+  });
+
+  it("allows 20,000 decoded characters per caption and rejects rather than truncating", () => {
+    const text = "x".repeat(20_000);
+    expect(parseSubtitles(`${cue(text)}\n\n${cue(text, 1, 2)}`)).toEqual([
+      { id: "cue-0", start: 0, end: 1, text },
+      { id: "cue-1", start: 1, end: 2, text },
+    ]);
+    expect(() =>
+      parseSubtitles(`${cue("Valid first")}\n\n${cue(`${text}x`, 1, 2)}`),
+    ).toThrow(/Caption 2 exceeds 20,000 characters/);
+  });
+
+  it("measures decoded UTF-16 characters rather than raw entity source length", () => {
+    const encoded = "&#x1F600;".repeat(10_000);
+    const decoded = "😀".repeat(10_000);
+    expect(decoded).toHaveLength(20_000);
+    expect(encoded.length).toBeGreaterThan(20_000);
+    for (const header of ["", "WEBVTT\n\n"]) {
+      expect(parseSubtitles(`${header}${cue(encoded)}`)).toEqual([
+        { id: "cue-0", start: 0, end: 1, text: decoded },
+      ]);
+      expect(() => parseSubtitles(`${header}${cue(`${encoded}x`)}`)).toThrow(
+        SubtitleLimitError,
+      );
+    }
+  });
+
+  it("trims outer whitespace across tags but counts whitespace before later text", () => {
+    const text = "x".repeat(20_000);
+    const payload = ` \t${text} <b></b> \t`;
+    expect(parseSubtitles(cue(payload))).toEqual([
+      { id: "cue-0", start: 0, end: 1, text },
+    ]);
+    expect(() => parseSubtitles(cue(`${payload}y`))).toThrow(
+      /Caption 1 exceeds 20,000 characters/,
+    );
+  });
+
+  it("bounds raw formatting tokens per cue even when they decode to one character", () => {
+    const nested = `${"<b>".repeat(10_000)}x${"</b>".repeat(10_000)}`;
+    expect(parseSubtitles(`${cue(nested)}\n\n${cue(nested, 1, 2)}`)).toEqual([
+      { id: "cue-0", start: 0, end: 1, text: "x" },
+      { id: "cue-1", start: 1, end: 2, text: "x" },
+    ]);
+    expect(() => parseSubtitles(cue(`${nested}<unknown>`))).toThrow(
+      SubtitleLimitError,
+    );
+  });
+
+  it("rejects excessive unknown angle-tag tokens too", () => {
+    expect(() => parseSubtitles(cue("<unknown>".repeat(20_001)))).toThrow(
+      "A caption contains too much subtitle markup. Simplify its formatting and import it again.",
+    );
   });
 });
 

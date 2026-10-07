@@ -1,7 +1,17 @@
-import { zip, strToU8 } from "fflate";
 import type { Clip, Project } from "./types";
 import { safeName } from "./media";
 import { serializeSubtitles } from "./transcript";
+import {
+  BATCH_ARCHIVE_MAX_BYTES,
+  BATCH_SIZE_MESSAGE,
+  ExportSizeLimitError,
+} from "./export-budget";
+import {
+  createStoredZip,
+  storedZipSize,
+  type ZipBlobEntry,
+} from "./stored-zip";
+
 export type ExportedClip = {
   clip: Clip;
   blob: Blob;
@@ -9,13 +19,22 @@ export type ExportedClip = {
   width?: number;
   height?: number;
 };
-export async function bundleExports(
+export type PlannedExport = Omit<ExportedClip, "blob"> & { blob?: Blob };
+
+/** Reserve all selected sidecars/metadata before rendering unfinished videos. */
+export function prepareExportBundle(
   project: Project,
-  results: ExportedClip[],
-  signal?: AbortSignal,
-): Promise<Blob> {
+  results: PlannedExport[],
+) {
   if (!results.length) throw new Error("No completed clips to download.");
-  const files: Record<string, Uint8Array> = {};
+  if (results.length > 10) throw new Error("Choose up to 10 clips per batch.");
+  // Refuse an oversized existing aggregate before serializing more metadata.
+  const videoBytes = results.reduce(
+    (sum, result) => sum + (result.blob?.size ?? 0),
+    0,
+  );
+  if (!Number.isSafeInteger(videoBytes) || videoBytes > BATCH_ARCHIVE_MAX_BYTES)
+    throw new ExportSizeLimitError(BATCH_ARCHIVE_MAX_BYTES, BATCH_SIZE_MESSAGE);
   const metadata = {
     application: "OpenClip",
     version: 1,
@@ -30,32 +49,41 @@ export async function bundleExports(
       format: r.extension,
     })),
   };
-  files["manifest.json"] = strToU8(JSON.stringify(metadata, null, 2));
+  const entries: ZipBlobEntry[] = [
+    {
+      name: "manifest.json",
+      blob: new Blob([JSON.stringify(metadata, null, 2)]),
+    },
+  ];
+  let bytes = storedZipSize(entries, BATCH_ARCHIVE_MAX_BYTES);
   for (let i = 0; i < results.length; i++) {
-    if (signal?.aborted)
-      throw new DOMException("Download cancelled", "AbortError");
     const { clip, blob, extension } = results[i];
+    if (extension !== "mp4" && extension !== "webm")
+      throw new Error("Unsupported batch video format.");
     const name = `${String(i + 1).padStart(2, "0")} - ${safeName(clip.title)}`;
-    files[`${name}.${extension}`] = new Uint8Array(await blob.arrayBuffer());
-    files[`${name}.srt`] = strToU8(
-      serializeSubtitles(project.cues, clip.start, clip.end),
-    );
-  }
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException("Download cancelled", "AbortError"));
-      return;
-    }
-    const abort = () => {
-      terminate();
-      reject(new DOMException("Download cancelled", "AbortError"));
-    };
-    const terminate = zip(files, { level: 0 }, (error, data) => {
-      signal?.removeEventListener("abort", abort);
-      if (error) reject(error);
-      else
-        resolve(new Blob([new Uint8Array(data)], { type: "application/zip" }));
+    entries.push({ name: `${name}.${extension}`, blob: blob ?? new Blob() });
+    entries.push({
+      name: `${name}.srt`,
+      blob: new Blob([serializeSubtitles(project.cues, clip.start, clip.end)]),
     });
-    signal?.addEventListener("abort", abort, { once: true });
-  });
+    // Stop before serializing later sidecars when their predecessors exhaust
+    // the cap. Every payload, UTF-8 name, header and descriptor is counted.
+    bytes = storedZipSize(entries, BATCH_ARCHIVE_MAX_BYTES);
+  }
+  return {
+    entries,
+    bytes,
+    remainingVideoBytes: BATCH_ARCHIVE_MAX_BYTES - bytes,
+  };
+}
+
+export async function bundleExports(
+  project: Project,
+  results: ExportedClip[],
+  signal?: AbortSignal,
+): Promise<Blob> {
+  if (signal?.aborted)
+    throw new DOMException("Download cancelled", "AbortError");
+  const { entries } = prepareExportBundle(project, results);
+  return createStoredZip(entries, BATCH_ARCHIVE_MAX_BYTES, signal);
 }

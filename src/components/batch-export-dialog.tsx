@@ -20,6 +20,11 @@ import {
   type ExportEngine,
 } from "@/lib/export-settings";
 import type { ExportedClip } from "@/lib/export-bundle";
+import {
+  BATCH_SIZE_MESSAGE,
+  consumeExportBudget,
+  ExportSizeLimitError,
+} from "@/lib/export-budget";
 export function BatchExportDialog({
   project: currentProject,
   sourceUrl: currentSourceUrl,
@@ -57,6 +62,7 @@ export function BatchExportDialog({
   const controller = useRef<AbortController | null>(null),
     alive = useRef(true);
   const ownedSourceUrl = useRef<string | undefined>(undefined);
+  const zipCache = useRef<{ results: ExportedClip[]; blob: Blob } | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -64,6 +70,7 @@ export function BatchExportDialog({
       controller.current?.abort();
       if (ownedSourceUrl.current) URL.revokeObjectURL(ownedSourceUrl.current);
       ownedSourceUrl.current = undefined;
+      zipCache.current = null;
     };
   }, []);
   const clips = project.clips.filter((c) => selection.includes(c.id));
@@ -76,7 +83,35 @@ export function BatchExportDialog({
     const operation = new AbortController();
     controller.current = operation;
     const signal = operation.signal;
+    let remainingBytes = 0;
     try {
+      if (
+        !clips.length ||
+        clips.length > 10 ||
+        duration > maxExportSeconds(resolution)
+      )
+        throw new Error(
+          "Choose up to 10 clips within the batch duration limit.",
+        );
+      const { prepareExportBundle } = await import("@/lib/export-bundle");
+      signal.throwIfAborted();
+      // Reserve every selected caption file and manifest entry, including
+      // unfinished clips. Existing result sizes also constrain resumed runs.
+      // Keep only the count while rendering; regenerate Blob parts for ZIP.
+      remainingBytes = prepareExportBundle(
+        project,
+        clips.map(
+          (clip) =>
+            results.find((result) => result.clip.id === clip.id) ?? {
+              clip,
+              extension: format,
+              ...exportSize(projectForClip(project, clip).aspect, resolution),
+            },
+        ),
+      ).remainingVideoBytes;
+      // A previous download URL may still retain this archive, but do not keep
+      // an additional dialog reference while a changed batch is encoding.
+      zipCache.current = null;
       // Do not borrow the editor's URL: it may be revoked when a pending source
       // replacement commits while this batch is running.
       if (sourceBlob && !ownedSourceUrl.current)
@@ -86,6 +121,8 @@ export function BatchExportDialog({
       for (const clip of clips) {
         if (readyIds.has(clip.id)) continue;
         if (signal.aborted) break;
+        if (!remainingBytes)
+          throw new ExportSizeLimitError(remainingBytes, BATCH_SIZE_MESSAGE);
         setActive(clip.id);
         setProgress(0);
         setStage("Preparing clip");
@@ -100,17 +137,21 @@ export function BatchExportDialog({
           resolution,
           sourceBlob,
           engine,
+          { maxOutputBytes: remainingBytes },
         );
         if (signal.aborted) break;
+        remainingBytes = consumeExportBudget(remainingBytes, result.blob.size);
         if (alive.current)
           setResults((previous) => [...previous, { clip, ...result }]);
       }
     } catch (e) {
       if (!signal.aborted && alive.current)
         setError(
-          e instanceof Error
-            ? e.message
-            : "Export failed. Finished clips are still available below.",
+          e instanceof ExportSizeLimitError && e.limitBytes === remainingBytes
+            ? BATCH_SIZE_MESSAGE
+            : e instanceof Error
+              ? e.message
+              : "Export failed. Finished clips are still available below.",
         );
     } finally {
       if (controller.current === operation) controller.current = null;
@@ -128,9 +169,17 @@ export function BatchExportDialog({
     controller.current = operation;
     try {
       const { bundleExports } = await import("@/lib/export-bundle");
-      const blob = await bundleExports(project, results, operation.signal);
+      const blob =
+        zipCache.current?.results === results
+          ? zipCache.current.blob
+          : await bundleExports(project, results, operation.signal);
       operation.signal.throwIfAborted();
-      if (alive.current) download(blob, `${safeName(project.name)}-clips.zip`);
+      if (alive.current) {
+        // Repeated downloads reuse one archive while completed results are
+        // unchanged instead of allocating another complete ZIP each time.
+        zipCache.current = { results, blob };
+        download(blob, `${safeName(project.name)}-clips.zip`);
+      }
     } catch (e) {
       if (alive.current && e instanceof Error && e.name !== "AbortError")
         setError(e.message);
@@ -205,6 +254,10 @@ export function BatchExportDialog({
       <p className="hint">
         Each clip uses its saved aspect ratio and caption style. Full HD uses
         more memory and takes longer to process.
+      </p>
+      <p className="hint">
+        Batches are limited to 200 MiB including videos, captions, and the ZIP.
+        Larger batches stop with finished clips available to download.
       </p>
       <div className="batch-list">
         {project.clips.map((clip) => (

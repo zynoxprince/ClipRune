@@ -2,7 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, Upload, Mic, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
-import { parseSubtitles, plainTextCues } from "@/lib/transcript";
+import {
+  parseSubtitles,
+  plainTextCues,
+  SubtitleLimitError,
+} from "@/lib/transcript";
 import { transcriptLimitError } from "@/lib/project-limits";
 import {
   SPEECH_MODELS,
@@ -74,7 +78,17 @@ export function TranscriptDialog({
     onImport(cues);
   };
   const parse = (value: string) => {
-    const cues = parseSubtitles(value, duration);
+    let cues: Cue[];
+    try {
+      cues = parseSubtitles(value, duration);
+    } catch (error) {
+      setError(
+        error instanceof SubtitleLimitError
+          ? error.message
+          : "Could not parse this subtitle file. Check its SRT or VTT formatting and try again.",
+      );
+      return;
+    }
     if (!cues.length) {
       setError(
         "No valid timed captions found. Import an SRT or VTT file, or paste plain text below.",
@@ -137,6 +151,7 @@ export function TranscriptDialog({
             onChange={async (e) => {
               const version = ++readVersion.current;
               const f = e.target.files?.[0];
+              e.currentTarget.value = "";
               if (f) {
                 if (f.size > 2000000) {
                   setError("Subtitle files must be under 2 MB.");
@@ -263,7 +278,10 @@ export function TranscriptDialog({
             <button
               className="button primary full"
               disabled={!hasMedia || tooLarge}
-              onClick={onTranscribe}
+              onClick={() => {
+                readVersion.current++;
+                onTranscribe();
+              }}
             >
               <Mic size={16} /> Download model & transcribe
             </button>

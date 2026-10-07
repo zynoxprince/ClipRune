@@ -1,4 +1,15 @@
+import { decodeHTML, decodeHTMLStrict } from "entities/decode";
+import { PROJECT_LIMITS } from "./project-limits";
 import type { Cue } from "./types";
+
+export const MAX_SUBTITLE_MARKUP_TOKENS = 20_000;
+
+export class SubtitleLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SubtitleLimitError";
+  }
+}
 export function formatTime(seconds: number, precise = false): string {
   const value = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
   const hours = Math.floor(value / 3600);
@@ -20,32 +31,194 @@ export function parseTime(value: string): number {
     return NaN;
   return parts.reduce((sum, n) => sum * 60 + n, 0);
 }
+
+type SubtitleTag = { name: string; closing: boolean };
+type SubtitleToken = {
+  start: number;
+  end: number;
+  tag: SubtitleTag | null;
+  remove: boolean;
+};
+
+function subtitleTag(value: string, vtt: boolean): SubtitleTag | null {
+  const closing = vtt
+    ? /^\/(b|i|u|c|ruby|rt|v|lang)$/.exec(value)
+    : /^\/(b|i|u|font)$/i.exec(value);
+  if (closing) return { name: closing[1].toLowerCase(), closing: true };
+  if (!vtt) {
+    // SRT formatting is a small HTML-derived convention. Unknown attributes
+    // remain literal text rather than making arbitrary HTML disappear.
+    if (/^(b|i|u)$/i.test(value))
+      return { name: value.toLowerCase(), closing: false };
+    if (
+      /^font(?:[ \t]+(?:color|face|size)[ \t]*=[ \t]*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'=<>`]+))*[ \t]*$/i.test(
+        value,
+      )
+    )
+      return { name: "font", closing: false };
+    return null;
+  }
+  const opening =
+    /^(b|i|u|c|ruby|rt|v|lang)((?:\.[^\s.&<>]+)*)(?:[ \t]+([^<>]+))?$/.exec(
+      value,
+    );
+  if (!opening) return null;
+  const annotation = opening[3]?.trim();
+  const requiresAnnotation = opening[1] === "v" || opening[1] === "lang";
+  if (requiresAnnotation ? !annotation : opening[3] !== undefined) return null;
+  return { name: opening[1], closing: false };
+}
+
+function subtitleText(
+  value: string,
+  vtt: boolean,
+  cueStart: number,
+  cueEnd: number,
+  cueNumber: number,
+): string {
+  const tokens: SubtitleToken[] = [];
+  const stack: number[] = [];
+  let previousTimestamp = cueStart;
+  let cursor = 0;
+  while (cursor < value.length) {
+    const start = value.indexOf("<", cursor);
+    if (start < 0) break;
+    let end = start + 1;
+    let quote = "";
+    let previousCharacter = "";
+    for (; end < value.length; end++) {
+      const character = value[end];
+      if (quote) {
+        if (character === quote) quote = "";
+      } else if (
+        (character === '"' || character === "'") &&
+        previousCharacter === "="
+      ) {
+        quote = character;
+      } else if (character === "<" || character === ">") break;
+      if (!/\s/.test(character)) previousCharacter = character;
+    }
+    if (end === value.length) break;
+    if (value[end] === "<") {
+      cursor = end;
+      continue;
+    }
+    cursor = end + 1;
+    if (tokens.length >= MAX_SUBTITLE_MARKUP_TOKENS)
+      throw new SubtitleLimitError(
+        "A caption contains too much subtitle markup. Simplify its formatting and import it again.",
+      );
+    const inner = value.slice(start + 1, end);
+    const token: SubtitleToken = {
+      start,
+      end: cursor,
+      tag: subtitleTag(inner, vtt),
+      remove: false,
+    };
+    if (vtt && /^(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3}$/.test(inner)) {
+      const timestamp = parseTime(inner);
+      if (timestamp > previousTimestamp && timestamp < cueEnd) {
+        previousTimestamp = timestamp;
+        token.remove = true;
+      }
+    }
+    const index = tokens.push(token) - 1;
+    if (!token.tag) continue;
+    if (!token.tag.closing) {
+      stack.push(index);
+    } else if (tokens[stack.at(-1) ?? -1]?.tag?.name === token.tag.name) {
+      tokens[stack.pop()!].remove = true;
+      token.remove = true;
+    } else {
+      // Crossed or orphan tags are ambiguous plain text. Do not repair them
+      // by deleting unmatched opening tags.
+      stack.length = 0;
+    }
+  }
+  // WebVTT permits the closing voice tag to be omitted when the voice span
+  // is the sole outer component of the cue.
+  if (vtt && stack.length === 1) {
+    const voice = tokens[stack[0]];
+    if (voice.tag?.name === "v" && !value.slice(0, voice.start).trim())
+      voice.remove = true;
+  }
+  const decode = vtt ? decodeHTML : decodeHTMLStrict;
+  const text: string[] = [];
+  let characters = 0;
+  const append = (raw: string) => {
+    let decoded = decode(raw);
+    if (!characters) decoded = decoded.trimStart();
+    if (!decoded) return;
+    // Preserve the existing outer-trim behavior, including whitespace spread
+    // across formatting runs, while rejecting excess meaningful output early.
+    const meaningfulLength = decoded.trimEnd().length;
+    if (
+      meaningfulLength &&
+      characters + meaningfulLength > PROJECT_LIMITS.captionCharacters
+    )
+      throw new SubtitleLimitError(
+        `Caption ${cueNumber} exceeds 20,000 characters. Split or shorten it before continuing.`,
+      );
+    characters += decoded.length;
+    text.push(decoded);
+  };
+  cursor = 0;
+  for (const token of tokens) {
+    // Decode original text runs once. Joining before decoding would invent
+    // an entity across tags: &am<b></b>p; must remain the text "&amp;".
+    append(value.slice(cursor, token.start));
+    if (!token.remove) append(value.slice(token.start, token.end));
+    cursor = token.end;
+  }
+  append(value.slice(cursor));
+  return text.join("").trim();
+}
+
+function* subtitleBlocks(value: string) {
+  let start = 0;
+  for (const separator of value.matchAll(/\n\s*\n/g)) {
+    yield value.slice(start, separator.index);
+    start = separator.index + separator[0].length;
+  }
+  yield value.slice(start);
+}
+
 export function parseSubtitles(input: string, duration = Infinity): Cue[] {
   const normalized = input
     .replace(/^\uFEFF/, "")
-    .replace(/\r/g, "")
+    .replace(/\r\n?/g, "\n")
     .trim();
+  const vtt = /^WEBVTT(?:[ \t][^\n]*)?(?:\n|$)/.test(normalized);
   const cues: Cue[] = [];
-  for (const block of normalized.split(/\n\s*\n/)) {
+  for (const block of subtitleBlocks(normalized)) {
     const lines = block.split("\n");
+    if (vtt && /^NOTE(?:[ \t]|$)/.test(lines[0])) continue;
     const index = lines.findIndex((line) => line.includes("-->"));
     if (index < 0) continue;
     const [a, b] = lines[index].split("-->");
     const start = parseTime(a),
-      end = Math.min(parseTime(b.trim().split(/\s/)[0]), duration);
-    const text = lines
-      .slice(index + 1)
-      .join(" ")
-      .replace(/<[^>]*>/g, "")
-      .trim();
+      originalEnd = parseTime(b.trim().split(/\s/)[0]),
+      end = Math.min(originalEnd, duration);
     if (
-      Number.isFinite(start) &&
-      Number.isFinite(end) &&
-      start >= 0 &&
-      end > start &&
-      text
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      end <= start
     )
-      cues.push({ id: `cue-${cues.length}`, start, end, text });
+      continue;
+    const text = subtitleText(
+      lines.slice(index + 1).join(" "),
+      vtt,
+      start,
+      originalEnd,
+      cues.length + 1,
+    );
+    if (!text) continue;
+    if (cues.length >= PROJECT_LIMITS.cues)
+      throw new SubtitleLimitError(
+        "A project can contain up to 20,000 captions. Use a shorter transcript or remove some captions first.",
+      );
+    cues.push({ id: `cue-${cues.length}`, start, end, text });
   }
   return cues.sort((a, b) => a.start - b.start);
 }
@@ -64,7 +237,10 @@ function subtitlePayload(text: string) {
   return text
     .split(/\r\n?|\n/)
     .filter((line) => line.trim().length > 0)
-    .join("\n");
+    .join("\n")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 export function serializeSubtitles(
   cues: Cue[],

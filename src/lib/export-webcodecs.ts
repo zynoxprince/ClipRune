@@ -1,6 +1,7 @@
 import type { Conversion, Input, Output, VideoCodec } from "mediabunny";
 import type { NativeAudioSource } from "./native-audio-source";
 import { createWindowedAudioPump } from "./export-audio-pump";
+import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
 
 export const WEBCODECS_MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 4096 * 2160;
@@ -17,6 +18,7 @@ export type WebCodecsExportOptions = {
   format: "mp4" | "webm";
   videoBitrate: number;
   signal: AbortSignal;
+  maxOutputBytes?: number;
   onProgress: (progress: number) => void;
   onStage?: (stage: string) => void;
   renderFrame: (
@@ -64,6 +66,15 @@ export async function exportWithWebCodecs(
     renderFrame,
   } = options;
   if (signal.aborted) throw cancelled();
+  const maxOutputBytes = boundedExportBytes(
+    options.maxOutputBytes,
+    WEBCODECS_MAX_OUTPUT_BYTES,
+  );
+  const outputTooLarge = () =>
+    new ExportSizeLimitError(
+      maxOutputBytes,
+      `This export exceeded the ${Math.ceil(maxOutputBytes / (1024 * 1024))} MiB browser encoder limit. Shorten the clip or choose 720p resolution.`,
+    );
   if (
     !Number.isFinite(start) ||
     start < 0 ||
@@ -290,12 +301,7 @@ export async function exportWithWebCodecs(
     if (!context || !sourceContext) throw new Error("Canvas is unavailable.");
     const target = new bunny.BufferTarget();
     target.on("write", ({ end: byteEnd }) => {
-      if (byteEnd > WEBCODECS_MAX_OUTPUT_BYTES)
-        stop(
-          new Error(
-            "This export exceeded the 100 MB browser encoder limit. Shorten the clip or choose 720p resolution.",
-          ),
-        );
+      if (byteEnd > maxOutputBytes) stop(outputTooLarge());
     });
     output = new bunny.Output({
       format:
@@ -466,10 +472,7 @@ export async function exportWithWebCodecs(
       );
     if (!target.buffer?.byteLength)
       throw new Error("The browser encoder produced an empty video.");
-    if (target.buffer.byteLength > WEBCODECS_MAX_OUTPUT_BYTES)
-      throw new Error(
-        "This export exceeded the 100 MB browser encoder limit. Shorten the clip or choose 720p resolution.",
-      );
+    if (target.buffer.byteLength > maxOutputBytes) throw outputTooLarge();
     const blob = new Blob([target.buffer], { type: `video/${format}` });
     checkRunning();
     onProgress(1);

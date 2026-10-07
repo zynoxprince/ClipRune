@@ -4,5 +4,10 @@ import nextTs from "eslint-config-next/typescript";
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores([".next/**", "next-env.d.ts", "public/ffmpeg/**"]),
+  globalIgnores([
+    ".next/**",
+    "next-env.d.ts",
+    "public/ffmpeg/**",
+    "public/face-framing/**",
+  ]),
 ]);

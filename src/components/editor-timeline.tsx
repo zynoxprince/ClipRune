@@ -12,6 +12,8 @@ export function EditorTimeline({
   seek,
   media,
   onWaveform,
+  onBusyChange,
+  blocked = false,
 }: {
   project: Project;
   selected?: Clip;
@@ -19,6 +21,8 @@ export function EditorTimeline({
   seek: (time: number) => void;
   media?: Blob;
   onWaveform: (waveform: Waveform, source?: Blob) => void;
+  onBusyChange?: (busy: boolean) => void;
+  blocked?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -56,7 +60,7 @@ export function EditorTimeline({
       .join("");
   }, [project.waveform, project.duration]);
   async function generate() {
-    if (!media || working.current) return;
+    if (!media || working.current || blocked) return;
     if (media.size > 100 * 1024 * 1024 || project.duration > 1200) {
       setError(
         "Waveform decoding is limited to sources under 100 MB and 20 minutes. Captions and video editing remain available.",
@@ -64,6 +68,7 @@ export function EditorTimeline({
       return;
     }
     working.current = true;
+    onBusyChange?.(true);
     const abort = new AbortController();
     controller.current = abort;
     setBusy(true);
@@ -82,6 +87,7 @@ export function EditorTimeline({
         );
     } finally {
       working.current = false;
+      onBusyChange?.(false);
       if (alive.current) setBusy(false);
     }
   }
@@ -137,7 +143,7 @@ export function EditorTimeline({
       {media && !project.waveform && (
         <button
           className="text-link waveform-button"
-          disabled={busy}
+          disabled={busy || blocked}
           onClick={() => void generate()}
         >
           {busy ? (
