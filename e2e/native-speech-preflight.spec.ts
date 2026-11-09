@@ -35,7 +35,7 @@ for (const timing of ["offset", "short"] as const) {
       window.Worker = class extends NativeWorker {
         constructor(url: string | URL, options?: WorkerOptions) {
           super(url, options);
-          if (options?.name !== "openclip-transcription") return;
+          if (options?.name !== "cliprune-transcription") return;
           this.addEventListener("message", ({ data }) => {
             probe.responses.push(data.type);
             if (data.type === "error") probe.errors.push(data.message);

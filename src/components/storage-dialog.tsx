@@ -228,7 +228,7 @@ export function StorageDialog({
                           new Blob([serializeProjectBackup(project)], {
                             type: "application/json",
                           }),
-                          `${safeName(project.name)}.openclip.json`,
+                          `${safeName(project.name)}.cliprune.json`,
                         );
                         setError("");
                       } catch (error) {

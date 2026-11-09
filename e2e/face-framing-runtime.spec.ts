@@ -18,7 +18,7 @@ type FaceRuntimeWindow = Window & { __faceRuntimeWorkers: FaceRuntimeRecord[] };
 async function backup(page: Page): Promise<Project> {
   const waiting = page.waitForEvent("download", {
     predicate: (download) =>
-      download.suggestedFilename().endsWith(".openclip.json"),
+      download.suggestedFilename().endsWith(".cliprune.json"),
   });
   await page.getByRole("button", { name: "Backup", exact: true }).click();
   return JSON.parse(await fs.readFile((await (await waiting).path())!, "utf8"));
@@ -58,7 +58,7 @@ test("the real face worker loads a matching local engine and preserves framing w
     window.Worker = class extends NativeWorker {
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
-        if (options?.name !== "openclip-face-framing") return;
+        if (options?.name !== "cliprune-face-framing") return;
         const record: FaceRuntimeRecord = {
           stages: [],
           errors: [],

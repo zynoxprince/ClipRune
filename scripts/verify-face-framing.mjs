@@ -130,7 +130,7 @@ await page.addInitScript(() => {
   window.Worker = class extends NativeWorker {
     constructor(url, options) {
       super(url, options);
-      if (options?.name !== "openclip-face-framing") return;
+      if (options?.name !== "cliprune-face-framing") return;
       const state = window.__faceVerification;
       this.addEventListener("message", ({ data }) => {
         if (state.messages.length < 256) state.messages.push(data);
@@ -160,7 +160,7 @@ async function savedProject() {
   return page.evaluate(async () => {
     const id = new URL(location.href).searchParams.get("project");
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("openclip-studio");
+      const request = indexedDB.open("cliprune-studio");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

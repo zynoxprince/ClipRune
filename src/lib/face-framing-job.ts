@@ -37,7 +37,7 @@ export async function runFaceFramingJob(
   const jobId = crypto.randomUUID();
   const worker = new Worker(
     new URL("../workers/face-framing.ts", import.meta.url),
-    { type: "module", name: "openclip-face-framing" },
+    { type: "module", name: "cliprune-face-framing" },
   );
   return new Promise((resolve, reject) => {
     let settled = false,

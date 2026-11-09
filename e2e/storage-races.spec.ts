@@ -104,7 +104,7 @@ test("navigation waits for reattachment and preserves the latest edits and sourc
 
   const stored = await page.evaluate(async (projectId) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("openclip-studio");
+      const request = indexedDB.open("cliprune-studio");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

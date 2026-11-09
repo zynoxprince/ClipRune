@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Real browser speech verification against a running OpenClip instance.
+// Real browser speech verification against a running ClipRune instance.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -211,7 +211,7 @@ await page.addInitScript(() => {
   window.Worker = class extends NativeWorker {
     constructor(url, options) {
       super(url, options);
-      if (options?.name !== "openclip-transcription") return;
+      if (options?.name !== "cliprune-transcription") return;
       const state = window.__speechVerification;
       this.addEventListener("message", ({ data }) => {
         if (data.type === "progress") return;

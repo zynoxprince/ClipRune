@@ -254,11 +254,11 @@ describe("portable project backups", () => {
 
   it("reports malformed JSON separately from invalid project contents", async () => {
     await expect(parseProjectBackup(new Blob(["not JSON"]))).rejects.toThrow(
-      "not a valid OpenClip project JSON",
+      "not a valid ClipRune project JSON",
     );
     await expect(
       parseProjectBackup(new Blob([JSON.stringify({ name: "Missing data" })])),
-    ).rejects.toThrow("invalid OpenClip project data");
+    ).rejects.toThrow("invalid ClipRune project data");
     const invalid = { ...demoProject(), duration: 0 };
     expect(() => serializeProjectBackup(invalid)).toThrow("cannot be restored");
   });

@@ -1,9 +1,9 @@
-OpenClip original source code: MIT License, https://github.com/zynoxprince/OpenClip
+ClipRune original source code: MIT License, https://github.com/zynoxprince/ClipRune
 Adapted source and third-party components listed below retain their licenses.
 
 The optional browser MP4 converter downloads @ffmpeg/core 0.12.10.
 This FFmpeg WebAssembly binary is licensed under GPL-2.0-or-later, not
-OpenClip's MIT license. The JavaScript wrapper @ffmpeg/ffmpeg is MIT.
+ClipRune's MIT license. The JavaScript wrapper @ffmpeg/ffmpeg is MIT.
 
 FFmpeg core build source and scripts:
 https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10
@@ -37,7 +37,7 @@ Model card and license declaration:
 https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Short%20Range).pdf
 License: /licenses/MediaPipe-Apache-2.0.txt
 Runtime/model assets are prepared with SHA-256 checks and served by this
-installation; they are not committed to the OpenClip source repository.
+installation; they are not committed to the ClipRune source repository.
 Face suggestions use bounding boxes only, without identity or speaker inference.
 
 Mediabunny 1.61.3 provides the optional native browser encoding path.
@@ -45,7 +45,7 @@ It is licensed under Mozilla Public License 2.0 (MPL-2.0).
 Source: https://github.com/Vanilagy/mediabunny/tree/v1.61.3
 License: /licenses/mediabunny-MPL-2.0.txt
 
-OpenClip's src/lib/speech-merge.ts adapts the segment timestamp state machine
+ClipRune's src/lib/speech-merge.ts adapts the segment timestamp state machine
 and token overlap algorithm from Hugging Face Transformers.js 4.3.0,
 src/models/whisper/tokenization_whisper.js. This adapted file is Apache-2.0.
 Changes retain decoding state between windows, emit completed segments

@@ -191,7 +191,7 @@ export function TranslationDialog({
   function downloadResult(result: TranslationRun) {
     try {
       const archive = {
-        application: "OpenClip",
+        application: "ClipRune",
         version: 1,
         kind: "translation-result",
         exportedAt: new Date().toISOString(),
@@ -379,7 +379,7 @@ export function TranslationDialog({
           </div>
           <p className="hint">
             Translation JSON includes the original captions and every completed
-            translation for reading outside OpenClip. Use project Backup to
+            translation for reading outside ClipRune. Use project Backup to
             restore editable projects.
           </p>
           {confirmDeleteId === run.id && (

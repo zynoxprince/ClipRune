@@ -46,7 +46,7 @@ async function installHarness(page: Page) {
     };
     const NativeWorker = window.Worker;
     window.Worker = function (url: string | URL, options?: WorkerOptions) {
-      if (options?.name !== "openclip-face-framing")
+      if (options?.name !== "cliprune-face-framing")
         return new NativeWorker(url, options);
       const worker: FaceWorker = {
         onmessage: null,
@@ -141,7 +141,7 @@ async function setup(page: Page, testInfo: TestInfo) {
     .getByRole("button", { name: "Import a video", exact: true })
     .click();
   await page.getByLabel("Restore project file", { exact: true }).setInputFiles({
-    name: "faces.openclip.json",
+    name: "faces.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
@@ -171,7 +171,7 @@ async function setup(page: Page, testInfo: TestInfo) {
 async function backup(page: Page): Promise<Project> {
   const waiting = page.waitForEvent("download", {
     predicate: (download) =>
-      download.suggestedFilename().endsWith(".openclip.json"),
+      download.suggestedFilename().endsWith(".cliprune.json"),
   });
   await page.getByRole("button", { name: "Backup", exact: true }).click();
   return JSON.parse(await fs.readFile((await (await waiting).path())!, "utf8"));

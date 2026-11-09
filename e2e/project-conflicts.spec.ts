@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 async function savedProjectName(page: Page, id: string) {
   return page.evaluate(async (projectId) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("openclip-studio");
+      const request = indexedDB.open("cliprune-studio");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

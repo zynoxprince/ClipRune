@@ -46,7 +46,7 @@ async function installSpeechHarness(
 
       const NativeWorker = window.Worker;
       window.Worker = function (url: string | URL, options?: WorkerOptions) {
-        if (options?.name !== "openclip-transcription") {
+        if (options?.name !== "cliprune-transcription") {
           return new NativeWorker(url, options);
         }
         const worker: SpeechWorker = {
@@ -244,7 +244,7 @@ async function deliverWaveform(page: Page, index: number, peaks: number[]) {
 async function readBackup(page: Page) {
   const pending = page.waitForEvent("download", {
     predicate: (download) =>
-      download.suggestedFilename().endsWith(".openclip.json"),
+      download.suggestedFilename().endsWith(".cliprune.json"),
   });
   await page.getByRole("button", { name: "Backup", exact: true }).click();
   const download = await pending;

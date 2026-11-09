@@ -205,7 +205,7 @@ describe.each<Scope>(["project", "clip", "history"])(
         expect(projectSchema.safeParse(project).success).toBe(false);
         await expect(
           parseProjectBackup(new Blob([JSON.stringify(project)])),
-        ).rejects.toThrow("invalid OpenClip project data");
+        ).rejects.toThrow("invalid ClipRune project data");
       },
     );
 

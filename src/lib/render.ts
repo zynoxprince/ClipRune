@@ -93,7 +93,7 @@ export function drawFrame(
     ctx.fillStyle = "#ffffff77";
     ctx.textAlign = "center";
     ctx.font = `${width * 0.026}px sans-serif`;
-    ctx.fillText("OPENCLIP  /  SAMPLE PROJECT", width * 0.5, height * 0.12);
+    ctx.fillText("CLIPRUNE  /  SAMPLE PROJECT", width * 0.5, height * 0.12);
   }
   const cue = activeCue(project.cues, time);
   if (!cue || project.captionStyle === "none") return;

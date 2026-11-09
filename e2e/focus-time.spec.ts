@@ -38,7 +38,7 @@ test("a restored precise focus point can be edited at the 200-point limit", asyn
     .getByRole("button", { name: "Import a video", exact: true })
     .click();
   await page.getByLabel("Restore project file", { exact: true }).setInputFiles({
-    name: "precise-focus.openclip.json",
+    name: "precise-focus.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });

@@ -100,7 +100,7 @@ test("an aggregate size failure keeps completed clips, resumes a changed selecti
     .getByRole("button", { name: "Import a video", exact: true })
     .click();
   await page.getByLabel("Restore project file").setInputFiles({
-    name: "budget.openclip.json",
+    name: "budget.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });

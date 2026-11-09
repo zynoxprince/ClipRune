@@ -36,7 +36,7 @@ export function prepareExportBundle(
   if (!Number.isSafeInteger(videoBytes) || videoBytes > BATCH_ARCHIVE_MAX_BYTES)
     throw new ExportSizeLimitError(BATCH_ARCHIVE_MAX_BYTES, BATCH_SIZE_MESSAGE);
   const metadata = {
-    application: "OpenClip",
+    application: "ClipRune",
     version: 1,
     createdAt: new Date().toISOString(),
     project: project.name,

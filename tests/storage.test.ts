@@ -14,8 +14,8 @@ import {
   deleteProject,
 } from "../src/lib/storage";
 it("migrates legacy projects, preserves media on autosave, and deletes all project data", async () => {
-  await deleteDB("openclip-studio");
-  const old = await openDB("openclip-studio", 1, {
+  await deleteDB("cliprune-studio");
+  const old = await openDB("cliprune-studio", 1, {
     upgrade(db) {
       db.createObjectStore("projects", { keyPath: "project.id" });
     },

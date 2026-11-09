@@ -31,7 +31,7 @@ export function AnalysisHistory({
   function downloadResult(run: AnalysisRun) {
     try {
       const archive = {
-        application: "OpenClip",
+        application: "ClipRune",
         version: 1,
         kind: "analysis-result",
         exportedAt: new Date().toISOString(),
@@ -204,7 +204,7 @@ export function AnalysisHistory({
       )}
       <p className="hint">
         History stays on this device and is included in project backups.
-        Download result JSON archives to read outside OpenClip; use project
+        Download result JSON archives to read outside ClipRune; use project
         Backup to restore editable projects. Provider-reported costs may be
         unavailable; check OpenRouter for your final bill.
       </p>

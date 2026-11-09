@@ -3,7 +3,7 @@ export function demoProject() {
   const p = createProject(
     "A different kind of creative workflow",
     72,
-    "OpenClip sample",
+    "ClipRune sample",
     1920,
     1080,
   );

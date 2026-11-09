@@ -16,7 +16,7 @@ export function safeName(name: string) {
     name
       .replace(/[^\p{L}\p{N}\s._-]/gu, "")
       .trim()
-      .slice(0, 100) || "openclip"
+      .slice(0, 100) || "cliprune"
   );
 }
 export async function inspectVideo(

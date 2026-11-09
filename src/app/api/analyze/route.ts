@@ -55,7 +55,7 @@ export async function POST(request: Request) {
         headers: {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
-          "X-Title": "OpenClip",
+          "X-Title": "ClipRune",
         },
         body: JSON.stringify({
           model,

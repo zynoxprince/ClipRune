@@ -22,7 +22,7 @@ import {
 import { MAX_PROJECT_BACKUP_BYTES } from "../src/lib/project-backup";
 
 beforeEach(async () => {
-  await deleteDB("openclip-studio");
+  await deleteDB("cliprune-studio");
 });
 
 function analysis(): AnalysisRun {
@@ -44,7 +44,7 @@ function analysis(): AnalysisRun {
 async function externalSave(project: Project, revision: number) {
   const session = new ProjectSession(project.id, revision);
   await session.write(async (expected) => {
-    const database = await openDB("openclip-studio", 4);
+    const database = await openDB("cliprune-studio", 4);
     try {
       const transaction = database.transaction(
         ["metadata", "revisions"],
@@ -64,7 +64,7 @@ async function externalSave(project: Project, revision: number) {
 }
 
 async function storedRevision(id: string) {
-  const database = await openDB("openclip-studio", 4);
+  const database = await openDB("cliprune-studio", 4);
   try {
     return database.get("revisions", id);
   } finally {
@@ -75,7 +75,7 @@ async function storedRevision(id: string) {
 describe("atomic project revisions", () => {
   it("migrates v3 metadata as revision zero without adopting during reads", async () => {
     const project = demoProject();
-    const previous = await openDB("openclip-studio", 3, {
+    const previous = await openDB("cliprune-studio", 3, {
       upgrade(database) {
         database.createObjectStore("metadata", { keyPath: "id" });
         database.createObjectStore("media");
@@ -286,7 +286,7 @@ describe("atomic project revisions", () => {
     };
     await expect(saveProject(oversized)).rejects.toThrow("20 MB");
     expect(await loadProject(project.id)).toBeUndefined();
-    const database = await openDB("openclip-studio", 4);
+    const database = await openDB("cliprune-studio", 4);
     await database.put("metadata", oversized);
     database.close();
     await saveProject({

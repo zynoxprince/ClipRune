@@ -1,12 +1,12 @@
-# OpenClip
+# ClipRune
 
 **Big ideas. Small clips.** An open-source, local-first video studio for turning longer recordings into captioned short-form clips.
 
-OpenClip uses your own OpenRouter key for editorial suggestions and caption translation. Video processing, transcription, previews, and exports run in the browser. No account, subscription, watermark, database server, or shared paid API key is required.
+ClipRune uses your own OpenRouter key for editorial suggestions and caption translation. Video processing, transcription, previews, and exports run in the browser. No account, subscription, watermark, database server, or shared paid API key is required.
 
 > This is an actively developed studio, not a claim of feature parity with every commercial editor. See the limitations below.
 
-![OpenClip studio](docs/assets/studio-home.png)
+![ClipRune studio](docs/assets/studio-home.png)
 
 ## What works
 
@@ -33,8 +33,8 @@ OpenClip uses your own OpenRouter key for editorial suggestions and caption tran
 Use Node.js 22 or newer.
 
 ```sh
-git clone https://github.com/zynoxprince/OpenClip.git
-cd OpenClip
+git clone https://github.com/zynoxprince/ClipRune.git
+cd ClipRune
 ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm run dev
 ```
@@ -77,7 +77,7 @@ An open export dialog keeps one snapshot of your video, captions, and framing, i
 
 Batch export reserves space for every selected clip's captions and manifest before rendering. If the remaining size budget is exceeded, download the completed clips or their ZIP, close the dialog, then select fewer or shorter remaining clips in a new batch. ZIP packaging reads files in cancellable 1 MiB pieces; repeated downloads reuse the same completed archive until the results change.
 
-Project backups contain captions, clips, appearance, and saved AI history, but no source video or API key. They use compact JSON with an exact limit of **20,000,000 UTF-8 bytes**. Near that limit, export a backup or individual AI result archives before deleting unneeded history. Result archives are JSON for reading outside OpenClip; use a project backup to restore an editable project.
+Project backups contain captions, clips, appearance, and saved AI history, but no source video or API key. They use compact JSON with an exact limit of **20,000,000 UTF-8 bytes**. Near that limit, export a backup or individual AI result archives before deleting unneeded history. Result archives are JSON for reading outside ClipRune; use a project backup to restore an editable project.
 
 ## Tests
 
@@ -133,6 +133,6 @@ No video file passes through Vercel's function body limits. Application backend 
 
 ## Open source
 
-OpenClip's original application code is MIT licensed. The speech overlap merger adapted from Transformers.js is **Apache-2.0**. Mediabunny is **MPL-2.0**, and FFmpeg core is a separately distributed **GPL-2.0-or-later** component. Dependency licenses still apply; see [third-party notices](public/licenses/NOTICE.txt). The repository's visibility is controlled by its owner; adding a license does not make a private GitHub repository public.
+ClipRune's original application code is MIT licensed. The speech overlap merger adapted from Transformers.js is **Apache-2.0**. Mediabunny is **MPL-2.0**, and FFmpeg core is a separately distributed **GPL-2.0-or-later** component. Dependency licenses still apply; see [third-party notices](public/licenses/NOTICE.txt). The repository's visibility is controlled by its owner; adding a license does not make a private GitHub repository public.
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -77,11 +77,11 @@ test("real video import, transcript, clipping, and playable video export", async
   await page
     .getByLabel("Or paste a transcript")
     .fill(
-      "1\n00:00:00,000 --> 00:00:03,000\nHello from OpenClip.\n\n2\n00:00:03,000 --> 00:00:06,000\nMake something great.",
+      "1\n00:00:00,000 --> 00:00:03,000\nHello from ClipRune.\n\n2\n00:00:03,000 --> 00:00:06,000\nMake something great.",
     );
   await page.getByRole("button", { name: "Use transcript" }).click();
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
-    "Hello from OpenClip.",
+    "Hello from ClipRune.",
   );
   await page.getByRole("button", { name: "Clips 0", exact: true }).click();
   await page.getByRole("button", { name: "Create a clip manually" }).click();
@@ -324,7 +324,7 @@ test("batch export creates one ZIP containing both completed videos and captions
     .getByRole("button", { name: "Import a video", exact: true })
     .click();
   await page.getByLabel("Restore project file").setInputFiles({
-    name: "batch.openclip.json",
+    name: "batch.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
@@ -406,7 +406,7 @@ test("background transcription completion preserves newer project edits", async 
   await page.addInitScript(`{
   const NativeWorker=window.Worker;
   window.Worker=function(url,options){
-   if(options?.name==='openclip-transcription'){const worker={onmessage:null,onerror:null,jobId:'',postMessage(message){this.jobId=message.jobId;},terminate(){}};window.__speechWorker=worker;return worker;}
+   if(options?.name==='cliprune-transcription'){const worker={onmessage:null,onerror:null,jobId:'',postMessage(message){this.jobId=message.jobId;},terminate(){}};window.__speechWorker=worker;return worker;}
    return new NativeWorker(url,options);
   };
  }`);

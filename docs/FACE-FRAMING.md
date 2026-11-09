@@ -1,6 +1,6 @@
 # Face framing
 
-OpenClip can suggest crop motion around detected faces in one selected clip. The result is a proposal: analysis does not edit the project. The dialog plays the captured source independently of the editor and compares the original framing with the suggested framing. **Apply to this clip** replaces that clip's focus points through the normal editor history, so Undo, Redo, manual editing, project backups, and exports use the same points.
+ClipRune can suggest crop motion around detected faces in one selected clip. The result is a proposal: analysis does not edit the project. The dialog plays the captured source independently of the editor and compares the original framing with the suggested framing. **Apply to this clip** replaces that clip's focus points through the normal editor history, so Undo, Redo, manual editing, project backups, and exports use the same points.
 
 ## Use it
 

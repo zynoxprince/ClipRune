@@ -17,7 +17,7 @@ import {
 export { projectSchema } from "./project-schema";
 // Store lightweight edits separately so autosave never rewrites the source video.
 const db = () =>
-  openDB("openclip-studio", 4, {
+  openDB("cliprune-studio", 4, {
     upgrade(database, oldVersion, _newVersion, transaction) {
       if (oldVersion < 2) {
         database.createObjectStore("metadata", { keyPath: "id" });

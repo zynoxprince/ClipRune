@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 async function savedSnapshot(page: Page, id: string) {
   return page.evaluate(async (projectId) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("openclip-studio");
+      const request = indexedDB.open("cliprune-studio");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

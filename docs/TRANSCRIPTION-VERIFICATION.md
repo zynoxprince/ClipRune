@@ -1,6 +1,6 @@
 # Verify real on-device transcription
 
-`scripts/verify-transcription.mjs` exercises a running OpenClip app with a real local video and the real Whisper worker. It imports the video, starts recognition, checks worker job ownership and window progress, waits for captions in the editor, and saves a screenshot and JSON report. It does not start a server or call OpenRouter.
+`scripts/verify-transcription.mjs` exercises a running ClipRune app with a real local video and the real Whisper worker. It imports the video, starts recognition, checks worker job ownership and window progress, waits for captions in the editor, and saves a screenshot and JSON report. It does not start a server or call OpenRouter.
 
 Use Node.js 22+, system FFmpeg/ffprobe, and the installed Playwright Chromium browser. Start the current checkout with `npm run dev`, or run `npm run build` followed by `npm run start`. Then, in another terminal:
 

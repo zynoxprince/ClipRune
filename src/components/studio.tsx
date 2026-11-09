@@ -233,7 +233,7 @@ export function Studio() {
       .then(async (items) => {
         if (mounted && editorEpoch.current === initialEpoch) setProjects(items);
         try {
-          const model = localStorage.getItem("openclip:model");
+          const model = localStorage.getItem("cliprune:model");
           if (mounted && model && /^[a-zA-Z0-9_.:/-]{3,150}$/.test(model))
             setSettings((previous) => ({ ...previous, model }));
         } catch {
@@ -732,7 +732,7 @@ export function Studio() {
       notify(
         error instanceof Error
           ? error.message
-          : "This is not a valid OpenClip project file.",
+          : "This is not a valid ClipRune project file.",
       );
     }
   }
@@ -884,7 +884,7 @@ export function Studio() {
         new Blob([serializeProjectBackup(current)], {
           type: "application/json",
         }),
-        `${safeName(current.name)}.openclip.json`,
+        `${safeName(current.name)}.cliprune.json`,
       );
     } catch (error) {
       notify(
@@ -1265,14 +1265,14 @@ export function Studio() {
         Skip to content
       </a>
       <aside className="sidebar">
-        <button className="brand" onClick={goHome} aria-label="OpenClip home">
+        <button className="brand" onClick={goHome} aria-label="ClipRune home">
           <span className="brand-mark">
             <i />
             <i />
             <i />
           </span>
           <span>
-            openclip<span className="brand-dot">.</span>
+            cliprune<span className="brand-dot">.</span>
           </span>
         </button>
         <div className="workspace-label">
@@ -1306,7 +1306,7 @@ export function Studio() {
               Made for your next idea.
             </p>
             <a
-              href="https://github.com/zynoxprince/OpenClip"
+              href="https://github.com/zynoxprince/ClipRune"
               target="_blank"
               rel="noreferrer"
             >
@@ -1342,7 +1342,7 @@ export function Studio() {
             </button>
             <a
               className="github-link"
-              href="https://github.com/zynoxprince/OpenClip"
+              href="https://github.com/zynoxprince/ClipRune"
               target="_blank"
               rel="noreferrer"
             >
@@ -1388,7 +1388,7 @@ export function Studio() {
           />
         ) : (
           <div className="editor">
-            <h1 className="sr-only">OpenClip video editor</h1>
+            <h1 className="sr-only">ClipRune video editor</h1>
             <div className="editor-heading">
               <div className="editor-title">
                 <button
@@ -1867,7 +1867,7 @@ export function Studio() {
           onSave={(s) => {
             setSettings(s);
             try {
-              localStorage.setItem("openclip:model", s.model);
+              localStorage.setItem("cliprune:model", s.model);
             } catch {
               /* The API key is deliberately never persisted. */
             }

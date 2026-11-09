@@ -57,7 +57,7 @@ The forced hybrid run requires native AVC and Opus encoding plus source decoding
 
 ## Verified measurement
 
-On 2026-10-06, production commit `084c36354d7aa7f42585fdf0f4b40d13febfd6f6` passed all eight exports with the default source and two alternating repetitions. Its identical source tree was published as [`6a382ac`](https://github.com/zynoxprince/OpenClip/commit/6a382acd0b58afe16195ac31c660018da47dc772). The environment was Linux x64, Node 24.19.0, Chromium 153.0.8010.12, and an AMD EPYC 7763 host exposing five logical CPUs and approximately 17.6 GiB of memory.
+On 2026-10-06, production commit `084c36354d7aa7f42585fdf0f4b40d13febfd6f6` passed all eight exports with the default source and two alternating repetitions. Its identical source tree was published as [`6a382ac`](https://github.com/zynoxprince/ClipRune/commit/6a382acd0b58afe16195ac31c660018da47dc772). The environment was Linux x64, Node 24.19.0, Chromium 153.0.8010.12, and an AMD EPYC 7763 host exposing five logical CPUs and approximately 17.6 GiB of memory.
 
 | Method        | Median across four exports |          Range | First-use runs   | Warm runs        | Video frames  |
 | ------------- | -------------------------: | -------------: | ---------------- | ---------------- | ------------- |

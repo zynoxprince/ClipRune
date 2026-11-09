@@ -7,7 +7,7 @@ async function readStoredProject(page: Page, id: string) {
   return page.evaluate(
     (projectId) =>
       new Promise<{ project: Project; revision: number }>((resolve, reject) => {
-        const request = indexedDB.open("openclip-studio");
+        const request = indexedDB.open("cliprune-studio");
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const database = request.result;

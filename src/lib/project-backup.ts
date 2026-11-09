@@ -100,10 +100,10 @@ export async function parseProjectBackup(file: Blob): Promise<Project> {
     // Some text editors add a UTF-8 BOM to otherwise valid legacy backups.
     json = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
   } catch {
-    throw new Error("This is not a valid OpenClip project JSON file.");
+    throw new Error("This is not a valid ClipRune project JSON file.");
   }
   const result = projectSchema.safeParse(json);
   if (!result.success)
-    throw new Error("This file contains invalid OpenClip project data.");
+    throw new Error("This file contains invalid ClipRune project data.");
   return result.data;
 }

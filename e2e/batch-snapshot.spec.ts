@@ -52,7 +52,7 @@ async function installProbe(page: Page) {
     };
     const NativeWorker = window.Worker;
     window.Worker = function (url: string | URL, options?: WorkerOptions) {
-      if (options?.name !== "openclip-transcription")
+      if (options?.name !== "cliprune-transcription")
         return new NativeWorker(url, options);
       const worker = {
         onmessage: null as ((event: { data: unknown }) => void) | null,
@@ -130,7 +130,7 @@ test("a cancelled batch and its retries keep the caption snapshot while a new ba
     .getByRole("button", { name: "Import a video", exact: true })
     .click();
   await page.getByLabel("Restore project file").setInputFiles({
-    name: "batch.openclip.json",
+    name: "batch.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });

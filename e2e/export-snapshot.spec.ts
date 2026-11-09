@@ -50,7 +50,7 @@ async function installProbe(page: Page) {
     };
     const NativeWorker = window.Worker;
     window.Worker = function (url: string | URL, options?: WorkerOptions) {
-      if (options?.name !== "openclip-transcription")
+      if (options?.name !== "cliprune-transcription")
         return new NativeWorker(url, options);
       const worker = {
         onmessage: null as ((event: { data: unknown }) => void) | null,
@@ -123,7 +123,7 @@ test("single exports retain caption text and trimmed timing through speech updat
     .getByRole("button", { name: "Import a video", exact: true })
     .click();
   await page.getByLabel("Restore project file").setInputFiles({
-    name: "snapshot.openclip.json",
+    name: "snapshot.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });

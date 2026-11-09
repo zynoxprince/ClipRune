@@ -1,6 +1,6 @@
 # On-device speech models
 
-OpenClip offers two multilingual Whisper models. Tiny is the default. Base can recognize some recordings better, but takes longer and uses more memory. Both run on the CPU inside a browser worker; audio stays on the device. Neither model provides reliable word-level timing in this implementation, and both can hallucinate speech over silence or non-speech audio.
+ClipRune offers two multilingual Whisper models. Tiny is the default. Base can recognize some recordings better, but takes longer and uses more memory. Both run on the CPU inside a browser worker; audio stays on the device. Neither model provides reliable word-level timing in this implementation, and both can hallucinate speech over silence or non-speech audio.
 
 | Model        | Model files, approximately | Snapshot                                                                                                        |
 | ------------ | -------------------------: | --------------------------------------------------------------------------------------------------------------- |

@@ -17,7 +17,7 @@ for (const creation of ["video import", "sample creation"] as const) {
     page,
   }) => {
     await page.addInitScript(() => {
-      const recoveredKey = "openclip:test-initial-storage-recovered";
+      const recoveredKey = "cliprune:test-initial-storage-recovered";
       const originalPut = IDBObjectStore.prototype.put;
       const fault = {
         failures: 0,
@@ -137,7 +137,7 @@ for (const creation of ["video import", "sample creation"] as const) {
       const storedVideoBytes = await page.evaluate(
         (projectId) =>
           new Promise<number>((resolve, reject) => {
-            const request = indexedDB.open("openclip-studio");
+            const request = indexedDB.open("cliprune-studio");
             request.onerror = () => reject(request.error);
             request.onsuccess = () => {
               const database = request.result;

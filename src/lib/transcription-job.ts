@@ -52,7 +52,7 @@ export async function runTranscriptionJob({
   const fallbackController = new AbortController();
   const worker = new Worker(
     new URL("../workers/transcribe.ts", import.meta.url),
-    { type: "module", name: "openclip-transcription" },
+    { type: "module", name: "cliprune-transcription" },
   );
   return new Promise<TranscriptionOutput>((resolve, reject) => {
     let settled = false;

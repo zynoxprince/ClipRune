@@ -1,5 +1,5 @@
 {
-  "name": "openclip",
+  "name": "cliprune",
   "version": "1.0.0",
   "description": "Local-first open-source AI video clipping studio",
   "main": "index.js",
@@ -18,16 +18,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zynoxprince/OpenClip.git"
+    "url": "git+https://github.com/zynoxprince/ClipRune.git"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
   "type": "module",
   "bugs": {
-    "url": "https://github.com/zynoxprince/OpenClip/issues"
+    "url": "https://github.com/zynoxprince/ClipRune/issues"
   },
-  "homepage": "https://github.com/zynoxprince/OpenClip#readme",
+  "homepage": "https://github.com/zynoxprince/ClipRune#readme",
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
