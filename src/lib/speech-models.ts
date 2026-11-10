@@ -37,3 +37,38 @@ export function getSpeechModel(
     );
   return model;
 }
+
+/** Hosted option: audio is sent to OpenRouter, which routes it to ElevenLabs. */
+export const CLOUD_SPEECH_MODEL = Object.freeze({
+  id: "scribe-v2",
+  label: "ElevenLabs Scribe v2",
+  openRouterId: "elevenlabs/scribe-v2",
+} as const);
+export type TranscriptionModelId = typeof CLOUD_SPEECH_MODEL.id | SpeechModelId;
+export const DEFAULT_TRANSCRIPTION_MODEL: TranscriptionModelId =
+  CLOUD_SPEECH_MODEL.id;
+
+export function getTranscriptionModel(value: unknown): TranscriptionModelId {
+  return value === CLOUD_SPEECH_MODEL.id ? value : getSpeechModel(value).id;
+}
+
+const LANGUAGE_CODES: Readonly<Record<string, string>> = Object.freeze({
+  english: "en",
+  spanish: "es",
+  french: "fr",
+  german: "de",
+  hindi: "hi",
+  portuguese: "pt",
+  italian: "it",
+  japanese: "ja",
+  chinese: "zh",
+  arabic: "ar",
+  russian: "ru",
+  korean: "ko",
+  dutch: "nl",
+});
+
+/** ISO 639-1 code for a spoken-language name; unknown names auto-detect. */
+export function speechLanguageCode(language: string): string | undefined {
+  return LANGUAGE_CODES[language.trim().toLowerCase()];
+}

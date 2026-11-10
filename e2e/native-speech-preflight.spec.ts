@@ -77,7 +77,7 @@ for (const timing of ["offset", "short"] as const) {
       .getByRole("button", { name: "Add transcript", exact: true })
       .first()
       .click();
-    await page.getByRole("button", { name: "On-device transcription" }).click();
+    await page.getByRole("button", { name: "Transcribe audio" }).click();
     await page
       .getByRole("button", { name: "Download model & transcribe" })
       .click();

@@ -1,0 +1,140 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  encodeWav,
+  responseToChunks,
+  transcribeSamples,
+  windowBoundaries,
+} from "@/lib/cloud-transcription";
+import {
+  CLOUD_SPEECH_MODEL,
+  getTranscriptionModel,
+  speechLanguageCode,
+} from "@/lib/speech-models";
+
+const tone = (seconds: number, amplitude = 0.3) =>
+  Float32Array.from(
+    { length: Math.round(seconds * 16000) },
+    (_, i) => Math.sin(i / 10) * amplitude,
+  );
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("cloud transcription helpers", () => {
+  it("encodes 16-bit mono PCM WAV", () => {
+    const wav = encodeWav(new Float32Array([0, 1, -1]));
+    expect(String.fromCharCode(...wav.slice(0, 4))).toBe("RIFF");
+    expect(wav.length).toBe(44 + 6);
+    const view = new DataView(wav.buffer);
+    expect(view.getUint32(24, true)).toBe(16000);
+    expect(view.getInt16(46, true)).toBe(32767);
+    expect(view.getInt16(48, true)).toBe(-32768);
+  });
+
+  it("covers all samples with contiguous windows that cut at quiet frames", () => {
+    const samples = tone(300);
+    // A silent gap near the first 120 s boundary.
+    samples.fill(0, 117 * 16000, 117.5 * 16000);
+    const windows = windowBoundaries(samples);
+    expect(windows[0][0]).toBe(0);
+    expect(windows.at(-1)![1]).toBe(samples.length);
+    for (let i = 1; i < windows.length; i++)
+      expect(windows[i][0]).toBe(windows[i - 1][1]);
+    expect(windows[0][1]).toBeGreaterThan(117 * 16000);
+    expect(windows[0][1]).toBeLessThan(117.5 * 16000);
+    expect(windowBoundaries(tone(60))).toEqual([[0, 60 * 16000]]);
+  });
+
+  it("maps word timing, falls back to segments, and applies the offset", () => {
+    expect(
+      responseToChunks({ words: [{ word: " Hi ", start: 1, end: 1.5 }] }, 10),
+    ).toEqual([{ text: "Hi", timestamp: [11, 11.5] }]);
+    expect(
+      responseToChunks(
+        { segments: [{ text: "Hello there", start: 0, end: 2 }] },
+        0,
+      ),
+    ).toEqual([{ text: "Hello there", timestamp: [0, 2] }]);
+    expect(responseToChunks({ words: [{ word: "", start: 0 }] }, 0)).toEqual(
+      [],
+    );
+    expect(responseToChunks({}, 0)).toEqual([]);
+  });
+
+  it("resolves model ids and language codes", () => {
+    expect(getTranscriptionModel("scribe-v2")).toBe("scribe-v2");
+    expect(getTranscriptionModel("tiny")).toBe("tiny");
+    expect(() => getTranscriptionModel("nope")).toThrow();
+    expect(speechLanguageCode("Spanish")).toBe("es");
+    expect(speechLanguageCode("klingon")).toBeUndefined();
+  });
+});
+
+describe("transcribeSamples", () => {
+  const run = (samples: Float32Array, signal = new AbortController().signal) =>
+    transcribeSamples(samples, {
+      key: "sk-test-key",
+      language: "english",
+      signal,
+    });
+
+  it("posts each window with word timestamps and merges offsets", async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      void init;
+      return Response.json({
+        text: "word",
+        words: [{ word: "word", start: 0.5, end: 1 }],
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const output = await run(tone(200));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      "Bearer sk-test-key",
+    );
+    const body = JSON.parse(init.body as string);
+    expect(body).toMatchObject({
+      model: CLOUD_SPEECH_MODEL.openRouterId,
+      language: "en",
+      response_format: "verbose_json",
+      timestamp_granularities: ["word"],
+      input_audio: { format: "wav" },
+    });
+    expect(output.chunks).toHaveLength(2);
+    expect(output.chunks[0].timestamp).toEqual([0.5, 1]);
+    expect(output.chunks[1].timestamp[0]).toBeGreaterThan(100);
+  });
+
+  it("skips silent audio without calling the network", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const output = await run(new Float32Array(16000 * 5));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(output.chunks).toEqual([]);
+  });
+
+  it.each([
+    [401, /rejected your API key/],
+    [402, /out of credits/],
+    [429, /rate limiting/],
+    [500, /failed \(500\)/],
+  ])("explains HTTP %i", async (status, message) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: { message: "x" } }, { status })),
+    );
+    await expect(run(tone(5))).rejects.toThrow(message);
+  });
+
+  it("reports unreachable networks and honors cancellation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new TypeError("net"))),
+    );
+    await expect(run(tone(5))).rejects.toThrow(/Could not reach OpenRouter/);
+    const controller = new AbortController();
+    controller.abort(new Error("stopped"));
+    await expect(run(tone(5), controller.signal)).rejects.toThrow("stopped");
+  });
+});

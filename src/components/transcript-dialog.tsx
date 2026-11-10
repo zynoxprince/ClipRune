@@ -9,9 +9,10 @@ import {
 } from "@/lib/transcript";
 import { transcriptLimitError } from "@/lib/project-limits";
 import {
+  CLOUD_SPEECH_MODEL,
   SPEECH_MODELS,
-  getSpeechModel,
-  type SpeechModelId,
+  getTranscriptionModel,
+  type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { TranscriptionFailure } from "./transcription-status";
 import type { Cue } from "@/lib/types";
@@ -26,6 +27,7 @@ export function TranscriptDialog({
   onLanguageChange,
   model,
   onModelChange,
+  hasKey,
   transcriptionError,
   onDismissError,
   busy,
@@ -40,14 +42,16 @@ export function TranscriptDialog({
   onTranscribe: () => void;
   language: string;
   onLanguageChange: (language: string) => void;
-  model: SpeechModelId;
-  onModelChange: (model: SpeechModelId) => void;
+  model: TranscriptionModelId;
+  onModelChange: (model: TranscriptionModelId) => void;
+  hasKey: boolean;
   transcriptionError: string;
   onDismissError: () => void;
   busy: boolean;
   status: string;
   onCancel: () => void;
 }) {
+  const cloud = model === CLOUD_SPEECH_MODEL.id;
   const [tab, setTab] = useState<"file" | "local">(
       busy || transcriptionError ? "local" : "file",
     ),
@@ -112,7 +116,7 @@ export function TranscriptDialog({
           onClick={() => setTab("local")}
         >
           <Mic size={15} />
-          On-device transcription
+          Transcribe audio
         </button>
       </div>
       {transcriptionError && !busy && (
@@ -211,11 +215,11 @@ export function TranscriptDialog({
           <div className="feature-icon">
             <Mic size={24} />
           </div>
-          <h3>Private by design.</h3>
+          <h3>{cloud ? "Accurate cloud captions." : "Private by design."}</h3>
           <p className="muted">
-            Whisper transcribes on your device. First use downloads the model
-            and speech engine; your audio stays local. Review generated captions
-            and timing.
+            {cloud
+              ? "Scribe v2 sends this video's audio to OpenRouter and ElevenLabs using your OpenRouter key, and returns word-level timing. Choose on-device Whisper if the audio must stay on this device. Review generated captions and timing."
+              : "Whisper transcribes on your device. First use downloads the model and speech engine; your audio stays local. Review generated captions and timing."}
           </p>
           <label className="field-label" htmlFor="speech-model">
             Speech model
@@ -224,11 +228,14 @@ export function TranscriptDialog({
             id="speech-model"
             value={model}
             onChange={(event) =>
-              onModelChange(getSpeechModel(event.target.value).id)
+              onModelChange(getTranscriptionModel(event.target.value))
             }
             disabled={busy}
             aria-describedby="speech-model-help"
           >
+            <option value={CLOUD_SPEECH_MODEL.id}>
+              {CLOUD_SPEECH_MODEL.label} — most accurate, uses your key
+            </option>
             {SPEECH_MODELS.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label} —{" "}
@@ -237,9 +244,11 @@ export function TranscriptDialog({
             ))}
           </select>
           <p id="speech-model-help" className="hint">
-            {model === "tiny"
-              ? "About 44 MB of model files, plus the speech engine. Faster processing and lower memory use."
-              : "About 80 MB of model files, plus the speech engine. May improve recognition; takes longer and uses more memory. Choose Tiny on slower devices."}
+            {cloud
+              ? "Billed to your OpenRouter account by audio length. Needs an internet connection."
+              : model === "tiny"
+                ? "About 44 MB of model files, plus the speech engine. Faster processing and lower memory use."
+                : "About 80 MB of model files, plus the speech engine. May improve recognition; takes longer and uses more memory. Choose Tiny on slower devices."}
           </p>
           <label className="field-label" htmlFor="language">
             Spoken language
@@ -277,14 +286,23 @@ export function TranscriptDialog({
           {!busy && (
             <button
               className="button primary full"
-              disabled={!hasMedia || tooLarge}
+              disabled={!hasMedia || tooLarge || (cloud && !hasKey)}
               onClick={() => {
                 readVersion.current++;
                 onTranscribe();
               }}
             >
-              <Mic size={16} /> Download model & transcribe
+              <Mic size={16} />{" "}
+              {cloud
+                ? "Transcribe with Scribe v2"
+                : "Download model & transcribe"}
             </button>
+          )}
+          {cloud && !hasKey && (
+            <p className="error-text">
+              Add your OpenRouter API key in AI settings to use Scribe v2, or
+              choose on-device Whisper.
+            </p>
           )}
           {tooLarge && (
             <p className="error-text">

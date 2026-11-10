@@ -143,7 +143,7 @@ test("a cancelled batch and its retries keep the caption snapshot while a new ba
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
   await page.getByRole("button", { name: "Replace", exact: true }).click();
   await page
-    .getByRole("button", { name: "On-device transcription", exact: true })
+    .getByRole("button", { name: "Transcribe audio", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Download model & transcribe", exact: true })

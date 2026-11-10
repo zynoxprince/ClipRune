@@ -48,7 +48,7 @@ test("dashboard, editor, transcript, and dialogs meet automated accessibility ch
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page.getByRole("button", { name: "Replace", exact: true }).click();
   await audit("transcript import");
-  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await page.getByRole("button", { name: "Transcribe audio" }).click();
   await audit("speech recognition");
   expect(failures).toEqual([]);
 });

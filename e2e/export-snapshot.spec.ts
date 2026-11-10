@@ -136,7 +136,7 @@ test("single exports retain caption text and trimmed timing through speech updat
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
   await page.getByRole("button", { name: "Replace", exact: true }).click();
   await page
-    .getByRole("button", { name: "On-device transcription", exact: true })
+    .getByRole("button", { name: "Transcribe audio", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Download model & transcribe", exact: true })

@@ -70,7 +70,12 @@ import {
   TranscriptionFailure,
   TranscriptionStatus,
 } from "./transcription-status";
-import { DEFAULT_SPEECH_MODEL, type SpeechModelId } from "@/lib/speech-models";
+import {
+  DEFAULT_TRANSCRIPTION_MODEL,
+  getTranscriptionModel,
+  type TranscriptionModelId,
+} from "@/lib/speech-models";
+import { runCloudTranscription } from "@/lib/cloud-transcription";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { FramingControls } from "./framing-controls";
@@ -141,8 +146,9 @@ export function Studio() {
     [transcribeStatus, setTranscribeStatus] = useState(""),
     [transcribeError, setTranscribeError] = useState(""),
     [speechLanguage, setSpeechLanguage] = useState("english"),
-    [speechModel, setSpeechModel] =
-      useState<SpeechModelId>(DEFAULT_SPEECH_MODEL),
+    [speechModel, setSpeechModel] = useState<TranscriptionModelId>(
+      DEFAULT_TRANSCRIPTION_MODEL,
+    ),
     [analyzing, setAnalyzing] = useState(false),
     [analysisError, setAnalysisError] = useState("");
   const [minDuration, setMinDuration] = useState(15),
@@ -239,11 +245,13 @@ export function Studio() {
       .then(async (items) => {
         if (mounted && editorEpoch.current === initialEpoch) setProjects(items);
         try {
+          const speech = localStorage.getItem("cliprune:speech-model");
+          if (mounted && speech) setSpeechModel(getTranscriptionModel(speech));
           const model = localStorage.getItem("cliprune:model");
           if (mounted && model && /^[a-zA-Z0-9_.:/-]{3,150}$/.test(model))
             setSettings((previous) => ({ ...previous, model }));
         } catch {
-          /* Model preferences are optional when storage is unavailable. */
+          /* Model preferences are optional when storage is unavailable or stale. */
         }
         const id = new URL(window.location.href).searchParams.get("project");
         if (id)
@@ -992,7 +1000,7 @@ export function Studio() {
     setSaveState("Saving…");
     replaceProject(next);
   }
-  async function transcribe(language: string, model: SpeechModelId) {
+  async function transcribe(language: string, model: TranscriptionModelId) {
     const source = mediaRef.current;
     const sourceProject = projectRef.current;
     if (!source || !sourceProject || transcriptionController.current) return;
@@ -1022,20 +1030,23 @@ export function Studio() {
     setTranscribeError("");
     setTranscribeStatus("Preparing audio…");
     try {
-      const output = await runTranscriptionJob({
+      const job = {
         source,
         duration: sourceProject.duration,
         language,
-        model,
         signal: controller.signal,
-        onStatus: (message) => {
+        onStatus: (message: string) => {
           if (active()) setTranscribeStatus(message);
         },
-        onWaveform: (waveform) => {
+        onWaveform: (waveform: Waveform) => {
           if (active() && source === mediaRef.current)
             storeWaveform(waveform, source);
         },
-      });
+      };
+      const output =
+        model === "scribe-v2"
+          ? await runCloudTranscription({ ...job, key: settings.key })
+          : await runTranscriptionJob({ ...job, model });
       if (!active()) return;
       const cues = speechChunksToCues(
         output.chunks ?? [],
@@ -1942,7 +1953,15 @@ export function Studio() {
           language={speechLanguage}
           onLanguageChange={setSpeechLanguage}
           model={speechModel}
-          onModelChange={setSpeechModel}
+          hasKey={!!settings.key.trim()}
+          onModelChange={(next) => {
+            setSpeechModel(next);
+            try {
+              localStorage.setItem("cliprune:speech-model", next);
+            } catch {
+              /* Preference is optional when storage is unavailable. */
+            }
+          }}
           transcriptionError={transcribeError}
           onDismissError={() => setTranscribeError("")}
           busy={transcribing}

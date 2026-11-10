@@ -140,7 +140,7 @@ async function openTranscript(page: Page, hasCaptions = false) {
 
 async function startTranscription(page: Page, hasCaptions = false) {
   await openTranscript(page, hasCaptions);
-  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await page.getByRole("button", { name: "Transcribe audio" }).click();
   await page
     .getByRole("button", { name: "Download model & transcribe" })
     .click();
@@ -508,7 +508,7 @@ test("removing the active source cancels speech and ignores its late waveform an
   expect(backup.project.waveform).toBeUndefined();
   expect(downloads).toEqual([backup.filename]);
   await openTranscript(page, true);
-  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await page.getByRole("button", { name: "Transcribe audio" }).click();
   await expect(
     page.getByRole("button", { name: "Download model & transcribe" }),
   ).toBeDisabled();
@@ -783,7 +783,7 @@ test("speech model and language survive fallback and reopening an active job", a
   await installSpeechHarness(page);
   await importVideo(page);
   await openTranscript(page);
-  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await page.getByRole("button", { name: "Transcribe audio" }).click();
   await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
     "tiny",
   );
@@ -843,7 +843,7 @@ test("speech model and language survive fallback and reopening an active job", a
     .getByRole("dialog")
     .getByRole("button", { name: "Cancel", exact: true })
     .click();
-  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await page.getByRole("button", { name: "Transcribe audio" }).click();
   await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
     "base",
   );

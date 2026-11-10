@@ -1,6 +1,6 @@
-# On-device speech models
+# Speech models
 
-ClipRune offers two multilingual Whisper models. Tiny is the default. Base can recognize some recordings better, but takes longer and uses more memory. Both run on the CPU inside a browser worker; audio stays on the device. Neither model provides reliable word-level timing in this implementation, and both can hallucinate speech over silence or non-speech audio.
+ClipRune's default transcription model is **ElevenLabs Scribe v2** (`elevenlabs/scribe-v2` on OpenRouter). It uses the same OpenRouter key as clip suggestions, returns word-level timestamps, and is billed by audio length. The browser decodes the video locally and sends 16 kHz mono WAV windows of about two minutes directly to OpenRouter, so the audio leaves the device. Choose on-device Whisper when audio must stay local. ClipRune also offers two multilingual Whisper models. Tiny is the default. Base can recognize some recordings better, but takes longer and uses more memory. Both run on the CPU inside a browser worker; audio stays on the device. Neither model provides reliable word-level timing in this implementation, and both can hallucinate speech over silence or non-speech audio.
 
 | Model        | Model files, approximately | Snapshot                                                                                                        |
 | ------------ | -------------------------: | --------------------------------------------------------------------------------------------------------------- |
