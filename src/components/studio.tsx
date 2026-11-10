@@ -112,7 +112,7 @@ export function Studio() {
     >(null),
     [settings, setSettings] = useState<Settings>({
       key: "",
-      model: "openai/gpt-4o-mini",
+      model: "anthropic/claude-sonnet-5.5",
     });
   const [toast, setToast] = useState(""),
     [busy, setBusy] = useState(false),

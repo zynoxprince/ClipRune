@@ -4,6 +4,11 @@ import { ExternalLink, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
 import { Dialog } from "./dialog";
 const MODEL_CHOICES = [
   {
+    id: "anthropic/claude-sonnet-5.5",
+    name: "Claude Sonnet 5.5",
+    detail: "Default: strong editorial judgment for clips and translation",
+  },
+  {
     id: "openai/gpt-4o-mini",
     name: "GPT-4o mini",
     detail: "Fast, economical clip discovery",
