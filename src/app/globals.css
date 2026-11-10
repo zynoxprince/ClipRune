@@ -3117,3 +3117,172 @@ h1 span {
 .style-scope .text-link {
   font-size: 11px;
 }
+
+/* Phone editor: one pane at a time with a bottom tab bar. Placed last so it
+   overrides the older stacked-layout rules above. */
+.mobile-tabs {
+  display: none;
+}
+@media (max-width: 760px) {
+  .editor {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .editor-heading {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .editor-title {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .editor-title > div {
+    flex: 1;
+  }
+  .editor-title .icon-button {
+    width: 36px;
+    height: 36px;
+    flex: none;
+  }
+  .editor-title input.title-input {
+    font-size: 16px;
+    text-overflow: ellipsis;
+  }
+  .save-status {
+    font-size: 11px;
+    margin-top: 2px;
+  }
+  .editor-heading > .button-row {
+    flex: 1 1 100%;
+    margin-left: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .editor-heading .icon-button {
+    width: 40px;
+    height: 40px;
+  }
+  .editor-heading .button {
+    min-height: 40px;
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+  .editor-heading .button.primary {
+    margin-left: auto;
+  }
+  .editor-grid {
+    display: block;
+    height: auto;
+    min-height: calc(100dvh - 190px);
+  }
+  .editor-grid .content-panel,
+  .editor-grid .preview-panel,
+  .editor-grid .inspector {
+    display: none;
+    height: auto;
+    border: 0;
+  }
+  .editor-grid[data-pane="clips"] .content-panel {
+    display: flex;
+  }
+  .editor-grid[data-pane="preview"] .preview-panel {
+    display: flex;
+    padding: 0 16px 24px;
+  }
+  .editor-grid[data-pane="style"] .inspector {
+    display: block;
+    overflow: visible;
+    height: auto;
+  }
+  .editor-grid[data-pane="style"] .inspector-body {
+    overflow: visible;
+    max-height: none;
+  }
+  .preview-canvas {
+    max-height: 38dvh;
+  }
+  /* Clips: a normal vertical list instead of a clipped carousel. */
+  .content-panel:has(.clip-list),
+  .content-panel {
+    height: auto;
+    min-height: calc(100dvh - 260px);
+  }
+  .clip-list {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .clip-card {
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    padding: 14px;
+  }
+  .clip-card h3 {
+    font-size: 14px;
+  }
+  .clip-card p {
+    font-size: 12px;
+  }
+  .clip-time {
+    font-size: 11px;
+  }
+  .panel-tabs {
+    height: 48px;
+  }
+  .panel-tabs button {
+    font-size: 13px;
+    min-height: 44px;
+  }
+  .panel-toolbar {
+    padding: 12px 14px;
+  }
+  .panel-toolbar .button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .inspector input:not([type="range"]):not([type="color"]),
+  .trim-controls input:not([type="range"]),
+  .cue textarea {
+    font-size: 16px;
+  }
+  .trim-controls input:not([type="range"]) {
+    width: 72px;
+    min-height: 40px;
+  }
+  .mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    background: #fff;
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .mobile-tabs button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 56px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .mobile-tabs button.active {
+    color: #3f5a1f;
+    box-shadow: inset 0 2px 0 #6f9a2f;
+  }
+}

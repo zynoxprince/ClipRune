@@ -22,6 +22,8 @@ import {
   X,
   RotateCcw,
   RotateCw,
+  Scissors,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   type Project,
@@ -120,7 +122,11 @@ export function Studio() {
     [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false),
     [tab, setTab] = useState<"clips" | "transcript">("clips"),
-    [inspector, setInspector] = useState<"captions" | "frame">("captions");
+    [inspector, setInspector] = useState<"captions" | "frame">("captions"),
+    // Phones show one editor pane at a time; wider screens ignore this.
+    [mobilePane, setMobilePane] = useState<"clips" | "preview" | "style">(
+      "preview",
+    );
   const [styleScope, setStyleScope] = useState<"all" | "clip">("all");
   const [activeAnalysisId, setActiveAnalysisId] = useState<string>();
   const [conflictId, setConflictId] = useState<string>();
@@ -1522,7 +1528,7 @@ export function Studio() {
                 if (f) relink(f);
               }}
             />
-            <div className="editor-grid">
+            <div className="editor-grid" data-pane={mobilePane}>
               <ClipPanel
                 key={project.id}
                 project={project}
@@ -1530,7 +1536,10 @@ export function Studio() {
                 selectedId={selectedId}
                 tab={tab}
                 setTab={setTab}
-                selectClip={selectClip}
+                selectClip={(clip) => {
+                  selectClip(clip);
+                  setMobilePane("preview");
+                }}
                 newClip={newClip}
                 onCreateClip={clipFromTranscript}
                 seek={seek}
@@ -1830,6 +1839,25 @@ export function Studio() {
                 </div>
               </section>
             </div>
+            <nav className="mobile-tabs" aria-label="Editor sections">
+              {(
+                [
+                  ["clips", "Clips", Scissors],
+                  ["preview", "Preview", Play],
+                  ["style", "Style", SlidersHorizontal],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  className={mobilePane === id ? "active" : ""}
+                  aria-pressed={mobilePane === id}
+                  onClick={() => setMobilePane(id)}
+                >
+                  <Icon size={18} />
+                  {label}
+                </button>
+              ))}
+            </nav>
           </div>
         )}
       </main>
