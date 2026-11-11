@@ -181,9 +181,9 @@ describe("bounded geometric face framing", () => {
         } as FaceFramingInput),
       ).toBeTruthy();
     const huge = new Blob(["large"]);
-    Object.defineProperty(huge, "size", { value: 100 * 1024 * 1024 + 1 });
+    Object.defineProperty(huge, "size", { value: 500 * 1024 * 1024 + 1 });
     expect(
       faceFramingInputError({ ...framingInput(), sourceBlob: huge }),
-    ).toContain("100 MiB");
+    ).toContain("500 MiB");
   });
 });

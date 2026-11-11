@@ -5,13 +5,14 @@ import {
   simplifyFocusPoints,
 } from "./focus-simplification";
 import { ASPECTS, type CropKeyframe } from "./types";
+import { planSpeakerFraming } from "./speaker-framing";
 import type {
   FaceFramingInput,
   FaceFramingResult,
 } from "./face-framing-protocol";
 
 export const FACE_FRAMING_MAX_SECONDS = 90;
-export const FACE_FRAMING_MAX_BYTES = 100 * 1024 * 1024;
+export const FACE_FRAMING_MAX_BYTES = 500 * 1024 * 1024;
 export const FACE_FRAMING_MAX_PIXELS = 4096 * 2160;
 export const FACE_FRAMING_MAX_SAMPLES = 181;
 export const FACE_FRAMING_ANALYSIS_SIZE = 640;
@@ -24,6 +25,8 @@ export type FaceBox = {
   width: number;
   height: number;
   confidence: number;
+  /** Mouth-region pixel change since the previous sample, 0 to 1. */
+  motion?: number;
 };
 export type FaceSample = { time: number; faces: FaceBox[]; missing?: boolean };
 
@@ -34,7 +37,7 @@ export function faceFramingInputError(
   if (!(input.sourceBlob instanceof Blob) || !input.sourceBlob.size)
     return "Attach a readable MP4 video before suggesting face framing.";
   if (input.sourceBlob.size > FACE_FRAMING_MAX_BYTES)
-    return "Face framing supports source files up to 100 MiB.";
+    return "Face framing supports source files up to 500 MiB.";
   if (!Number.isFinite(input.sourceDuration) || input.sourceDuration <= 0)
     return "This video has no readable duration.";
   if (
@@ -55,6 +58,21 @@ export function faceFramingInputError(
     return "This video resolution is too large for local face framing.";
   if (!Object.hasOwn(ASPECTS, input.aspect))
     return "Choose a supported output aspect ratio.";
+  if (
+    input.speakers !== undefined &&
+    (!Array.isArray(input.speakers) ||
+      input.speakers.length > 5000 ||
+      input.speakers.some(
+        (turn) =>
+          !turn ||
+          !Number.isInteger(turn.speaker) ||
+          turn.speaker < 0 ||
+          !Number.isFinite(turn.start) ||
+          !Number.isFinite(turn.end) ||
+          turn.end <= turn.start,
+      ))
+  )
+    return "The speaker turns for this clip are not valid.";
   if (
     !input.currentFocus ||
     ![input.currentFocus.x, input.currentFocus.y].every(
@@ -174,7 +192,20 @@ export function buildFaceFramingResult(
     missingFaceFrames = 0,
     missingDecodedFrames = 0;
   let margin = Infinity;
-  const points: CropKeyframe[] = [];
+  let points: CropKeyframe[] = [];
+  const speakerPlan = input.speakers
+    ? planSpeakerFraming({
+        samples,
+        validBoxes: (sample) =>
+          validBoxes(sample.faces, input.sourceWidth, input.sourceHeight),
+        segments: input.speakers,
+        start: input.start,
+        end: input.end,
+        sourceWidth: input.sourceWidth,
+        focusOf: (box) => faceBoxFocus(box, input),
+        initialFocus: input.currentFocus,
+      })
+    : null;
   for (const sample of samples) {
     const boxes = validBoxes(
       sample.faces,
@@ -240,6 +271,10 @@ export function buildFaceFramingResult(
     throw new Error(
       "Some video frames could not be decoded. Try a different MP4 source.",
     );
+  if (speakerPlan && detectedFrames) {
+    points = speakerPlan.points;
+    margin = Infinity;
+  }
   const geometry = {
     sourceWidth: input.sourceWidth,
     sourceHeight: input.sourceHeight,
@@ -259,7 +294,12 @@ export function buildFaceFramingResult(
     ? simplifyFocusPoints(points, { ...geometry, tolerancePx })
     : [];
   const warnings: string[] = [];
-  if (multipleFaceFrames)
+  if (speakerPlan) {
+    warnings.push(
+      `Following ${speakerPlan.speakers} speakers across ${speakerPlan.turns} turns.`,
+      ...speakerPlan.warnings,
+    );
+  } else if (multipleFaceFrames)
     warnings.push(
       "Multiple faces were found. Review which face stays in the crop.",
     );

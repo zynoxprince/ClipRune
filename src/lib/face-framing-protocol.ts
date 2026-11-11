@@ -1,4 +1,5 @@
 import type { Aspect, CropKeyframe } from "./types";
+import type { SpeakerSegment } from "./speaker-framing";
 
 export type FaceFramingInput = {
   sourceBlob: Blob;
@@ -9,6 +10,8 @@ export type FaceFramingInput = {
   sourceHeight: number;
   aspect: Aspect;
   currentFocus: { x: number; y: number };
+  /** Diarized talking turns; with two or more voices, framing follows them. */
+  speakers?: SpeakerSegment[];
 };
 
 export type FaceFramingProgress = {

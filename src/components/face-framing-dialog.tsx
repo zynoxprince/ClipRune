@@ -153,8 +153,10 @@ export function FaceFramingDialog({
         clip’s manual focus points.
       </p>
       <p className={styles.explanation}>
-        Suggestions follow nearby detected faces; they do not identify who is
-        speaking. Review the crop before applying.
+        Suggestions follow nearby detected faces. When the transcript labels
+        several speakers, the crop cuts to the face whose mouth moves while each
+        voice talks. Otherwise it does not know who is speaking. Review the crop
+        before applying.
       </p>
 
       {busy && (

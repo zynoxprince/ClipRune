@@ -349,6 +349,14 @@ export function ClipPanel({
                     >
                       {formatTime(cue.start, true)}
                     </button>
+                    {cue.speaker !== undefined && (
+                      <span
+                        className="speaker-tag"
+                        title={`Speaker ${cue.speaker + 1}`}
+                      >
+                        S{cue.speaker + 1}
+                      </span>
+                    )}
                     {onCreateClip && (
                       <div className={selectionStyles.boundaries}>
                         <button

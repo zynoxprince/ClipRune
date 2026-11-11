@@ -1,6 +1,7 @@
 import { projectForClip } from "./appearance";
 import { cropFocusAtTime } from "./crop-motion";
 import { faceFramingInputError } from "./face-framing";
+import { distinctSpeakers, speakerSegmentsFromWords } from "./speaker-framing";
 import { ASPECTS, type Clip, type Project } from "./types";
 import type { FaceFramingInput } from "./face-framing-protocol";
 
@@ -27,15 +28,20 @@ export function faceFramingUnavailableReason(
     Math.abs(project.width / project.height - ASPECTS[effective.aspect]) < 0.001
   )
     return "This clip already shows the full source. Choose a different aspect ratio to crop it.";
-  return faceFramingInputError(framingInput(effective, clip, sourceBlob));
+  return faceFramingInputError(
+    framingInput(effective, clip, sourceBlob, project.words),
+  );
 }
 
 function framingInput(
   project: Project,
   clip: Clip,
   sourceBlob: Blob,
+  words?: Project["words"],
 ): FaceFramingInput {
+  const turns = speakerSegmentsFromWords(words, clip.start, clip.end);
   return {
+    ...(distinctSpeakers(turns) >= 2 ? { speakers: turns } : {}),
     sourceBlob,
     start: clip.start,
     end: clip.end,
@@ -64,7 +70,7 @@ export function captureFaceFramingTarget(
     clip: structuredClone(clip),
     sourceBlob,
     editorEpoch,
-    input: framingInput(effective, clip, sourceBlob),
+    input: framingInput(effective, clip, sourceBlob, project.words),
   };
 }
 

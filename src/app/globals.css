@@ -3395,3 +3395,67 @@ h1 span {
 .link-import .input-action input {
   min-width: 0;
 }
+
+.speaker-tag {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #e6efd8;
+  color: #4a6a2a;
+  letter-spacing: 0.3px;
+}
+
+/* AI B-roll panel */
+.broll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.broll h4 {
+  margin: 0;
+}
+.broll-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.broll-list li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.broll-list li > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.broll-thumb {
+  flex: none;
+  width: 54px;
+  height: 96px;
+  border-radius: 6px;
+  background: #dfe6d4;
+}
+.broll-time {
+  font-size: 11px;
+  color: var(--muted);
+}
+.broll-list textarea {
+  font-size: 12px;
+  resize: vertical;
+}
+.broll-actions {
+  display: flex;
+  gap: 14px;
+}
+.broll-actions .text-link {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}

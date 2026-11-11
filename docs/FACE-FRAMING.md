@@ -15,12 +15,23 @@ Changing the source, selected clip, trim, aspect ratio, or existing crop while a
 ## Supported inputs and behavior
 
 - Ordinary H.264 MP4 with browser-supported native decoding; desktop Chromium has the most verification.
-- Source file up to **100 MiB**; selected interval up to **90 seconds**.
+- Source file up to **500 MiB**; selected interval up to **90 seconds**.
 - Source and decoded frame area up to **4096 × 2160 pixels**, with neither side above 8192 pixels.
 - A bounded MP4 preflight checks metadata and presentation timing before native decoding or model loading. Leading/shortened video edits, ambiguous tracks, fragmented files, and unsupported structures receive an actionable error. Manual framing remains available.
 - Two samples per second plus the clip endpoint, at most **181 samples**. Detection receives an image whose longest side is at most 640 pixels.
 
-The first target is the face nearest the current crop center; later targets follow geometric proximity to the previously chosen face. This is not face recognition or speaker identification. With several people, a face may be chosen that is not the intended subject. Missing detections hold the most recent focus; no detections produce no proposal.
+The first target is the face nearest the current crop center; later targets follow geometric proximity to the previously chosen face. This is not face recognition. With several people, a face may be chosen that is not the intended subject.
+
+## Following the active speaker
+
+When the clip's words carry diarized speaker labels (transcribed with Scribe v2) and at least two voices speak, analysis switches to speaker mode:
+
+1. The face detector also scans overlapping zoomed tiles of each frame, because the bundled model only sees large faces and each person in a wide shot is small. Tiles are merged by non-maximum suppression.
+2. Faces are linked across samples into per-person tracks by position.
+3. For each face the worker measures pixel change in the mouth region against the previous sample. Each voice is matched to the face whose mouth moves more than the others while that voice is heard.
+4. The crop holds on the last speaker and cuts to the matched face just before each new turn. One-word interjections shorter than 0.8 s are absorbed instead of cutting away.
+
+A voice that cannot be matched to any face is skipped and the framing holds during its turns; close matches produce a warning. The matching uses motion in the mouth area, so a listener who nods, a camera move, or a very small face can fool it. It was verified on a synthetic two-person scene (a real photograph repeated twice, with mouth motion animated to match each voice), not on filmed footage. Always preview before applying. Missing detections hold the most recent focus; no detections produce no proposal.
 
 Small position changes are suppressed and the point list is simplified against the actual smoothstep interpolation used by preview and export. Simplification bounds the difference from the sampled path; it cannot guarantee coverage of motion between samples. Review fast movement, cuts, small faces, profile views, occlusions, and crowded scenes. Points remain editable after Apply.
 
