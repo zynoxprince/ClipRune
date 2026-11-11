@@ -77,6 +77,7 @@ import {
 } from "@/lib/speech-models";
 import { runCloudTranscription } from "@/lib/cloud-transcription";
 import { cutAt, retighten } from "@/lib/cuts";
+import { aiEmphasis, applyEmphasis, heuristicEmphasis } from "@/lib/emphasis";
 import { TightenPanel } from "./tighten-panel";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
@@ -184,6 +185,7 @@ export function Studio() {
   }, []);
   const unsaved = useRef(false);
   const selected = project?.clips.find((c) => c.id === selectedId);
+  const [emphasisBusy, setEmphasisBusy] = useState(false);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const visualProject = project ? projectForClip(project, selected) : null;
@@ -961,6 +963,51 @@ export function Studio() {
         styleScope === "clip" ? selected?.id : undefined,
       ),
     );
+  }
+  /** Captions that overlap the selected clip, or every caption with no clip. */
+  const emphasisScope = (cue: Cue) =>
+    !selected || (cue.end > selected.start && cue.start < selected.end);
+  async function pickEmphasis(mode: "quick" | "ai") {
+    const current = projectRef.current;
+    if (!current || emphasisBusy) return;
+    const scoped = current.cues.filter(emphasisScope);
+    if (!scoped.length) {
+      notify("Add captions first, then pick words to highlight.");
+      return;
+    }
+    try {
+      let picked;
+      if (mode === "ai") {
+        setEmphasisBusy(true);
+        picked = await aiEmphasis({
+          cues: scoped,
+          key: settings.key,
+          model: settings.model,
+          signal: new AbortController().signal,
+        });
+      } else picked = heuristicEmphasis(scoped);
+      const latest = projectRef.current;
+      if (!latest || latest.id !== current.id) return;
+      const cues = applyEmphasis(latest.cues, picked, emphasisScope);
+      const next = { ...latest, cues };
+      const error = mutationError(next);
+      if (error) {
+        notify(error);
+        return;
+      }
+      update({ cues });
+      notify(
+        picked.size
+          ? `Styled ${picked.size} of ${scoped.length} captions.`
+          : "No strong words found. Try Pick with AI.",
+      );
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not style captions.",
+      );
+    } finally {
+      setEmphasisBusy(false);
+    }
   }
   function updateClip(changes: Partial<Clip>) {
     if (!project || !selected) return;
@@ -1794,6 +1841,19 @@ export function Studio() {
                           project={visualProject ?? project}
                           update={updateAppearance}
                           notify={notify}
+                          emphasis={{
+                            keywordCount: project.cues.filter(
+                              (cue) =>
+                                emphasisScope(cue) && !!cue.keywords?.length,
+                            ).length,
+                            emojiCount: project.cues.filter(
+                              (cue) => emphasisScope(cue) && !!cue.emoji,
+                            ).length,
+                            busy: emphasisBusy,
+                            canUseAi: !!settings.key.trim(),
+                            onQuick: () => void pickEmphasis("quick"),
+                            onAi: () => void pickEmphasis("ai"),
+                          }}
                         />
                       ) : (
                         <>

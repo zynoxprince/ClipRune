@@ -11,6 +11,8 @@ const cue = z
     end: seconds,
     text: z.string().max(PROJECT_LIMITS.captionCharacters),
     speaker: z.number().int().min(0).max(99).optional(),
+    keywords: z.array(z.string().max(60)).max(4).optional(),
+    emoji: z.string().max(16).optional(),
   })
   .refine((c) => c.end > c.start);
 const word = z
@@ -46,7 +48,18 @@ const cropKeyframes = z
   );
 const visualSchema = z.object({
   aspect: z.enum(["9:16", "1:1", "16:9", "4:5"]),
-  captionStyle: z.enum(["pop", "clean", "boxed", "serif", "karaoke", "none"]),
+  captionStyle: z.enum([
+    "pop",
+    "clean",
+    "boxed",
+    "serif",
+    "karaoke",
+    "impact",
+    "wordpop",
+    "none",
+  ]),
+  captionKeywords: z.boolean().optional(),
+  captionEmoji: z.boolean().optional(),
   accent: z.string().regex(/^#[0-9a-f]{6}$/i),
   captionPosition: z.number().min(10).max(90),
   fontSize: z.number().min(3).max(12),

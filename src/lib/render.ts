@@ -1,7 +1,6 @@
-import { wrapCaption, captionDirection } from "./caption-layout";
 import { ASPECTS, type Project } from "./types";
 import { frameRect } from "./framing";
-import { activeCue } from "./transcript";
+import { drawCaption } from "./caption-render";
 import { cropFocusAtTime } from "./crop-motion";
 export function outputSize(project: Project, height = 1280) {
   const ratio = ASPECTS[project.aspect];
@@ -95,99 +94,5 @@ export function drawFrame(
     ctx.font = `${width * 0.026}px sans-serif`;
     ctx.fillText("CLIPRUNE  /  SAMPLE PROJECT", width * 0.5, height * 0.12);
   }
-  const cue = activeCue(project.cues, time);
-  if (!cue || project.captionStyle === "none") return;
-  let size = (width * project.fontSize) / 100;
-  const serif = project.captionStyle === "serif";
-  ctx.font = `${serif ? "italic 600" : "800"} ${size}px ${serif ? "Georgia" : "Arial"}, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const direction = captionDirection(cue.text);
-  ctx.direction = direction;
-  const words = cue.text.trim().split(/\s+/);
-  let lines = wrapCaption(
-    cue.text,
-    width * 0.85,
-    (text) => ctx.measureText(text).width,
-  );
-  // Fit unusually long imported captions and keep their block inside the frame.
-  while (lines.length * size * 1.25 > height * 0.75 && size > width * 0.015) {
-    size *= 0.9;
-    ctx.font = `${serif ? "italic 600" : "800"} ${size}px ${serif ? "Georgia" : "Arial"}, sans-serif`;
-    lines = wrapCaption(
-      cue.text,
-      width * 0.85,
-      (text) => ctx.measureText(text).width,
-    );
-  }
-  const lineHeight = size * 1.25;
-  const blockHeight = lines.length * lineHeight;
-  const top = Math.max(
-    height * 0.04,
-    Math.min(
-      (height * project.captionPosition) / 100 - blockHeight / 2,
-      height * 0.96 - blockHeight,
-    ),
-  );
-  const startY = top + lineHeight / 2;
-  const activeWord = Math.min(
-    words.length - 1,
-    Math.floor(((time - cue.start) / (cue.end - cue.start)) * words.length),
-  );
-  for (let i = 0; i < lines.length; i++) {
-    const text = lines[i].text,
-      y = startY + i * lineHeight;
-    const measured = ctx.measureText(text).width;
-    if (project.captionStyle === "boxed") {
-      ctx.fillStyle = "#101510e8";
-      ctx.fillRect(
-        (width - measured) / 2 - size * 0.3,
-        y - lineHeight * 0.5,
-        measured + size * 0.6,
-        lineHeight,
-      );
-    }
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = "#000000bb";
-    ctx.lineWidth = size * 0.12;
-    if (project.captionStyle === "karaoke") {
-      // Shape the full line once so cursive scripts and bidi text keep their order.
-      ctx.strokeText(text, width / 2, y);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(text, width / 2, y);
-      const lineWords = lines[i].words;
-      const highlighted = lineWords.findIndex(
-        (word) => word.index === activeWord,
-      );
-      if (highlighted >= 0) {
-        const before = lineWords
-          .slice(0, highlighted)
-          .map((word) => word.text)
-          .join(" ");
-        const prefix = before ? ctx.measureText(before + " ").width : 0;
-        const wordWidth = ctx.measureText(lineWords[highlighted].text).width;
-        const x =
-          direction === "rtl"
-            ? (width + measured) / 2 - prefix - wordWidth
-            : (width - measured) / 2 + prefix;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(
-          x - size * 0.04,
-          y - lineHeight / 2,
-          wordWidth + size * 0.08,
-          lineHeight,
-        );
-        ctx.clip();
-        ctx.fillStyle = project.accent;
-        ctx.fillText(text, width / 2, y);
-        ctx.restore();
-      }
-    } else {
-      ctx.strokeText(text, width / 2, y);
-      ctx.fillStyle =
-        project.captionStyle === "pop" ? project.accent : "#ffffff";
-      ctx.fillText(text, width / 2, y);
-    }
-  }
+  drawCaption(ctx, project, time, width, height);
 }

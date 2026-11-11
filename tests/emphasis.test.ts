@@ -1,0 +1,173 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  aiEmphasis,
+  applyEmphasis,
+  heuristicEmphasis,
+  isKeyword,
+  normalizeToken,
+  parseEmphasisResponse,
+} from "@/lib/emphasis";
+import { activeWordIndex, wordTimes } from "@/lib/caption-render";
+import type { Cue } from "@/lib/types";
+
+const cue = (id: string, text: string, start = 0, end = 3): Cue => ({
+  id,
+  start,
+  end,
+  text,
+});
+
+describe("heuristic emphasis", () => {
+  it("picks numbers and power words, never filler words", () => {
+    const picked = heuristicEmphasis([
+      cue("a", "One student doubled her scores in 3 weeks."),
+      cue("b", "This is the biggest mistake people make."),
+      cue("c", "and then we did it"),
+    ]);
+    expect(picked.get("a")?.keywords).toContain("3");
+    expect(picked.get("b")?.keywords).toEqual(
+      expect.arrayContaining(["biggest"]),
+    );
+    expect(picked.get("c")).toBeUndefined();
+    for (const value of picked.values())
+      for (const word of value.keywords)
+        expect(["and", "then", "the", "is", "this"]).not.toContain(word);
+  });
+
+  it("adds matching emoji but spaces them out", () => {
+    const picked = heuristicEmphasis([
+      cue("1", "Money changes everything."),
+      cue("2", "Money matters here too."),
+      cue("3", "The secret to money is time."),
+      cue("4", "Time is the biggest secret."),
+    ]);
+    expect(picked.get("1")?.emoji).toBe("💰");
+    expect(picked.get("2")?.emoji).toBeUndefined();
+    expect(picked.get("3")?.emoji).toBeUndefined();
+    expect(picked.get("4")?.emoji).toBeDefined();
+  });
+
+  it("matches highlights by word text so edited captions stay safe", () => {
+    const edited = { keywords: ["mistake"] };
+    expect(isKeyword(edited, "Mistake,")).toBe(true);
+    expect(isKeyword(edited, "mistakes")).toBe(false);
+    expect(isKeyword({}, "mistake")).toBe(false);
+    expect(normalizeToken("“Don’t,”")).toBe("don’t");
+    expect(normalizeToken("$100.")).toBe("$100");
+  });
+});
+
+describe("AI emphasis", () => {
+  const batch = [
+    cue("x", "Never skip the free trial."),
+    cue("y", "Hello there."),
+  ];
+
+  it("keeps only real words and one valid emoji", () => {
+    const parsed = parseEmphasisResponse(
+      {
+        items: [
+          { i: 0, keywords: ["Never", "invented", "free"], emoji: "🎁" },
+          { i: 1, keywords: [], emoji: "not an emoji" },
+          { i: 9, keywords: ["x"] },
+        ],
+      },
+      batch,
+    );
+    expect(parsed.get("x")).toEqual({
+      keywords: ["never", "free"],
+      emoji: "🎁",
+    });
+    expect(parsed.has("y")).toBe(false);
+    expect(parseEmphasisResponse({ nope: 1 }, batch).size).toBe(0);
+  });
+
+  it("calls OpenRouter with the key and tolerates fenced JSON", async () => {
+    const fetchImpl = vi.fn(async () =>
+      Response.json({
+        choices: [
+          {
+            message: {
+              content:
+                'Sure!\n```json\n{"items":[{"i":0,"keywords":["free"],"emoji":null}]}\n```',
+            },
+          },
+        ],
+      }),
+    );
+    const picked = await aiEmphasis({
+      cues: batch,
+      key: "sk-test",
+      model: "google/gemini-3.8-flash",
+      signal: new AbortController().signal,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(picked.get("x")).toEqual({ keywords: ["free"] });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      "Bearer sk-test",
+    );
+    expect(JSON.parse(init.body as string).model).toBe(
+      "google/gemini-3.8-flash",
+    );
+  });
+
+  it("explains key and credit failures", async () => {
+    const run = (status: number) =>
+      aiEmphasis({
+        cues: batch,
+        key: "k",
+        model: "m",
+        signal: new AbortController().signal,
+        fetchImpl: (async () => new Response("{}", { status })) as typeof fetch,
+      });
+    await expect(run(401)).rejects.toThrow(/rejected your API key/);
+    await expect(run(402)).rejects.toThrow(/out of credits/);
+    await expect(run(500)).rejects.toThrow(/failed \(500\)/);
+  });
+
+  it("applies picks inside the scope and clears stale ones", () => {
+    const cues = [
+      { ...cue("a", "old"), keywords: ["old"], emoji: "🔥" },
+      cue("b", "new"),
+      { ...cue("c", "outside"), keywords: ["outside"] },
+    ];
+    const out = applyEmphasis(
+      cues,
+      new Map([["b", { keywords: ["new"], emoji: "✨" }]]),
+      (c) => c.id !== "c",
+    );
+    expect(out[0]).toEqual(cue("a", "old"));
+    expect(out[1]).toMatchObject({ keywords: ["new"], emoji: "✨" });
+    expect(out[2].keywords).toEqual(["outside"]);
+  });
+});
+
+describe("word timing", () => {
+  const words = [
+    { text: "Hello", start: 1, end: 1.4 },
+    { text: "brave", start: 1.5, end: 1.9 },
+    { text: "world.", start: 2.2, end: 2.7 },
+    { text: "Next", start: 4, end: 4.3 },
+  ];
+  it("uses exact times when the caption still matches the speech", () => {
+    const timings = wordTimes({ words }, { start: 1, end: 2.8 }, 3);
+    expect(timings).toEqual([
+      [1, 1.4],
+      [1.5, 1.9],
+      [2.2, 2.7],
+    ]);
+    expect(activeWordIndex(1.6, { start: 1, end: 2.8 }, 3, timings)).toBe(1);
+    expect(activeWordIndex(2.0, { start: 1, end: 2.8 }, 3, timings)).toBe(1);
+    expect(activeWordIndex(2.25, { start: 1, end: 2.8 }, 3, timings)).toBe(2);
+  });
+  it("falls back to an even split after the caption is edited", () => {
+    expect(wordTimes({ words }, { start: 1, end: 2.8 }, 4)).toBeNull();
+    expect(wordTimes({}, { start: 1, end: 2.8 }, 3)).toBeNull();
+    expect(activeWordIndex(2.4, { start: 0, end: 3 }, 3, null)).toBe(2);
+    expect(activeWordIndex(0.1, { start: 0, end: 3 }, 3, null)).toBe(0);
+  });
+});

@@ -5,6 +5,10 @@ export type Cue = {
   text: string;
   /** Zero-based speaker index from diarization; absent when unknown. */
   speaker?: number;
+  /** Normalized words to highlight; matched by text so edits stay safe. */
+  keywords?: string[];
+  /** One emoji shown with this caption when emoji captions are on. */
+  emoji?: string;
 };
 /** One recognized word with source-time bounds (seconds). */
 export type Word = {
@@ -36,7 +40,14 @@ export type Clip = {
   appearance?: Partial<VisualSettings>;
 };
 export type CaptionStyle =
-  "pop" | "clean" | "boxed" | "serif" | "karaoke" | "none";
+  | "pop"
+  | "clean"
+  | "boxed"
+  | "serif"
+  | "karaoke"
+  | "impact"
+  | "wordpop"
+  | "none";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
 export type AnalysisRun = {
   id: string;
@@ -65,6 +76,10 @@ export type TranslationRun = {
 export type VisualSettings = {
   aspect: Aspect;
   captionStyle: CaptionStyle;
+  /** Color the emphasized words of each caption. */
+  captionKeywords?: boolean;
+  /** Show each caption's emoji. */
+  captionEmoji?: boolean;
   accent: string;
   captionPosition: number;
   fontSize: number;

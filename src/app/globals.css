@@ -3348,3 +3348,37 @@ h1 span {
   flex: none;
   padding: 0;
 }
+
+/* Caption emphasis */
+.emphasis {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 18px 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.emphasis h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.style-impact > span {
+  color: #fff;
+  font-family: Impact, "Arial Black", sans-serif;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  text-shadow:
+    -1px -1px #000,
+    1px 1px #000,
+    0 0 6px #000;
+}
+.style-wordpop > span {
+  color: #d4f77d;
+  font-family: Impact, "Arial Black", sans-serif;
+  font-weight: 900;
+  font-size: 18px;
+  text-shadow:
+    -1px -1px #000,
+    1px 1px #000;
+}
