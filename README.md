@@ -16,6 +16,11 @@ ClipRune uses your own OpenRouter key for editorial suggestions and caption tran
 - Keep an AI notebook with results, model, timestamps, token usage, and provider-reported cost. Restore suggestions without regenerating them, download result archives, and delete saved history to free project space.
 - Transcribe with ElevenLabs Scribe v2 (default, via your OpenRouter key; the audio is sent to OpenRouter and ElevenLabs) for accurate word-level timing, or privately in a browser worker with Whisper Tiny or the larger Whisper Base. Whisper models download only when requested.
 - Import SRT/VTT or paste text. Edit, search, add, and split captions with precise timing controls. Long transcripts use pages of 50 captions with a jump-to-playhead action.
+- Tighten clips by removing filler words ("um", "uh") and shortening dead air, with exact cuts and lossless joining. See [editing tools](docs/EDITING-TOOLS.md).
+- Make captions pop with highlighted key words, emoji, and the Impact and Word pop styles; Scribe v2 word timing drives the word effects.
+- Work with long videos (up to 4 hours with Scribe v2) and import from a direct video link.
+- Follow the active speaker: with diarized speakers, the crop cuts to whoever is talking.
+- Add AI-generated B-roll cutaways planned from your transcript.
 - Translate captions into 13 languages with review, unchanged timing, batch recovery, and saved originals. Translation uses OpenRouter; voice audio is unchanged.
 - Generate a real audio waveform locally, saved with the project (manual decoding: up to 100 MB / 20 minutes). Transcription reuses its decoded audio for the waveform.
 - Create and trim clips manually, or choose **Start** and **End** captions to create a clip from the transcript. Selection spans search results and pages; undo and redo edits.

@@ -1,5 +1,6 @@
 import { ASPECTS, type Project } from "./types";
 import { frameRect } from "./framing";
+import { drawBroll } from "./broll-render";
 import { drawCaption } from "./caption-render";
 import { cropFocusAtTime } from "./crop-motion";
 export function outputSize(project: Project, height = 1280) {
@@ -94,5 +95,6 @@ export function drawFrame(
     ctx.font = `${width * 0.026}px sans-serif`;
     ctx.fillText("CLIPRUNE  /  SAMPLE PROJECT", width * 0.5, height * 0.12);
   }
+  drawBroll(ctx, project, time, width, height);
   drawCaption(ctx, project, time, width, height);
 }

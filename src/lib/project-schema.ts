@@ -23,6 +23,14 @@ const word = z
     speaker: z.number().int().min(0).max(99).optional(),
   })
   .refine((w) => w.end >= w.start);
+const broll = z
+  .object({
+    id: z.string().max(80),
+    start: seconds,
+    end: seconds,
+    prompt: z.string().max(600),
+  })
+  .refine((b) => b.end > b.start);
 const cut = z
   .object({
     start: seconds,
@@ -105,6 +113,7 @@ export const projectSchema = z
     height: z.number().positive(),
     cues: z.array(cue).max(PROJECT_LIMITS.cues),
     words: z.array(word).max(PROJECT_LIMITS.words).optional(),
+    broll: z.array(broll).max(PROJECT_LIMITS.broll).optional(),
     clips: z.array(clip).max(PROJECT_LIMITS.clips),
     ...visualSchema.shape,
     demo: z.boolean().optional(),

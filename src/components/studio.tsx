@@ -79,6 +79,8 @@ import { cutAt, retighten } from "@/lib/cuts";
 import { MAX_CLOUD_BYTES as MAX_IMPORT_BYTES } from "@/lib/cloud-limits";
 import { aiEmphasis, applyEmphasis, heuristicEmphasis } from "@/lib/emphasis";
 import { TightenPanel } from "./tighten-panel";
+import { BrollPanel } from "./broll-panel";
+import { deleteProjectBrollImages, loadBrollImages } from "@/lib/broll-store";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { FramingControls } from "./framing-controls";
@@ -131,9 +133,9 @@ export function Studio() {
     [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false),
     [tab, setTab] = useState<"clips" | "transcript">("clips"),
-    [inspector, setInspector] = useState<"captions" | "frame" | "tighten">(
-      "captions",
-    ),
+    [inspector, setInspector] = useState<
+      "captions" | "frame" | "tighten" | "broll"
+    >("captions"),
     // Phones show one editor pane at a time; wider screens ignore this.
     [mobilePane, setMobilePane] = useState<"clips" | "preview" | "style">(
       "preview",
@@ -191,6 +193,20 @@ export function Studio() {
     total?: number;
   } | null>(null);
   const linkController = useRef<AbortController | null>(null);
+  const brollProjectId = project?.id;
+  const brollItems = project?.broll;
+  useEffect(() => {
+    if (!brollProjectId || !brollItems?.length) return;
+    let current = true;
+    void loadBrollImages(brollProjectId, brollItems)
+      .then(() => current && setMediaFrame((frame) => frame + 1))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+    // Reload only when a project opens or its list of cutaways changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brollProjectId, brollItems?.length]);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const visualProject = project ? projectForClip(project, selected) : null;
@@ -1817,6 +1833,13 @@ export function Studio() {
                   >
                     Tighten
                   </button>
+                  <button
+                    className={inspector === "broll" ? "active" : ""}
+                    aria-pressed={inspector === "broll"}
+                    onClick={() => setInspector("broll")}
+                  >
+                    B-roll
+                  </button>
                 </div>
                 <div className="inspector-body">
                   {inspector === "tighten" ? (
@@ -1825,6 +1848,14 @@ export function Studio() {
                       clip={selected}
                       onChange={updateClip}
                       onTranscribe={() => setModal("transcript")}
+                    />
+                  ) : inspector === "broll" ? (
+                    <BrollPanel
+                      project={project}
+                      clip={selected}
+                      settings={settings}
+                      notify={notify}
+                      onChange={(broll) => update({ broll })}
                     />
                   ) : (
                     <>
@@ -2388,6 +2419,7 @@ export function Studio() {
               onClick={async () => {
                 try {
                   await deleteProject(deleteId, deleteRevision);
+                  void deleteProjectBrollImages(deleteId).catch(() => {});
                   setProjects(await listProjects());
                   setDeleteId(null);
                   notify("Project deleted.");

@@ -74,6 +74,11 @@ test("transcript range selection crosses pages and search, creates a timed clip,
     selection.getByRole("button", { name: "Create clip", exact: true }),
   ).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  // On phones the transcript lives under the Clips tab of the bottom bar.
+  await page
+    .getByRole("navigation", { name: "Editor sections" })
+    .getByRole("button", { name: "Clips", exact: true })
+    .click();
   await expect(selection).toBeVisible();
   expect(
     await page.evaluate(

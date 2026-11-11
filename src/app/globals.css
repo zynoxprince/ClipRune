@@ -3459,3 +3459,11 @@ h1 span {
   gap: 4px;
   align-items: center;
 }
+
+/* Four inspector tabs must fit on one line */
+.inspector .panel-tabs {
+  gap: 12px;
+}
+.inspector .panel-tabs button {
+  white-space: nowrap;
+}

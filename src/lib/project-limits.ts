@@ -5,6 +5,7 @@ export const PROJECT_LIMITS = {
   cues: 20_000,
   words: 250_000,
   cutsPerClip: 2_000,
+  broll: 200,
   captionCharacters: 20_000,
   clips: 1_000,
   analysisRuns: 1_000,

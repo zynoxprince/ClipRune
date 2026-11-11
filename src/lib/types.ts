@@ -1,3 +1,11 @@
+/** A cutaway image shown over the video for a few seconds (source time). */
+export type Broll = {
+  id: string;
+  start: number;
+  end: number;
+  /** What the image should show; used to generate or regenerate it. */
+  prompt: string;
+};
 export type Cue = {
   id: string;
   start: number;
@@ -103,6 +111,8 @@ export type Project = VisualSettings & {
   cues: Cue[];
   /** Word-level timing from the speech model; powers filler/pause cuts. */
   words?: Word[];
+  /** AI cutaway images by source time; the pictures live in browser storage. */
+  broll?: Broll[];
   clips: Clip[];
   demo?: boolean;
   analyses?: AnalysisRun[];

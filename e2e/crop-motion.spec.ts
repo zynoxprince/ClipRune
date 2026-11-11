@@ -202,7 +202,10 @@ test("manual focus points animate preview and trimmed export, stay clip-specific
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   // On phones the layout controls live under the Style tab.
-  await page.getByRole("button", { name: "Style", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Editor sections" })
+    .getByRole("button", { name: "Style", exact: true })
+    .click();
   await expect(
     page.getByRole("button", { name: "Add focus point", exact: true }),
   ).toBeVisible();
