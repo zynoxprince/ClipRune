@@ -1,8 +1,14 @@
 import type { SpeechModelId } from "./speech-models";
 import type { SpeechChunk } from "./transcript";
+import type { Word } from "./types";
 import type { Waveform } from "./waveform";
 
-export type TranscriptionOutput = { text: string; chunks: SpeechChunk[] };
+export type TranscriptionOutput = {
+  text: string;
+  chunks: SpeechChunk[];
+  /** Per-word timing and speakers; only hosted models provide it. */
+  words?: Word[];
+};
 
 export type TranscriptionRequest =
   | {

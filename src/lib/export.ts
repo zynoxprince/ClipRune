@@ -1,6 +1,7 @@
 import { projectForClip } from "./appearance";
 import type { Clip, Project } from "./types";
 import { drawFrame } from "./render";
+import { cutAt, keptRanges, outputDuration, outputTimeAt } from "./cuts";
 import {
   exportSize,
   maxExportSeconds,
@@ -60,7 +61,11 @@ export async function exportClip(
     clip.end > project.duration + 0.1
   )
     throw new Error("Choose a valid clip range before exporting.");
-  if (clip.end - clip.start > maxExportSeconds(resolution))
+  const kept = keptRanges(clip);
+  const outDuration = outputDuration(clip);
+  if (!kept.length || outDuration < 0.2)
+    throw new Error("These cuts remove the whole clip. Restore some footage.");
+  if (outDuration > maxExportSeconds(resolution))
     throw new Error(
       `Export up to ${maxExportSeconds(resolution) / 60} minutes at ${resolution}p. Shorten this clip to keep memory use manageable.`,
     );
@@ -71,30 +76,60 @@ export async function exportClip(
     const { exportWithWebCodecs, WEBCODECS_MAX_OUTPUT_BYTES } =
       await import("./export-webcodecs");
     signal.throwIfAborted();
-    const result = await exportWithWebCodecs({
-      sourceBlob,
-      sourceDuration: project.duration,
-      start: clip.start,
-      end: clip.end,
-      width,
-      height,
-      format,
-      videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
-      signal,
-      maxOutputBytes: options.maxOutputBytes,
-      // Keep room for audio conversion until the actual encoder choice is known.
-      onProgress: (value) => onProgress(value * (format === "mp4" ? 0.8 : 1)),
-      onStage,
-      renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
-        drawFrame(
-          context,
-          source,
-          project,
-          sourceTime,
-          frameWidth,
-          frameHeight,
+    // Each kept range is encoded on its own, then joined without re-encoding.
+    const pieces: Blob[] = [];
+    let result: Awaited<ReturnType<typeof exportWithWebCodecs>> = null;
+    for (let index = 0; index < kept.length; index++) {
+      const [pieceStart, pieceEnd] = kept[index];
+      if (kept.length > 1)
+        onStage?.(`Encoding part ${index + 1} of ${kept.length}`);
+      result = await exportWithWebCodecs({
+        sourceBlob,
+        sourceDuration: project.duration,
+        start: pieceStart,
+        end: pieceEnd,
+        width,
+        height,
+        format,
+        videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
+        signal,
+        maxOutputBytes: options.maxOutputBytes,
+        // Keep room for audio conversion until the actual encoder choice is known.
+        onProgress: (value) =>
+          onProgress(
+            ((index + value) / kept.length) * (format === "mp4" ? 0.8 : 1),
+          ),
+        onStage: kept.length > 1 ? undefined : onStage,
+        renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
+          drawFrame(
+            context,
+            source,
+            project,
+            sourceTime,
+            frameWidth,
+            frameHeight,
+          ),
+      });
+      if (!result) break;
+      pieces.push(result.blob);
+    }
+    if (result && kept.length > 1) {
+      onStage?.("Joining the parts");
+      const { concatSegments } = await import("./concat-media");
+      result = {
+        ...result,
+        blob: await concatSegments(
+          pieces,
+          kept.map(([a, b]) => b - a),
+          format,
+          signal,
+          boundedExportBytes(
+            options.maxOutputBytes,
+            WEBCODECS_MAX_OUTPUT_BYTES,
+          ),
         ),
-    });
+      };
+    }
     if (result) {
       let blob = result.blob;
       signal.throwIfAborted();
@@ -245,13 +280,20 @@ export async function exportClip(
       const time = video
         ? video.currentTime
         : clip.start + (performance.now() - started) / 1000;
+      // Skip removed ranges: seek over them and keep the last drawn frame.
+      const skipped = cutAt(clip, time);
+      if (skipped && video) {
+        video.currentTime = skipped.end;
+        if (!signal.aborted) frame = requestAnimationFrame(paint);
+        return;
+      }
       if (time > lastMediaTime) {
         lastMediaTime = time;
         lastMovement = performance.now();
       }
       drawFrame(ctx, video, project, time, width, height);
       onProgress(
-        Math.min(1, (time - clip.start) / (clip.end - clip.start)) *
+        Math.min(1, outputTimeAt(clip, time) / outDuration) *
           (needsConversion ? 0.75 : 1),
       );
       if (time >= clip.end || video?.ended) {
@@ -270,7 +312,7 @@ export async function exportClip(
     video?.pause();
     stream.getTracks().forEach((track) => track.stop());
     if (mime.startsWith("video/webm"))
-      blob = await fixWebmDuration(blob, (clip.end - clip.start) * 1000, {
+      blob = await fixWebmDuration(blob, outDuration * 1000, {
         logger: false,
       });
     // Fixing container duration can add header bytes beyond the recorder's

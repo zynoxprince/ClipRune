@@ -5,6 +5,7 @@ import {
   transcribeSamples,
   windowBoundaries,
 } from "@/lib/cloud-transcription";
+import { speechChunksToCues } from "@/lib/transcript";
 import {
   CLOUD_SPEECH_MODEL,
   getTranscriptionModel,
@@ -58,6 +59,41 @@ describe("cloud transcription helpers", () => {
       [],
     );
     expect(responseToChunks({}, 0)).toEqual([]);
+  });
+
+  it("keeps diarized speakers on chunks and words", async () => {
+    const body = {
+      text: "hi there yes",
+      words: [
+        { word: "hi", start: 0, end: 0.3, speaker: 0 },
+        { word: "there", start: 0.4, end: 0.8, speaker: 0 },
+        { word: "yes", start: 1.2, end: 1.5, speaker: 1 },
+      ],
+    };
+    expect(responseToChunks(body, 0).map((c) => c.speaker)).toEqual([0, 0, 1]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(body)),
+    );
+    const output = await transcribeSamples(tone(5), {
+      key: "sk-test-key",
+      language: "english",
+      signal: new AbortController().signal,
+    });
+    expect(output.words).toEqual([
+      { text: "hi", start: 0, end: 0.3, speaker: 0 },
+      { text: "there", start: 0.4, end: 0.8, speaker: 0 },
+      { text: "yes", start: 1.2, end: 1.5, speaker: 1 },
+    ]);
+    const request = JSON.parse(
+      (vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string,
+    );
+    expect(request.diarize).toBe(true);
+    const cues = speechChunksToCues(output.chunks, 5);
+    expect(cues.map((c) => [c.text, c.speaker])).toEqual([
+      ["hi there", 0],
+      ["yes", 1],
+    ]);
   });
 
   it("resolves model ids and language codes", () => {

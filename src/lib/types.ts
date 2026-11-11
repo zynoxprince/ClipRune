@@ -1,4 +1,24 @@
-export type Cue = { id: string; start: number; end: number; text: string };
+export type Cue = {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  /** Zero-based speaker index from diarization; absent when unknown. */
+  speaker?: number;
+};
+/** One recognized word with source-time bounds (seconds). */
+export type Word = {
+  text: string;
+  start: number;
+  end: number;
+  speaker?: number;
+};
+/** A source-time range removed from a clip's output (filler, pause, or manual). */
+export type Cut = {
+  start: number;
+  end: number;
+  kind: "filler" | "pause" | "manual";
+};
 /** Focus percentages use the available crop travel; time is in source seconds. */
 export type CropKeyframe = { time: number; x: number; y: number };
 export type Clip = {
@@ -9,6 +29,10 @@ export type Clip = {
   score?: number;
   reason?: string;
   hook?: string;
+  /** Source-time ranges skipped in preview and removed from the export. */
+  cuts?: Cut[];
+  /** Auto-tighten settings; cuts are recomputed when the clip range changes. */
+  tighten?: { fillers: boolean; pauses: boolean; maxPause: number };
   appearance?: Partial<VisualSettings>;
 };
 export type CaptionStyle =
@@ -62,6 +86,8 @@ export type Project = VisualSettings & {
   width: number;
   height: number;
   cues: Cue[];
+  /** Word-level timing from the speech model; powers filler/pause cuts. */
+  words?: Word[];
   clips: Clip[];
   demo?: boolean;
   analyses?: AnalysisRun[];

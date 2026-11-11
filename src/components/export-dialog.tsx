@@ -1,4 +1,5 @@
 "use client";
+import { outputDuration } from "@/lib/cuts";
 import { useRef, useState, useEffect } from "react";
 import { Download, FileText, Film, Check, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
@@ -42,7 +43,7 @@ export function ExportDialog({
   const [resolution, setResolution] = useState<ExportResolution>(720);
   const [engine, setEngine] = useState<ExportEngine>("auto");
   const dimensions = exportSize(project.aspect, resolution);
-  const tooLong = clip.end - clip.start > maxExportSeconds(resolution);
+  const tooLong = outputDuration(clip) > maxExportSeconds(resolution);
   const [stage, setStage] = useState("Preparing your clip");
   const controller = useRef<AbortController | null>(null);
   const ownedSourceUrl = useRef<string | undefined>(undefined);
@@ -107,8 +108,7 @@ export function ExportDialog({
         <div>
           <h3>{clip.title}</h3>
           <span className="muted">
-            {formatTime(clip.end - clip.start)} · {project.aspect} · No
-            watermark
+            {formatTime(outputDuration(clip))} · {project.aspect} · No watermark
           </span>
         </div>
       </div>
@@ -180,7 +180,7 @@ export function ExportDialog({
       <div className="notice">
         <p>
           {engine === "capture" || project.demo
-            ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(clip.end - clip.start)} seconds.`
+            ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(outputDuration(clip))} seconds.`
             : "Keep this tab visible until export finishes. Automatic uses direct encoding when available, with real-time recording as a fallback."}{" "}
           {project.demo
             ? "The sample exports an animated visual with captions and no audio."

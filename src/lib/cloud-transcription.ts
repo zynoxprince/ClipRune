@@ -2,6 +2,7 @@ import { prepareAudioSamples } from "./audio-preparation";
 import { CLOUD_SPEECH_MODEL, speechLanguageCode } from "./speech-models";
 import type { SpeechChunk } from "./transcript";
 import type { TranscriptionOutput } from "./transcription-protocol";
+import type { Word } from "./types";
 import { buildWaveform, type Waveform } from "./waveform";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/audio/transcriptions";
@@ -82,7 +83,12 @@ export function windowBoundaries(
   return result;
 }
 
-type ScribeWord = { word?: unknown; start?: unknown; end?: unknown };
+type ScribeWord = {
+  word?: unknown;
+  start?: unknown;
+  end?: unknown;
+  speaker?: unknown;
+};
 type ScribeSegment = { text?: unknown; start?: unknown; end?: unknown };
 
 const finite = (value: unknown): value is number =>
@@ -97,18 +103,22 @@ export function responseToChunks(
     text: unknown,
     start: unknown,
     end: unknown,
+    speaker?: unknown,
   ): SpeechChunk[] =>
     typeof text === "string" && text.trim() && finite(start)
       ? [
           {
             text: text.trim(),
             timestamp: [offset + start, finite(end) ? offset + end : null],
+            ...(Number.isInteger(speaker) && (speaker as number) >= 0
+              ? { speaker: speaker as number }
+              : {}),
           },
         ]
       : [];
   if (Array.isArray(body.words) && body.words.length)
     return (body.words as ScribeWord[]).flatMap((w) =>
-      toChunk(w?.word, w?.start, w?.end),
+      toChunk(w?.word, w?.start, w?.end, w?.speaker),
     );
   if (Array.isArray(body.segments))
     return (body.segments as ScribeSegment[]).flatMap((s) =>
@@ -155,6 +165,7 @@ export async function transcribeSamples(
   const windows = windowBoundaries(samples);
   const chunks: SpeechChunk[] = [];
   const texts: string[] = [];
+  let wordLevel = false;
   const code = speechLanguageCode(language);
   for (let index = 0; index < windows.length; index++) {
     signal.throwIfAborted();
@@ -190,6 +201,7 @@ export async function transcribeSamples(
           language: code,
           response_format: "verbose_json",
           timestamp_granularities: ["word"],
+          diarize: true,
         }),
       });
     } catch (error) {
@@ -204,11 +216,29 @@ export async function transcribeSamples(
     if (!response.ok) throw requestError(response.status, body);
     if (!body || typeof body !== "object")
       throw new Error("Cloud transcription returned an unreadable response.");
-    chunks.push(...responseToChunks(body, from / SAMPLE_RATE));
+    const converted = responseToChunks(body, from / SAMPLE_RATE);
+    if (Array.isArray(body.words) && body.words.length) wordLevel = true;
+    chunks.push(...converted);
     if (typeof body.text === "string" && body.text.trim())
       texts.push(body.text.trim());
   }
-  return { text: texts.join(" "), chunks };
+  const words: Word[] | undefined = wordLevel
+    ? chunks.flatMap((chunk) =>
+        chunk.timestamp[0] !== null && chunk.timestamp[1] !== null
+          ? [
+              {
+                text: chunk.text,
+                start: chunk.timestamp[0],
+                end: chunk.timestamp[1],
+                ...(chunk.speaker === undefined
+                  ? {}
+                  : { speaker: chunk.speaker }),
+              },
+            ]
+          : [],
+      )
+    : undefined;
+  return { text: texts.join(" "), chunks, ...(words ? { words } : {}) };
 }
 
 /** Decode the source locally, then send short windows to Scribe v2. */

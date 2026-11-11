@@ -1,4 +1,5 @@
 "use client";
+import { outputDuration } from "@/lib/cuts";
 import { useMemo, useRef, useState } from "react";
 import {
   Clock3,
@@ -195,7 +196,7 @@ export function ClipPanel({
                   <div className="clip-time">
                     <Clock3 size={12} />
                     {formatTime(clip.start)} – {formatTime(clip.end)}
-                    <span>{Math.round(clip.end - clip.start)}s</span>
+                    <span>{Math.round(outputDuration(clip))}s</span>
                   </div>
                   {clip.reason && <p>{clip.reason}</p>}
                 </button>

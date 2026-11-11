@@ -10,6 +10,22 @@ const cue = z
     start: seconds,
     end: seconds,
     text: z.string().max(PROJECT_LIMITS.captionCharacters),
+    speaker: z.number().int().min(0).max(99).optional(),
+  })
+  .refine((c) => c.end > c.start);
+const word = z
+  .object({
+    text: z.string().max(100),
+    start: seconds,
+    end: seconds,
+    speaker: z.number().int().min(0).max(99).optional(),
+  })
+  .refine((w) => w.end >= w.start);
+const cut = z
+  .object({
+    start: seconds,
+    end: seconds,
+    kind: z.enum(["filler", "pause", "manual"]),
   })
   .refine((c) => c.end > c.start);
 const cropKeyframes = z
@@ -53,6 +69,14 @@ const clip = z
     score: z.number().min(0).max(100).optional(),
     reason: z.string().optional(),
     hook: z.string().optional(),
+    cuts: z.array(cut).max(PROJECT_LIMITS.cutsPerClip).optional(),
+    tighten: z
+      .object({
+        fillers: z.boolean(),
+        pauses: z.boolean(),
+        maxPause: z.number().min(0.2).max(3),
+      })
+      .optional(),
     appearance: visualSchema.partial().optional(),
   })
   .refine((c) => c.end > c.start);
@@ -67,6 +91,7 @@ export const projectSchema = z
     width: z.number().positive(),
     height: z.number().positive(),
     cues: z.array(cue).max(PROJECT_LIMITS.cues),
+    words: z.array(word).max(PROJECT_LIMITS.words).optional(),
     clips: z.array(clip).max(PROJECT_LIMITS.clips),
     ...visualSchema.shape,
     demo: z.boolean().optional(),

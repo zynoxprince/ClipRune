@@ -280,6 +280,8 @@ export function plainTextCues(text: string, duration: number): Cue[] {
 export type SpeechChunk = {
   text: string;
   timestamp: [number | null, number | null];
+  /** Diarized speaker index, when the speech model provides one. */
+  speaker?: number;
 };
 /** Group word timestamps into readable captions, preserving pauses and sentence boundaries. */
 export function speechChunksToCues(
@@ -298,6 +300,7 @@ export function speechChunksToCues(
       chunk.timestamp[1] ?? chunks[index + 1]?.timestamp[0] ?? duration,
     );
     return words.map((text, i): SpeechChunk => ({
+      speaker: chunk.speaker,
       text,
       timestamp: [
         start + ((end - start) * i) / words.length,
@@ -306,7 +309,12 @@ export function speechChunksToCues(
     }));
   });
   const output: Cue[] = [];
-  let group: { start: number; end: number; words: string[] } | null = null;
+  let group: {
+    start: number;
+    end: number;
+    words: string[];
+    speaker?: number;
+  } | null = null;
   const flush = () => {
     if (group && group.end > group.start && group.words.length)
       output.push({
@@ -314,6 +322,7 @@ export function speechChunksToCues(
         start: group.start,
         end: group.end,
         text: group.words.join(" "),
+        ...(group.speaker === undefined ? {} : { speaker: group.speaker }),
       });
     group = null;
   };
@@ -336,12 +345,13 @@ export function speechChunksToCues(
     const words = text.split(/\s+/);
     if (
       group &&
-      (start - group.end > 0.6 ||
+      (chunk.speaker !== group.speaker ||
+        start - group.end > 0.6 ||
         group.words.length + words.length > maxWords ||
         end - group.start > 3.5)
     )
       flush();
-    if (!group) group = { start, end, words: [] };
+    if (!group) group = { start, end, words: [], speaker: chunk.speaker };
     group.end = end;
     group.words.push(...words);
     if (/[.!?。！？]$/.test(text) || group.words.length >= maxWords) flush();
