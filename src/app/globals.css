@@ -3382,3 +3382,16 @@ h1 span {
     -1px -1px #000,
     1px 1px #000;
 }
+
+/* Link import */
+.link-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.link-import .input-action input {
+  min-width: 0;
+}

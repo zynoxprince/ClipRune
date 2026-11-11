@@ -1,9 +1,19 @@
-import { prepareAudioSamples } from "./audio-preparation";
+import {
+  MAX_AUDIO_PREPARATION_BYTES,
+  MAX_AUDIO_PREPARATION_SECONDS,
+  prepareAudioSamples,
+} from "./audio-preparation";
+import { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS } from "./cloud-limits";
 import { CLOUD_SPEECH_MODEL, speechLanguageCode } from "./speech-models";
+import { SpeechStreamUnsupportedError, streamSpeech16k } from "./speech-stream";
 import type { SpeechChunk } from "./transcript";
 import type { TranscriptionOutput } from "./transcription-protocol";
 import type { Word } from "./types";
-import { buildWaveform, type Waveform } from "./waveform";
+import {
+  buildWaveform,
+  createWaveformAccumulator,
+  type Waveform,
+} from "./waveform";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/audio/transcriptions";
 const SAMPLE_RATE = 16000;
@@ -14,6 +24,12 @@ const SPLIT_SEARCH_SECONDS = 8;
 const REQUEST_TIMEOUT_MS = 180_000;
 /** Windows quieter than this peak amplitude are skipped as silence. */
 const SILENCE_PEAK = 0.002;
+/** Windows transcribed at once; decoding pauses while all slots are busy. */
+const CONCURRENCY = 3;
+const MAX_ATTEMPTS = 3;
+/** Backoff base for retried requests; tests shrink it. */
+export const retryPolicy = { baseDelayMs: 1500 };
+export { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS };
 
 type CloudOptions = {
   key: string;
@@ -50,6 +66,23 @@ export function encodeWav(samples: Float32Array, sampleRate = SAMPLE_RATE) {
   return new Uint8Array(buffer);
 }
 
+/** Index of the quietest 50 ms frame ending within the last `search` samples. */
+function quietSplit(samples: Float32Array, size: number, search: number) {
+  const frame = Math.round(0.05 * SAMPLE_RATE);
+  let best = size;
+  let bestEnergy = Infinity;
+  for (let at = Math.max(0, size - search); at <= size; at += frame) {
+    let energy = 0;
+    const end = Math.min(samples.length, at + frame);
+    for (let i = at; i < end; i++) energy += samples[i] * samples[i];
+    if (energy < bestEnergy) {
+      bestEnergy = energy;
+      best = Math.min(samples.length, Math.round(at + frame / 2));
+    }
+  }
+  return best;
+}
+
 /** Split into ~WINDOW_SECONDS windows, cutting at the quietest nearby frame. */
 export function windowBoundaries(
   samples: Float32Array,
@@ -58,7 +91,6 @@ export function windowBoundaries(
 ): Array<[number, number]> {
   const size = Math.round(windowSeconds * SAMPLE_RATE);
   const search = Math.round(searchSeconds * SAMPLE_RATE);
-  const frame = Math.round(0.05 * SAMPLE_RATE);
   const result: Array<[number, number]> = [];
   let start = 0;
   while (start < samples.length) {
@@ -66,21 +98,70 @@ export function windowBoundaries(
       result.push([start, samples.length]);
       break;
     }
-    let best = start + size;
-    let bestEnergy = Infinity;
-    for (let at = start + size - search; at <= start + size; at += frame) {
-      let energy = 0;
-      for (let i = at; i < at + frame; i++) energy += samples[i] * samples[i];
-      if (energy < bestEnergy) {
-        bestEnergy = energy;
-        best = at + frame / 2;
-      }
-    }
-    const end = Math.round(best);
+    const end =
+      start +
+      quietSplit(samples.subarray(start, start + size + 1), size, search);
     result.push([start, end]);
     start = end;
   }
   return result;
+}
+
+export type SpeechWindow = { startFrame: number; samples: Float32Array };
+
+/**
+ * Cut a live stream of contiguous 16 kHz samples into windows at quiet frames,
+ * holding only about one window of audio at a time.
+ */
+export class SpeechWindower {
+  private pending: Float32Array[] = [];
+  private pendingFrames = 0;
+  private baseFrame = 0;
+  private readonly size: number;
+  private readonly search: number;
+
+  constructor(
+    windowSeconds = WINDOW_SECONDS,
+    searchSeconds = SPLIT_SEARCH_SECONDS,
+  ) {
+    this.size = Math.round(windowSeconds * SAMPLE_RATE);
+    this.search = Math.round(searchSeconds * SAMPLE_RATE);
+  }
+
+  push(samples: Float32Array): SpeechWindow[] {
+    this.pending.push(samples);
+    this.pendingFrames += samples.length;
+    const out: SpeechWindow[] = [];
+    while (this.pendingFrames >= this.size + this.search) {
+      const merged = this.merge();
+      const split = quietSplit(merged, this.size, this.search);
+      out.push({ startFrame: this.baseFrame, samples: merged.slice(0, split) });
+      this.baseFrame += split;
+      const rest = merged.slice(split);
+      this.pending = rest.length ? [rest] : [];
+      this.pendingFrames = rest.length;
+    }
+    return out;
+  }
+
+  flush(): SpeechWindow[] {
+    if (!this.pendingFrames) return [];
+    const merged = this.merge();
+    this.pending = [];
+    this.pendingFrames = 0;
+    return [{ startFrame: this.baseFrame, samples: merged }];
+  }
+
+  private merge() {
+    if (this.pending.length === 1) return this.pending[0];
+    const merged = new Float32Array(this.pendingFrames);
+    let at = 0;
+    for (const part of this.pending) {
+      merged.set(part, at);
+      at += part.length;
+    }
+    return merged;
+  }
 }
 
 type ScribeWord = {
@@ -157,32 +238,39 @@ function toBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-/** Transcribe decoded 16 kHz mono samples with Scribe v2 through OpenRouter. */
-export async function transcribeSamples(
-  samples: Float32Array,
-  { key, language, signal, onStatus }: CloudOptions,
-): Promise<TranscriptionOutput> {
-  const windows = windowBoundaries(samples);
-  const chunks: SpeechChunk[] = [];
-  const texts: string[] = [];
-  let wordLevel = false;
-  const code = speechLanguageCode(language);
-  for (let index = 0; index < windows.length; index++) {
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+  });
+
+type WindowResult = { chunks: SpeechChunk[]; text: string; wordLevel: boolean };
+
+/** One request, retried for rate limits, server errors and dropped connections. */
+async function transcribeWindow(
+  window: SpeechWindow,
+  { key, language, signal }: Omit<CloudOptions, "onStatus">,
+): Promise<WindowResult> {
+  const data = toBase64(encodeWav(window.samples));
+  const body = JSON.stringify({
+    model: CLOUD_SPEECH_MODEL.openRouterId,
+    input_audio: { data, format: "wav" },
+    language: speechLanguageCode(language),
+    response_format: "verbose_json",
+    timestamp_granularities: ["word"],
+    diarize: true,
+  });
+  for (let attempt = 1; ; attempt++) {
     signal.throwIfAborted();
-    const [from, to] = windows[index];
-    const part = samples.subarray(from, to);
-    let peak = 0;
-    for (let i = 0; i < part.length; i++)
-      peak = Math.max(peak, Math.abs(part[i]));
-    if (peak < SILENCE_PEAK) continue;
-    onStatus?.(
-      windows.length > 1
-        ? `Transcribing with Scribe v2… ${index + 1} of ${windows.length}`
-        : "Transcribing with Scribe v2…",
-    );
-    const data = toBase64(encodeWav(part));
-    signal.throwIfAborted();
-    let response: Response;
+    let response: Response | undefined;
+    let failure: Error | undefined;
     try {
       response = await fetch(ENDPOINT, {
         method: "POST",
@@ -195,33 +283,125 @@ export async function transcribeSamples(
           "Content-Type": "application/json",
           "X-Title": "ClipRune",
         },
-        body: JSON.stringify({
-          model: CLOUD_SPEECH_MODEL.openRouterId,
-          input_audio: { data, format: "wav" },
-          language: code,
-          response_format: "verbose_json",
-          timestamp_granularities: ["word"],
-          diarize: true,
-        }),
+        body,
       });
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof DOMException && error.name === "TimeoutError")
-        throw new Error("Cloud transcription timed out. Try again.");
-      throw new Error(
-        "Could not reach OpenRouter. Check your connection or choose on-device Whisper.",
-      );
+      failure =
+        error instanceof DOMException && error.name === "TimeoutError"
+          ? new Error("Cloud transcription timed out. Try again.")
+          : new Error(
+              "Could not reach OpenRouter. Check your connection or choose on-device Whisper.",
+            );
     }
-    const body = await response.json().catch(() => null);
-    if (!response.ok) throw requestError(response.status, body);
-    if (!body || typeof body !== "object")
-      throw new Error("Cloud transcription returned an unreadable response.");
-    const converted = responseToChunks(body, from / SAMPLE_RATE);
-    if (Array.isArray(body.words) && body.words.length) wordLevel = true;
-    chunks.push(...converted);
-    if (typeof body.text === "string" && body.text.trim())
-      texts.push(body.text.trim());
+    if (response) {
+      const parsed = await response.json().catch(() => null);
+      if (response.ok) {
+        if (!parsed || typeof parsed !== "object")
+          throw new Error(
+            "Cloud transcription returned an unreadable response.",
+          );
+        return {
+          chunks: responseToChunks(parsed, window.startFrame / SAMPLE_RATE),
+          text:
+            typeof parsed.text === "string" && parsed.text.trim()
+              ? parsed.text.trim()
+              : "",
+          wordLevel: Array.isArray(parsed.words) && parsed.words.length > 0,
+        };
+      }
+      failure = requestError(response.status, parsed);
+      // Keys and credits will not fix themselves; throttling and outages might.
+      if (![429, 500, 502, 503, 504].includes(response.status)) throw failure;
+    }
+    if (attempt >= MAX_ATTEMPTS) throw failure;
+    await sleep(retryPolicy.baseDelayMs * attempt * attempt, signal);
   }
+}
+
+/**
+ * Transcribe a stream of contiguous 16 kHz samples. `produce` pushes audio into
+ * the feed; it is paused while all request slots are busy, so memory stays flat.
+ */
+export async function transcribeStream(
+  produce: (feed: (samples: Float32Array) => Promise<void>) => Promise<void>,
+  { key, language, signal, onStatus }: CloudOptions,
+  totalSeconds?: number,
+): Promise<TranscriptionOutput> {
+  signal.throwIfAborted();
+  const internal = new AbortController();
+  const link = () => internal.abort(signal.reason);
+  signal.addEventListener("abort", link, { once: true });
+  const inner = internal.signal;
+  const windower = new SpeechWindower();
+  const total = totalSeconds
+    ? Math.max(1, Math.ceil(totalSeconds / WINDOW_SECONDS))
+    : undefined;
+  const results: WindowResult[] = [];
+  const inFlight = new Set<Promise<void>>();
+  let failure: unknown;
+  let submitted = 0;
+  let finished = 0;
+
+  const submit = async (window: SpeechWindow) => {
+    // Backpressure: wait for a free slot before accepting more audio.
+    while (inFlight.size >= CONCURRENCY && failure === undefined)
+      await Promise.race(inFlight);
+    if (failure !== undefined) throw failure;
+    let peak = 0;
+    for (let i = 0; i < window.samples.length; i++)
+      peak = Math.max(peak, Math.abs(window.samples[i]));
+    const index = submitted++;
+    if (peak < SILENCE_PEAK) {
+      finished++;
+      return;
+    }
+    const task: Promise<void> = transcribeWindow(window, {
+      key,
+      language,
+      signal: inner,
+    })
+      .then((result) => {
+        results[index] = result;
+        finished++;
+        onStatus?.(
+          total
+            ? `Transcribing with Scribe v2… ${Math.min(finished, total)} of ${total}`
+            : "Transcribing with Scribe v2…",
+        );
+      })
+      .catch((error) => {
+        failure ??= error;
+        internal.abort(error);
+      })
+      .finally(() => {
+        inFlight.delete(task);
+      });
+    inFlight.add(task);
+  };
+
+  try {
+    onStatus?.("Transcribing with Scribe v2…");
+    await produce(async (samples) => {
+      inner.throwIfAborted();
+      for (const window of windower.push(samples)) await submit(window);
+    });
+    for (const window of windower.flush()) await submit(window);
+    await Promise.all(inFlight);
+    if (failure !== undefined) throw failure;
+    signal.throwIfAborted();
+  } catch (error) {
+    internal.abort(error);
+    await Promise.allSettled(inFlight);
+    // Report the request failure, not the abort it triggered.
+    throw failure ?? error;
+  } finally {
+    signal.removeEventListener("abort", link);
+  }
+
+  const done = results.filter(Boolean);
+  const chunks = done.flatMap((r) => r.chunks);
+  const wordLevel = done.some((r) => r.wordLevel);
   const words: Word[] | undefined = wordLevel
     ? chunks.flatMap((chunk) =>
         chunk.timestamp[0] !== null && chunk.timestamp[1] !== null
@@ -238,10 +418,36 @@ export async function transcribeSamples(
           : [],
       )
     : undefined;
-  return { text: texts.join(" "), chunks, ...(words ? { words } : {}) };
+  return {
+    text: done
+      .map((r) => r.text)
+      .filter(Boolean)
+      .join(" "),
+    chunks,
+    ...(words ? { words } : {}),
+  };
 }
 
-/** Decode the source locally, then send short windows to Scribe v2. */
+/** Transcribe decoded 16 kHz mono samples with Scribe v2 through OpenRouter. */
+export function transcribeSamples(
+  samples: Float32Array,
+  options: CloudOptions,
+): Promise<TranscriptionOutput> {
+  return transcribeStream(
+    async (feed) => {
+      const step = SAMPLE_RATE * 10;
+      for (let at = 0; at < samples.length; at += step)
+        await feed(samples.subarray(at, Math.min(samples.length, at + step)));
+    },
+    options,
+    samples.length / SAMPLE_RATE,
+  );
+}
+
+/**
+ * Decode the source locally, then send short windows to Scribe v2. Audio is
+ * streamed, so long videos never need their whole soundtrack in memory.
+ */
 export async function runCloudTranscription({
   source,
   duration,
@@ -256,12 +462,63 @@ export async function runCloudTranscription({
   onWaveform?: (waveform: Waveform) => void;
 }): Promise<TranscriptionOutput> {
   if (!key.trim()) throw new Error("Add your OpenRouter API key in Settings.");
-  const samples = await prepareAudioSamples(source, {
-    duration,
-    signal,
-    onStage: onStatus,
-  });
-  signal.throwIfAborted();
-  onWaveform?.(buildWaveform(samples));
-  return transcribeSamples(samples, { key, language, signal, onStatus });
+  if (!source.size) throw new Error("This source has no readable audio.");
+  if (!Number.isFinite(duration) || duration <= 0)
+    throw new Error("This source has no readable audio duration.");
+  if (duration > MAX_CLOUD_SECONDS)
+    throw new Error(
+      "Scribe v2 supports sources up to 4 hours. Trim the video or import captions.",
+    );
+  if (source.size > MAX_CLOUD_BYTES)
+    throw new Error("Choose a video under 8 GB.");
+  const options = { key, language, signal, onStatus };
+  onStatus?.("Reading source audio…");
+  try {
+    const frames = Math.max(1, Math.round(duration * SAMPLE_RATE));
+    const accumulator = createWaveformAccumulator(frames, SAMPLE_RATE);
+    let consumed = 0;
+    // The waveform is a nicety; it must never be able to fail a transcription.
+    let waveformOk = true;
+    const output = await transcribeStream(
+      async (feed) => {
+        await streamSpeech16k(source, {
+          duration,
+          signal,
+          async onChunk(samples, startFrame) {
+            // The waveform needs the same contiguous 16 kHz timeline.
+            if (waveformOk)
+              try {
+                accumulator.add(samples, startFrame);
+              } catch {
+                waveformOk = false;
+              }
+            consumed = startFrame + samples.length;
+            await feed(samples);
+          },
+        });
+      },
+      options,
+      duration,
+    );
+    if (waveformOk && consumed >= frames) onWaveform?.(accumulator.finish());
+    return output;
+  } catch (error) {
+    if (!(error instanceof SpeechStreamUnsupportedError)) throw error;
+    // Short files can still use the in-memory Web Audio decoder.
+    if (
+      source.size > MAX_AUDIO_PREPARATION_BYTES ||
+      duration > MAX_AUDIO_PREPARATION_SECONDS
+    )
+      throw new Error(
+        `${error.message} Re-export this video as MP4 with AAC audio to transcribe it.`,
+      );
+    const samples = await prepareAudioSamples(source, {
+      duration,
+      signal,
+      onStage: onStatus,
+    });
+    signal.throwIfAborted();
+    onWaveform?.(buildWaveform(samples));
+    return transcribeSamples(samples, options);
+  }
 }

@@ -1,18 +1,35 @@
 "use client";
 import { useRef, useState } from "react";
-import { FileVideo, Upload, ArrowUpRight, FolderOpen } from "lucide-react";
+import {
+  FileVideo,
+  Upload,
+  ArrowUpRight,
+  FolderOpen,
+  Link2,
+} from "lucide-react";
 import { Dialog } from "./dialog";
 export function ImportDialog({
   onClose,
   onFile,
   onRestore,
+  onLink,
+  onCancelLink,
+  linkProgress,
   busy,
 }: {
   onClose: () => void;
   onFile: (file: File) => void;
   onRestore: (file: File) => void;
+  onLink: (url: string) => void;
+  onCancelLink: () => void;
+  /** Set while a link is downloading. */
+  linkProgress: { loaded: number; total?: number } | null;
   busy: boolean;
 }) {
+  const [link, setLink] = useState("");
+  const downloading = linkProgress !== null;
+  const mb = (bytes: number) =>
+    (bytes / (1024 * 1024)).toFixed(bytes > 1e8 ? 0 : 1);
   const video = useRef<HTMLInputElement>(null),
     project = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
@@ -29,7 +46,7 @@ export function ImportDialog({
       </p>
       <button
         className={`drop-zone ${drag ? "dragging" : ""}`}
-        disabled={busy}
+        disabled={busy || downloading}
         onClick={() => video.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
@@ -49,7 +66,7 @@ export function ImportDialog({
         <strong>
           {busy ? "Preparing your workspace…" : "Drop a video, or browse files"}
         </strong>
-        <span>MP4, MOV, WebM · up to 500 MB</span>
+        <span>MP4, MOV, WebM · up to 8 GB</span>
         <span className="local-tag">
           <FileVideo size={13} /> Stays on your device
         </span>
@@ -65,6 +82,68 @@ export function ImportDialog({
           if (f) onFile(f);
         }}
       />
+      <form
+        className="link-import"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (link.trim() && !busy && !downloading) onLink(link);
+        }}
+      >
+        <label className="field-label" htmlFor="video-link">
+          Or paste a link to a video file
+        </label>
+        <div className="input-action">
+          <Link2 size={16} />
+          <input
+            id="video-link"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://example.com/talk.mp4"
+            value={link}
+            disabled={busy || downloading}
+            onChange={(e) => setLink(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="button secondary compact"
+            disabled={busy || downloading || !link.trim()}
+          >
+            Import link
+          </button>
+        </div>
+        {downloading ? (
+          <div className="export-progress" role="status">
+            <div className="progress-track">
+              <div
+                style={{
+                  width: `${linkProgress.total ? Math.min(100, (linkProgress.loaded / linkProgress.total) * 100) : 8}%`,
+                }}
+              />
+            </div>
+            <div>
+              <span>
+                Downloading {mb(linkProgress.loaded)} MB
+                {linkProgress.total ? ` of ${mb(linkProgress.total)} MB` : ""}…
+              </span>
+              <button
+                type="button"
+                className="text-link"
+                onClick={onCancelLink}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="hint">
+            Works with direct file links (ending in .mp4, .mov or .webm) from
+            hosts that allow downloads, up to 2 GB. YouTube and social links are
+            web pages and cannot be imported; upload the file instead.
+          </p>
+        )}
+      </form>
       <div className="import-footer">
         <span>Picking up where you left off?</span>
         <button

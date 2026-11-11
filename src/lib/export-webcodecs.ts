@@ -263,7 +263,13 @@ export async function exportWithWebCodecs(
       }
     }
 
-    if (audioTrack && (await audioTrack.getCodec()) === "aac") {
+    // The corrected-timing audio path has a 500 MiB safety cap. Bigger sources
+    // use the standard decode and re-encode path instead of failing.
+    if (
+      audioTrack &&
+      sourceBlob.size <= 500 * 1024 * 1024 &&
+      (await audioTrack.getCodec()) === "aac"
+    ) {
       checkRunning();
       const { openNativeAudioSource, NativeAudioUnsupportedError } =
         await import("./native-audio-source");

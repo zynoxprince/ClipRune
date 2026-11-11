@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  SpeechWindower,
   encodeWav,
+  retryPolicy,
   responseToChunks,
   transcribeSamples,
   windowBoundaries,
@@ -18,6 +20,7 @@ const tone = (seconds: number, amplitude = 0.3) =>
     (_, i) => Math.sin(i / 10) * amplitude,
   );
 
+retryPolicy.baseDelayMs = 1;
 afterEach(() => vi.unstubAllGlobals());
 
 describe("cloud transcription helpers", () => {
@@ -172,5 +175,105 @@ describe("transcribeSamples", () => {
     const controller = new AbortController();
     controller.abort(new Error("stopped"));
     await expect(run(tone(5), controller.signal)).rejects.toThrow("stopped");
+  });
+});
+
+describe("streaming transcription", () => {
+  const options = (signal = new AbortController().signal) => ({
+    key: "sk-test-key",
+    language: "english",
+    signal,
+  });
+
+  it("windows a live stream contiguously and cuts at quiet frames", () => {
+    const total = 300 * 16000;
+    const stream = tone(300);
+    stream.fill(0, 118 * 16000, 118.5 * 16000);
+    const windower = new SpeechWindower();
+    const windows = [];
+    for (let at = 0; at < total; at += 4096)
+      windows.push(
+        ...windower.push(stream.slice(at, Math.min(total, at + 4096))),
+      );
+    windows.push(...windower.flush());
+    let cursor = 0;
+    for (const window of windows) {
+      expect(window.startFrame).toBe(cursor);
+      cursor += window.samples.length;
+    }
+    expect(cursor).toBe(total);
+    expect(windows[0].samples.length).toBeGreaterThan(118 * 16000);
+    expect(windows[0].samples.length).toBeLessThan(118.5 * 16000);
+    expect(windows.length).toBe(3);
+  });
+
+  it("retries rate limits and outages, then succeeds", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        ++calls < 3
+          ? Response.json({}, { status: calls === 1 ? 429 : 503 })
+          : Response.json({
+              text: "ok",
+              words: [{ word: "ok", start: 0, end: 1 }],
+            }),
+      ),
+    );
+    const output = await transcribeSamples(tone(5), options());
+    expect(calls).toBe(3);
+    expect(output.chunks[0].text).toBe("ok");
+  });
+
+  it("does not retry a rejected key", async () => {
+    const fetchMock = vi.fn(async () => Response.json({}, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(transcribeSamples(tone(5), options())).rejects.toThrow(
+      /rejected your API key/,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps at most three requests in flight and orders results by time", async () => {
+    let active = 0;
+    let peak = 0;
+    let sequence = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const mine = sequence++;
+        active++;
+        peak = Math.max(peak, active);
+        // Later windows answer first, to prove ordering is by position.
+        await new Promise((resolve) => setTimeout(resolve, 30 - mine * 5));
+        active--;
+        return Response.json({
+          text: `w${mine}`,
+          words: [{ word: `w${mine}`, start: 1, end: 2 }],
+        });
+      }),
+    );
+    const output = await transcribeSamples(tone(130 * 6), options());
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(output.chunks.map((c) => c.text)).toEqual(
+      output.chunks.map((_, i) => `w${i}`),
+    );
+    const starts = output.chunks.map((c) => c.timestamp[0] as number);
+    expect([...starts].sort((a, b) => a - b)).toEqual(starts);
+  });
+
+  it("stops everything when one window fails", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        ++calls === 2
+          ? Response.json({}, { status: 402 })
+          : Response.json({ text: "fine", words: [] }),
+      ),
+    );
+    await expect(transcribeSamples(tone(130 * 5), options())).rejects.toThrow(
+      /out of credits/,
+    );
   });
 });

@@ -75,8 +75,8 @@ import {
   getTranscriptionModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
-import { runCloudTranscription } from "@/lib/cloud-transcription";
 import { cutAt, retighten } from "@/lib/cuts";
+import { MAX_CLOUD_BYTES as MAX_IMPORT_BYTES } from "@/lib/cloud-limits";
 import { aiEmphasis, applyEmphasis, heuristicEmphasis } from "@/lib/emphasis";
 import { TightenPanel } from "./tighten-panel";
 import { ExportDialog } from "./export-dialog";
@@ -186,6 +186,11 @@ export function Studio() {
   const unsaved = useRef(false);
   const selected = project?.clips.find((c) => c.id === selectedId);
   const [emphasisBusy, setEmphasisBusy] = useState(false);
+  const [linkProgress, setLinkProgress] = useState<{
+    loaded: number;
+    total?: number;
+  } | null>(null);
+  const linkController = useRef<AbortController | null>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const visualProject = project ? projectForClip(project, selected) : null;
@@ -707,9 +712,35 @@ export function Studio() {
     await open(stored.project, stored.media, stored.revision);
     notify("Loaded the version saved on this device.");
   }
+  async function importLink(input: string) {
+    if (linkController.current) return;
+    const controller = new AbortController();
+    linkController.current = controller;
+    setLinkProgress({ loaded: 0 });
+    try {
+      const { downloadVideo } = await import("@/lib/url-import");
+      const file = await downloadVideo(input, {
+        signal: controller.signal,
+        onProgress: (loaded, total) => setLinkProgress({ loaded, total }),
+      });
+      setLinkProgress(null);
+      linkController.current = null;
+      await importVideo(file);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        notify(
+          error instanceof Error
+            ? error.message
+            : "Could not import that link.",
+        );
+    } finally {
+      if (linkController.current === controller) linkController.current = null;
+      setLinkProgress(null);
+    }
+  }
   async function importVideo(file: File) {
-    if (file.size > 500 * 1024 * 1024) {
-      notify("Choose a video under 500 MB.");
+    if (file.size > MAX_IMPORT_BYTES) {
+      notify("Choose a video under 8 GB.");
       return;
     }
     setBusy(true);
@@ -808,8 +839,8 @@ export function Studio() {
   }
   async function attachSource(file: File) {
     if (!project) return;
-    if (file.size > 500 * 1024 * 1024) {
-      notify("Choose a video under 500 MB.");
+    if (file.size > MAX_IMPORT_BYTES) {
+      notify("Choose a video under 8 GB.");
       return;
     }
     const reservationId = `media:${uid()}`;
@@ -1119,7 +1150,9 @@ export function Studio() {
       };
       const output =
         model === "scribe-v2"
-          ? await runCloudTranscription({ ...job, key: settings.key })
+          ? await (
+              await import("@/lib/cloud-transcription")
+            ).runCloudTranscription({ ...job, key: settings.key })
           : await runTranscriptionJob({ ...job, model });
       if (!active()) return;
       const cues = speechChunksToCues(
@@ -2006,9 +2039,15 @@ export function Studio() {
       {modal === "import" && (
         <ImportDialog
           busy={busy}
-          onClose={() => setModal(null)}
+          onClose={() => {
+            linkController.current?.abort();
+            setModal(null);
+          }}
           onFile={importVideo}
           onRestore={restore}
+          onLink={importLink}
+          onCancelLink={() => linkController.current?.abort()}
+          linkProgress={linkProgress}
         />
       )}
       {modal === "settings" && (

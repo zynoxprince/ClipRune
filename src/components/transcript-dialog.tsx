@@ -8,6 +8,7 @@ import {
   SubtitleLimitError,
 } from "@/lib/transcript";
 import { transcriptLimitError } from "@/lib/project-limits";
+import { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS } from "@/lib/cloud-limits";
 import {
   CLOUD_SPEECH_MODEL,
   SPEECH_MODELS,
@@ -71,7 +72,11 @@ export function TranscriptDialog({
     readVersion.current++;
     onClose();
   };
-  const tooLarge = duration > 1200 || (mediaBytes ?? 0) > 100 * 1024 * 1024;
+  // Hosted Scribe streams its audio, so it accepts far longer sources.
+  const cloudSelected = model === CLOUD_SPEECH_MODEL.id;
+  const tooLarge = cloudSelected
+    ? duration > MAX_CLOUD_SECONDS || (mediaBytes ?? 0) > MAX_CLOUD_BYTES
+    : duration > 1200 || (mediaBytes ?? 0) > 100 * 1024 * 1024;
   const importCues = (cues: Cue[]) => {
     const limitError = transcriptLimitError(cues);
     if (limitError) {
@@ -280,8 +285,9 @@ export function TranscriptDialog({
             ))}
           </select>
           <p className="hint">
-            Up to 100 MiB and 20 minutes. Keep this tab open. For longer videos,
-            import an SRT or VTT transcript.
+            {cloud
+              ? "Up to 4 hours and 8 GB, streamed in two-minute pieces. Keep this tab open. Longer videos can use an imported SRT or VTT transcript."
+              : "Up to 100 MiB and 20 minutes. Keep this tab open. For longer videos, import an SRT or VTT transcript, or use Scribe v2."}
           </p>
           {!busy && (
             <button
@@ -306,8 +312,9 @@ export function TranscriptDialog({
           )}
           {tooLarge && (
             <p className="error-text">
-              This source exceeds the local transcription limit. Import a
-              transcript to keep editing the full video.
+              {cloudSelected
+                ? "This source exceeds the 4 hour or 8 GB limit. Import a transcript to keep editing the full video."
+                : "This source exceeds the on-device limit of 100 MiB and 20 minutes. Choose Scribe v2, or import a transcript."}
             </p>
           )}
           {!hasMedia && (
