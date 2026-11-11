@@ -8,6 +8,7 @@ import {
   normalizeCuts,
   outputDuration,
   removedSeconds,
+  retighten,
 } from "@/lib/cuts";
 import type { Word } from "@/lib/types";
 
@@ -116,9 +117,33 @@ describe("cut ranges", () => {
       { start: 2, end: 10 },
     );
     expect(cuts).toEqual([
-      { kind: "manual", start: 4, end: 6 },
+      { kind: "filler", start: 4, end: 6 },
       { kind: "manual", start: 9, end: 10 },
     ]);
+  });
+
+  it("keeps merged automatic cuts automatic, so toggling off removes them", () => {
+    const merged = normalizeCuts(
+      [
+        { kind: "filler", start: 4, end: 5 },
+        { kind: "pause", start: 4.9, end: 6 },
+      ],
+      { start: 0, end: 10 },
+    );
+    expect(merged).toEqual([{ kind: "filler", start: 4, end: 6 }]);
+    const clip = { start: 0, end: 10, cuts: merged, tighten: undefined };
+    expect(retighten(clip, [])).toEqual(merged);
+    const auto = {
+      ...clip,
+      tighten: { fillers: false, pauses: false, maxPause: 0.55 },
+    };
+    // Manual cuts survive recomputation; automatic ones are rebuilt.
+    expect(
+      retighten(
+        { ...auto, cuts: [{ kind: "manual", start: 1, end: 2 }, ...merged] },
+        [{ text: "hi", start: 0, end: 10 }],
+      ),
+    ).toEqual([{ kind: "manual", start: 1, end: 2 }]);
   });
 
   it("derives kept ranges, durations and playback skips", () => {

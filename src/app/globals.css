@@ -3342,3 +3342,9 @@ h1 span {
 .cut-list li:last-child {
   border-bottom: 0;
 }
+.inspector .check-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  padding: 0;
+}

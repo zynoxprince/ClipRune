@@ -63,7 +63,10 @@ export function normalizeCuts(cuts: readonly Cut[], range: Range): Cut[] {
     // Merge overlaps, and bridge a kept island too short to be worth keeping.
     if (last && cut.start - last.end < MIN_KEPT_SECONDS) {
       last.end = Math.max(last.end, cut.end);
-      if (last.kind !== cut.kind) last.kind = "manual";
+      // Auto kinds merge into "filler"; only a user's own cut stays "manual".
+      if (last.kind !== cut.kind)
+        last.kind =
+          last.kind === "manual" || cut.kind === "manual" ? "manual" : "filler";
     } else merged.push({ ...cut });
   }
   return merged.filter((cut) => cut.end - cut.start >= MIN_CUT_SECONDS);
