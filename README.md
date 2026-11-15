@@ -2,6 +2,8 @@
 
 **Big ideas. Small clips.** An open-source, local-first video studio for turning longer recordings into captioned short-form clips.
 
+**Try it:** [cliprune.vercel.app](https://cliprune.vercel.app) — runs in your browser, no sign-up.
+
 ClipRune uses your own OpenRouter key for editorial suggestions and caption translation. Video processing, previews, and exports run in the browser. Transcription runs in the cloud with ElevenLabs Scribe v2 through the same OpenRouter key, or fully on-device with Whisper. No account, subscription, watermark, database server, or shared paid API key is required.
 
 > This is an actively developed studio, not a claim of feature parity with every commercial editor. See the limitations below.
