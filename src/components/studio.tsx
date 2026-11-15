@@ -277,6 +277,9 @@ export function Studio() {
         try {
           const speech = localStorage.getItem("cliprune:speech-model");
           if (mounted && speech) setSpeechModel(getTranscriptionModel(speech));
+          const downloader = localStorage.getItem("cliprune:downloader");
+          if (mounted && downloader)
+            setSettings((previous) => ({ ...previous, downloader }));
           const model = localStorage.getItem("cliprune:model");
           if (mounted && model && /^[a-zA-Z0-9_.:/-]{3,150}$/.test(model))
             setSettings((previous) => ({ ...previous, model }));
@@ -736,6 +739,7 @@ export function Studio() {
     try {
       const { downloadVideo } = await import("@/lib/url-import");
       const file = await downloadVideo(input, {
+        service: settings.downloader,
         signal: controller.signal,
         onProgress: (loaded, total) => setLinkProgress({ loaded, total }),
       });
@@ -2089,6 +2093,9 @@ export function Studio() {
             setSettings(s);
             try {
               localStorage.setItem("cliprune:model", s.model);
+              if (s.downloader)
+                localStorage.setItem("cliprune:downloader", s.downloader);
+              else localStorage.removeItem("cliprune:downloader");
             } catch {
               /* The API key is deliberately never persisted. */
             }

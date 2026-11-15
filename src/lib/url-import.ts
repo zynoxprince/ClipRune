@@ -32,7 +32,7 @@ const VIDEO_EXTENSIONS: Record<string, string> = {
   mkv: "video/x-matroska",
 };
 
-export function parseVideoUrl(input: string): URL {
+function toUrl(input: string): URL {
   let text = input.trim();
   if (!text) throw new UrlImportError("Paste a link to a video file.");
   if (!/^[a-z][a-z0-9+.-]*:/i.test(text)) text = `https://${text}`;
@@ -46,11 +46,45 @@ export function parseVideoUrl(input: string): URL {
     throw new UrlImportError("Only http and https links can be imported.");
   if (url.username || url.password)
     throw new UrlImportError("Remove the username and password from the link.");
+  return url;
+}
+
+/** The page site (for example "youtube.com") a link points at, if any. */
+export function pageSiteOf(input: string): string | null {
+  let url: URL;
+  try {
+    url = toUrl(input);
+  } catch {
+    return null;
+  }
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  const site = PAGE_SITES.find((s) => host === s || host.endsWith(`.${s}`));
-  if (site)
+  return PAGE_SITES.find((s) => host === s || host.endsWith(`.${s}`)) ?? null;
+}
+
+export function pageLinkMessage(site: string): string {
+  return site === "youtube.com" || site === "youtu.be"
+    ? "YouTube links are web pages, so browsers cannot download them. If this is your own video, open YouTube Studio, choose Content, then the video's menu, then Download, and drop the file here. To use a download service you run yourself, add its address in AI settings."
+    : `${site} links are web pages, not video files, so browsers cannot download them. Save the video yourself and upload the file, or add a download service you run in AI settings.`;
+}
+
+export function parseVideoUrl(input: string): URL {
+  const url = toUrl(input);
+  const site = pageSiteOf(input);
+  if (site) throw new UrlImportError(pageLinkMessage(site));
+  return url;
+}
+
+/** A download service must be https, or plain http on this computer. */
+export function parseServiceUrl(input: string): URL {
+  const url = toUrl(input);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !local)
     throw new UrlImportError(
-      `${site} links are web pages, not video files, and browsers cannot download them directly. Save the video from the site yourself, then upload the file here.`,
+      "A download service must use https, or http on this computer.",
+    );
+  if (url.search || url.hash)
+    throw new UrlImportError(
+      "Enter the service address without a query string; the link is added for you.",
     );
   return url;
 }
@@ -75,22 +109,27 @@ function mimeFor(name: string, contentType: string): string {
   return VIDEO_EXTENSIONS[extension] ?? "video/mp4";
 }
 
+type FetchOptions = {
+  signal?: AbortSignal;
+  onProgress?: (loaded: number, total?: number) => void;
+  fetchImpl?: typeof fetch;
+  maxBytes?: number;
+};
+
 /** Download a video from a direct link the host allows browsers to read. */
-export async function downloadVideo(
-  input: string,
+async function fetchVideoFile(
+  url: URL,
   {
     signal,
     onProgress,
     fetchImpl = fetch,
     maxBytes = MAX_URL_IMPORT_BYTES,
-  }: {
-    signal?: AbortSignal;
-    onProgress?: (loaded: number, total?: number) => void;
-    fetchImpl?: typeof fetch;
-    maxBytes?: number;
-  } = {},
+  }: FetchOptions = {},
+  /** A service may answer with JSON that points at the file. */
+  followJson?: (body: unknown) => Promise<File>,
+  /** A service address says nothing about the video's name. */
+  nameFromPath = true,
 ): Promise<File> {
-  const url = parseVideoUrl(input);
   const tooBig = () =>
     new UrlImportError(
       `That video is larger than ${Math.round(maxBytes / 1024 ** 3)} GB. Download it and upload the file instead.`,
@@ -115,6 +154,8 @@ export async function downloadVideo(
       `The server answered ${response.status}. Check that the link opens a video file.`,
     );
   const contentType = response.headers.get("content-type") ?? "";
+  if (followJson && /json/i.test(contentType))
+    return followJson(await response.json().catch(() => null));
   if (/^text\/|html|json/i.test(contentType))
     throw new UrlImportError(
       "That link opens a web page, not a video file. Use the direct file link (often ending in .mp4).",
@@ -149,8 +190,69 @@ export async function downloadVideo(
     onProgress?.(loaded, total);
   }
   if (!loaded) throw new UrlImportError("That link returned an empty file.");
-  const name = fileNameFromUrl(url, contentType);
+  const disposition = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(
+    response.headers.get("content-disposition") ?? "",
+  )?.[1];
+  const named = disposition
+    ? decodeURIComponent(disposition)
+    : nameFromPath
+      ? undefined
+      : "video";
+  const name = fileNameFromUrl(
+    named ? new URL(`https://x.invalid/${encodeURIComponent(named)}`) : url,
+    contentType,
+  );
   return new File(parts, name, {
     type: mimeFor(name, contentType.toLowerCase()),
   });
+}
+
+export type DownloadOptions = FetchOptions & {
+  /** Address of a download service the user runs, for page links. */
+  service?: string;
+};
+
+/**
+ * Ask a download service the user runs for a page link's video. The service
+ * receives `?url=<link>` and answers with the video itself or with JSON like
+ * `{"url":"https://host/file.mp4"}`. ClipRune ships no downloader.
+ */
+export async function downloadViaService(
+  service: string,
+  link: string,
+  options: FetchOptions = {},
+): Promise<File> {
+  const base = parseServiceUrl(service);
+  const target = toUrl(link);
+  const request = new URL(base.href);
+  request.searchParams.set("url", target.href);
+  return fetchVideoFile(
+    request,
+    options,
+    async (body) => {
+      const direct =
+        body && typeof body === "object" && "url" in body
+          ? (body as { url: unknown }).url
+          : undefined;
+      if (typeof direct !== "string")
+        throw new UrlImportError(
+          'The download service answered with JSON but no "url" field.',
+        );
+      // The file link must itself be a direct file, never another page.
+      return fetchVideoFile(parseVideoUrl(direct), options);
+    },
+    false,
+  );
+}
+
+export async function downloadVideo(
+  input: string,
+  { service, ...options }: DownloadOptions = {},
+): Promise<File> {
+  const site = pageSiteOf(input);
+  if (site) {
+    if (!service?.trim()) throw new UrlImportError(pageLinkMessage(site));
+    return downloadViaService(service, input, options);
+  }
+  return fetchVideoFile(parseVideoUrl(input), options);
 }

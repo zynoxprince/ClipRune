@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { ExternalLink, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
 import { Dialog } from "./dialog";
+import { parseServiceUrl } from "@/lib/url-import";
 const MODEL_CHOICES = [
   {
     id: "anthropic/claude-sonnet-5.5",
@@ -24,7 +25,21 @@ const MODEL_CHOICES = [
     detail: "A more capable editorial model",
   },
 ];
-export type Settings = { key: string; model: string };
+function serviceOk(value: string) {
+  if (!value.trim()) return true;
+  try {
+    parseServiceUrl(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export type Settings = {
+  key: string;
+  model: string;
+  /** Address of a video download service the user runs; optional. */
+  downloader?: string;
+};
 export function SettingsDialog({
   settings,
   onSave,
@@ -36,6 +51,7 @@ export function SettingsDialog({
 }) {
   const [key, setKey] = useState(settings.key),
     [model, setModel] = useState(settings.model),
+    [downloader, setDownloader] = useState(settings.downloader ?? ""),
     [visible, setVisible] = useState(false),
     [custom, setCustom] = useState(
       !MODEL_CHOICES.some((choice) => choice.id === settings.model),
@@ -123,6 +139,25 @@ export function SettingsDialog({
         </a>
         . Custom models must support JSON output.
       </p>
+      <label className="field-label" htmlFor="downloader">
+        Video download service <span className="muted">(optional)</span>
+      </label>
+      <input
+        id="downloader"
+        type="url"
+        inputMode="url"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="https://downloads.example.com/fetch"
+        value={downloader}
+        onChange={(e) => setDownloader(e.target.value)}
+      />
+      <p className="hint">
+        Lets “Import link” accept YouTube and other page links by asking a
+        service that you run. ClipRune includes no downloader. Only use videos
+        you own or have permission to use: downloading from a site can break its
+        terms.
+      </p>
       <div className="notice">
         <ShieldCheck size={20} />
         <p>
@@ -137,8 +172,17 @@ export function SettingsDialog({
         </button>
         <button
           className="button primary"
-          disabled={!/^[a-zA-Z0-9_.:/-]{3,150}$/.test(model.trim())}
-          onClick={() => onSave({ key: key.trim(), model: model.trim() })}
+          disabled={
+            !/^[a-zA-Z0-9_.:/-]{3,150}$/.test(model.trim()) ||
+            !serviceOk(downloader)
+          }
+          onClick={() =>
+            onSave({
+              key: key.trim(),
+              model: model.trim(),
+              downloader: downloader.trim() || undefined,
+            })
+          }
         >
           Save settings
         </button>

@@ -30,6 +30,7 @@ Highlights are stored per caption and matched by word text, so editing a caption
 - Importing and attaching videos accepts files up to **8 GB**. The video is read lazily, but saving it in browser storage can fail for very large files; the editor then keeps working and asks you to back up.
 - Sources over 500 MiB export without the corrected-timing native AAC path.
 - **Import link** downloads a direct video file (`.mp4`, `.mov`, `.webm`) up to 2 GB. The host must allow downloads from other sites (CORS). YouTube, TikTok and similar links are web pages and are refused with an explanation; save the file yourself and upload it.
+- **Page links such as YouTube** can be imported through a **download service that you run yourself**. Add its address under _Video download service_ in AI settings (https, or http on this computer). ClipRune then asks it `GET <service>?url=<link>` and accepts either the video itself or JSON `{"url": "https://host/file.mp4"}` pointing at a direct file; a `Content-Disposition` filename names the project. The service must allow browser requests (CORS). ClipRune ships no downloader and cannot vouch for what a service does. Use only videos you own or have permission to use; downloading from a site can break its terms. For your own YouTube uploads, YouTube Studio's Download button is the official route and keeps the original quality.
 
 ## Speaker-aware framing
 

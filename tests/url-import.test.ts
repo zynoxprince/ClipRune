@@ -3,6 +3,9 @@ import {
   UrlImportError,
   downloadVideo,
   fileNameFromUrl,
+  pageLinkMessage,
+  pageSiteOf,
+  parseServiceUrl,
   parseVideoUrl,
 } from "@/lib/url-import";
 
@@ -132,5 +135,106 @@ describe("downloading", () => {
         }) as typeof fetch,
       }),
     ).rejects.toThrow("stopped");
+  });
+});
+
+describe("page links and download services", () => {
+  const service = "https://downloads.example.com/fetch";
+  const youtube = "https://www.youtube.com/watch?v=abc123";
+
+  it("recognizes page sites and explains the official route", () => {
+    expect(pageSiteOf(youtube)).toBe("youtube.com");
+    expect(pageSiteOf("https://youtu.be/abc")).toBe("youtu.be");
+    expect(pageSiteOf("https://cdn.example.com/a.mp4")).toBeNull();
+    expect(pageSiteOf("not a link at all ::")).toBeNull();
+    expect(pageLinkMessage("youtube.com")).toMatch(/YouTube Studio/);
+    expect(pageLinkMessage("tiktok.com")).toMatch(/download service you run/);
+  });
+
+  it("refuses page links when no service is set", async () => {
+    await expect(downloadVideo(youtube)).rejects.toThrow(/YouTube Studio/);
+    await expect(downloadVideo(youtube, { service: "  " })).rejects.toThrow(
+      /YouTube Studio/,
+    );
+  });
+
+  it("asks the service with the link and accepts the video itself", async () => {
+    const fetchImpl = vi.fn(ok([new Uint8Array(64)]));
+    const file = await downloadVideo(youtube, {
+      service,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(file.size).toBe(64);
+    // The service address is not a name; without one the video is just "video".
+    expect(file.name).toBe("video.mp4");
+    const called = new URL((fetchImpl.mock.calls[0] as unknown[])[0] as string);
+    expect(called.origin + called.pathname).toBe(service);
+    expect(called.searchParams.get("url")).toBe(youtube);
+  });
+
+  it("follows JSON that points at a direct file", async () => {
+    const calls: string[] = [];
+    const fetchImpl = async (input: unknown) => {
+      calls.push(String(input));
+      return calls.length === 1
+        ? Response.json({ url: "https://files.example.com/out/clip.mp4" })
+        : new Response(stream([new Uint8Array(20)]), {
+            headers: { "content-type": "video/mp4" },
+          });
+    };
+    const file = await downloadVideo(youtube, {
+      service,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(file.name).toBe("clip.mp4");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("rejects bad service answers", async () => {
+    const run = (impl: unknown) =>
+      downloadVideo(youtube, { service, fetchImpl: impl as typeof fetch });
+    await expect(run(async () => Response.json({ nope: 1 }))).rejects.toThrow(
+      /no "url" field/,
+    );
+    // A service may not bounce us to another page link.
+    await expect(
+      run(async () =>
+        Response.json({ url: "https://www.youtube.com/watch?v=x" }),
+      ),
+    ).rejects.toThrow(/web pages/);
+  });
+
+  it("validates the service address", () => {
+    expect(parseServiceUrl("https://svc.example.com/fetch").protocol).toBe(
+      "https:",
+    );
+    expect(parseServiceUrl("http://localhost:8099/fetch").hostname).toBe(
+      "localhost",
+    );
+    expect(() => parseServiceUrl("http://svc.example.com/fetch")).toThrow(
+      /https/,
+    );
+    expect(() => parseServiceUrl("https://svc.example.com/f?x=1")).toThrow(
+      /query string/,
+    );
+    expect(() => parseServiceUrl("https://u:p@svc.example.com/f")).toThrow(
+      /username/,
+    );
+  });
+});
+
+describe("service file names", () => {
+  it("uses a filename the service provides", async () => {
+    const file = await downloadVideo("https://www.youtube.com/watch?v=a", {
+      service: "https://downloads.example.com/fetch",
+      fetchImpl: (async () =>
+        new Response(stream([new Uint8Array(8)]), {
+          headers: {
+            "content-type": "video/mp4",
+            "content-disposition": 'attachment; filename="My Talk.mp4"',
+          },
+        })) as unknown as typeof fetch,
+    });
+    expect(file.name).toBe("My Talk.mp4");
   });
 });

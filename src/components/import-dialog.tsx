@@ -140,7 +140,8 @@ export function ImportDialog({
           <p className="hint">
             Works with direct file links (ending in .mp4, .mov or .webm) from
             hosts that allow downloads, up to 2 GB. YouTube and social links are
-            web pages and cannot be imported; upload the file instead.
+            web pages: download your own video from YouTube Studio and drop the
+            file above, or add a download service you run in AI settings.
           </p>
         )}
       </form>
