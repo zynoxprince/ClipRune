@@ -9,5 +9,6 @@ export default defineConfig([
     "next-env.d.ts",
     "public/ffmpeg/**",
     "public/face-framing/**",
+    "src/vendor/**",
   ]),
 ]);

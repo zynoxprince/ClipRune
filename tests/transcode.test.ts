@@ -9,7 +9,7 @@ const worker = vi.hoisted(() => ({
   readFile: vi.fn(),
   terminate: vi.fn(),
 }));
-vi.mock("@ffmpeg/ffmpeg", () => ({
+vi.mock("@/vendor/ffmpeg/index.js", () => ({
   FFmpeg: class {
     on = worker.on;
     load = worker.load;

@@ -3,7 +3,7 @@ Adapted source and third-party components listed below retain their licenses.
 
 The optional browser MP4 converter downloads @ffmpeg/core 0.12.10.
 This FFmpeg WebAssembly binary is licensed under GPL-2.0-or-later, not
-ClipRune's MIT license. The JavaScript wrapper @ffmpeg/ffmpeg is MIT.
+ClipRune's MIT license. The JavaScript wrapper @ffmpeg/ffmpeg 0.12.15 (MIT, Copyright (c) 2019 Jerome Wu) is vendored in src/vendor/ffmpeg with one change described there.
 
 FFmpeg core build source and scripts:
 https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10

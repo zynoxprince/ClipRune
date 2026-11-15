@@ -1,4 +1,4 @@
-import { FFmpeg } from "@ffmpeg/ffmpeg";
+import { FFmpeg } from "@/vendor/ffmpeg/index.js";
 import { ExportSizeLimitError } from "./export-budget";
 
 type Mp4Options = {
