@@ -825,6 +825,11 @@ test("speech model and language survive fallback and reopening an active job", a
     { type: "transcribe-audio", model: "base", language: "hindi" },
   ]);
   await page.getByRole("button", { name: "Close dialog" }).click();
+  // On phones the transcript lives under the Clips tab of the bottom bar.
+  await page
+    .getByRole("navigation", { name: "Editor sections" })
+    .getByRole("button", { name: "Clips", exact: true })
+    .click();
   await openTranscript(page);
   await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
     "base",
