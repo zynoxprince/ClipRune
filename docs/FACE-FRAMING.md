@@ -24,7 +24,7 @@ The first target is the face nearest the current crop center; later targets foll
 
 ## Following the active speaker
 
-When the clip's words carry diarized speaker labels (transcribed with Scribe v2) and at least two voices speak, analysis switches to speaker mode:
+When the clip's words carry diarized speaker labels (transcribed with Scribe v2 or Gemini 3.5 Transcribe) and at least two voices speak, analysis switches to speaker mode:
 
 1. The face detector also scans overlapping zoomed tiles of each frame, because the bundled model only sees large faces and each person in a wide shot is small. Tiles are merged by non-maximum suppression.
 2. Faces are linked across samples into per-person tracks by position.

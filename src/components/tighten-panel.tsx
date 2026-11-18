@@ -41,11 +41,11 @@ export function TightenPanel({
         <h4>Tighten this clip</h4>
         <p className="hint">
           Removing “um”, “uh” and dead air needs word-level timing. Transcribe
-          with Scribe v2 to unlock it; on-device Whisper only times whole
-          sentences.
+          with a cloud model (Scribe v2 or Gemini 3.5 Transcribe) to unlock it;
+          on-device Whisper only times whole sentences.
         </p>
         <button className="button secondary" onClick={onTranscribe}>
-          <Mic size={15} /> Transcribe with Scribe v2
+          <Mic size={15} /> Transcribe with a cloud model
         </button>
       </div>
     );

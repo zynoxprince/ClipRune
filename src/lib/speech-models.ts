@@ -38,18 +38,57 @@ export function getSpeechModel(
   return model;
 }
 
-/** Hosted option: audio is sent to OpenRouter, which routes it to ElevenLabs. */
-export const CLOUD_SPEECH_MODEL = Object.freeze({
-  id: "scribe-v2",
-  label: "ElevenLabs Scribe v2",
-  openRouterId: "elevenlabs/scribe-v2",
-} as const);
-export type TranscriptionModelId = typeof CLOUD_SPEECH_MODEL.id | SpeechModelId;
+/** Hosted options: audio is sent to OpenRouter, which routes it to the vendor. */
+export type CloudSpeechModelId = "scribe-v2" | "gemini-3.5-transcribe";
+export type CloudSpeechModel = Readonly<{
+  id: CloudSpeechModelId;
+  /** Short name used in status messages and buttons. */
+  name: string;
+  label: string;
+  /** Company that receives the audio from OpenRouter. */
+  vendor: string;
+  openRouterId: string;
+  /** Why someone would pick this model, shown in the model menu. */
+  strength: string;
+}>;
+
+export const CLOUD_SPEECH_MODELS: readonly CloudSpeechModel[] = Object.freeze([
+  Object.freeze({
+    id: "scribe-v2",
+    name: "Scribe v2",
+    label: "ElevenLabs Scribe v2",
+    vendor: "ElevenLabs",
+    openRouterId: "elevenlabs/scribe-v2",
+    strength: "most accurate word timing",
+  }),
+  Object.freeze({
+    id: "gemini-3.5-transcribe",
+    name: "Gemini 3.5 Transcribe",
+    label: "Google Gemini 3.5 Transcribe",
+    vendor: "Google",
+    openRouterId: "google/gemini-3.5-transcribe",
+    strength: "great for multiple languages",
+  }),
+]);
+/** The default hosted model. */
+export const CLOUD_SPEECH_MODEL = CLOUD_SPEECH_MODELS[0] as CloudSpeechModel;
+
+export type TranscriptionModelId = CloudSpeechModelId | SpeechModelId;
 export const DEFAULT_TRANSCRIPTION_MODEL: TranscriptionModelId =
   CLOUD_SPEECH_MODEL.id;
 
+export function getCloudSpeechModel(value: unknown): CloudSpeechModel | null {
+  return CLOUD_SPEECH_MODELS.find((model) => model.id === value) ?? null;
+}
+
+export function isCloudSpeechModel(
+  value: unknown,
+): value is CloudSpeechModelId {
+  return getCloudSpeechModel(value) !== null;
+}
+
 export function getTranscriptionModel(value: unknown): TranscriptionModelId {
-  return value === CLOUD_SPEECH_MODEL.id ? value : getSpeechModel(value).id;
+  return getCloudSpeechModel(value)?.id ?? getSpeechModel(value).id;
 }
 
 const LANGUAGE_CODES: Readonly<Record<string, string>> = Object.freeze({

@@ -183,8 +183,8 @@ export function CaptionControls({
       />
       {project.captionStyle === "karaoke" && (
         <p className="hint">
-          Word highlighting follows exact word timing from Scribe v2, and
-          estimates it for captions you have edited or imported.
+          Word highlighting follows exact word timing from cloud transcription,
+          and estimates it for captions you have edited or imported.
         </p>
       )}
     </>

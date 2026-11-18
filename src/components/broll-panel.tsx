@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
-import { BROLL_IMAGE_MODEL, generateBrollImage, planBroll } from "@/lib/broll";
+import { generateBrollImage, planBroll } from "@/lib/broll";
+import { getImageModel, type ImageQuality } from "@/lib/ai-models";
 import { getBrollImage, hasBrollImage } from "@/lib/broll-registry";
 import { deleteBrollImage, saveBrollImage } from "@/lib/broll-store";
 import { formatTime } from "@/lib/transcript";
@@ -50,7 +51,12 @@ export function BrollPanel({
 }: {
   project: Project;
   clip?: Clip;
-  settings: { key: string; model: string };
+  settings: {
+    key: string;
+    model: string;
+    imageModel: string;
+    imageQuality: ImageQuality;
+  };
   onChange: (broll: Broll[] | undefined) => void;
   notify: (message: string) => void;
 }) {
@@ -93,6 +99,8 @@ export function BrollPanel({
       const blob = await generateBrollImage({
         prompt: item.prompt,
         key: settings.key,
+        model: settings.imageModel,
+        quality: settings.imageQuality,
         signal,
       });
       await saveBrollImage(project.id, item.id, blob);
@@ -145,8 +153,12 @@ export function BrollPanel({
       <p className="hint">
         Cutaway pictures shown over parts of the clip while the audio keeps
         playing. An image model on OpenRouter creates them from your transcript,
-        billed to your account ({BROLL_IMAGE_MODEL}). Pictures stay on this
-        device and are not included in project backups.
+        billed to your account ({getImageModel(settings.imageModel).name}
+        {getImageModel(settings.imageModel).quality
+          ? `, ${settings.imageQuality} quality`
+          : ""}
+        ; change it in AI settings). Pictures stay on this device and are not
+        included in project backups.
       </p>
       {!project.cues.length && (
         <p className="error-text">

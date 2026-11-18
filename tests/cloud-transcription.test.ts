@@ -10,7 +10,9 @@ import {
 import { speechChunksToCues } from "@/lib/transcript";
 import {
   CLOUD_SPEECH_MODEL,
+  getCloudSpeechModel,
   getTranscriptionModel,
+  isCloudSpeechModel,
   speechLanguageCode,
 } from "@/lib/speech-models";
 
@@ -101,6 +103,15 @@ describe("cloud transcription helpers", () => {
 
   it("resolves model ids and language codes", () => {
     expect(getTranscriptionModel("scribe-v2")).toBe("scribe-v2");
+    expect(getTranscriptionModel("gemini-3.5-transcribe")).toBe(
+      "gemini-3.5-transcribe",
+    );
+    expect(isCloudSpeechModel("gemini-3.5-transcribe")).toBe(true);
+    expect(isCloudSpeechModel("tiny")).toBe(false);
+    expect(getCloudSpeechModel("gemini-3.5-transcribe")?.openRouterId).toBe(
+      "google/gemini-3.5-transcribe",
+    );
+    expect(CLOUD_SPEECH_MODEL.id).toBe("scribe-v2");
     expect(getTranscriptionModel("tiny")).toBe("tiny");
     expect(() => getTranscriptionModel("nope")).toThrow();
     expect(speechLanguageCode("Spanish")).toBe("es");
@@ -143,6 +154,36 @@ describe("transcribeSamples", () => {
     expect(output.chunks).toHaveLength(2);
     expect(output.chunks[0].timestamp).toEqual([0.5, 1]);
     expect(output.chunks[1].timestamp[0]).toBeGreaterThan(100);
+  });
+
+  it("sends the chosen hosted model and names it in progress", async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      void init;
+      return Response.json({
+        text: "hola",
+        words: [{ word: "hola", start: 0.2, end: 0.6 }],
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const statuses: string[] = [];
+    const gemini = getCloudSpeechModel("gemini-3.5-transcribe")!;
+    const output = await transcribeSamples(tone(5), {
+      key: "sk-test-key",
+      language: "spanish",
+      signal: new AbortController().signal,
+      model: gemini,
+      onStatus: (message) => statuses.push(message),
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body).toMatchObject({
+      model: "google/gemini-3.5-transcribe",
+      language: "es",
+      response_format: "verbose_json",
+    });
+    expect(output.words?.[0]).toMatchObject({ text: "hola", start: 0.2 });
+    expect(statuses.every((s) => s.includes("Gemini 3.5 Transcribe"))).toBe(
+      true,
+    );
   });
 
   it("skips silent audio without calling the network", async () => {

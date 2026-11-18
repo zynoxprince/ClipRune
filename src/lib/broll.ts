@@ -1,15 +1,22 @@
 import { z } from "zod";
 import type { Broll, Cue } from "./types";
 import { uid } from "./types";
+import {
+  DEFAULT_IMAGE_MODEL,
+  DEFAULT_IMAGE_QUALITY,
+  getImageModel,
+  type ImageQuality,
+} from "./ai-models";
 
-/** Cheap image model on OpenRouter; any model with image output works. */
-export const BROLL_IMAGE_MODEL = "google/gemini-3.1-flash-lite-image";
+/** Default image model; users can switch to another one in AI settings. */
+export const BROLL_IMAGE_MODEL = DEFAULT_IMAGE_MODEL;
 export const MAX_BROLL_PER_PLAN = 4;
 export const MIN_BROLL_SECONDS = 1.5;
 export const MAX_BROLL_SECONDS = 5;
 const FADE = 0.2;
 const ZOOM = 0.07;
 const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+const IMAGES_ENDPOINT = "https://openrouter.ai/api/v1/images";
 
 const planSchema = z.object({
   moments: z
@@ -147,21 +154,24 @@ export function dataUrlToBlob(url: string): Blob {
   return new Blob([bytes], { type });
 }
 
-/** Generate one vertical image through OpenRouter's image output support. */
+/** Generate one vertical image through OpenRouter's image generation API. */
 export async function generateBrollImage({
   prompt,
   key,
   model = BROLL_IMAGE_MODEL,
+  quality = DEFAULT_IMAGE_QUALITY,
   signal,
   fetchImpl = fetch,
 }: {
   prompt: string;
   key: string;
   model?: string;
+  /** Sent only to models with a quality setting; others ignore it. */
+  quality?: ImageQuality;
   signal: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<Blob> {
-  const response = await fetchImpl(ENDPOINT, {
+  const response = await fetchImpl(IMAGES_ENDPOINT, {
     method: "POST",
     signal,
     headers: {
@@ -171,24 +181,25 @@ export async function generateBrollImage({
     },
     body: JSON.stringify({
       model,
-      modalities: ["image", "text"],
-      image_config: { aspect_ratio: "9:16" },
-      messages: [
-        {
-          role: "user",
-          content: `${prompt}\n\nPhotorealistic, cinematic, vertical 9:16. No text, captions, watermarks or logos.`,
-        },
-      ],
+      prompt: `${prompt}\n\nPhotorealistic, cinematic, vertical 9:16. No text, captions, watermarks or logos.`,
+      n: 1,
+      aspect_ratio: "9:16",
+      ...(getImageModel(model).id === model && getImageModel(model).quality
+        ? { quality }
+        : {}),
     }),
   });
   if (!response.ok) throw fail(response.status, "Generating the image");
   const body = await response.json().catch(() => null);
-  const url = body?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-  if (typeof url !== "string")
+  const image = body?.data?.[0];
+  const data = image?.b64_json;
+  if (typeof data !== "string" || !data)
     throw new Error(
       "The model did not return an image. Try another image model or rephrase the prompt.",
     );
-  return dataUrlToBlob(url);
+  const type =
+    typeof image.media_type === "string" ? image.media_type : "image/png";
+  return dataUrlToBlob(`data:${type};base64,${data}`);
 }
 
 /** 0 to 1 opacity with short fades at both ends. */

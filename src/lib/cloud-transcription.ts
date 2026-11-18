@@ -4,7 +4,11 @@ import {
   prepareAudioSamples,
 } from "./audio-preparation";
 import { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS } from "./cloud-limits";
-import { CLOUD_SPEECH_MODEL, speechLanguageCode } from "./speech-models";
+import {
+  CLOUD_SPEECH_MODEL,
+  type CloudSpeechModel,
+  speechLanguageCode,
+} from "./speech-models";
 import { SpeechStreamUnsupportedError, streamSpeech16k } from "./speech-stream";
 import type { SpeechChunk } from "./transcript";
 import type { TranscriptionOutput } from "./transcription-protocol";
@@ -33,6 +37,8 @@ export { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS };
 
 type CloudOptions = {
   key: string;
+  /** Hosted speech model; defaults to Scribe v2. */
+  model?: CloudSpeechModel;
   language: string;
   signal: AbortSignal;
   onStatus?: (message: string) => void;
@@ -164,13 +170,13 @@ export class SpeechWindower {
   }
 }
 
-type ScribeWord = {
+type SttWord = {
   word?: unknown;
   start?: unknown;
   end?: unknown;
   speaker?: unknown;
 };
-type ScribeSegment = { text?: unknown; start?: unknown; end?: unknown };
+type SttSegment = { text?: unknown; start?: unknown; end?: unknown };
 
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -198,11 +204,11 @@ export function responseToChunks(
         ]
       : [];
   if (Array.isArray(body.words) && body.words.length)
-    return (body.words as ScribeWord[]).flatMap((w) =>
+    return (body.words as SttWord[]).flatMap((w) =>
       toChunk(w?.word, w?.start, w?.end, w?.speaker),
     );
   if (Array.isArray(body.segments))
-    return (body.segments as ScribeSegment[]).flatMap((s) =>
+    return (body.segments as SttSegment[]).flatMap((s) =>
       toChunk(s?.text, s?.start, s?.end),
     );
   return [];
@@ -256,11 +262,16 @@ type WindowResult = { chunks: SpeechChunk[]; text: string; wordLevel: boolean };
 /** One request, retried for rate limits, server errors and dropped connections. */
 async function transcribeWindow(
   window: SpeechWindow,
-  { key, language, signal }: Omit<CloudOptions, "onStatus">,
+  {
+    key,
+    language,
+    signal,
+    model = CLOUD_SPEECH_MODEL,
+  }: Omit<CloudOptions, "onStatus">,
 ): Promise<WindowResult> {
   const data = toBase64(encodeWav(window.samples));
   const body = JSON.stringify({
-    model: CLOUD_SPEECH_MODEL.openRouterId,
+    model: model.openRouterId,
     input_audio: { data, format: "wav" },
     language: speechLanguageCode(language),
     response_format: "verbose_json",
@@ -325,7 +336,7 @@ async function transcribeWindow(
  */
 export async function transcribeStream(
   produce: (feed: (samples: Float32Array) => Promise<void>) => Promise<void>,
-  { key, language, signal, onStatus }: CloudOptions,
+  { key, language, signal, onStatus, model = CLOUD_SPEECH_MODEL }: CloudOptions,
   totalSeconds?: number,
 ): Promise<TranscriptionOutput> {
   signal.throwIfAborted();
@@ -360,14 +371,15 @@ export async function transcribeStream(
       key,
       language,
       signal: inner,
+      model,
     })
       .then((result) => {
         results[index] = result;
         finished++;
         onStatus?.(
           total
-            ? `Transcribing with Scribe v2… ${Math.min(finished, total)} of ${total}`
-            : "Transcribing with Scribe v2…",
+            ? `Transcribing with ${model.name}… ${Math.min(finished, total)} of ${total}`
+            : `Transcribing with ${model.name}…`,
         );
       })
       .catch((error) => {
@@ -381,7 +393,7 @@ export async function transcribeStream(
   };
 
   try {
-    onStatus?.("Transcribing with Scribe v2…");
+    onStatus?.(`Transcribing with ${model.name}…`);
     await produce(async (samples) => {
       inner.throwIfAborted();
       for (const window of windower.push(samples)) await submit(window);
@@ -428,7 +440,7 @@ export async function transcribeStream(
   };
 }
 
-/** Transcribe decoded 16 kHz mono samples with Scribe v2 through OpenRouter. */
+/** Transcribe decoded 16 kHz mono samples with a hosted model through OpenRouter. */
 export function transcribeSamples(
   samples: Float32Array,
   options: CloudOptions,
@@ -445,7 +457,7 @@ export function transcribeSamples(
 }
 
 /**
- * Decode the source locally, then send short windows to Scribe v2. Audio is
+ * Decode the source locally, then send short windows to the hosted model. Audio is
  * streamed, so long videos never need their whole soundtrack in memory.
  */
 export async function runCloudTranscription({
@@ -456,6 +468,7 @@ export async function runCloudTranscription({
   signal,
   onStatus,
   onWaveform,
+  model = CLOUD_SPEECH_MODEL,
 }: CloudOptions & {
   source: Blob;
   duration: number;
@@ -467,11 +480,11 @@ export async function runCloudTranscription({
     throw new Error("This source has no readable audio duration.");
   if (duration > MAX_CLOUD_SECONDS)
     throw new Error(
-      "Scribe v2 supports sources up to 4 hours. Trim the video or import captions.",
+      `${model.name} supports sources up to 4 hours. Trim the video or import captions.`,
     );
   if (source.size > MAX_CLOUD_BYTES)
     throw new Error("Choose a video under 8 GB.");
-  const options = { key, language, signal, onStatus };
+  const options = { key, language, signal, onStatus, model };
   onStatus?.("Reading source audio…");
   try {
     const frames = Math.max(1, Math.round(duration * SAMPLE_RATE));

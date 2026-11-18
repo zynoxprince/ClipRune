@@ -136,19 +136,23 @@ describe("planning with the chat model", () => {
 });
 
 describe("image generation", () => {
-  const png =
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-  const ok = (url: unknown) =>
+  const b64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const png = `data:image/png;base64,${b64}`;
+  const ok = (data: unknown, media_type?: string) =>
     vi.fn(async () =>
       Response.json({
-        choices: [
-          { message: { images: [{ type: "image_url", image_url: { url } }] } },
-        ],
+        created: 1,
+        data: data === undefined ? [] : [{ b64_json: data, media_type }],
       }),
     );
+  const request = (fetchImpl: ReturnType<typeof vi.fn>) => {
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    return { url, init, body: JSON.parse(init.body as string) };
+  };
 
-  it("requests an image-capable model and decodes the data URL", async () => {
-    const fetchImpl = ok(png);
+  it("defaults to GPT Image 2.6 Sunburst at low quality, vertical", async () => {
+    const fetchImpl = ok(b64, "image/png");
     const blob = await generateBrollImage({
       prompt: "A desk lamp at night",
       key: "sk-x",
@@ -157,13 +161,42 @@ describe("image generation", () => {
     });
     expect(blob.type).toBe("image/png");
     expect(blob.size).toBeGreaterThan(10);
-    const init = (fetchImpl.mock.calls[0] as unknown[])[1] as RequestInit;
-    const body = JSON.parse(init.body as string);
-    expect(body.modalities).toEqual(["image", "text"]);
-    expect(body.image_config.aspect_ratio).toBe("9:16");
+    const { url, init, body } = request(fetchImpl);
+    expect(url).toBe("https://openrouter.ai/api/v1/images");
+    expect(body).toMatchObject({
+      model: "openai/gpt-image-2.6-sunburst",
+      quality: "low",
+      aspect_ratio: "9:16",
+      n: 1,
+    });
+    expect(body.prompt).toContain("A desk lamp at night");
     expect((init.headers as Record<string, string>).Authorization).toBe(
       "Bearer sk-x",
     );
+  });
+
+  it("honors a chosen quality and omits it for models without one", async () => {
+    const gpt = ok(b64);
+    await generateBrollImage({
+      prompt: "x",
+      key: "k",
+      quality: "high",
+      signal: new AbortController().signal,
+      fetchImpl: gpt as unknown as typeof fetch,
+    });
+    expect(request(gpt).body.quality).toBe("high");
+    const banana = ok(b64, "image/jpeg");
+    const blob = await generateBrollImage({
+      prompt: "x",
+      key: "k",
+      model: "google/gemini-nano-banana-2.1",
+      quality: "high",
+      signal: new AbortController().signal,
+      fetchImpl: banana as unknown as typeof fetch,
+    });
+    expect(blob.type).toBe("image/jpeg");
+    expect(request(banana).body.model).toBe("google/gemini-nano-banana-2.1");
+    expect(request(banana).body).not.toHaveProperty("quality");
   });
 
   it("fails clearly when no image comes back", async () => {
@@ -175,11 +208,9 @@ describe("image generation", () => {
         fetchImpl: impl as typeof fetch,
       });
     await expect(run(ok(undefined))).rejects.toThrow(/did not return an image/);
-    await expect(run(ok("data:text/html;base64,PGI+"))).rejects.toThrow(
+    await expect(run(ok(""))).rejects.toThrow(/did not return an image/);
+    await expect(run(ok("PGI+", "text/html"))).rejects.toThrow(
       /other than an image/,
-    );
-    await expect(run(ok("https://evil.example/a.png"))).rejects.toThrow(
-      /unexpected format/,
     );
     await expect(
       run(async () => new Response("{}", { status: 402 })),
