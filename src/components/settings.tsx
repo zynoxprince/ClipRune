@@ -3,28 +3,14 @@ import { useState } from "react";
 import { ExternalLink, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
 import { Dialog } from "./dialog";
 import { parseServiceUrl } from "@/lib/url-import";
-const MODEL_CHOICES = [
-  {
-    id: "anthropic/claude-sonnet-5.5",
-    name: "Claude Sonnet 5.5",
-    detail: "Default: strong editorial judgment for clips and translation",
-  },
-  {
-    id: "openai/gpt-4o-mini",
-    name: "GPT-4o mini",
-    detail: "Fast, economical clip discovery",
-  },
-  {
-    id: "google/gemini-2.5-flash",
-    name: "Gemini 2.5 Flash",
-    detail: "Large context for longer transcripts",
-  },
-  {
-    id: "openai/gpt-4.1",
-    name: "GPT-4.1",
-    detail: "A more capable editorial model",
-  },
-];
+import {
+  IMAGE_MODELS,
+  IMAGE_QUALITIES,
+  MODEL_ID_PATTERN,
+  TEXT_MODEL_CHOICES as MODEL_CHOICES,
+  getImageModel,
+  type ImageQuality,
+} from "@/lib/ai-models";
 function serviceOk(value: string) {
   if (!value.trim()) return true;
   try {
@@ -37,6 +23,10 @@ function serviceOk(value: string) {
 export type Settings = {
   key: string;
   model: string;
+  /** OpenRouter image model for B-roll. */
+  imageModel: string;
+  /** Rendering quality for image models that support it. */
+  imageQuality: ImageQuality;
   /** Address of a video download service the user runs; optional. */
   downloader?: string;
 };
@@ -51,6 +41,10 @@ export function SettingsDialog({
 }) {
   const [key, setKey] = useState(settings.key),
     [model, setModel] = useState(settings.model),
+    [imageModel, setImageModel] = useState(
+      getImageModel(settings.imageModel).id,
+    ),
+    [imageQuality, setImageQuality] = useState(settings.imageQuality),
     [downloader, setDownloader] = useState(settings.downloader ?? ""),
     [visible, setVisible] = useState(false),
     [custom, setCustom] = useState(
@@ -139,6 +133,40 @@ export function SettingsDialog({
         </a>
         . Custom models must support JSON output.
       </p>
+      <label className="field-label" htmlFor="image-model">
+        B-roll image model
+      </label>
+      <select
+        id="image-model"
+        value={imageModel}
+        onChange={(e) => setImageModel(getImageModel(e.target.value).id)}
+      >
+        {IMAGE_MODELS.map((choice) => (
+          <option key={choice.id} value={choice.id}>
+            {choice.name} · {choice.detail}
+          </option>
+        ))}
+      </select>
+      {getImageModel(imageModel).quality && (
+        <>
+          <label className="field-label" htmlFor="image-quality">
+            Image quality
+          </label>
+          <select
+            id="image-quality"
+            value={imageQuality}
+            onChange={(e) => setImageQuality(e.target.value as ImageQuality)}
+          >
+            {IMAGE_QUALITIES.map((quality) => (
+              <option key={quality} value={quality}>
+                {quality[0].toUpperCase() + quality.slice(1)}
+                {quality === "low" ? " · cheapest and fastest (default)" : ""}
+                {quality === "high" ? " · sharpest, costs the most" : ""}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
       <label className="field-label" htmlFor="downloader">
         Video download service <span className="muted">(optional)</span>
       </label>
@@ -173,13 +201,14 @@ export function SettingsDialog({
         <button
           className="button primary"
           disabled={
-            !/^[a-zA-Z0-9_.:/-]{3,150}$/.test(model.trim()) ||
-            !serviceOk(downloader)
+            !MODEL_ID_PATTERN.test(model.trim()) || !serviceOk(downloader)
           }
           onClick={() =>
             onSave({
               key: key.trim(),
               model: model.trim(),
+              imageModel,
+              imageQuality,
               downloader: downloader.trim() || undefined,
             })
           }

@@ -65,6 +65,14 @@ import { runTranscriptionJob } from "@/lib/transcription-job";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
 import { SettingsDialog, type Settings } from "./settings";
+import {
+  DEFAULT_IMAGE_MODEL,
+  DEFAULT_IMAGE_QUALITY,
+  DEFAULT_TEXT_MODEL,
+  MODEL_ID_PATTERN,
+  getImageModel,
+  getImageQuality,
+} from "@/lib/ai-models";
 import { TranscriptDialog } from "./transcript-dialog";
 import {
   TranscriptionFailure,
@@ -72,6 +80,8 @@ import {
 } from "./transcription-status";
 import {
   DEFAULT_TRANSCRIPTION_MODEL,
+  getCloudSpeechModel,
+  getSpeechModel,
   getTranscriptionModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
@@ -123,7 +133,9 @@ export function Studio() {
     >(null),
     [settings, setSettings] = useState<Settings>({
       key: "",
-      model: "anthropic/claude-sonnet-5.5",
+      model: DEFAULT_TEXT_MODEL,
+      imageModel: DEFAULT_IMAGE_MODEL,
+      imageQuality: DEFAULT_IMAGE_QUALITY,
     });
   const [toast, setToast] = useState(""),
     [busy, setBusy] = useState(false),
@@ -281,8 +293,18 @@ export function Studio() {
           if (mounted && downloader)
             setSettings((previous) => ({ ...previous, downloader }));
           const model = localStorage.getItem("cliprune:model");
-          if (mounted && model && /^[a-zA-Z0-9_.:/-]{3,150}$/.test(model))
+          if (mounted && model && MODEL_ID_PATTERN.test(model))
             setSettings((previous) => ({ ...previous, model }));
+          const imageModel = localStorage.getItem("cliprune:image-model");
+          const imageQuality = localStorage.getItem("cliprune:image-quality");
+          if (mounted && (imageModel || imageQuality))
+            setSettings((previous) => ({
+              ...previous,
+              imageModel: getImageModel(imageModel ?? previous.imageModel).id,
+              imageQuality: getImageQuality(
+                imageQuality ?? previous.imageQuality,
+              ),
+            }));
         } catch {
           /* Model preferences are optional when storage is unavailable or stale. */
         }
@@ -1168,12 +1190,19 @@ export function Studio() {
             storeWaveform(waveform, source);
         },
       };
-      const output =
-        model === "scribe-v2"
-          ? await (
-              await import("@/lib/cloud-transcription")
-            ).runCloudTranscription({ ...job, key: settings.key })
-          : await runTranscriptionJob({ ...job, model });
+      const cloudModel = getCloudSpeechModel(model);
+      const output = cloudModel
+        ? await (
+            await import("@/lib/cloud-transcription")
+          ).runCloudTranscription({
+            ...job,
+            key: settings.key,
+            model: cloudModel,
+          })
+        : await runTranscriptionJob({
+            ...job,
+            model: getSpeechModel(model).id,
+          });
       if (!active()) return;
       const cues = speechChunksToCues(
         output.chunks ?? [],
@@ -2093,6 +2122,8 @@ export function Studio() {
             setSettings(s);
             try {
               localStorage.setItem("cliprune:model", s.model);
+              localStorage.setItem("cliprune:image-model", s.imageModel);
+              localStorage.setItem("cliprune:image-quality", s.imageQuality);
               if (s.downloader)
                 localStorage.setItem("cliprune:downloader", s.downloader);
               else localStorage.removeItem("cliprune:downloader");

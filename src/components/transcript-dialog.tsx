@@ -10,8 +10,9 @@ import {
 import { transcriptLimitError } from "@/lib/project-limits";
 import { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS } from "@/lib/cloud-limits";
 import {
-  CLOUD_SPEECH_MODEL,
+  CLOUD_SPEECH_MODELS,
   SPEECH_MODELS,
+  getCloudSpeechModel,
   getTranscriptionModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
@@ -52,7 +53,8 @@ export function TranscriptDialog({
   status: string;
   onCancel: () => void;
 }) {
-  const cloud = model === CLOUD_SPEECH_MODEL.id;
+  const cloudModel = getCloudSpeechModel(model);
+  const cloud = cloudModel !== null;
   const [tab, setTab] = useState<"file" | "local">(
       busy || transcriptionError ? "local" : "file",
     ),
@@ -72,9 +74,8 @@ export function TranscriptDialog({
     readVersion.current++;
     onClose();
   };
-  // Hosted Scribe streams its audio, so it accepts far longer sources.
-  const cloudSelected = model === CLOUD_SPEECH_MODEL.id;
-  const tooLarge = cloudSelected
+  // Hosted models stream their audio, so they accept far longer sources.
+  const tooLarge = cloud
     ? duration > MAX_CLOUD_SECONDS || (mediaBytes ?? 0) > MAX_CLOUD_BYTES
     : duration > 1200 || (mediaBytes ?? 0) > 100 * 1024 * 1024;
   const importCues = (cues: Cue[]) => {
@@ -222,8 +223,8 @@ export function TranscriptDialog({
           </div>
           <h3>{cloud ? "Accurate cloud captions." : "Private by design."}</h3>
           <p className="muted">
-            {cloud
-              ? "Scribe v2 sends this video's audio to OpenRouter and ElevenLabs using your OpenRouter key, and returns word-level timing. Choose on-device Whisper if the audio must stay on this device. Review generated captions and timing."
+            {cloudModel
+              ? `${cloudModel.name} sends this video's audio to OpenRouter and ${cloudModel.vendor} using your OpenRouter key, and returns word-level timing. Choose on-device Whisper if the audio must stay on this device. Review generated captions and timing.`
               : "Whisper transcribes on your device. First use downloads the model and speech engine; your audio stays local. Review generated captions and timing."}
           </p>
           <label className="field-label" htmlFor="speech-model">
@@ -238,9 +239,11 @@ export function TranscriptDialog({
             disabled={busy}
             aria-describedby="speech-model-help"
           >
-            <option value={CLOUD_SPEECH_MODEL.id}>
-              {CLOUD_SPEECH_MODEL.label} — most accurate, uses your key
-            </option>
+            {CLOUD_SPEECH_MODELS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label} — {option.strength}, uses your key
+              </option>
+            ))}
             {SPEECH_MODELS.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label} —{" "}
@@ -287,7 +290,7 @@ export function TranscriptDialog({
           <p className="hint">
             {cloud
               ? "Up to 4 hours and 8 GB, streamed in two-minute pieces. Keep this tab open. Longer videos can use an imported SRT or VTT transcript."
-              : "Up to 100 MiB and 20 minutes. Keep this tab open. For longer videos, import an SRT or VTT transcript, or use Scribe v2."}
+              : "Up to 100 MiB and 20 minutes. Keep this tab open. For longer videos, import an SRT or VTT transcript, or use a cloud model."}
           </p>
           {!busy && (
             <button
@@ -299,22 +302,22 @@ export function TranscriptDialog({
               }}
             >
               <Mic size={16} />{" "}
-              {cloud
-                ? "Transcribe with Scribe v2"
+              {cloudModel
+                ? `Transcribe with ${cloudModel.name}`
                 : "Download model & transcribe"}
             </button>
           )}
-          {cloud && !hasKey && (
+          {cloudModel && !hasKey && (
             <p className="error-text">
-              Add your OpenRouter API key in AI settings to use Scribe v2, or
-              choose on-device Whisper.
+              Add your OpenRouter API key in AI settings to use{" "}
+              {cloudModel.name}, or choose on-device Whisper.
             </p>
           )}
           {tooLarge && (
             <p className="error-text">
-              {cloudSelected
+              {cloud
                 ? "This source exceeds the 4 hour or 8 GB limit. Import a transcript to keep editing the full video."
-                : "This source exceeds the on-device limit of 100 MiB and 20 minutes. Choose Scribe v2, or import a transcript."}
+                : "This source exceeds the on-device limit of 100 MiB and 20 minutes. Choose a cloud model, or import a transcript."}
             </p>
           )}
           {!hasMedia && (
