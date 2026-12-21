@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
+import { outputDuration } from "@/lib/cuts";
 import { Dialog } from "./dialog";
 import type { Project } from "@/lib/types";
 import { formatTime } from "@/lib/transcript";
@@ -74,7 +75,10 @@ export function BatchExportDialog({
     };
   }, []);
   const clips = project.clips.filter((c) => selection.includes(c.id));
-  const duration = clips.reduce((n, c) => n + c.end - c.start, 0);
+  const duration = clips.reduce(
+    (total, clip) => total + outputDuration(clip),
+    0,
+  );
   const readyIds = new Set(results.map((r) => r.clip.id));
   async function run() {
     if (controller.current) return;
@@ -318,7 +322,7 @@ export function BatchExportDialog({
               </span>
             ) : (
               <span className="batch-status">
-                {formatTime(clip.end - clip.start)}
+                {formatTime(outputDuration(clip))}
               </span>
             )}
           </div>

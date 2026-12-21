@@ -1,6 +1,6 @@
 import type { Clip, Project } from "./types";
 import { safeName } from "./media";
-import { serializeSubtitles } from "./transcript";
+import { serializeClipSubtitles } from "./clip-subtitles";
 import {
   BATCH_ARCHIVE_MAX_BYTES,
   BATCH_SIZE_MESSAGE,
@@ -64,7 +64,7 @@ export function prepareExportBundle(
     entries.push({ name: `${name}.${extension}`, blob: blob ?? new Blob() });
     entries.push({
       name: `${name}.srt`,
-      blob: new Blob([serializeSubtitles(project.cues, clip.start, clip.end)]),
+      blob: new Blob([serializeClipSubtitles(project, clip)]),
     });
     // Stop before serializing later sidecars when their predecessors exhaust
     // the cap. Every payload, UTF-8 name, header and descriptor is counted.

@@ -10,7 +10,8 @@ import {
   type ExportResolution,
   type ExportEngine,
 } from "@/lib/export-settings";
-import { formatTime, serializeSubtitles } from "@/lib/transcript";
+import { serializeClipSubtitles } from "@/lib/clip-subtitles";
+import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 export function ExportDialog({
   project: currentProject,
@@ -244,14 +245,7 @@ export function ExportDialog({
             onClick={() =>
               download(
                 new Blob(
-                  [
-                    serializeSubtitles(
-                      project.cues,
-                      clip.start,
-                      clip.end,
-                      type === "VTT",
-                    ),
-                  ],
+                  [serializeClipSubtitles(project, clip, type === "VTT")],
                   { type: "text/plain;charset=utf-8" },
                 ),
                 `${safeName(clip.title)}.${type.toLowerCase()}`,
