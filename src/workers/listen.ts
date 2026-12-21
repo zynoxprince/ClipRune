@@ -1,0 +1,38 @@
+import type { ListenRequest, ListenResponse } from "../lib/listen";
+import {
+  SpeechStreamUnsupportedError,
+  streamSpeech16k,
+} from "../lib/speech-stream";
+import { createSoundProfile } from "../lib/waveform";
+
+const RATE = 16_000;
+
+// One worker reads one source; its owner terminates it to cancel.
+self.onmessage = async ({ data }: MessageEvent<ListenRequest>) => {
+  const post = (message: ListenResponse) => self.postMessage(message);
+  try {
+    const { source, duration } = data;
+    const frames = Math.max(1, Math.round(duration * RATE));
+    const profile = createSoundProfile(frames);
+    let reported = 0;
+    await streamSpeech16k(source, {
+      duration,
+      signal: new AbortController().signal,
+      onChunk(samples, startFrame) {
+        profile.add(samples, startFrame);
+        const share = (startFrame + samples.length) / frames;
+        if (share - reported < 0.01) return;
+        reported = share;
+        post({ type: "progress", share });
+      },
+    });
+    post({ type: "heard", waveform: profile.finish() });
+  } catch (error) {
+    post({
+      type: "failed",
+      message:
+        error instanceof Error ? error.message : "The audio could not be read.",
+      untimed: !(error instanceof SpeechStreamUnsupportedError),
+    });
+  }
+};

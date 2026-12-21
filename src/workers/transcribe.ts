@@ -29,7 +29,7 @@ import {
 } from "../lib/native-audio-source";
 import { Mono16kResampler } from "../lib/audio-resampler";
 import { SpeechChannel } from "../lib/speech-channel";
-import { createWaveformAccumulator } from "../lib/waveform";
+import { createSoundProfile } from "../lib/waveform";
 
 env.allowLocalModels = false;
 type Transcriber = {
@@ -58,7 +58,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   let source: NativeAudioSource | undefined;
   let channel: SpeechChannel<SpeechAudioChunk> | undefined;
   let decode: Promise<void> | undefined;
-  let waveform: ReturnType<typeof createWaveformAccumulator> | undefined;
+  let sound: ReturnType<typeof createSoundProfile> | undefined;
   try {
     const selectedModel = getSpeechModel(request.model);
     if (
@@ -157,12 +157,12 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
         controller.signal,
       );
       channel = nativeChannel;
-      const accumulator = createWaveformAccumulator(frames, SPEECH_SAMPLE_RATE);
-      waveform = accumulator;
+      const profile = createSoundProfile(frames);
+      sound = profile;
       const resampler = new Mono16kResampler(nativeSource.metadata.sampleRate, {
         signal: controller.signal,
         onChunk(chunk) {
-          accumulator.add(chunk.samples, chunk.startFrame);
+          profile.add(chunk.samples, chunk.startFrame);
           return nativeChannel.write(chunk);
         },
       });
@@ -222,8 +222,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       },
     );
     await decode;
-    if (waveform)
-      post({ type: "waveform", jobId, waveform: waveform.finish() });
+    if (sound) post({ type: "waveform", jobId, waveform: sound.finish() });
     post({ type: "complete", jobId, output });
   } catch (error) {
     controller.abort(error);

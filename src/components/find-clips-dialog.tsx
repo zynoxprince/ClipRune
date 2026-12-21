@@ -9,6 +9,7 @@ import {
   type FinderOptions,
   type FinderPlace,
 } from "@/lib/clip-finder";
+import { knowsFillers, knowsPauses } from "@/lib/cuts";
 import type { FinishOptions } from "@/lib/finish-clips";
 import {
   isCloudSpeechModel,
@@ -61,7 +62,8 @@ export function FindClipsDialog({
   speech: SpeechChoice;
   aiModel: string;
   hasKey: boolean;
-  busy: boolean;
+  /** What is happening right now, if anything. */
+  busy?: string;
   error: string;
   /** Start looking; the model is only for videos without captions. */
   onFind: (place: FinderPlace, model: TranscriptionModelId) => void;
@@ -87,9 +89,9 @@ export function FindClipsDialog({
       ? "media"
       : speechModelProblem(model, source, hasKey);
   const lengths = lengthProblem(options, project.duration);
-  const canTighten = silent
-    ? isCloudSpeechModel(model)
-    : !!project.words?.length;
+  // Pauses can be heard in the video itself; fillers need every word's timing.
+  const canTighten = mediaBytes !== undefined || knowsPauses(project);
+  const fillers = silent ? isCloudSpeechModel(model) : knowsFillers(project);
 
   const setFinish = (changes: Partial<FinishOptions>) =>
     onOptions({ finish: { ...finish, ...changes } });
@@ -280,11 +282,13 @@ export function FindClipsDialog({
             onChange={(event) => setFinish({ tighten: event.target.checked })}
           />
           <span>
-            Cut filler words and long pauses
+            {fillers ? "Cut filler words and long pauses" : "Cut long pauses"}
             <small>
-              {canTighten
-                ? "Removes “um”, “uh” and dead air"
-                : "Needs the word timing of a cloud speech model"}
+              {!canTighten
+                ? "Attach the source video, so ClipRune can listen for silence"
+                : fillers
+                  ? "Removes “um”, “uh” and dead air"
+                  : "Removes dead air. Cutting “um” and “uh” needs a cloud speech model"}
             </small>
           </span>
         </label>
@@ -297,7 +301,7 @@ export function FindClipsDialog({
         )}
         <button
           className="button primary full"
-          disabled={busy || !!lengths || (silent && !!obstacle)}
+          disabled={!!busy || !!lengths || (silent && !!obstacle)}
           onClick={() => onFind(place, model)}
         >
           {busy ? (
@@ -305,11 +309,7 @@ export function FindClipsDialog({
           ) : (
             <Sparkles size={17} />
           )}{" "}
-          {busy
-            ? "Looking for your best moments…"
-            : silent
-              ? "Transcribe and find my clips"
-              : "Find my clips"}
+          {busy ?? (silent ? "Transcribe and find my clips" : "Find my clips")}
         </button>
       </div>
     </Dialog>

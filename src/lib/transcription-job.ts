@@ -9,7 +9,7 @@ import type {
   TranscriptionRequest,
   TranscriptionResponse,
 } from "./transcription-protocol";
-import { buildWaveform, type Waveform } from "./waveform";
+import { profileSound, type Waveform } from "./waveform";
 
 type TranscriptionJobOptions = {
   source: Blob;
@@ -95,7 +95,7 @@ export async function runTranscriptionJob({
           },
         });
         if (settled || signal.aborted) return;
-        deliverWaveform(buildWaveform(audio));
+        deliverWaveform(profileSound(audio));
         post(
           {
             type: "transcribe-audio",

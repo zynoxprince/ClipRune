@@ -1,5 +1,10 @@
 import { applyAppearance } from "./appearance";
-import { DEFAULT_MAX_PAUSE, retighten } from "./cuts";
+import {
+  DEFAULT_MAX_PAUSE,
+  knowsFillers,
+  knowsPauses,
+  retighten,
+} from "./cuts";
 import { fillEmphasis } from "./emphasis";
 import { shorten } from "./local-suggestions";
 import { STYLE_TEMPLATES } from "./style-templates";
@@ -11,7 +16,7 @@ export type FinishOptions = {
   template?: string;
   /** Highlight a strong word here and there. */
   keywords: boolean;
-  /** Cut filler words and long pauses, where word timing is known. */
+  /** Cut long pauses, and filler words where word timing is known. */
   tighten: boolean;
   /** Show the clip's title over its first seconds. */
   title: boolean;
@@ -48,13 +53,13 @@ export function finishClips(
     const finished = { ...clip };
     if (title && !clip.headline)
       finished.headline = shorten(clip.title, HEADLINE_LENGTH);
-    if (tighten && project.words?.length) {
+    if (tighten && knowsPauses(project)) {
       finished.tighten = {
-        fillers: true,
+        fillers: knowsFillers(project),
         pauses: true,
         maxPause: DEFAULT_MAX_PAUSE,
       };
-      finished.cuts = retighten(finished, project.words);
+      finished.cuts = retighten(finished, project);
     }
     return finished;
   });

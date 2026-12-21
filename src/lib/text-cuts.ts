@@ -1,0 +1,239 @@
+import { spokenWords } from "./caption-words";
+import {
+  MIN_CUT_SECONDS,
+  MIN_KEPT_SECONDS,
+  normalizeCuts,
+  outputDuration,
+  retighten,
+} from "./cuts";
+import { normalizeToken } from "./emphasis";
+import type { QuietRange } from "./quiet";
+import { joinSentences, wordsOf } from "./sentences";
+import { MIN_CLIP_SECONDS } from "./timeline";
+import type { Clip, Cut, Project, Word } from "./types";
+
+type Range = { start: number; end: number };
+type Spoken = Pick<Project, "cues" | "words" | "waveform">;
+
+/** A word, or a whole sentence where the timing of single words is unknown. */
+export type Piece = Range & { text: string; speaker?: number };
+export type ClipText = {
+  pieces: Piece[];
+  /** Whether each piece is one word with its own timing. */
+  exact: boolean;
+};
+
+/** Breath left on each side of a joint, so that speech flows on naturally. */
+const BREATH = 0.07;
+/** Longer gaps hold more than a breath, so they stay when a word goes. */
+const LONGEST_BREATH = 1;
+/** How far a caption's edge may be from where its speech really ends. */
+const CAPTION_SLACK = 0.4;
+
+/** What is said in a clip, in pieces that can be cut one by one. */
+export function clipText(project: Spoken, range: Range): ClipText {
+  const words = (project.words ?? []).filter((word) => {
+    const middle = (word.start + word.end) / 2;
+    return middle >= range.start && middle < range.end;
+  });
+  if (words.length)
+    return { pieces: correctSpelling(project, words), exact: true };
+  const cues = project.cues
+    .filter(
+      (cue) =>
+        cue.text.trim() && cue.end > range.start && cue.start < range.end,
+    )
+    .sort((a, b) => a.start - b.start);
+  const pieces = joinSentences(cues).map(
+    ({ text, start, end, speaker }): Piece => ({
+      text: text.trim(),
+      start: Math.max(start, range.start),
+      end: Math.min(end, range.end),
+      speaker,
+    }),
+  );
+  return { pieces: settle(pieces, project.waveform?.quiet), exact: false };
+}
+
+/** Show words the way somebody corrected them in the captions. */
+function correctSpelling(project: Spoken, words: readonly Word[]): Piece[] {
+  const corrected = new Map<Word, string>();
+  const from = words[0].start;
+  const to = words[words.length - 1].end;
+  for (const cue of project.cues) {
+    if (cue.end < from || cue.start > to) continue;
+    const written = wordsOf(cue.text);
+    const spoken = spokenWords(project, cue, written.length);
+    if (!spoken) continue;
+    const same = spoken.filter(
+      (word, index) =>
+        normalizeToken(word.text) === normalizeToken(written[index]),
+    ).length;
+    // A translation can have as many words, but they are not the same ones.
+    if (same * 2 >= written.length)
+      spoken.forEach((word, index) => corrected.set(word, written[index]));
+  }
+  return words.map((word) => ({
+    text: corrected.get(word) ?? word.text,
+    start: word.start,
+    end: word.end,
+    speaker: word.speaker,
+  }));
+}
+
+/** Captions end somewhere near their speech; silences show exactly where. */
+function settle(pieces: Piece[], quiet: readonly QuietRange[] = []): Piece[] {
+  if (!pieces.length) return pieces;
+  const settled = pieces.map((piece) => ({ ...piece }));
+  let next = 0;
+  for (let index = 0; index <= settled.length; index++) {
+    const before = settled[index - 1] as Piece | undefined;
+    const after = settled[index] as Piece | undefined;
+    const from = (before?.end ?? after!.start) - CAPTION_SLACK;
+    const to = (after?.start ?? before!.end) + CAPTION_SLACK;
+    while (next < quiet.length && quiet[next][1] <= from) next++;
+    let best: QuietRange | undefined;
+    let most = 0;
+    for (let i = next; i < quiet.length && quiet[i][0] < to; i++) {
+      const shared = Math.min(to, quiet[i][1]) - Math.max(from, quiet[i][0]);
+      if (shared > most) {
+        best = quiet[i];
+        most = shared;
+      }
+    }
+    if (!best) continue;
+    if (before && best[0] - before.start > MIN_KEPT_SECONDS)
+      before.end = best[0];
+    if (after && after.end - best[1] > MIN_KEPT_SECONDS) after.start = best[1];
+  }
+  return settled;
+}
+
+/** Whether one of some ordered, separate ranges contains a moment. */
+function isWithin(ranges: readonly Range[], time: number): boolean {
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (ranges[middle].end <= time) low = middle + 1;
+    else high = middle;
+  }
+  return low < ranges.length && ranges[low].start <= time;
+}
+
+/** For each piece, whether the clip leaves it out. */
+export function removedPieces(
+  { pieces, exact }: ClipText,
+  clip: Pick<Clip, "start" | "end" | "cuts">,
+): boolean[] {
+  const all = normalizeCuts(clip.cuts ?? [], clip);
+  if (exact)
+    return pieces.map(({ start, end }) => isWithin(all, (start + end) / 2));
+  // A shortened pause inside a sentence does not remove the sentence.
+  const own = all.filter((cut) => cut.kind === "manual");
+  return pieces.map(({ start, end }) => {
+    const covered = own.reduce(
+      (sum, cut) =>
+        sum + Math.max(0, Math.min(end, cut.end) - Math.max(start, cut.start)),
+      0,
+    );
+    return covered > (end - start) / 2;
+  });
+}
+
+/**
+ * The clip's cuts once some neighbouring pieces are left out as well, or null
+ * when next to nothing of the clip would remain.
+ */
+export function cutPieces(
+  clip: Pick<Clip, "start" | "end" | "cuts">,
+  { pieces }: ClipText,
+  from: number,
+  to: number,
+): Cut[] | null {
+  const { start } = pieces[from];
+  const { end } = pieces[to];
+  const before = pieces[from - 1] as Piece | undefined;
+  const after = pieces[to + 1] as Piece | undefined;
+  const left = before?.end ?? clip.start;
+  const right = after?.start ?? clip.end;
+  let cut: Range = {
+    start:
+      start - left > LONGEST_BREATH
+        ? start - BREATH
+        : Math.max(left, Math.min(start, left + (before ? BREATH : 0))),
+    end:
+      right - end > LONGEST_BREATH
+        ? end + BREATH
+        : Math.min(right, Math.max(end, right - (after ? BREATH : 0))),
+  };
+  // Words spoken at the same time leave no gap to cut in, and a word can be
+  // shorter than the smallest cut.
+  if (cut.end <= cut.start) cut = { start, end };
+  const missing = MIN_CUT_SECONDS + 0.01 - (cut.end - cut.start);
+  if (missing > 0)
+    cut = { start: cut.start - missing / 2, end: cut.end + missing / 2 };
+  const cuts = normalizeCuts(
+    [...(clip.cuts ?? []), { ...cut, kind: "manual" }],
+    clip,
+  );
+  return outputDuration({ ...clip, cuts }) < MIN_CLIP_SECONDS ? null : cuts;
+}
+
+/** What to change so that some neighbouring pieces are heard again. */
+export function restorePieces(
+  clip: Pick<Clip, "start" | "end" | "cuts" | "tighten">,
+  text: ClipText,
+  from: number,
+  to: number,
+  sound: Spoken,
+): Pick<Clip, "cuts" | "tighten"> {
+  const { pieces } = text;
+  const gone = removedPieces(text, clip);
+  const first = pieces[from];
+  const last = pieces[to];
+  const before = pieces[from - 1] as Piece | undefined;
+  const after = pieces[to + 1] as Piece | undefined;
+  // Next to words that stay out, only a breath comes back with the piece.
+  let start = gone[from - 1]
+    ? Math.max(before!.end, first.start - BREATH)
+    : (before?.end ?? clip.start);
+  let end = gone[to + 1]
+    ? Math.min(after!.start, last.end + BREATH)
+    : (after?.start ?? clip.end);
+  // Anything shorter would be swallowed by the cuts around it.
+  const missing = MIN_KEPT_SECONDS + 0.01 - (end - start);
+  if (missing > 0) {
+    start -= missing / 2;
+    end += missing / 2;
+  }
+  const cuts = normalizeCuts(clip.cuts ?? [], clip).flatMap((cut) =>
+    cut.end <= first.start || cut.start >= last.end
+      ? [cut]
+      : [
+          { ...cut, end: Math.min(cut.end, start) },
+          { ...cut, start: Math.max(cut.start, end) },
+        ].filter((part) => part.end - part.start >= MIN_CUT_SECONDS),
+  );
+  const own = { ...clip, cuts: cuts.length ? cuts : undefined };
+  if (!clip.tighten) return { cuts: own.cuts };
+  const again = { ...own, cuts: retighten(own, sound) };
+  const found = removedPieces(text, again)
+    .slice(from, to + 1)
+    .some(Boolean);
+  // Automatic cuts that would take it away again have to stop being automatic.
+  return found
+    ? { cuts: own.cuts, tighten: undefined }
+    : { cuts: again.cuts, tighten: clip.tighten };
+}
+
+/** What a cut takes out, to show in a list of cuts. */
+export function wordsInCut({ pieces }: ClipText, cut: Range): string {
+  return pieces
+    .filter(({ start, end }) => {
+      const middle = (start + end) / 2;
+      return middle >= cut.start && middle < cut.end;
+    })
+    .map(({ text }) => text)
+    .join(" ");
+}

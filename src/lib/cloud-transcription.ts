@@ -13,11 +13,7 @@ import { SpeechStreamUnsupportedError, streamSpeech16k } from "./speech-stream";
 import type { SpeechChunk } from "./transcript";
 import type { TranscriptionOutput } from "./transcription-protocol";
 import type { Word } from "./types";
-import {
-  buildWaveform,
-  createWaveformAccumulator,
-  type Waveform,
-} from "./waveform";
+import { createSoundProfile, profileSound, type Waveform } from "./waveform";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/audio/transcriptions";
 const SAMPLE_RATE = 16000;
@@ -488,7 +484,7 @@ export async function runCloudTranscription({
   onStatus?.("Reading source audio…");
   try {
     const frames = Math.max(1, Math.round(duration * SAMPLE_RATE));
-    const accumulator = createWaveformAccumulator(frames, SAMPLE_RATE);
+    const profile = createSoundProfile(frames);
     let consumed = 0;
     // The waveform is a nicety; it must never be able to fail a transcription.
     let waveformOk = true;
@@ -501,7 +497,7 @@ export async function runCloudTranscription({
             // The waveform needs the same contiguous 16 kHz timeline.
             if (waveformOk)
               try {
-                accumulator.add(samples, startFrame);
+                profile.add(samples, startFrame);
               } catch {
                 waveformOk = false;
               }
@@ -513,7 +509,7 @@ export async function runCloudTranscription({
       options,
       duration,
     );
-    if (waveformOk && consumed >= frames) onWaveform?.(accumulator.finish());
+    if (waveformOk && consumed >= frames) onWaveform?.(profile.finish());
     return output;
   } catch (error) {
     if (!(error instanceof SpeechStreamUnsupportedError)) throw error;
@@ -531,7 +527,7 @@ export async function runCloudTranscription({
       onStage: onStatus,
     });
     signal.throwIfAborted();
-    onWaveform?.(buildWaveform(samples));
+    onWaveform?.(profileSound(samples));
     return transcribeSamples(samples, options);
   }
 }

@@ -1,14 +1,24 @@
 "use client";
-import { Scissors, Mic } from "lucide-react";
+import { useMemo } from "react";
+import { Captions, ChevronDown, Play } from "lucide-react";
 import {
   DEFAULT_MAX_PAUSE,
-  detectCuts,
-  normalizeCuts,
+  findCuts,
+  knowsFillers,
+  knowsPauses,
   outputDuration,
   removedSeconds,
+  tightenedCuts,
+  type CutOptions,
+  type Sound,
 } from "@/lib/cuts";
+import { shorten } from "@/lib/local-suggestions";
+import { clipText, wordsInCut } from "@/lib/text-cuts";
 import { formatTime } from "@/lib/transcript";
-import type { Clip, Project } from "@/lib/types";
+import type { Clip, Cut, Project } from "@/lib/types";
+import { TextCuts } from "./text-cuts";
+import type { Listening } from "./use-listening";
+import styles from "./tighten-panel.module.css";
 
 const PAUSE_CHOICES = [
   { value: 0.35, label: "Aggressive (over 0.35 s)" },
@@ -16,115 +26,183 @@ const PAUSE_CHOICES = [
   { value: 0.9, label: "Gentle (over 0.9 s)" },
   { value: 1.5, label: "Only long gaps (over 1.5 s)" },
 ];
+/** Heard before a cut when somebody checks how it sounds. */
+const RUN_UP = 1.5;
+
+/** Listening is possible with a source at hand and nothing else using it. */
+export type ListeningControls = Listening & {
+  available: boolean;
+  blocked: boolean;
+};
 
 export function TightenPanel({
   project,
   clip,
+  time,
+  playing,
+  listening,
+  seek,
+  onPlayFrom,
   onChange,
   onTranscribe,
 }: {
   project: Project;
   clip?: Clip;
+  time: number;
+  playing: boolean;
+  listening: ListeningControls;
+  seek: (time: number) => void;
+  onPlayFrom: (time: number) => void;
   onChange: (changes: Partial<Clip>) => void;
   onTranscribe: () => void;
 }) {
+  const { cues, words, waveform } = project;
+  const start = clip?.start ?? 0;
+  const end = clip?.end ?? 0;
+  const text = useMemo(
+    () => clipText({ cues, words, waveform }, { start, end }),
+    [cues, words, waveform, start, end],
+  );
   if (!clip)
     return (
       <p className="hint">
-        Select a clip to remove filler words and dead air from it.
+        Select a clip to cut words, filler sounds and dead air from it.
       </p>
     );
-  const words = project.words;
-  if (!words?.length)
-    return (
-      <div className="tighten">
-        <h4>Tighten this clip</h4>
-        <p className="hint">
-          Removing “um”, “uh” and dead air needs word-level timing. Transcribe
-          with a cloud model (Scribe v2 or Gemini 3.5 Transcribe) to unlock it;
-          on-device Whisper only times whole sentences.
-        </p>
-        <button className="button secondary" onClick={onTranscribe}>
-          <Mic size={15} /> Transcribe with a cloud model
-        </button>
-      </div>
-    );
+  return (
+    <div className="tighten">
+      <h4>Tighten this clip</h4>
+      <AutomaticCuts
+        clip={clip}
+        sound={project}
+        listening={listening}
+        onChange={onChange}
+        onTranscribe={onTranscribe}
+      />
+      <CutSummary
+        clip={clip}
+        label={(cut) =>
+          cut.kind === "pause"
+            ? "Pause"
+            : shorten(wordsInCut(text, cut), 60) || "Cut"
+        }
+        onPlayFrom={onPlayFrom}
+        onChange={onChange}
+      />
+      <h4>Edit by text</h4>
+      {text.pieces.length ? (
+        <TextCuts
+          key={clip.id}
+          project={project}
+          clip={clip}
+          text={text}
+          time={time}
+          playing={playing}
+          seek={seek}
+          onChange={onChange}
+        />
+      ) : cues.length ? (
+        <p className="hint">Nobody says anything in this clip.</p>
+      ) : (
+        <>
+          <p className="hint">
+            With captions, you can cut words from the video by pressing them
+            here.
+          </p>
+          <button className="button secondary" onClick={onTranscribe}>
+            <Captions size={15} /> Get captions
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function AutomaticCuts({
+  clip,
+  sound,
+  listening,
+  onChange,
+  onTranscribe,
+}: {
+  clip: Clip;
+  sound: Sound;
+  listening: ListeningControls;
+  onChange: (changes: Partial<Clip>) => void;
+  onTranscribe: () => void;
+}) {
+  const { words, waveform } = sound;
+  const { start, end } = clip;
   const options = clip.tighten ?? {
     fillers: false,
     pauses: false,
     maxPause: DEFAULT_MAX_PAUSE,
   };
-  const apply = (next: typeof options) => {
-    const manual = (clip.cuts ?? []).filter((cut) => cut.kind === "manual");
-    const cuts = normalizeCuts(
-      [
-        ...manual,
-        ...(next.fillers || next.pauses ? detectCuts(words, clip, next) : []),
-      ],
-      clip,
-    );
+  const { maxPause } = options;
+  const found = useMemo(() => {
+    const count = (choice: CutOptions) =>
+      findCuts({ words, waveform }, { start, end }, { ...choice, maxPause })
+        .length;
+    return {
+      fillers: count({ fillers: true, pauses: false }),
+      pauses: count({ fillers: false, pauses: true }),
+    };
+  }, [words, waveform, start, end, maxPause]);
+  const apply = (changes: Partial<typeof options>, known: Sound = sound) => {
+    const next = { ...options, ...changes };
+    const automatic = next.fillers || next.pauses;
     onChange({
-      tighten: next.fillers || next.pauses ? next : undefined,
-      cuts: cuts.length ? cuts : undefined,
+      tighten: automatic ? next : undefined,
+      cuts: tightenedCuts(clip, known, next),
     });
   };
-  const fillerCount = detectCuts(words, clip, {
-    fillers: true,
-    pauses: false,
-  }).length;
-  const pauseCount = detectCuts(words, clip, {
-    fillers: false,
-    pauses: true,
-    maxPause: options.maxPause,
-  }).length;
-  const cuts = clip.cuts ?? [];
+  async function togglePauses(pauses: boolean) {
+    if (!pauses || knowsPauses(sound)) return apply({ pauses });
+    const heard = await listening.start();
+    if (heard?.quiet) apply({ pauses }, { waveform: heard });
+  }
+  const fillers = knowsFillers(sound);
+  const pauses = knowsPauses(sound);
   return (
-    <div className="tighten">
-      <h4>Tighten this clip</h4>
-      <p className="hint">
-        Cuts sit between words, so speech is never clipped. Captions and framing
-        stay in sync.
-      </p>
+    <>
       <label className="check-row">
         <input
           type="checkbox"
-          checked={options.fillers}
-          onChange={(e) => apply({ ...options, fillers: e.target.checked })}
-        />
-        <span>
-          Remove filler words (um, uh)
-          <small>
-            {fillerCount
-              ? `${fillerCount} found in this clip`
-              : "None found in this clip"}
-          </small>
-        </span>
-      </label>
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={options.pauses}
-          onChange={(e) => apply({ ...options, pauses: e.target.checked })}
+          checked={options.pauses || listening.busy}
+          disabled={
+            !pauses &&
+            (!listening.available || listening.busy || listening.blocked)
+          }
+          onChange={(event) => void togglePauses(event.target.checked)}
         />
         <span>
           Shorten long pauses
           <small>
-            {pauseCount
-              ? `${pauseCount} pause${pauseCount === 1 ? "" : "s"} and silent edges`
-              : "No long pauses in this clip"}
+            {pauses
+              ? found.pauses
+                ? `${found.pauses} pause${found.pauses === 1 ? "" : "s"}, silent edges included`
+                : "No long pauses in this clip"
+              : listening.busy
+                ? `Listening for silence… ${Math.round(listening.share * 100)}%`
+                : listening.available
+                  ? "ClipRune listens for silence first, on this device"
+                  : "Attach the source video, so ClipRune can listen for silence"}
           </small>
         </span>
       </label>
+      {!pauses && !listening.busy && listening.error && (
+        <p className="error-text">{listening.error}</p>
+      )}
       {options.pauses && (
-        <>
+        <div>
           <label className="field-label" htmlFor="pause-threshold">
             How strict
           </label>
           <select
             id="pause-threshold"
-            value={options.maxPause}
-            onChange={(e) =>
-              apply({ ...options, maxPause: Number(e.target.value) })
+            value={maxPause}
+            onChange={(event) =>
+              apply({ maxPause: Number(event.target.value) })
             }
           >
             {PAUSE_CHOICES.map((choice) => (
@@ -133,59 +211,104 @@ export function TightenPanel({
               </option>
             ))}
           </select>
-        </>
+        </div>
       )}
-      <div className="tighten-summary" role="status">
-        <Scissors size={14} />
-        {cuts.length ? (
-          <span>
-            {cuts.length} cut{cuts.length === 1 ? "" : "s"} · saves{" "}
-            {removedSeconds(clip).toFixed(1)} s ·{" "}
-            {(clip.end - clip.start).toFixed(1)} s →{" "}
-            {outputDuration(clip).toFixed(1)} s
-          </span>
-        ) : (
-          <span>No cuts yet. Turn an option on to preview the savings.</span>
-        )}
-      </div>
-      {cuts.length > 0 && (
-        <>
-          <ul className="cut-list" aria-label="Cuts in this clip">
-            {cuts.map((cut, index) => (
-              <li key={`${cut.start}-${index}`}>
-                <span>
-                  {cut.kind === "filler"
-                    ? "Filler"
-                    : cut.kind === "pause"
-                      ? "Pause"
-                      : "Cut"}{" "}
-                  · {formatTime(cut.start, true)} ·{" "}
-                  {(cut.end - cut.start).toFixed(2)} s
-                </span>
-                <button
-                  className="text-link"
-                  onClick={() => {
-                    const remaining = cuts.filter((_, i) => i !== index);
-                    // Restoring one cut switches to manual mode so it stays restored.
-                    onChange({
-                      tighten: undefined,
-                      cuts: remaining.length ? remaining : undefined,
-                    });
-                  }}
-                >
-                  Restore
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button
-            className="text-link"
-            onClick={() => onChange({ tighten: undefined, cuts: undefined })}
-          >
-            Remove all cuts
-          </button>
-        </>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={options.fillers && fillers}
+          disabled={!fillers}
+          onChange={(event) => apply({ fillers: event.target.checked })}
+        />
+        <span>
+          Remove filler words (um, uh)
+          <small>
+            {!fillers
+              ? "Needs the word timing of a cloud transcription"
+              : found.fillers
+                ? `${found.fillers} found in this clip`
+                : "None found in this clip"}
+          </small>
+        </span>
+      </label>
+      {!fillers && (
+        <button className="text-link" onClick={onTranscribe}>
+          Transcribe with a cloud model
+        </button>
       )}
-    </div>
+    </>
+  );
+}
+
+function CutSummary({
+  clip,
+  label,
+  onPlayFrom,
+  onChange,
+}: {
+  clip: Clip;
+  label: (cut: Cut) => string;
+  onPlayFrom: (time: number) => void;
+  onChange: (changes: Partial<Clip>) => void;
+}) {
+  const cuts = clip.cuts ?? [];
+  if (!cuts.length)
+    return (
+      <p className="hint" role="status">
+        Nothing is cut from this clip yet.
+      </p>
+    );
+  const restore = (index: number) => {
+    const rest = cuts.filter((_, at) => at !== index);
+    onChange({
+      cuts: rest.length ? rest : undefined,
+      // An automatic cut would be found again, so the search has to stop.
+      ...(cuts[index].kind !== "manual" && { tighten: undefined }),
+    });
+  };
+  return (
+    <details className={styles.summary}>
+      <summary>
+        <span role="status">
+          {cuts.length} cut{cuts.length === 1 ? "" : "s"} ·{" "}
+          {(clip.end - clip.start).toFixed(1)} s →{" "}
+          <strong>{outputDuration(clip).toFixed(1)} s</strong>
+          <small>saves {removedSeconds(clip).toFixed(1)} s</small>
+        </span>
+        <ChevronDown size={15} aria-hidden="true" />
+      </summary>
+      <ul aria-label="Cuts in this clip">
+        {cuts.map((cut, index) => (
+          <li key={`${cut.start}-${index}`}>
+            <span>
+              {label(cut)}
+              <small>
+                {formatTime(cut.start, true)} ·{" "}
+                {(cut.end - cut.start).toFixed(2)} s
+              </small>
+            </span>
+            <button
+              className="icon-button"
+              aria-label="Listen to this cut"
+              title="Listen to this cut"
+              onClick={() =>
+                onPlayFrom(Math.max(clip.start, cut.start - RUN_UP))
+              }
+            >
+              <Play size={14} />
+            </button>
+            <button className="text-link" onClick={() => restore(index)}>
+              Restore
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button
+        className="text-link"
+        onClick={() => onChange({ tighten: undefined, cuts: undefined })}
+      >
+        Remove all cuts
+      </button>
+    </details>
   );
 }

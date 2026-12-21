@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LANGUAGES } from "./translation";
 import { PROJECT_LIMITS } from "./project-limits";
 import { cropKeyframesError } from "./crop-motion";
+import { MAX_QUIET_RANGES } from "./quiet";
 
 const seconds = z.number().finite().nonnegative();
 const cue = z
@@ -185,6 +186,10 @@ export const projectSchema = z
       .object({
         peaks: z.array(z.number().min(0).max(1)).min(1).max(4096),
         duration: z.number().positive().max(86400),
+        quiet: z
+          .array(z.tuple([seconds, seconds]).refine(([from, to]) => to > from))
+          .max(MAX_QUIET_RANGES)
+          .optional(),
       })
       .optional(),
     translations: z

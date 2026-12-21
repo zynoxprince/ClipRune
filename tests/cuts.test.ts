@@ -3,13 +3,18 @@ import words from "./fixtures/dialogue-words.json";
 import {
   cutAt,
   detectCuts,
+  findCuts,
   isFiller,
   keptRanges,
   normalizeCuts,
   outputDuration,
+  quietCuts,
   removedSeconds,
   retighten,
+  tightenedCuts,
 } from "@/lib/cuts";
+import { PROJECT_LIMITS } from "@/lib/project-limits";
+import type { QuietRange } from "@/lib/quiet";
 import type { Word } from "@/lib/types";
 
 const dialogue = words as Word[];
@@ -132,7 +137,7 @@ describe("cut ranges", () => {
     );
     expect(merged).toEqual([{ kind: "filler", start: 4, end: 6 }]);
     const clip = { start: 0, end: 10, cuts: merged, tighten: undefined };
-    expect(retighten(clip, [])).toEqual(merged);
+    expect(retighten(clip, {})).toEqual(merged);
     const auto = {
       ...clip,
       tighten: { fillers: false, pauses: false, maxPause: 0.55 },
@@ -141,7 +146,7 @@ describe("cut ranges", () => {
     expect(
       retighten(
         { ...auto, cuts: [{ kind: "manual", start: 1, end: 2 }, ...merged] },
-        [{ text: "hi", start: 0, end: 10 }],
+        { words: [{ text: "hi", start: 0, end: 10 }] },
       ),
     ).toEqual([{ kind: "manual", start: 1, end: 2 }]);
   });
@@ -165,5 +170,93 @@ describe("cut ranges", () => {
     expect(cutAt(clip, 12.5)).toMatchObject({ end: 13 });
     expect(cutAt(clip, 13)).toBeUndefined();
     expect(keptRanges({ start: 0, end: 5 })).toEqual([[0, 5]]);
+  });
+});
+
+describe("pauses that were heard instead of read", () => {
+  const quiet: QuietRange[] = [
+    [0, 1],
+    [3, 3.4],
+    [5, 6.5],
+    [9, 12],
+  ];
+  const waveform = { peaks: [1], duration: 20, quiet };
+
+  it("shortens long silences and leaves a breath around the speech", () => {
+    expect(quietCuts(quiet, { start: 0.5, end: 10 })).toEqual([
+      { kind: "pause", start: 0.5, end: 0.88 },
+      { kind: "pause", start: 5.1, end: 6.4 },
+      { kind: "pause", start: 9.12, end: 10 },
+    ]);
+    expect(
+      quietCuts(quiet, { start: 2, end: 8 }, 0.35).map((cut) => cut.start),
+    ).toEqual([3.1, 5.1]);
+  });
+
+  it("does not empty a clip in which nobody speaks", () => {
+    expect(quietCuts(quiet, { start: 9.5, end: 11 })).toEqual([]);
+  });
+
+  it("goes by words where they are known", () => {
+    const words = [
+      { text: "one", start: 0, end: 4.9 },
+      { text: "um", start: 6.6, end: 6.9 },
+      { text: "two", start: 7, end: 10 },
+    ];
+    const options = { fillers: true, pauses: true };
+    const clip = { start: 0, end: 10 };
+    expect(findCuts({ waveform }, clip, options)).toEqual(
+      quietCuts(quiet, clip),
+    );
+    expect(findCuts({ words, waveform }, clip, options)).toEqual(
+      detectCuts(words, clip, options),
+    );
+    expect(
+      findCuts({ waveform }, clip, { fillers: true, pauses: false }),
+    ).toEqual([]);
+  });
+
+  it("finds them again when a clip's edges move", () => {
+    const tighten = { fillers: false, pauses: true, maxPause: 0.55 };
+    const own = { kind: "manual" as const, start: 2, end: 2.5 };
+    const cuts = retighten(
+      { start: 0, end: 8, cuts: [own], tighten },
+      { waveform },
+    );
+    expect(cuts?.map((cut) => cut.kind)).toEqual(["pause", "manual", "pause"]);
+    // Nothing is known about this sound yet, so the cuts stay as they were.
+    expect(retighten({ start: 0, end: 8, cuts, tighten }, {})).toBe(cuts);
+  });
+
+  it("never stores more cuts than a project may hold", () => {
+    const many = Array.from(
+      { length: PROJECT_LIMITS.cutsPerClip + 50 },
+      (_, index): QuietRange => [index * 3 + 1, index * 3 + 2 + index / 1e4],
+    );
+    const clip = { start: 0, end: many.length * 3 + 1 };
+    const cuts = tightenedCuts(
+      clip,
+      { waveform: { peaks: [1], duration: clip.end, quiet: many } },
+      { fillers: false, pauses: true },
+    )!;
+    expect(cuts).toHaveLength(PROJECT_LIMITS.cutsPerClip);
+    // The shortest pauses are the ones that stay in.
+    expect(cuts[0].start).toBeGreaterThan(50 * 3);
+  });
+
+  it("stays quick for hours of talking", () => {
+    const words = Array.from({ length: 100_000 }, (_, index) => ({
+      text: index % 20 ? "word" : "um",
+      start: index * 0.4,
+      end: index * 0.4 + 0.3,
+    }));
+    const started = performance.now();
+    const cuts = detectCuts(
+      words,
+      { start: 0, end: 40_000 },
+      { fillers: true, pauses: true },
+    );
+    expect(cuts).toHaveLength(5000);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

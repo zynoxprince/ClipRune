@@ -187,7 +187,7 @@ export function BrollPanel({
         )}
       </div>
       {busy && (
-        <div className="tighten-summary" role="status">
+        <div className="busy-note" role="status">
           <span>{busy}</span>
           <button
             className="text-link"

@@ -1,8 +1,3 @@
-import {
-  prepareAudioSamples,
-  type AudioPreparationOptions,
-} from "./audio-preparation";
-
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -67,10 +62,4 @@ export async function inspectVideo(
       );
     video.src = url;
   });
-}
-export function audioSamples(
-  file: Blob,
-  options?: AudioPreparationOptions,
-): Promise<Float32Array> {
-  return prepareAudioSamples(file, options);
 }

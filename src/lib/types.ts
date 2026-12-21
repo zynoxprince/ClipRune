@@ -1,3 +1,5 @@
+import type { Waveform } from "./waveform";
+
 /** A cutaway image shown over the video for a few seconds (source time). */
 export type Broll = {
   id: string;
@@ -191,7 +193,8 @@ export type Project = VisualSettings & {
   demo?: boolean;
   analyses?: AnalysisRun[];
   translations?: TranslationRun[];
-  waveform?: { peaks: number[]; duration: number };
+  /** What listening to the source once revealed. */
+  waveform?: Waveform;
 };
 export type StoredProject = { project: Project; media?: Blob; poster?: Blob };
 /** Presets saved by older versions hold only the four required fields. */

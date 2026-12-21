@@ -70,6 +70,7 @@ import {
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
+import { knowsPauses } from "@/lib/cuts";
 import {
   continuesEdit,
   editSignature,
@@ -103,6 +104,7 @@ import { StorageDialog } from "./storage-dialog";
 import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
+import { useListening } from "./use-listening";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useFileDrop } from "./use-file-drop";
 import { useShortcuts } from "./use-shortcuts";
@@ -187,7 +189,6 @@ export function Studio() {
   const editorEpoch = useRef(0);
   const [editorVersion, setEditorVersion] = useState(0);
   const [mediaFrame, setMediaFrame] = useState(0);
-  const [waveformBusy, setWaveformBusy] = useState(false);
   const [saveState, setSaveState] = useState("Saved on this device"),
     [deleteId, setDeleteId] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false),
@@ -211,6 +212,8 @@ export function Studio() {
     analysisController = useRef<AbortController | null>(null),
     relinkRef = useRef<HTMLInputElement>(null);
   const transcriptionController = useRef<AbortController | null>(null);
+  /** Counts searches for clips, so a closed dialog leaves nothing to happen. */
+  const finderRun = useRef(0);
   const projectRef = useRef<Project | null>(null),
     transcriptionRun = useRef(0);
   const generationReservations = useRef(new Map<string, number>());
@@ -504,6 +507,12 @@ export function Studio() {
   const dismissFraming = useCallback(() => {
     setModal((current) => (current === "framing" ? null : current));
   }, []);
+  const listening = useListening({
+    media,
+    projectId: project?.id,
+    duration: project?.duration ?? 0,
+    onHeard: storeWaveform,
+  });
   const faceFraming = useFaceFraming({
     project,
     sourceBlob: media,
@@ -544,7 +553,11 @@ export function Studio() {
       mediaRef.current,
     );
     if (reason) return notify(reason);
-    if (transcriptionController.current || waveformBusy || pendingMedia.current)
+    if (
+      transcriptionController.current ||
+      listening.busy ||
+      pendingMedia.current
+    )
       return notify(
         "Wait for the current audio or source operation to finish before suggesting framing.",
       );
@@ -1083,7 +1096,7 @@ export function Studio() {
         c.id !== selected.id
           ? c
           : moved && !("cuts" in changes)
-            ? resizeClip({ ...c, ...changes }, {}, current.words)
+            ? resizeClip({ ...c, ...changes }, {}, current)
             : { ...c, ...changes },
       ),
     });
@@ -1104,7 +1117,7 @@ export function Studio() {
   function splitSelectedClip() {
     const current = projectRef.current;
     if (!current || !selected) return;
-    const parts = splitClip(selected, playback.now(), current.words, uid());
+    const parts = splitClip(selected, playback.now(), current, uid());
     if (!parts) {
       notify("Move the playhead inside the clip to split it there.");
       return;
@@ -1288,13 +1301,9 @@ export function Studio() {
     );
     return true;
   }
-  function storeWaveform(waveform: Waveform, source?: Blob) {
+  function storeWaveform(waveform: Waveform, source: Blob) {
     const current = projectRef.current;
-    if (
-      !current ||
-      current.id !== project?.id ||
-      (source && source !== mediaRef.current)
-    )
+    if (!current || current.id !== project?.id || source !== mediaRef.current)
       return;
     const next = revise(current, { waveform });
     const error = mutationError(next);
@@ -1313,7 +1322,7 @@ export function Studio() {
     const sourceProject = projectRef.current;
     if (!source || !sourceProject || transcriptionController.current)
       return false;
-    if (faceFraming.session?.busy || waveformBusy) {
+    if (faceFraming.session?.busy || listening.busy) {
       notify(
         "Wait for the current framing or waveform operation to finish before transcribing.",
       );
@@ -1434,7 +1443,7 @@ export function Studio() {
       /* Preferences are optional when storage is unavailable. */
     }
   }
-  /** Look for moments, after listening to a video that has no captions. */
+  /** Look for moments, after transcribing a video that has no captions. */
   async function findClips(place: FinderPlace, model: TranscriptionModelId) {
     if (place === "ai" && !settings.key) {
       setModal("settings");
@@ -1448,6 +1457,14 @@ export function Studio() {
       const heard = await transcribe(speechLanguage, model);
       setFindsNext(false);
       if (!heard) return;
+    }
+    const current = projectRef.current;
+    if (finder.finish.tighten && current && !knowsPauses(current)) {
+      const run = ++finderRun.current;
+      await listening.start();
+      // Closing the dialog or the project meanwhile calls the search off.
+      if (run !== finderRun.current || projectRef.current?.id !== current.id)
+        return;
     }
     if (place === "device") suggestOnDevice();
     else {
@@ -1880,8 +1897,7 @@ export function Studio() {
                 onResize={updateClip}
                 onEdgeHere={setClipEdge}
                 onSplit={splitSelectedClip}
-                onWaveform={storeWaveform}
-                onBusyChange={setWaveformBusy}
+                listening={listening}
                 blocked={transcribing || !!faceFraming.session?.busy}
               />
               <Inspector
@@ -1912,11 +1928,17 @@ export function Studio() {
                     selected,
                     media,
                   ),
-                  waiting: transcribing || waveformBusy,
+                  waiting: transcribing || listening.busy,
                   onSuggest: suggestFaceFraming,
+                }}
+                listening={{
+                  ...listening,
+                  available: !!media,
+                  blocked: transcribing || !!faceFraming.session?.busy,
                 }}
                 notify={notify}
                 seek={seek}
+                onPlayFrom={playback.playFrom}
                 update={update}
                 updateStyle={updateAppearance}
                 updateClip={updateClip}
@@ -2129,12 +2151,19 @@ export function Studio() {
           speech={speech}
           aiModel={settings.model}
           hasKey={!!settings.key.trim()}
-          busy={analyzing}
+          busy={
+            analyzing
+              ? "Looking for your best moments…"
+              : listening.busy
+                ? `Listening for pauses… ${Math.round(listening.share * 100)}%`
+                : undefined
+          }
           error={analysisError}
           onFind={findClips}
           onTranscript={() => setModal("transcript")}
           onSettings={() => setModal("settings")}
           onClose={() => {
+            finderRun.current++;
             analysisController.current?.abort();
             setModal(null);
           }}

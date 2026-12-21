@@ -1,17 +1,17 @@
-import { normalizeCuts, retighten } from "./cuts";
+import { normalizeCuts, retighten, type Sound } from "./cuts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { MIN_CLIP_SECONDS } from "./timeline";
-import type { Clip, Word } from "./types";
+import type { Clip } from "./types";
 
 /** Change a clip's edges and bring everything that depends on them along. */
 export function resizeClip(
   clip: Clip,
   range: Partial<Pick<Clip, "start" | "end">>,
-  words: readonly Word[] | undefined,
+  sound: Sound,
 ): Clip {
   const next = { ...clip, ...range };
   // Automatic cuts are found again; a person's own cuts are kept as they are.
-  if (next.tighten) next.cuts = retighten(next, words);
+  if (next.tighten) next.cuts = retighten(next, sound);
   return next;
 }
 
@@ -23,12 +23,12 @@ export const canSplit = (clip: Pick<Clip, "start" | "end">, time: number) =>
 export function splitClip(
   clip: Clip,
   time: number,
-  words: readonly Word[] | undefined,
+  sound: Sound,
   newId: string,
 ): [Clip, Clip] | null {
   if (!canSplit(clip, time)) return null;
   const half = (part: Clip): Clip => {
-    if (part.tighten) return { ...part, cuts: retighten(part, words) };
+    if (part.tighten) return { ...part, cuts: retighten(part, sound) };
     if (!part.cuts?.length) return part;
     const cuts = normalizeCuts(part.cuts, part);
     return { ...part, cuts: cuts.length ? cuts : undefined };

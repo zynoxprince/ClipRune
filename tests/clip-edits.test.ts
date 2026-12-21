@@ -33,7 +33,7 @@ const cuts = [
 
 describe("splitClip", () => {
   it("makes two clips that meet at the playhead", () => {
-    const [first, second] = splitClip(clip, 3, words, "b")!;
+    const [first, second] = splitClip(clip, 3, { words }, "b")!;
     expect(first).toEqual({ ...clip, end: 3 });
     expect(second).toEqual({
       id: "b",
@@ -45,7 +45,7 @@ describe("splitClip", () => {
   });
   it("divides manual cuts, including one the split runs through", () => {
     const whole = { ...clip, cuts };
-    const [first, second] = splitClip(whole, 4, words, "b")!;
+    const [first, second] = splitClip(whole, 4, { words }, "b")!;
     expect(first.cuts).toEqual([
       { start: 1, end: 2, kind: "manual" },
       { start: 3.5, end: 4, kind: "manual" },
@@ -57,9 +57,9 @@ describe("splitClip", () => {
   });
   it("finds automatic cuts again for each half", () => {
     const tighten = { fillers: true, pauses: false, maxPause: 0.55 };
-    const whole = resizeClip({ ...clip, tighten }, {}, words);
+    const whole = resizeClip({ ...clip, tighten }, {}, { words });
     expect(whole.cuts).toHaveLength(2);
-    const [first, second] = splitClip(whole, 4, words, "b")!;
+    const [first, second] = splitClip(whole, 4, { words }, "b")!;
     expect(first.cuts).toHaveLength(1);
     expect(second.cuts).toHaveLength(1);
     expect(second.cuts![0].start).toBeGreaterThan(4);
@@ -67,19 +67,21 @@ describe("splitClip", () => {
   });
   it("refuses to leave a sliver behind", () => {
     expect(canSplit(clip, 0.1)).toBe(false);
-    expect(splitClip(clip, 0.1, words, "b")).toBeNull();
-    expect(splitClip(clip, 7.95, words, "b")).toBeNull();
-    expect(splitClip(clip, 12, words, "b")).toBeNull();
+    expect(splitClip(clip, 0.1, { words }, "b")).toBeNull();
+    expect(splitClip(clip, 7.95, { words }, "b")).toBeNull();
+    expect(splitClip(clip, 12, { words }, "b")).toBeNull();
   });
 });
 
 describe("resizeClip", () => {
   it("leaves manual cuts alone and refreshes automatic ones", () => {
-    expect(resizeClip({ ...clip, cuts }, { end: 6 }, words).cuts).toEqual(cuts);
+    expect(resizeClip({ ...clip, cuts }, { end: 6 }, { words }).cuts).toEqual(
+      cuts,
+    );
     const tight = resizeClip(
       { ...clip, tighten: { fillers: true, pauses: false, maxPause: 0.55 } },
       { end: 3 },
-      words,
+      { words },
     );
     expect(tight.cuts).toHaveLength(1);
   });

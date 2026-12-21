@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration } from "@/lib/cuts";
-import { audioSamples } from "@/lib/media";
 import { FRAME_STEP } from "@/lib/shortcuts";
 import {
   clampView,
@@ -40,10 +39,10 @@ import {
 } from "@/lib/timeline";
 import { formatTime } from "@/lib/transcript";
 import type { Clip, CropKeyframe, Project } from "@/lib/types";
-import { buildWaveform, type Waveform } from "@/lib/waveform";
 import { SecondsField } from "./controls";
 import { followPointer } from "./follow-pointer";
 import { useShortcutHint } from "./shortcut-keys";
+import type { Listening } from "./use-listening";
 import { useWheel, wheelZoom } from "./use-wheel";
 import styles from "./editor-timeline.module.css";
 
@@ -79,8 +78,7 @@ export function EditorTimeline({
   onResize,
   onEdgeHere,
   onSplit,
-  onWaveform,
-  onBusyChange,
+  listening,
   blocked = false,
 }: {
   ref?: Ref<TimelineHandle>;
@@ -99,8 +97,7 @@ export function EditorTimeline({
   onResize: (range: Partial<ClipRange>) => void;
   onEdgeHere: (edge: Edge) => void;
   onSplit: () => void;
-  onWaveform: (waveform: Waveform, source?: Blob) => void;
-  onBusyChange?: (busy: boolean) => void;
+  listening: Listening;
   blocked?: boolean;
 }) {
   const { duration, cues } = project;
@@ -376,13 +373,9 @@ export function EditorTimeline({
           </p>
         )}
         <div className={styles.zoom}>
-          <WaveformButton
-            project={project}
-            media={media}
-            blocked={blocked}
-            onWaveform={onWaveform}
-            onBusyChange={onBusyChange}
-          />
+          {media && !project.waveform && (
+            <WaveformButton listening={listening} blocked={blocked} />
+          )}
           <button
             className="icon-button"
             aria-label="Zoom timeline out"
@@ -564,65 +557,13 @@ function useWidth(ref: { readonly current: HTMLElement | null }) {
   return width;
 }
 
-/** Reads the audio on request; long or large sources are left out. */
 function WaveformButton({
-  project,
-  media,
+  listening: { busy, share, error, start },
   blocked,
-  onWaveform,
-  onBusyChange,
 }: {
-  project: Project;
-  media?: Blob;
+  listening: Listening;
   blocked: boolean;
-  onWaveform: (waveform: Waveform, source?: Blob) => void;
-  onBusyChange?: (busy: boolean) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const alive = useRef(true);
-  const working = useRef(false);
-  const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), [media, project.id]);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  async function generate() {
-    if (!media || working.current || blocked) return;
-    if (media.size > 100 * 1024 * 1024 || project.duration > 1200) {
-      setError(
-        "Waveform decoding is limited to sources under 100 MB and 20 minutes. Captions and video editing remain available.",
-      );
-      return;
-    }
-    working.current = true;
-    onBusyChange?.(true);
-    const abort = new AbortController();
-    controller.current = abort;
-    setBusy(true);
-    setError("");
-    try {
-      const samples = await audioSamples(media, {
-        duration: project.duration,
-        signal: abort.signal,
-      });
-      if (alive.current && !abort.signal.aborted)
-        onWaveform(buildWaveform(samples), media);
-    } catch {
-      if (alive.current && !abort.signal.aborted)
-        setError(
-          "This browser could not decode an audio track. Try an MP4 with AAC audio.",
-        );
-    } finally {
-      working.current = false;
-      onBusyChange?.(false);
-      if (alive.current) setBusy(false);
-    }
-  }
-  if (!media || project.waveform) return null;
   return (
     <>
       {error && (
@@ -633,14 +574,16 @@ function WaveformButton({
       <button
         className={styles.tool}
         disabled={busy || blocked}
-        onClick={() => void generate()}
+        onClick={() => void start()}
       >
         {busy ? (
           <LoaderCircle size={14} className="spin" aria-hidden="true" />
         ) : (
           <AudioLines size={14} aria-hidden="true" />
         )}
-        {busy ? "Reading audio on this device…" : "Show audio waveform"}
+        {busy
+          ? `Reading audio on this device… ${Math.round(share * 100)}%`
+          : "Show audio waveform"}
       </button>
     </>
   );

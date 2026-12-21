@@ -7,7 +7,7 @@ const WORD_SLACK = 0.08;
  * The recognized words behind a caption, when there is exactly one per written
  * word. Captions edited to a different length have no usable match.
  */
-function spokenWords(
+export function spokenWords(
   project: Pick<Project, "words">,
   cue: Pick<Cue, "start" | "end">,
   count: number,

@@ -101,18 +101,17 @@ export function usePlayback({
     let frame = 0;
     let last = performance.now();
     let shown = last;
-    let position = live.current.time;
-    const move = (value: number) => {
-      position = value;
-      if (videoRef.current) videoRef.current.currentTime = value;
-    };
     const tick = (timestamp: number) => {
       const video = videoRef.current;
       const { clip, duration, loop, speed } = live.current;
-      position = video
+      let position = video
         ? video.currentTime
-        : position + ((timestamp - last) / 1000) * speed;
+        : live.current.time + ((timestamp - last) / 1000) * speed;
       last = timestamp;
+      const move = (value: number) => {
+        position = value;
+        if (video) video.currentTime = value;
+      };
       const bounded = withinClip.current ? clip : undefined;
       // Playing a tightened clip jumps over its removed ranges.
       const cut = bounded && cutAt(bounded, position);
@@ -158,6 +157,14 @@ export function usePlayback({
     seek,
     stop,
     toggle,
+    /** Start playing somewhere, to hear how that sounds. */
+    playFrom: useCallback(
+      (value: number) => {
+        seek(value);
+        play();
+      },
+      [seek, play],
+    ),
     /** Move the playhead without touching the video, for one still loading. */
     show,
     setSpeed,

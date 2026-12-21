@@ -1,4 +1,11 @@
-export type Waveform = { peaks: number[]; duration: number };
+import { createQuietDetector, type QuietRange } from "./quiet";
+
+export type Waveform = {
+  peaks: number[];
+  duration: number;
+  /** Silent stretches; absent when nobody has listened for them yet. */
+  quiet?: QuietRange[];
+};
 /** Normalized peak envelope. The waveform shows relative level, not loudness units. */
 export function buildWaveform(
   samples: Float32Array,
@@ -107,5 +114,41 @@ export function createWaveformAccumulator(
         ),
       };
     },
+  };
+}
+
+const SOUND_RATE = 16_000;
+/** Longer sources get more detail, up to what a project may store. */
+const peakCount = (seconds: number) =>
+  Math.min(4096, Math.max(1200, Math.round(seconds * 2)));
+
+/** Hears 16 kHz audio once for both the timeline's peaks and the silences. */
+export function createSoundProfile(totalFrames: number) {
+  const waveform = createWaveformAccumulator(
+    totalFrames,
+    SOUND_RATE,
+    peakCount(totalFrames / SOUND_RATE),
+  );
+  const quiet = createQuietDetector(SOUND_RATE);
+  return {
+    add(samples: Float32Array, startFrame: number) {
+      waveform.add(samples, startFrame);
+      quiet.add(samples);
+    },
+    finish: (): Waveform => ({ ...waveform.finish(), quiet: quiet.finish() }),
+  };
+}
+
+/** The same for audio that is in memory already. */
+export function profileSound(samples: Float32Array): Waveform {
+  const quiet = createQuietDetector(SOUND_RATE);
+  quiet.add(samples);
+  return {
+    ...buildWaveform(
+      samples,
+      SOUND_RATE,
+      peakCount(samples.length / SOUND_RATE),
+    ),
+    quiet: quiet.finish(),
   };
 }

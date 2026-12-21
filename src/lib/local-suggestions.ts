@@ -1,5 +1,13 @@
 import { isFiller } from "./cuts";
 import { isPowerWord, isStopWord, normalizeToken } from "./emphasis";
+import {
+  ENDS_SENTENCE,
+  isPunctuated,
+  joinSentences,
+  PAUSE,
+  spokenSentences,
+  wordsOf,
+} from "./sentences";
 import type { Clip, Cue, Project } from "./types";
 
 type Range = { start: number; end: number };
@@ -16,9 +24,7 @@ export type Suggestion = Required<
   Pick<Clip, "start" | "end" | "title" | "score" | "reason" | "hook">
 >;
 
-const ENDS_SENTENCE = /[.!?…。！？؟۔।]["'”’»)\]]*\s*$/u;
 const ASKS = /[?？؟]["'”’»)\]]*\s*$/u;
-const SENTENCES = /[^.!?…。！？؟۔।]+(?:[.!?…。！？؟۔।]+["'”’»)\]]*|$)/gu;
 /** Words people say before they get to the point. */
 const LEAD_IN =
   /^(?:(?:um+|uh+m?|er+m?|hm+|mm+|so|and|but|okay|ok)\b[\s,.…]*|(?:right|look|listen|now|like|well|actually|honestly|basically|yes|yeah|no|exactly|you know|i mean)\s*[,.…!?]+\s*)+/iu;
@@ -35,10 +41,6 @@ const SMALL_TALK =
   /\b(?:how are you|how have you been|nice to (?:meet|see)|good to (?:see|have)|great to (?:see|have)|thank(?:s| you)(?: so much| again)? for (?:having|coming|joining|watching|listening|being)|welcome (?:back|to)|coming on|links? (?:below|in the)|in the (?:description|show notes)|subscribe|follow us|sponsor|where can (?:people|we|they) find you|see you (?:next|soon)|let'?s get (?:into it|started))\b/iu;
 const NUMBER =
   /\d|\b(?:hundred|thousand|million|billion|percent|twice|half|double)\b/iu;
-
-export const spokenSentences = (text: string) =>
-  (text.match(SENTENCES) ?? []).map((part) => part.trim()).filter(Boolean);
-const wordsOf = (text: string) => text.trim().split(/\s+/).filter(Boolean);
 
 /** A sentence without hesitations and throat-clearing, ready to be read. */
 export function tidySentence(text: string): string {
@@ -132,44 +134,12 @@ function focusTerms(focus: string | undefined) {
   return [...new Set(terms)].slice(0, 30);
 }
 
-/** A silence this long separates thoughts, whatever the punctuation says. */
-const PAUSE = 0.8;
-/** Captions are cut to fit the screen; put their sentences back together. */
-function joinSentences(cues: readonly Cue[]): Cue[] {
-  const joined: Cue[] = [];
-  let unfinished = false;
-  let length = 0;
-  for (const cue of cues) {
-    const last = joined[joined.length - 1];
-    if (
-      unfinished &&
-      length < 40 &&
-      cue.speaker === last.speaker &&
-      cue.start - last.end < PAUSE
-    )
-      joined[joined.length - 1] = {
-        ...last,
-        end: Math.max(last.end, cue.end),
-        text: `${last.text} ${cue.text}`,
-      };
-    else {
-      joined.push(cue);
-      length = 0;
-    }
-    length += wordsOf(cue.text).length;
-    unfinished = !ENDS_SENTENCE.test(cue.text);
-  }
-  return joined;
-}
-
 function readLines(cues: readonly Cue[], terms: readonly string[]): Line[] {
   const spoken = cues
     .filter((cue) => cue.text.trim() && cue.end > cue.start)
     .sort((a, b) => a.start - b.start);
-  const punctuated =
-    spoken.filter((cue) => ENDS_SENTENCE.test(cue.text)).length >
-    spoken.length * 0.1;
-  const ordered = punctuated ? joinSentences(spoken) : spoken;
+  const punctuated = isPunctuated(spoken);
+  const ordered = joinSentences(spoken);
   const closes = ordered.map((cue, index) => {
     if (ENDS_SENTENCE.test(cue.text)) return 1;
     const next = ordered[index + 1];

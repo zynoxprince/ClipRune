@@ -18,7 +18,7 @@ import type { FrameSource } from "./frame-thumb";
 import { FramingControls } from "./framing-controls";
 import type { Settings } from "./settings";
 import { TemplatesPanel } from "./templates-panel";
-import { TightenPanel } from "./tighten-panel";
+import { TightenPanel, type ListeningControls } from "./tighten-panel";
 import styles from "./inspector.module.css";
 
 export const INSPECTOR_TABS = [
@@ -44,8 +44,10 @@ export function Inspector({
   settings,
   emphasis,
   faceFraming,
+  listening,
   notify,
   seek,
+  onPlayFrom,
   update,
   updateStyle,
   updateClip,
@@ -66,8 +68,10 @@ export function Inspector({
   settings: Settings;
   emphasis: EmphasisControls;
   faceFraming: { reason?: string; waiting: boolean; onSuggest: () => void };
+  listening: ListeningControls;
   notify: (message: string) => void;
   seek: (time: number) => void;
+  onPlayFrom: (time: number) => void;
   update: (changes: Partial<Project>) => void;
   /** Follows the "All clips / This clip" choice. */
   updateStyle: (changes: Partial<VisualSettings>) => void;
@@ -93,6 +97,11 @@ export function Inspector({
           <TightenPanel
             project={project}
             clip={clip}
+            time={source.time}
+            playing={source.playing}
+            listening={listening}
+            seek={seek}
+            onPlayFrom={onPlayFrom}
             onChange={updateClip}
             onTranscribe={onTranscribe}
           />

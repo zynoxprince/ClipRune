@@ -1,0 +1,230 @@
+import { describe, expect, it } from "vitest";
+import dialogue from "./fixtures/dialogue-words.json";
+import {
+  keptRanges,
+  normalizeCuts,
+  outputDuration,
+  tightenedCuts,
+} from "@/lib/cuts";
+import {
+  clipText,
+  cutPieces,
+  removedPieces,
+  restorePieces,
+  wordsInCut,
+} from "@/lib/text-cuts";
+import type { Clip, Cue, Word } from "@/lib/types";
+
+const words = dialogue as Word[];
+const clip: Clip = { id: "a", title: "Habits", start: 0.4, end: 20 };
+const spoken = { cues: [], words };
+const text = clipText(spoken, clip);
+const indexOf = (word: string) =>
+  text.pieces.findIndex((piece) => piece.text === word);
+const cue = (start: number, end: number, said: string): Cue => ({
+  id: `${start}`,
+  start,
+  end,
+  text: said,
+});
+/** Seconds of a piece that can still be heard. */
+const heard = (piece: { start: number; end: number }, of: Clip) =>
+  keptRanges(of).reduce(
+    (sum, [from, to]) =>
+      sum + Math.max(0, Math.min(to, piece.end) - Math.max(from, piece.start)),
+    0,
+  );
+
+describe("the words of a clip", () => {
+  it("lists every word spoken in the clip, each with its own timing", () => {
+    expect(text.exact).toBe(true);
+    expect(text.pieces[0]).toMatchObject({ text: "So,", start: 0.52 });
+    expect(text.pieces.at(-1)!.end).toBeLessThanOrEqual(20.5);
+    expect(text.pieces).toHaveLength(
+      words.filter((word) => word.start + word.end < 40).length,
+    );
+  });
+
+  it("shows corrected spelling, but never a translation", () => {
+    const corrected = cue(1.8, 2.78, "Welcome back to the Show!");
+    expect(
+      clipText({ cues: [corrected], words }, clip)
+        .pieces.slice(2, 7)
+        .map((piece) => piece.text),
+    ).toEqual(["Welcome", "back", "to", "the", "Show!"]);
+    const translated = cue(1.8, 2.78, "Bienvenidos otra vez al programa.");
+    expect(clipText({ cues: [translated], words }, clip)).toEqual(text);
+  });
+});
+
+describe("cutting words", () => {
+  it("takes out exactly the chosen words and clips no others", () => {
+    for (let from = 0; from < text.pieces.length; from += 3)
+      for (const to of [from, from + 1, from + 4]) {
+        if (to >= text.pieces.length) continue;
+        const cuts = cutPieces(clip, text, from, to)!;
+        const removed = removedPieces(text, { ...clip, cuts });
+        expect(removed).toEqual(
+          text.pieces.map((_, index) => index >= from && index <= to),
+        );
+        text.pieces.forEach((piece, index) => {
+          if (!removed[index])
+            expect(heard(piece, { ...clip, cuts })).toBeCloseTo(
+              Math.min(piece.end, clip.end) - piece.start,
+              6,
+            );
+        });
+      }
+  });
+
+  it("joins neighbouring cuts without leaving a stray breath", () => {
+    const first = indexOf("way");
+    const once = { ...clip, cuts: cutPieces(clip, text, first, first)! };
+    const twice = cutPieces(once, text, first + 1, first + 2)!;
+    expect(twice).toHaveLength(1);
+    expect(wordsInCut(text, twice[0])).toBe("way too big,");
+  });
+
+  it("keeps long silent stretches, where something may be happening", () => {
+    const quiet: Word[] = [
+      { text: "Watch", start: 1, end: 1.4 },
+      { text: "this", start: 8, end: 8.3 },
+      { text: "trick.", start: 8.4, end: 9 },
+    ];
+    const show = { ...clip, start: 0, end: 12 };
+    const said = clipText({ cues: [], words: quiet }, show);
+    const [cut] = cutPieces(show, said, 1, 1)!;
+    expect(cut.start).toBeGreaterThan(7.9);
+    expect(cut.end).toBeLessThanOrEqual(8.4);
+  });
+
+  it("refuses to leave nothing", () => {
+    expect(cutPieces(clip, text, 0, text.pieces.length - 1)).toBeNull();
+  });
+});
+
+describe("bringing words back", () => {
+  it("undoes a cut completely when its neighbours are there", () => {
+    const from = indexOf("start");
+    const cuts = cutPieces(clip, text, from, from + 2)!;
+    expect(
+      restorePieces({ ...clip, cuts }, text, from, from + 2, spoken).cuts,
+    ).toBeUndefined();
+  });
+
+  it("brings back one word from the middle of a longer cut", () => {
+    for (let from = 0; from + 8 < text.pieces.length; from += 2) {
+      const cuts = cutPieces(clip, text, from, from + 8)!;
+      const changes = restorePieces(
+        { ...clip, cuts },
+        text,
+        from + 4,
+        from + 4,
+        spoken,
+      );
+      const removed = removedPieces(text, { ...clip, ...changes });
+      expect(removed[from + 4]).toBe(false);
+      expect(removed.filter(Boolean).length).toBeGreaterThanOrEqual(7);
+      expect(
+        heard(text.pieces[from + 4], { ...clip, ...changes }),
+      ).toBeGreaterThan(0.03);
+    }
+  });
+
+  it("leaves automatic cuts elsewhere alone", () => {
+    const tighten = { fillers: true, pauses: true, maxPause: 0.55 };
+    const tight = { ...clip, tighten };
+    const cuts = tightenedCuts(tight, spoken, tighten)!;
+    const um = indexOf("um,");
+    const changes = restorePieces({ ...tight, cuts }, text, um, um, spoken);
+    // Looking for fillers again would only remove this one again.
+    expect(changes.tighten).toBeUndefined();
+    const removed = removedPieces(text, { ...clip, ...changes });
+    expect(removed[um]).toBe(false);
+    expect(removed[indexOf("uh,")]).toBe(true);
+  });
+
+  it("finds pauses again after a word returns", () => {
+    const tighten = { fillers: false, pauses: true, maxPause: 0.55 };
+    const from = indexOf("sticks.");
+    const own = cutPieces(clip, text, from, from)!;
+    const tight = { ...clip, tighten, cuts: own };
+    const all = { ...tight, cuts: tightenedCuts(tight, spoken, tighten) };
+    const changes = restorePieces(all, text, from, from, spoken);
+    expect(changes.tighten).toEqual(tighten);
+    expect(changes.cuts).toEqual(
+      tightenedCuts({ ...clip, cuts: undefined }, spoken, tighten),
+    );
+  });
+});
+
+describe("clips without word timing", () => {
+  const cues = [
+    cue(0.5, 2, "People think you"),
+    cue(2, 3.1, "need a launch."),
+    cue(3.3, 6, "You need three people."),
+    cue(6.2, 8, "That is how it started."),
+  ];
+  const story = { ...clip, start: 0, end: 9 };
+  /** Nobody speaks here, whatever the captions say. */
+  const waveform = {
+    peaks: [1],
+    duration: 9,
+    quiet: [
+      [2.8, 3.5],
+      [4.4, 5],
+      [5.8, 6.4],
+    ] as [number, number][],
+  };
+
+  it("offers whole sentences, with edges where the speech is", () => {
+    const said = clipText({ cues, waveform }, story);
+    expect(said.exact).toBe(false);
+    expect(said.pieces.map(({ text }) => text)).toEqual([
+      "People think you need a launch.",
+      "You need three people.",
+      "That is how it started.",
+    ]);
+    expect(said.pieces[1]).toMatchObject({ start: 3.5, end: 5.8 });
+  });
+
+  it("cuts a sentence and brings it back", () => {
+    const said = clipText({ cues, waveform }, story);
+    const cuts = cutPieces(story, said, 1, 1)!;
+    expect(cuts).toEqual([
+      {
+        kind: "manual",
+        start: expect.closeTo(2.87),
+        end: expect.closeTo(6.33),
+      },
+    ]);
+    const shorter = { ...story, cuts };
+    expect(removedPieces(said, shorter)).toEqual([false, true, false]);
+    expect(outputDuration(shorter)).toBeCloseTo(9 - 3.46);
+    expect(
+      restorePieces(shorter, said, 1, 1, { cues, waveform }).cuts,
+    ).toBeUndefined();
+  });
+
+  it("does not mistake a shortened pause for a missing sentence", () => {
+    const said = clipText({ cues, waveform }, story);
+    const cuts = normalizeCuts(
+      [{ kind: "pause", start: 3.6, end: 5.7 }],
+      story,
+    );
+    expect(removedPieces(said, { ...story, cuts })).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("takes captions as they are when nobody punctuated them", () => {
+    const plain = cues.map((entry) => ({
+      ...entry,
+      text: entry.text.replace(".", ""),
+    }));
+    expect(clipText({ cues: plain }, story).pieces).toHaveLength(4);
+    expect(clipText({ cues: [] }, story).pieces).toEqual([]);
+  });
+});

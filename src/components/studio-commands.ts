@@ -24,7 +24,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   captions: "subtitles font text color emoji keywords",
   frame: "crop reframe zoom split screen aspect face",
   effects: "look filter color title progress bar handle watermark",
-  tighten: "filler um pause silence remove words",
+  tighten: "cut words edit by text filler um uh pause silence dead air remove",
   broll: "images cutaway pictures",
 };
 const SHAPES: [Aspect, string][] = [

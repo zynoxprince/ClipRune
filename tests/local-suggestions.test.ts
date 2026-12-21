@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   openingAppeal,
   shorten,
-  spokenSentences,
   suggestClips,
   tidySentence,
   titleFrom,
 } from "@/lib/local-suggestions";
+import { spokenSentences } from "@/lib/sentences";
 import { interview } from "./fixtures/interview";
 
 const talk = interview();

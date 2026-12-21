@@ -479,7 +479,7 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.tighten-summary {
+.busy-note {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -488,26 +488,6 @@
   background: var(--tint);
   color: var(--tint-ink);
   font-size: 12.5px;
-}
-.cut-list {
-  max-height: 220px;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  list-style: none;
-}
-.cut-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-}
-.cut-list li:last-child {
-  border-bottom: 0;
 }
 .emphasis {
   display: flex;

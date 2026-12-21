@@ -1,4 +1,6 @@
-import type { Clip, Cut, Word } from "./types";
+import { PROJECT_LIMITS } from "./project-limits";
+import type { QuietRange } from "./quiet";
+import type { Clip, Cut, Project, Word } from "./types";
 
 /** Hesitation sounds only; real words such as "like" or "you know" are left alone. */
 export const FILLER_WORDS: ReadonlySet<string> = new Set([
@@ -32,6 +34,12 @@ export type CutOptions = {
   maxPause?: number;
 };
 type Range = { start: number; end: number };
+/** What is known about when somebody speaks and when it is silent. */
+export type Sound = Pick<Project, "words" | "waveform">;
+/** Fillers are words, but silence can also be heard without any transcript. */
+export const knowsFillers = ({ words }: Sound) => !!words?.length;
+export const knowsPauses = ({ words, waveform }: Sound) =>
+  !!words?.length || !!waveform?.quiet;
 
 export function isFiller(word: Pick<Word, "text">): boolean {
   return FILLER_WORDS.has(
@@ -92,9 +100,19 @@ export function detectCuts(
   const speech = inside.filter((word) => !(fillers && isFiller(word)));
   const cuts: Cut[] = [];
   if (fillers) {
-    for (const word of inside.filter(isFiller)) {
-      const before = [...speech].reverse().find((s) => s.end <= word.start);
-      const after = speech.find((s) => s.start >= word.end);
+    let next = 0;
+    for (const word of inside) {
+      if (!isFiller(word)) {
+        next++;
+        continue;
+      }
+      let previous = next - 1;
+      while (previous >= 0 && speech[previous].end > word.start) previous--;
+      let following = next;
+      while (following < speech.length && speech[following].start < word.end)
+        following++;
+      const before: Word | undefined = speech[previous];
+      const after: Word | undefined = speech[following];
       // Timestamps hug the sound, so cutting only the filler's own span leaves
       // an audible sliver. Remove the whole gap around it, keeping a short breath.
       const gapStart = (before?.end ?? range.start) + FILLER_KEEP / 2;
@@ -141,6 +159,43 @@ export function detectCuts(
   return normalizeCuts(cuts, range);
 }
 
+/** Shorten silences that were heard, leaving a breath around the speech. */
+export function quietCuts(
+  quiet: readonly QuietRange[],
+  range: Range,
+  maxPause = DEFAULT_MAX_PAUSE,
+): Cut[] {
+  const cuts: Cut[] = [];
+  for (const [from, to] of quiet) {
+    if (to <= range.start || from >= range.end) continue;
+    const opens = from <= range.start;
+    const closes = to >= range.end;
+    // Nothing is said in this clip, so its silence is not a pause.
+    if (opens && closes) return [];
+    const start = opens ? range.start : from;
+    const end = closes ? range.end : to;
+    if (end - start <= (opens || closes ? EDGE_SILENCE : maxPause)) continue;
+    cuts.push({
+      kind: "pause",
+      start: opens ? start : start + (closes ? EDGE_KEEP : KEPT_PAUSE / 2),
+      end: closes ? end : end - (opens ? EDGE_KEEP : KEPT_PAUSE / 2),
+    });
+  }
+  return normalizeCuts(cuts, range);
+}
+
+/** Word timing tells fillers from speech; without it, listen for silence. */
+export function findCuts(
+  { words, waveform }: Sound,
+  range: Range,
+  options: CutOptions,
+): Cut[] {
+  if (words?.length) return detectCuts(words, range, options);
+  return options.pauses
+    ? quietCuts(waveform?.quiet ?? [], range, options.maxPause)
+    : [];
+}
+
 export function keptRanges(clip: Pick<Clip, "start" | "end" | "cuts">) {
   const cuts = normalizeCuts(clip.cuts ?? [], clip);
   const kept: Array<[number, number]> = [];
@@ -169,18 +224,31 @@ export function cutAt(
   return clip.cuts?.find((cut) => time >= cut.start && time < cut.end - 0.001);
 }
 
-/** Recompute auto cuts for a clip, keeping any manual cuts the user made. */
+const seconds = (cut: Range) => cut.end - cut.start;
+/** A person's own cuts together with freshly found automatic ones. */
+export function tightenedCuts(
+  clip: Pick<Clip, "start" | "end" | "cuts">,
+  sound: Sound,
+  options: CutOptions,
+): Cut[] | undefined {
+  const manual = (clip.cuts ?? []).filter((cut) => cut.kind === "manual");
+  const found = findCuts(sound, clip, options);
+  const room = Math.max(0, PROJECT_LIMITS.cutsPerClip - manual.length);
+  // Hours of video can hold more pauses than a clip stores; drop the shortest.
+  if (found.length > room)
+    found.sort((a, b) => seconds(b) - seconds(a)).length = room;
+  const cuts = normalizeCuts([...manual, ...found], clip);
+  return cuts.length ? cuts : undefined;
+}
+
+/** Find the automatic cuts again, for example after moving a clip's edges. */
 export function retighten(
   clip: Pick<Clip, "start" | "end" | "cuts" | "tighten">,
-  words: readonly Word[] | undefined,
+  sound: Sound,
 ): Cut[] | undefined {
-  if (!clip.tighten || !words?.length) return clip.cuts;
-  const manual = (clip.cuts ?? []).filter((cut) => cut.kind === "manual");
-  const cuts = normalizeCuts(
-    [...manual, ...detectCuts(words, clip, clip.tighten)],
-    clip,
-  );
-  return cuts.length ? cuts : undefined;
+  return clip.tighten && knowsPauses(sound)
+    ? tightenedCuts(clip, sound, clip.tighten)
+    : clip.cuts;
 }
 
 /** Position on the exported timeline for a source time inside the clip. */

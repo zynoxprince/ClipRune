@@ -80,6 +80,7 @@ export class Mono16kResampler {
   private readonly radius: number;
   private readonly maxSourceFrames: number;
   private readonly maxPhases: number;
+  /** A power of two long, so that a mask finds the place of any frame. */
   private readonly ring: Float32Array;
   private readonly phases = new Map<number, Float64Array>();
   private readonly identity = new Float64Array([1]);
@@ -249,12 +250,12 @@ export class Mono16kResampler {
       inputEnd > this.maxSourceFrames + this.radius + 2
     )
       throw new Error("Audio exceeds the bounded source-frame timeline.");
+    const { ring } = this;
+    const mask = ring.length - 1;
     for (let i = 0; i < frames; i++) {
       if ((i & 4095) === 0) this.check();
       const frame = this.inputFrame++;
-      this.ring[
-        ((frame % this.ring.length) + this.ring.length) % this.ring.length
-      ] = data ? data[i] : 0;
+      ring[frame & mask] = data ? data[i] : 0;
       while (this.outputFrame < outputLimit) {
         const numerator = this.outputFrame * this.rate;
         const center = Math.floor(numerator / OUTPUT_RATE);
@@ -262,14 +263,9 @@ export class Mono16kResampler {
         if (future > frame) break;
         let value = 0;
         const taps = this.coefficients(numerator % OUTPUT_RATE);
-        for (let k = 0; k < taps.length; k++) {
-          const index = center + k - this.radius;
-          value +=
-            taps[k] *
-            this.ring[
-              ((index % this.ring.length) + this.ring.length) % this.ring.length
-            ];
-        }
+        const first = (center - this.radius) & mask;
+        for (let k = 0; k < taps.length; k++)
+          value += taps[k] * ring[(first + k) & mask];
         this.output[this.used++] = value;
         this.outputFrame++;
         this.metrics.outputFrames = this.outputFrame;
