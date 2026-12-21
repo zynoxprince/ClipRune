@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { applyAppearance } from "../src/lib/appearance";
+import { demoProject } from "../src/lib/demo";
+import {
+  continuesEdit,
+  editSignature,
+  EDIT_BURST_MS,
+  selectionAfter,
+} from "../src/lib/edit-history";
+import type { Clip, Cue, Project } from "../src/lib/types";
+
+const project = demoProject();
+const withClip = (changes: Partial<Clip>, from: Project = project) => ({
+  ...from,
+  clips: from.clips.map((clip, i) =>
+    i === 0 ? { ...clip, ...changes } : clip,
+  ),
+});
+const withCue = (changes: Partial<Cue>, from: Project = project) => ({
+  ...from,
+  cues: from.cues.map((cue, i) => (i === 1 ? { ...cue, ...changes } : cue)),
+});
+
+describe("undo grouping", () => {
+  it("names every kind of gradual edit after what it changes", () => {
+    const id = project.clips[0].id;
+    expect(editSignature(project, { ...project, name: "New" })).toBe("name");
+    expect(
+      editSignature(project, applyAppearance(project, { fontSize: 7 })),
+    ).toBe("fontSize");
+    expect(
+      editSignature(project, applyAppearance(project, { fontSize: 7 }, id)),
+    ).toBe(`clip:${id}:fontSize`);
+    expect(editSignature(project, withClip({ title: "T" }))).toBe(
+      `clip:${id}:title`,
+    );
+    expect(editSignature(project, withCue({ text: "Edited" }))).toBe(
+      `cue:${project.cues[1].id}:text`,
+    );
+  });
+  it("treats automatic cuts as part of moving a clip's edge", () => {
+    const moved = withClip({ start: 1 });
+    const cut = withClip({
+      start: 1.1,
+      cuts: [{ start: 3, end: 4, kind: "pause" }],
+    });
+    expect(editSignature(project, moved)).toBe(editSignature(moved, cut));
+    expect(editSignature(project, withClip({ end: 9 }))).not.toBe(
+      editSignature(project, moved),
+    );
+  });
+  it("follows a crop drag that also clears an empty list of focus points", () => {
+    const first = applyAppearance(project, { cropX: 40, cropKeyframes: [] });
+    const second = applyAppearance(first, { cropX: 41, cropKeyframes: [] });
+    expect(editSignature(project, first)).toBe("cropX");
+    expect(editSignature(first, second)).toBe("cropX");
+  });
+  it("keeps moving one focus point together, including its first change", () => {
+    const at = (x: number) =>
+      applyAppearance(project, { cropKeyframes: [{ time: 2, x, y: 50 }] });
+    expect(editSignature(project, at(10))).toBe("focus@2");
+    expect(editSignature(at(10), at(20))).toBe("focus@2");
+    const two = applyAppearance(project, {
+      cropKeyframes: [
+        { time: 2, x: 10, y: 50 },
+        { time: 3, x: 10, y: 50 },
+      ],
+    });
+    expect(editSignature(at(10), two)).toBe("focus@3");
+    expect(editSignature(two, at(10))).toBeNull();
+  });
+  it("never groups choices, additions, removals or mixed edits", () => {
+    const changes: Project[] = [
+      applyAppearance(project, { aspect: "1:1" }),
+      applyAppearance(project, { captionStyle: "clean" }),
+      applyAppearance(project, { fontSize: 7, captionStyle: "clean" }),
+      { ...project, clips: project.clips.slice(1) },
+      {
+        ...project,
+        clips: [...project.clips, { ...project.clips[0], id: "x" }],
+      },
+      { ...project, cues: project.cues.slice(1) },
+      withClip({ score: 1, title: "T" }),
+      withCue({ keywords: ["x"] }),
+      withCue({ text: "T" }, withClip({ title: "T" })),
+      project,
+    ];
+    for (const after of changes)
+      expect(editSignature(project, after)).toBeNull();
+  });
+  it("continues only the same edit, and only for a moment", () => {
+    const mark = { signature: "fontSize", at: 1000 };
+    expect(continuesEdit(mark, "fontSize", 1000 + EDIT_BURST_MS - 1)).toBe(
+      true,
+    );
+    expect(continuesEdit(mark, "fontSize", 1000 + EDIT_BURST_MS)).toBe(false);
+    expect(continuesEdit(mark, "cropX", 1001)).toBe(false);
+    expect(continuesEdit(mark, null, 1001)).toBe(false);
+    expect(continuesEdit(null, "fontSize", 0)).toBe(false);
+  });
+});
+
+describe("the selected clip after undo and redo", () => {
+  const [first, second, third] = project.clips.map((clip) => clip.id);
+  const without = (id: string) => ({
+    ...project,
+    clips: project.clips.filter((clip) => clip.id !== id),
+  });
+  const at = (entry: Project, selectedId: string | null) => ({
+    project: entry,
+    selectedId,
+  });
+  it("selects a clip that comes back", () => {
+    expect(
+      selectionAfter(at(without(second), third), at(project, second), 60),
+    ).toBe(second);
+  });
+  it("leaves the selection alone while the clip exists", () => {
+    expect(selectionAfter(at(project, third), at(project, first), 12)).toBe(
+      third,
+    );
+  });
+  it("returns to the clip selected before one that is gone", () => {
+    expect(
+      selectionAfter(at(project, third), at(without(third), first), 60),
+    ).toBe(first);
+  });
+  it("falls back to the clip at the playhead, then to any clip", () => {
+    const rest = without(third);
+    expect(selectionAfter(at(project, third), at(rest, null), 40)).toBe(second);
+    expect(selectionAfter(at(project, third), at(rest, "lost"), 5)).toBe(first);
+    expect(
+      selectionAfter(
+        at(project, third),
+        at({ ...project, clips: [] }, null),
+        5,
+      ),
+    ).toBeNull();
+  });
+});

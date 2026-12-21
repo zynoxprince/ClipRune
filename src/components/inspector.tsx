@@ -21,7 +21,7 @@ import { TemplatesPanel } from "./templates-panel";
 import { TightenPanel } from "./tighten-panel";
 import styles from "./inspector.module.css";
 
-const TABS = [
+export const INSPECTOR_TABS = [
   { id: "templates", label: "Templates", Icon: LayoutTemplate },
   { id: "captions", label: "Captions", Icon: Captions },
   { id: "frame", label: "Layout", Icon: Crop },
@@ -29,7 +29,7 @@ const TABS = [
   { id: "tighten", label: "Tighten", Icon: Scissors },
   { id: "broll", label: "B-roll", Icon: Images },
 ] as const;
-export type InspectorTab = (typeof TABS)[number]["id"];
+export type InspectorTab = (typeof INSPECTOR_TABS)[number]["id"];
 export type StyleScope = "all" | "clip";
 
 export function Inspector({
@@ -81,7 +81,7 @@ export function Inspector({
   return (
     <section className={`inspector ${styles.inspector}`}>
       <div className={styles.rail} role="group" aria-label="Clip tools">
-        {TABS.map(({ id, label, Icon }) => (
+        {INSPECTOR_TABS.map(({ id, label, Icon }) => (
           <button key={id} aria-pressed={tab === id} onClick={() => onTab(id)}>
             <Icon size={18} aria-hidden="true" />
             {label}

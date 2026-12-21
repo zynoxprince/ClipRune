@@ -1,0 +1,214 @@
+/** Seconds moved by the arrow keys, and by J, L or Shift with an arrow. */
+export const SMALL_STEP = 1;
+export const LARGE_STEP = 5;
+/** Exports run at 30 frames per second. */
+export const FRAME_STEP = 1 / 30;
+
+export type ShortcutId =
+  | "play"
+  | "back"
+  | "forward"
+  | "back-far"
+  | "forward-far"
+  | "previous-frame"
+  | "next-frame"
+  | "clip-start"
+  | "clip-end"
+  | "slower"
+  | "faster"
+  | "loop"
+  | "mute"
+  | "fullscreen"
+  | "set-in"
+  | "set-out"
+  | "split"
+  | "new-clip"
+  | "duplicate"
+  | "delete"
+  | "previous-clip"
+  | "next-clip"
+  | "zoom-in"
+  | "zoom-out"
+  | "zoom-clip"
+  | "undo"
+  | "redo"
+  | "palette"
+  | "shortcuts"
+  | "export";
+
+type Shortcut = {
+  id: ShortcutId;
+  label: string;
+  /** One or more ways to press it; "Mod" is ⌘ on Apple devices, else Ctrl. */
+  keys: string[][];
+};
+export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
+  {
+    title: "Playback",
+    items: [
+      { id: "play", label: "Play or pause", keys: [["Space"], ["K"]] },
+      { id: "back", label: "Back 1 second", keys: [["←"]] },
+      { id: "forward", label: "Forward 1 second", keys: [["→"]] },
+      {
+        id: "back-far",
+        label: "Back 5 seconds",
+        keys: [["J"], ["Shift", "←"]],
+      },
+      {
+        id: "forward-far",
+        label: "Forward 5 seconds",
+        keys: [["L"], ["Shift", "→"]],
+      },
+      { id: "previous-frame", label: "Previous frame", keys: [[","]] },
+      { id: "next-frame", label: "Next frame", keys: [["."]] },
+      { id: "clip-start", label: "Go to clip start", keys: [["Home"]] },
+      { id: "clip-end", label: "Go to clip end", keys: [["End"]] },
+      { id: "slower", label: "Play slower", keys: [["<"]] },
+      { id: "faster", label: "Play faster", keys: [[">"]] },
+      { id: "loop", label: "Repeat the clip", keys: [["R"]] },
+      { id: "mute", label: "Mute or unmute", keys: [["M"]] },
+      { id: "fullscreen", label: "Full-screen preview", keys: [["F"]] },
+    ],
+  },
+  {
+    title: "Clips",
+    items: [
+      { id: "set-in", label: "Start clip here", keys: [["I"]] },
+      { id: "set-out", label: "End clip here", keys: [["O"]] },
+      { id: "split", label: "Split clip here", keys: [["S"]] },
+      { id: "new-clip", label: "New clip", keys: [["N"]] },
+      { id: "duplicate", label: "Duplicate clip", keys: [["D"]] },
+      { id: "delete", label: "Delete clip", keys: [["Delete"]] },
+      { id: "previous-clip", label: "Previous clip", keys: [["["]] },
+      { id: "next-clip", label: "Next clip", keys: [["]"]] },
+      { id: "export", label: "Export this clip", keys: [["E"]] },
+    ],
+  },
+  {
+    title: "Workspace",
+    items: [
+      { id: "palette", label: "Find any command", keys: [["Mod", "K"]] },
+      { id: "undo", label: "Undo", keys: [["Mod", "Z"]] },
+      {
+        id: "redo",
+        label: "Redo",
+        keys: [
+          ["Mod", "Shift", "Z"],
+          ["Mod", "Y"],
+        ],
+      },
+      { id: "zoom-in", label: "Zoom timeline in", keys: [["+"]] },
+      { id: "zoom-out", label: "Zoom timeline out", keys: [["-"]] },
+      { id: "zoom-clip", label: "Fit clip or whole video", keys: [["Z"]] },
+      { id: "shortcuts", label: "Show these shortcuts", keys: [["?"]] },
+    ],
+  },
+];
+
+const PLAIN: Record<string, ShortcutId> = {
+  k: "play",
+  j: "back-far",
+  l: "forward-far",
+  arrowleft: "back",
+  arrowright: "forward",
+  ",": "previous-frame",
+  ".": "next-frame",
+  "<": "slower",
+  ">": "faster",
+  home: "clip-start",
+  end: "clip-end",
+  r: "loop",
+  m: "mute",
+  f: "fullscreen",
+  i: "set-in",
+  o: "set-out",
+  s: "split",
+  n: "new-clip",
+  d: "duplicate",
+  delete: "delete",
+  backspace: "delete",
+  "[": "previous-clip",
+  "]": "next-clip",
+  e: "export",
+  "+": "zoom-in",
+  "=": "zoom-in",
+  "-": "zoom-out",
+  z: "zoom-clip",
+  "?": "shortcuts",
+};
+type Keys = Pick<
+  KeyboardEvent,
+  "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
+>;
+
+/** Which command a key press means. Letters follow the keyboard's layout. */
+export function shortcutFor(event: Keys): ShortcutId | undefined {
+  const key = event.key.toLowerCase();
+  if (event.ctrlKey || event.metaKey) {
+    // AltGr reports Ctrl + Alt while it types ordinary characters.
+    if (event.altKey) return;
+    if (key === "z") return event.shiftKey ? "redo" : "undo";
+    if (key === "y" && !event.shiftKey) return "redo";
+    if (key === "k" && !event.shiftKey) return "palette";
+    return;
+  }
+  if (event.altKey) return;
+  if (event.code === "Space" || key === " ") return "play";
+  if (event.shiftKey) {
+    if (key === "arrowleft") return "back-far";
+    if (key === "arrowright") return "forward-far";
+    // Shift is how many layouts type these; held with a letter it is not ours.
+    if (key.length > 1 || /\p{L}/u.test(key)) return;
+  }
+  return PLAIN[key];
+}
+
+type Target = "text" | "choice" | "range" | "button" | "other";
+/** What kind of control has the focus, and so which keys it needs itself. */
+export function shortcutTarget(element: Element | null): Target {
+  if (!element) return "other";
+  const tag = element.tagName;
+  if (tag === "TEXTAREA" || (element as HTMLElement).isContentEditable)
+    return "text";
+  if (tag === "SELECT") return "choice";
+  if (tag === "INPUT") {
+    const type = (element as HTMLInputElement).type;
+    if (type === "range") return "range";
+    if (["checkbox", "radio", "color", "button", "file"].includes(type))
+      return "button";
+    return "text";
+  }
+  if (tag === "BUTTON" || tag === "A" || tag === "SUMMARY") return "button";
+  return element.getAttribute("role") === "slider" ? "range" : "other";
+}
+
+const MOVES_RANGE: ReadonlySet<ShortcutId> = new Set([
+  "back",
+  "forward",
+  "back-far",
+  "forward-far",
+  "clip-start",
+  "clip-end",
+]);
+/** A focused control keeps the keys it handles; everything else is ours. */
+export function shortcutAllowed(
+  id: ShortcutId,
+  target: Target,
+  key: string,
+): boolean {
+  if (id === "palette") return true;
+  if (target === "text" || target === "choice") return false;
+  if (target === "button") return !(id === "play" && key === " ");
+  if (target === "range") return !MOVES_RANGE.has(id);
+  return true;
+}
+
+/** "Mod" as the person's own keyboard labels it. */
+export const keyLabel = (key: string, apple: boolean) =>
+  key === "Mod" ? (apple ? "⌘" : "Ctrl") : apple && key === "Shift" ? "⇧" : key;
+export const isAppleDevice = () =>
+  typeof navigator !== "undefined" &&
+  /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+export const shortcutKeys = (id: ShortcutId): string[] | undefined =>
+  SHORTCUT_GROUPS.flatMap((group) => group.items).find((item) => item.id === id)
+    ?.keys[0];

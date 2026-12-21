@@ -1,0 +1,258 @@
+import type { Command } from "@/lib/commands";
+import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
+import { STYLE_TEMPLATES, type StyleTemplate } from "@/lib/style-templates";
+import { formatTime } from "@/lib/transcript";
+import type { Aspect, Clip, Project } from "@/lib/types";
+import { INSPECTOR_TABS, type InspectorTab } from "./inspector";
+
+/** Words people may type for a command that its label does not contain. */
+const SYNONYMS: Partial<Record<ShortcutId, string>> = {
+  play: "stop start",
+  split: "cut divide",
+  "new-clip": "create add",
+  duplicate: "copy",
+  delete: "remove",
+  export: "render download save video",
+  "set-in": "trim in point",
+  "set-out": "trim out point",
+  loop: "repeat",
+  mute: "sound volume",
+  undo: "revert back",
+};
+const TAB_WORDS: Record<InspectorTab, string> = {
+  templates: "style preset look brand",
+  captions: "subtitles font text color emoji keywords",
+  frame: "crop reframe zoom split screen aspect face",
+  effects: "look filter color title progress bar handle watermark",
+  tighten: "filler um pause silence remove words",
+  broll: "images cutaway pictures",
+};
+const SHAPES: [Aspect, string][] = [
+  ["9:16", "vertical tiktok reels shorts"],
+  ["4:5", "portrait instagram feed"],
+  ["1:1", "square"],
+  ["16:9", "landscape youtube wide"],
+];
+
+export type StudioDialog =
+  | "import"
+  | "settings"
+  | "transcript"
+  | "analyze"
+  | "help"
+  | "history"
+  | "batch"
+  | "translate"
+  | "storage";
+
+const dialogCommand = (
+  open: (dialog: StudioDialog) => void,
+  id: StudioDialog,
+  label: string,
+  keywords = "",
+  group = "ClipRune",
+): Command => ({
+  id: `dialog-${id}`,
+  label,
+  group,
+  keywords,
+  run: () => open(id),
+});
+const everywhere = (open: (dialog: StudioDialog) => void): Command[] => [
+  dialogCommand(open, "import", "New project", "import video upload link url"),
+  dialogCommand(open, "settings", "AI settings", "openrouter key model"),
+  dialogCommand(open, "storage", "Device storage", "space free disk delete"),
+  dialogCommand(open, "help", "How ClipRune works", "help guide tour"),
+];
+
+/** Everything the editor can do, for the command menu. */
+export function editorCommands({
+  project,
+  run,
+  open,
+  onTab,
+  onAspect,
+  onTemplate,
+  onClip,
+  onTranscriptTab,
+  onBackup,
+  onHome,
+}: {
+  project: Project;
+  run: (id: ShortcutId) => void;
+  open: (dialog: StudioDialog) => void;
+  onTab: (tab: InspectorTab) => void;
+  onAspect: (aspect: Aspect) => void;
+  onTemplate: (template: StyleTemplate) => void;
+  onClip: (clip: Clip) => void;
+  onTranscriptTab: () => void;
+  onBackup: () => void;
+  onHome: () => void;
+}): Command[] {
+  const hasCaptions = project.cues.length > 0;
+  return [
+    ...SHORTCUT_GROUPS.flatMap((group) =>
+      group.items
+        .filter((item) => item.id !== "palette")
+        .map((item) => ({
+          id: item.id,
+          label: item.label,
+          group: group.title,
+          keywords: SYNONYMS[item.id],
+          shortcut: item.id,
+          run: () => run(item.id),
+        })),
+    ),
+    dialogCommand(
+      open,
+      "transcript",
+      hasCaptions ? "Replace the transcript" : "Add captions",
+      "transcribe speech subtitles srt vtt import",
+      "Project",
+    ),
+    ...(hasCaptions
+      ? [
+          dialogCommand(
+            open,
+            "analyze",
+            "Find clips",
+            "ai suggest moments highlights",
+            "Project",
+          ),
+          dialogCommand(
+            open,
+            "translate",
+            "Translate captions",
+            "language",
+            "Project",
+          ),
+          {
+            id: "transcript-tab",
+            label: "Edit the transcript",
+            group: "Project",
+            keywords: "captions words text search replace",
+            run: onTranscriptTab,
+          },
+        ]
+      : []),
+    ...(project.clips.length
+      ? [
+          dialogCommand(
+            open,
+            "batch",
+            "Export several clips",
+            "batch zip all",
+            "Project",
+          ),
+        ]
+      : []),
+    dialogCommand(open, "history", "AI notebook", "analysis runs", "Project"),
+    {
+      id: "backup",
+      label: "Download a project backup",
+      group: "Project",
+      keywords: "save json file move device",
+      run: onBackup,
+    },
+    ...INSPECTOR_TABS.map((tab) => ({
+      id: `tab-${tab.id}`,
+      label: `Open ${tab.label.toLowerCase()}`,
+      group: "Tools",
+      keywords: TAB_WORDS[tab.id],
+      run: () => onTab(tab.id),
+    })),
+    ...SHAPES.map(([aspect, words]) => ({
+      id: `shape-${aspect}`,
+      label: `Change shape to ${aspect}`,
+      group: "Video shape",
+      keywords: `format resize ratio ${words}`,
+      run: () => onAspect(aspect),
+    })),
+    ...STYLE_TEMPLATES.map((template) => ({
+      id: `template-${template.id}`,
+      label: `Use the ${template.name} template`,
+      group: "Templates",
+      keywords: `style ${template.description}`,
+      run: () => onTemplate(template),
+    })),
+    ...project.clips.map((clip, index) => ({
+      id: `clip-${clip.id}`,
+      label: clip.title,
+      group: "Go to clip",
+      keywords: `clip ${index + 1}`,
+      detail: `Clip ${index + 1} · ${formatTime(clip.start)}`,
+      run: () => onClip(clip),
+    })),
+    {
+      id: "home",
+      label: "All projects",
+      group: "ClipRune",
+      keywords: "close leave dashboard home",
+      run: onHome,
+    },
+    ...everywhere(open),
+  ];
+}
+
+/** Captions that contain the typed words, to jump straight to them. */
+export function captionCommands(
+  project: Project,
+  query: string,
+  seek: (time: number) => void,
+  limit = 8,
+): Command[] {
+  const wanted = query.toLowerCase();
+  const found: Command[] = [];
+  for (const cue of project.cues) {
+    if (!cue.text.toLowerCase().includes(wanted)) continue;
+    found.push({
+      id: `cue-${cue.id}`,
+      label: `“${cue.text}”`,
+      group: "Transcript",
+      detail: formatTime(cue.start),
+      run: () => seek(cue.start),
+    });
+    if (found.length === limit) break;
+  }
+  return found;
+}
+
+export function dashboardCommands({
+  projects,
+  open,
+  onOpen,
+  onDemo,
+  onShortcuts,
+}: {
+  projects: readonly Project[];
+  open: (dialog: StudioDialog) => void;
+  onOpen: (id: string) => void;
+  onDemo: () => void;
+  onShortcuts: () => void;
+}): Command[] {
+  return [
+    ...everywhere(open),
+    {
+      id: "sample",
+      label: "Open the sample project",
+      group: "ClipRune",
+      keywords: "demo explore try",
+      run: onDemo,
+    },
+    {
+      id: "shortcuts",
+      label: "Show keyboard shortcuts",
+      group: "ClipRune",
+      keywords: "keys hotkeys",
+      shortcut: "shortcuts",
+      run: onShortcuts,
+    },
+    ...projects.map((project) => ({
+      id: `project-${project.id}`,
+      label: project.name,
+      group: "Open project",
+      detail: `${project.clips.length} clips · ${formatTime(project.duration)}`,
+      run: () => onOpen(project.id),
+    })),
+  ];
+}

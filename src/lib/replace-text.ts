@@ -1,0 +1,61 @@
+import { normalizeToken } from "./emphasis";
+import type { Cue } from "./types";
+
+export type FindOptions = { matchCase?: boolean; wholeWords?: boolean };
+
+/** Finds the typed text literally, whatever script it is written in. */
+function pattern(find: string, { matchCase, wholeWords }: FindOptions): RegExp {
+  const literal = find
+    .replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")
+    .replace(/\s+/g, "\\s+");
+  const letter = "[\\p{L}\\p{N}\\p{M}_]";
+  return new RegExp(
+    wholeWords ? `(?<!${letter})${literal}(?!${letter})` : literal,
+    matchCase ? "gu" : "giu",
+  );
+}
+
+export function countMatches(
+  cues: readonly Pick<Cue, "text">[],
+  find: string,
+  options: FindOptions = {},
+): number {
+  if (!find.trim()) return 0;
+  const matcher = pattern(find, options);
+  return cues.reduce(
+    (total, cue) => total + (cue.text.match(matcher)?.length ?? 0),
+    0,
+  );
+}
+
+/**
+ * Replace text in every caption. Captions left with nothing to say are
+ * dropped, and highlighted words follow their new spelling.
+ */
+export function replaceInCues(
+  cues: readonly Cue[],
+  find: string,
+  replacement: string,
+  options: FindOptions = {},
+): { cues: Cue[]; count: number } {
+  const count = countMatches(cues, find, options);
+  if (!count) return { cues: [...cues], count };
+  const matcher = pattern(find, options);
+  const swap = (text: string) => text.replace(matcher, () => replacement);
+  return {
+    count,
+    cues: cues.flatMap((cue) => {
+      const swapped = swap(cue.text);
+      if (swapped === cue.text) return [cue];
+      const text = swapped.replace(/ {2,}/g, " ").trim();
+      if (!text) return [];
+      if (!cue.keywords) return [{ ...cue, text }];
+      const present = new Set(text.split(/\s+/).map(normalizeToken));
+      const keywords = cue.keywords
+        .map((word) => (present.has(word) ? word : normalizeToken(swap(word))))
+        .filter((word, index, all) => word && all.indexOf(word) === index)
+        .filter((word) => present.has(word));
+      return [{ ...cue, text, keywords }];
+    }),
+  };
+}

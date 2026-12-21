@@ -1,0 +1,171 @@
+"use client";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { cutAt } from "@/lib/cuts";
+import type { Clip, Project } from "@/lib/types";
+
+export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+/** Closer than this to the end counts as having finished. */
+const END_SLACK = 0.05;
+
+export type Playback = ReturnType<typeof usePlayback>;
+
+/**
+ * The playhead of the editor. It follows the source video, or a plain clock
+ * for the animated sample, and leaves out what the selected clip removes.
+ */
+export function usePlayback({
+  project,
+  clip,
+  videoRef,
+  onBlocked,
+}: {
+  project: Project | null;
+  /** Playing inside this clip stops, or repeats, at its end. */
+  clip?: Clip;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  onBlocked: () => void;
+}) {
+  const [time, setTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<number>(1);
+  const [loop, setLoop] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const duration = project?.duration ?? 0;
+  /** What the running clock needs without restarting on every edit. */
+  const live = useRef({ time, playing, clip, duration, loop, speed });
+  useLayoutEffect(() => {
+    Object.assign(live.current, { playing, clip, duration, loop, speed });
+  });
+  /** Whether this run belongs to the clip or continues through the source. */
+  const withinClip = useRef(true);
+
+  const show = useCallback((value: number) => {
+    live.current.time = value;
+    setTime(value);
+  }, []);
+  /** The exact playhead: the displayed time only updates ten times a second. */
+  const now = useCallback(() => {
+    const { playing, time, duration } = live.current;
+    const media = playing ? videoRef.current?.currentTime : undefined;
+    return media !== undefined && Number.isFinite(media)
+      ? Math.min(duration || media, Math.max(0, media))
+      : time;
+  }, [videoRef]);
+  const stop = useCallback(() => {
+    videoRef.current?.pause();
+    setPlaying(false);
+  }, [videoRef]);
+  const seek = useCallback(
+    (value: number) => {
+      stop();
+      const next = Math.min(Math.max(0, value), live.current.duration);
+      show(next);
+      if (videoRef.current) videoRef.current.currentTime = next;
+    },
+    [show, stop, videoRef],
+  );
+  const pause = useCallback(() => {
+    const exact = now();
+    stop();
+    show(exact);
+  }, [now, show, stop]);
+  const play = useCallback(() => {
+    const { clip, duration, time } = live.current;
+    const end = clip?.end ?? duration;
+    // Past a clip's end the source plays on, so people can listen for more.
+    if (Math.abs(time - end) <= END_SLACK || time >= duration - END_SLACK)
+      seek(clip?.start ?? 0);
+    withinClip.current = !!clip && live.current.time < clip.end;
+    const video = videoRef.current;
+    if (video)
+      video
+        .play()
+        .then(() => setPlaying(true))
+        .catch(onBlocked);
+    else if (project?.demo) setPlaying(true);
+  }, [seek, videoRef, onBlocked, project?.demo]);
+  const toggle = useCallback(() => {
+    if (live.current.playing) pause();
+    else play();
+  }, [pause, play]);
+
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    let last = performance.now();
+    let shown = last;
+    let position = live.current.time;
+    const move = (value: number) => {
+      position = value;
+      if (videoRef.current) videoRef.current.currentTime = value;
+    };
+    const tick = (timestamp: number) => {
+      const video = videoRef.current;
+      const { clip, duration, loop, speed } = live.current;
+      position = video
+        ? video.currentTime
+        : position + ((timestamp - last) / 1000) * speed;
+      last = timestamp;
+      const bounded = withinClip.current ? clip : undefined;
+      // Playing a tightened clip jumps over its removed ranges.
+      const cut = bounded && cutAt(bounded, position);
+      if (cut) move(cut.end);
+      const end = bounded?.end ?? duration;
+      if (position >= end || video?.ended) {
+        if (!loop) {
+          video?.pause();
+          setPlaying(false);
+          show(end);
+          return;
+        }
+        move(bounded?.start ?? 0);
+        if (video?.paused) void video.play().catch(() => setPlaying(false));
+      }
+      live.current.time = position;
+      // The canvas paints at display cadence; text and controls only need 10 Hz.
+      if (timestamp - shown >= 100) {
+        setTime(position);
+        shown = timestamp;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, project?.id, show, videoRef]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    // Loading another source resets the rate to the default one.
+    video.defaultPlaybackRate = speed;
+    video.playbackRate = speed;
+  });
+
+  return {
+    time,
+    playing,
+    speed,
+    loop,
+    muted,
+    now,
+    seek,
+    stop,
+    toggle,
+    /** Move the playhead without touching the video, for one still loading. */
+    show,
+    setSpeed,
+    setLoop,
+    setMuted,
+    /** The video ran out before the clock noticed its clip had ended. */
+    onEnded: useCallback(() => {
+      if (!live.current.loop) setPlaying(false);
+    }, []),
+  };
+}

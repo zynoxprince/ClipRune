@@ -1,0 +1,233 @@
+.toolbar {
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+  min-height: 30px;
+}
+
+.row > :only-child {
+  margin: 0 auto;
+}
+
+.row select {
+  width: 92px;
+  padding: 5px 4px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.row select:hover {
+  border-color: var(--line);
+}
+
+.list {
+  min-height: 0;
+  padding: 11px;
+  overflow-y: auto;
+}
+
+.card {
+  margin-bottom: 9px;
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 116px;
+  transition: background 0.15s;
+}
+
+.card:hover {
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.selected,
+.selected:hover {
+  background: var(--tint);
+  box-shadow: 0 0 0 2px var(--tint-line);
+}
+
+.open {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  padding: 9px;
+  border-radius: 11px;
+  text-align: left;
+}
+
+/* Every shape fits the same column, so titles line up. */
+.picture {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 60px;
+  min-height: 60px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #233027;
+}
+
+.picture canvas {
+  display: block;
+  width: 100%;
+}
+
+.details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  min-height: 21px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.7px;
+  white-space: pre;
+}
+
+.score {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.selected .score {
+  background: var(--surface);
+}
+
+.details strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.time {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.card > p {
+  display: -webkit-box;
+  margin: 0 11px;
+  padding-bottom: 10px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.selected > p {
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
+}
+
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 5px 5px;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px;
+  border-radius: 7px;
+  color: var(--tint-ink);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.action:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+@media (max-width: 760px) {
+  .toolbar {
+    padding: 12px 14px;
+  }
+
+  .row select {
+    width: 130px;
+    min-height: 40px;
+    font-size: 16px;
+  }
+
+  .row button {
+    min-height: 40px;
+    font-size: 13.5px;
+  }
+
+  .list {
+    padding: 12px 14px;
+    overflow: visible;
+  }
+
+  .picture {
+    width: 72px;
+  }
+
+  .details strong {
+    font-size: 14.5px;
+  }
+
+  .top,
+  .time,
+  .card > p {
+    font-size: 12.5px;
+  }
+
+  .action {
+    min-height: 42px;
+    font-size: 13px;
+  }
+}

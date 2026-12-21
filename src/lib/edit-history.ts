@@ -1,0 +1,179 @@
+import type { Clip, CropKeyframe, Project, VisualSettings } from "./types";
+
+/** A project before an edit, and the clip that was selected at the time. */
+export type HistoryEntry = { project: Project; selectedId: string | null };
+
+const hasClip = (project: Project, id: string | null): id is string =>
+  project.clips.some((clip) => clip.id === id);
+
+/** The clip to select when undo or redo leads from one state to another. */
+export function selectionAfter(
+  from: HistoryEntry,
+  to: HistoryEntry,
+  time: number,
+): string | null {
+  const remembered = hasClip(to.project, to.selectedId) ? to.selectedId : null;
+  // A clip that comes back is what this step was about.
+  if (remembered && !hasClip(from.project, remembered)) return remembered;
+  if (hasClip(to.project, from.selectedId)) return from.selectedId;
+  const { clips } = to.project;
+  return (
+    remembered ??
+    (clips.find((clip) => time >= clip.start && time <= clip.end) ?? clips[0])
+      ?.id ??
+    null
+  );
+}
+
+/** Edits closer together than this can belong to one drag or typing burst. */
+export const EDIT_BURST_MS = 800;
+
+/** Settings changed by dragging, typing or picking a color. */
+const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
+  "accent",
+  "backgroundColor",
+  "brightness",
+  "captionColor",
+  "captionOutline",
+  "captionPosition",
+  "captionWordLimit",
+  "contrast",
+  "cropX",
+  "cropY",
+  "cropZoom",
+  "fontSize",
+  "handle",
+  "headlinePosition",
+  "headlineSize",
+  "saturation",
+  "splitX",
+  "splitX2",
+  "splitY",
+  "splitY2",
+  "vignette",
+]);
+const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
+  "end",
+  "headline",
+  "post",
+  "start",
+  "title",
+]);
+const CONTINUOUS_CUE: ReadonlySet<string> = new Set(["end", "start", "text"]);
+
+function changedKeys<T extends object>(before: T, after: T): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((key) => {
+    const a = before[key as keyof T],
+      b = after[key as keyof T];
+    // An empty list and a missing one mean the same to these comparisons.
+    return a !== b && !(isEmptyList(a) && isEmptyList(b));
+  });
+}
+const isEmptyList = (value: unknown) =>
+  value === undefined || (Array.isArray(value) && !value.length);
+
+/** The one entry that differs, or undefined when more than that changed. */
+function onlyChange<T extends { id: string }>(
+  before: readonly T[],
+  after: readonly T[],
+): { before: T; after: T } | undefined {
+  if (before.length !== after.length) return;
+  let found: { before: T; after: T } | undefined;
+  for (let i = 0; i < after.length; i++) {
+    if (before[i] === after[i]) continue;
+    if (found || before[i].id !== after[i].id) return;
+    found = { before: before[i], after: after[i] };
+  }
+  return found;
+}
+
+/** Moving the focus at one moment adds a point there, then keeps editing it. */
+function focusPointEdit(
+  before: readonly CropKeyframe[] = [],
+  after: readonly CropKeyframe[] = [],
+): string | null {
+  const same = (a: CropKeyframe, b: CropKeyframe) =>
+    a.time === b.time && a.x === b.x && a.y === b.y;
+  const edited = after.filter(
+    (point) => !before.some((other) => same(point, other)),
+  );
+  const removed = before.filter(
+    (point) => !after.some((other) => other.time === point.time),
+  );
+  return edited.length === 1 && !removed.length
+    ? `focus@${edited[0].time}`
+    : null;
+}
+
+function styleSignature(
+  before: Partial<VisualSettings>,
+  after: Partial<VisualSettings>,
+  keys: string[],
+): string | null {
+  const names = keys.map((key) =>
+    key === "cropKeyframes"
+      ? focusPointEdit(before.cropKeyframes, after.cropKeyframes)
+      : CONTINUOUS_STYLE.has(key)
+        ? key
+        : null,
+  );
+  return names.length && names.every((name) => name !== null)
+    ? names.sort().join()
+    : null;
+}
+
+/**
+ * Names an edit that arrives in many tiny steps, such as one slider or one
+ * caption's text, so undo can take back the whole gesture at once. Returns
+ * null for edits that always deserve their own undo step.
+ */
+export function editSignature(before: Project, after: Project): string | null {
+  const keys = changedKeys(before, after).filter((key) => key !== "updatedAt");
+  const own = keys.filter((key) => key !== "clips" && key !== "cues");
+  if (own.length) {
+    if (keys.includes("cues")) return null;
+    if (own.length === 1 && own[0] === "name") return "name";
+    // A project-wide style change also clears that setting from single clips.
+    if (before.clips.length !== after.clips.length) return null;
+    return styleSignature(before, after, own);
+  }
+  if (keys.length !== 1) return null;
+  if (keys[0] === "cues") {
+    const cue = onlyChange(before.cues, after.cues);
+    if (!cue) return null;
+    const fields = changedKeys(cue.before, cue.after);
+    return fields.length && fields.every((field) => CONTINUOUS_CUE.has(field))
+      ? `cue:${cue.after.id}:${fields.sort()}`
+      : null;
+  }
+  const clip = onlyChange(before.clips, after.clips);
+  if (!clip) return null;
+  let fields = changedKeys(clip.before, clip.after);
+  if (fields.length === 1 && fields[0] === "appearance") {
+    const from = clip.before.appearance ?? {},
+      to = clip.after.appearance ?? {};
+    const style = styleSignature(from, to, changedKeys(from, to));
+    return style && `clip:${clip.after.id}:${style}`;
+  }
+  // Automatic cuts follow the clip's edges, so they are part of moving them.
+  if (fields.includes("start") || fields.includes("end"))
+    fields = fields.filter((field) => field !== "cuts");
+  return fields.length && fields.every((field) => CONTINUOUS_CLIP.has(field))
+    ? `clip:${clip.after.id}:${fields.sort()}`
+    : null;
+}
+
+export type EditMark = { signature: string; at: number };
+/** Whether this edit continues the previous one instead of starting anew. */
+export function continuesEdit(
+  previous: EditMark | null,
+  signature: string | null,
+  now: number,
+): boolean {
+  return (
+    signature !== null &&
+    previous?.signature === signature &&
+    now - previous.at < EDIT_BURST_MS
+  );
+}

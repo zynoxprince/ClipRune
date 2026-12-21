@@ -1,0 +1,71 @@
+.keys {
+  display: inline-flex;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.keys kbd {
+  min-width: 21px;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.combos {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.combos small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Keyboard shortcuts dialog */
+.groups {
+  columns: 2;
+  column-gap: 34px;
+}
+
+.group {
+  break-inside: avoid;
+  margin-bottom: 20px;
+}
+
+.group h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.group dl {
+  margin: 0;
+}
+
+.group dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.group dd {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .groups {
+    columns: 1;
+  }
+}

@@ -61,13 +61,17 @@ export function FrameThumb({
   clip,
   time,
   source,
+  picture,
   height = 200,
   className,
 }: {
   project: Project;
   clip?: Clip;
   time: number;
-  source: FrameSource;
+  /** Draws from the video in the preview… */
+  source?: Pick<FrameSource, "videoRef" | "mediaFrame">;
+  /** …or from a picture that was taken from the source earlier. */
+  picture?: HTMLCanvasElement | null;
   height?: number;
   className?: string;
 }) {
@@ -87,7 +91,8 @@ export function FrameThumb({
       current = false;
     };
   }, [captionFont, text]);
-  const { videoRef, mediaFrame } = source;
+  const videoRef = source?.videoRef;
+  const mediaFrame = source?.mediaFrame;
   useEffect(() => {
     const element = canvas.current;
     const context = element?.getContext("2d");
@@ -97,14 +102,23 @@ export function FrameThumb({
     if (element.height !== size.height) element.height = size.height;
     drawFrame(
       context,
-      videoRef.current,
+      picture ?? videoRef?.current ?? null,
       project,
       time,
       size.width,
       size.height,
       clip,
     );
-  }, [project, clip, time, height, videoRef, mediaFrame, fontRevision]);
+  }, [
+    project,
+    clip,
+    time,
+    height,
+    picture,
+    videoRef,
+    mediaFrame,
+    fontRevision,
+  ]);
   return (
     <canvas
       ref={canvas}

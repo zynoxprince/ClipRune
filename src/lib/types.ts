@@ -209,6 +209,10 @@ export const ASPECTS: Record<Aspect, number> = {
 export function uid() {
   return crypto.randomUUID();
 }
+/** A changed copy of a project, marked as modified now. */
+export function revise(project: Project, changes: Partial<Project>): Project {
+  return { ...project, ...changes, updatedAt: Date.now() };
+}
 export function createProject(
   name: string,
   duration: number,

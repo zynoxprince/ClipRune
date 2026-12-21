@@ -4,10 +4,10 @@
   gap: 12px;
   padding: 14px 16px;
   margin-bottom: 18px;
-  border: 1px solid #d8e3cb;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #eef3e8;
-  color: #33452b;
+  background: var(--tint);
+  color: var(--tint-ink);
 }
 
 .indicator {
@@ -22,15 +22,15 @@
 }
 
 .message strong {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 650;
 }
 
 .message p {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.5;
-  color: #526348;
+  opacity: 0.9;
 }
 
 .cancel {
@@ -41,13 +41,13 @@
 .failure {
   align-items: flex-start;
   flex-wrap: wrap;
-  border-color: #e7cbbf;
-  background: #fff5ef;
-  color: #753c2c;
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .failure .message p {
-  color: #753c2c;
+  color: var(--danger);
 }
 
 .actions {

@@ -1,5 +1,5 @@
 "use client";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 /** A labelled range with its current value. */
 export function Slider({
@@ -72,5 +72,44 @@ export function Choice<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/** A number of seconds that can be typed freely; only valid values apply. */
+export function SecondsField({
+  label,
+  value,
+  min,
+  max,
+  valid,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  valid: (value: number) => boolean;
+  onChange: (value: number) => void;
+}) {
+  // Half-typed numbers such as "1" on the way to "12" may not be valid yet.
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      aria-label={label}
+      min={min}
+      max={max}
+      step={0.1}
+      value={draft ?? Number(value.toFixed(2))}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        const next = Number(event.target.value);
+        if (event.target.value && valid(next)) onChange(next);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+      onBlur={() => setDraft(null)}
+    />
   );
 }

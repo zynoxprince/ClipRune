@@ -1,0 +1,469 @@
+.timeline {
+  --lane: 25px;
+  --picture: 64px;
+  grid-area: timeline;
+  min-width: 0;
+  padding: 9px 22px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--timeline);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  min-height: 34px;
+}
+
+.trim,
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.zoom {
+  gap: 4px;
+  margin-left: auto;
+}
+
+.trim label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.timeline .trim input {
+  width: 74px;
+  padding: 5px 7px;
+  font-size: 12.5px;
+}
+
+.length {
+  min-width: 58px;
+  padding: 0 2px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.note {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.note span {
+  margin-left: auto;
+}
+
+.error {
+  max-width: 420px;
+  color: var(--danger);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.ruler {
+  position: relative;
+  height: 21px;
+  margin-top: 5px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+  touch-action: pan-y;
+}
+
+.ruler span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  padding-left: 5px;
+  border-left: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+.track {
+  position: relative;
+  height: calc(var(--lane) + var(--picture));
+  touch-action: pan-y;
+  cursor: text;
+}
+
+.track:has(input:focus-visible) {
+  border-radius: 7px;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The playhead can be reached with a keyboard; pointers use the track. */
+.track > input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.picture {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 7px;
+  background: linear-gradient(
+    var(--track-top) 0 var(--lane),
+    var(--track) var(--lane) 100%
+  );
+}
+
+.picture svg {
+  position: absolute;
+  top: var(--lane);
+  left: 0;
+  width: 100%;
+  height: var(--picture);
+}
+
+.picture :global(.audio-peaks) {
+  fill: var(--wave);
+}
+
+.picture :global(.caption-regions) {
+  fill: var(--cue-fill);
+}
+
+.cue {
+  position: absolute;
+  bottom: 2px;
+  height: 15px;
+  padding: 0 4px;
+  overflow: hidden;
+  color: var(--cue-ink);
+  font-size: 11px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip,
+.grip {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip {
+  position: absolute;
+  top: 3px;
+  height: calc(var(--lane) - 6px);
+  min-width: 4px;
+  padding: 0 7px;
+  border: 1px solid var(--chip-line);
+  border-radius: 5px;
+  background: var(--chip);
+  color: var(--chip-ink);
+  line-height: calc(var(--lane) - 8px);
+  cursor: pointer;
+}
+
+.clip:hover {
+  background: var(--chip-hover);
+}
+
+.broll,
+.cut {
+  position: absolute;
+  top: var(--lane);
+  pointer-events: none;
+}
+
+.broll {
+  height: 5px;
+  border-radius: 0 0 3px 3px;
+  background: #7d6bb0;
+}
+
+.cut {
+  height: calc(var(--picture) - 20px);
+  background: repeating-linear-gradient(
+    -45deg,
+    #b8564799 0 2px,
+    #f3e3dd99 2px 6px
+  );
+}
+
+.focus {
+  position: absolute;
+  bottom: 18px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  background: var(--focus-mark);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2px solid var(--handle);
+  border-radius: 7px;
+  background: #c5e08a33;
+  pointer-events: none;
+}
+
+.grip {
+  height: calc(var(--lane) - 2px);
+  padding: 0 14px;
+  background: var(--lime);
+  color: var(--lime-ink);
+  line-height: calc(var(--lane) - 2px);
+  border-radius: 4px 4px 0 0;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+.grip:active {
+  cursor: grabbing;
+}
+
+.handle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 11px;
+  background: var(--handle);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+/* Grip line, and a wider area that fingers can hit. */
+.handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 20px;
+  border-radius: 2px;
+  background: #f4fae4;
+  transform: translate(-50%, -50%);
+}
+
+.handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+}
+
+.handle:hover,
+.handle:focus-visible {
+  background: var(--handle-hover);
+}
+
+.handle:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.start {
+  left: -9px;
+  border-radius: 7px 0 0 7px;
+}
+
+.end {
+  right: -9px;
+  border-radius: 0 7px 7px 0;
+}
+
+.playhead {
+  position: absolute;
+  top: -8px;
+  bottom: -3px;
+  z-index: 2;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--playhead);
+  pointer-events: none;
+}
+
+.playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px 3px 6px 6px;
+  background: var(--playhead);
+}
+
+/* Always the same height, so zooming never moves the preview. */
+.footer {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  margin-top: 6px;
+}
+
+.overview {
+  position: relative;
+  width: 100%;
+  height: 16px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--track-top);
+  cursor: grab;
+  touch-action: none;
+}
+
+.overview i {
+  position: absolute;
+  top: 5px;
+  height: 6px;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--chip-line);
+}
+
+.overview .current {
+  background: var(--handle);
+}
+
+.overview b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--playhead);
+}
+
+.overview span {
+  position: absolute;
+  inset: 0 auto;
+  min-width: 8px;
+  border: 1.5px solid var(--accent);
+  border-radius: 5px;
+  background: #ffffff66;
+}
+
+@media (max-width: 1250px) {
+  .timeline {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+/* Phones: the track comes first, right below the playback buttons. */
+@media (max-width: 760px) {
+  .timeline {
+    flex-direction: column;
+    padding: 4px 20px 16px;
+    border-top: 0;
+    background: none;
+  }
+
+  .toolbar {
+    order: 1;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+
+  .trim {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto auto;
+    flex: 1 1 100%;
+    gap: 6px 12px;
+  }
+
+  .trim label:last-of-type,
+  .trim .tool {
+    grid-row: 2;
+  }
+
+  .trim .tool {
+    grid-column: 4 / -1;
+    justify-self: end;
+  }
+
+  .length {
+    justify-self: center;
+  }
+
+  .timeline .trim input {
+    width: 84px;
+    min-height: 40px;
+    font-size: 16px;
+  }
+
+  .trim :global(.text-link) {
+    min-height: 40px;
+    font-size: 13.5px;
+  }
+
+  .tool {
+    min-height: 40px;
+    font-size: 13.5px;
+  }
+
+  .zoom {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .zoom .tool:last-child {
+    margin-left: auto;
+  }
+
+  .zoom :global(.icon-button) {
+    width: 40px;
+    height: 40px;
+  }
+
+  .handle {
+    width: 15px;
+  }
+
+  .start {
+    left: -13px;
+  }
+
+  .end {
+    right: -13px;
+  }
+}

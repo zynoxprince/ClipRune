@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FileText, Upload, Mic, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
 import {
@@ -18,7 +18,12 @@ import {
 } from "@/lib/speech-models";
 import { TranscriptionFailure } from "./transcription-status";
 import type { Cue } from "@/lib/types";
+
+const MAX_PASTE = 300000;
+const MAX_FILE_BYTES = 2000000;
+
 export function TranscriptDialog({
+  file,
   duration,
   hasMedia,
   mediaBytes,
@@ -36,6 +41,8 @@ export function TranscriptDialog({
   status,
   onCancel,
 }: {
+  /** Captions to import right away, dropped on the window. */
+  file?: File;
   duration: number;
   hasMedia: boolean;
   mediaBytes?: number;
@@ -107,6 +114,27 @@ export function TranscriptDialog({
     }
     importCues(cues);
   };
+  async function readFile(chosen: File) {
+    const version = ++readVersion.current;
+    const value =
+      chosen.size > MAX_FILE_BYTES
+        ? undefined
+        : await chosen.text().catch(() => null);
+    if (!mounted.current || readVersion.current !== version) return;
+    if (value === undefined) setError("Subtitle files must be under 2 MB.");
+    else if (value === null)
+      setError("Could not read this subtitle file. Try choosing it again.");
+    else if (/\.txt$/i.test(chosen.name) && !value.includes("-->")) {
+      setError("");
+      setText(value.slice(0, MAX_PASTE));
+    } else parse(value);
+  }
+  const readDropped = useEffectEvent(readFile);
+  useEffect(() => {
+    if (!file) return;
+    const timer = setTimeout(() => void readDropped(file));
+    return () => clearTimeout(timer);
+  }, [file]);
   return (
     <Dialog title="Give your video a voice" onClose={close}>
       <div className="segmented wide">
@@ -158,28 +186,10 @@ export function TranscriptDialog({
             ref={input}
             type="file"
             accept=".srt,.vtt"
-            onChange={async (e) => {
-              const version = ++readVersion.current;
-              const f = e.target.files?.[0];
+            onChange={(e) => {
+              const chosen = e.target.files?.[0];
               e.currentTarget.value = "";
-              if (f) {
-                if (f.size > 2000000) {
-                  setError("Subtitle files must be under 2 MB.");
-                  return;
-                }
-                setError("");
-                const isCurrent = () =>
-                  mounted.current && readVersion.current === version;
-                try {
-                  const value = await f.text();
-                  if (isCurrent()) parse(value);
-                } catch {
-                  if (isCurrent())
-                    setError(
-                      "Could not read this subtitle file. Try choosing it again.",
-                    );
-                }
-              }
+              if (chosen) void readFile(chosen);
             }}
           />
           <label className="field-label" htmlFor="transcript-input">
@@ -191,7 +201,7 @@ export function TranscriptDialog({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Paste SRT / VTT captions, or the words spoken in your video…"
-            maxLength={300000}
+            maxLength={MAX_PASTE}
           />
           <p className="hint">
             Plain text is spread proportionally across the video. Review and

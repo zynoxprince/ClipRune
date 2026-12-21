@@ -1,0 +1,500 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  FileText,
+  Languages,
+  Plus,
+  Replace,
+  Scissors,
+  Search,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
+import { countMatches, replaceInCues } from "@/lib/replace-text";
+import { formatTime, reflowCues, splitCue } from "@/lib/transcript";
+import {
+  resolveTranscriptSelection,
+  type TranscriptSelection,
+} from "@/lib/transcript-selection";
+import { uid, type Cue, type Project } from "@/lib/types";
+import { SecondsField } from "./controls";
+import selectionStyles from "./transcript-selection.module.css";
+import styles from "./transcript-panel.module.css";
+
+const PAGE = 50;
+const NOTHING: TranscriptSelection = { startId: null, endId: null };
+const showCurrent = (list: HTMLElement | null) =>
+  list?.querySelector("[data-current]")?.scrollIntoView({ block: "nearest" });
+
+export function TranscriptPanel({
+  project,
+  time,
+  playing,
+  seek,
+  update,
+  notify,
+  onTranscript,
+  onTranslate,
+  onCreateClip,
+}: {
+  project: Project;
+  time: number;
+  playing: boolean;
+  seek: (time: number) => void;
+  update: (changes: Partial<Project>) => void;
+  notify: (message: string) => void;
+  onTranscript: () => void;
+  onTranslate: () => void;
+  onCreateClip: (start: number, end: number, title: string) => void | boolean;
+}) {
+  const { cues, duration } = project;
+  const [search, setSearch] = useState("");
+  const [replacing, setReplacing] = useState(false);
+  const [error, setError] = useState("");
+  const [page, setPage] = useState(0);
+  const [selection, setSelection] = useState(NOTHING);
+  const list = useRef<HTMLDivElement>(null);
+  const range = useMemo(
+    () => resolveTranscriptSelection(cues, selection, duration),
+    [cues, duration, selection],
+  );
+  const selectedCueIds = useMemo(
+    () => new Set(range?.cues.map((cue) => cue.id)),
+    [range],
+  );
+  const startCue = cues.find(
+    (cue) => cue.id === (range?.startId ?? selection.startId),
+  );
+  const endCue = cues.find(
+    (cue) => cue.id === (range?.endId ?? selection.endId),
+  );
+  const matches = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return cues
+      .map((cue, index) => ({ cue, index }))
+      .filter(({ cue }) => !query || cue.text.toLowerCase().includes(query));
+  }, [cues, search]);
+  const pageCount = Math.max(1, Math.ceil(matches.length / PAGE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visible = matches.slice(currentPage * PAGE, (currentPage + 1) * PAGE);
+  const current = matches.findIndex(
+    ({ cue }) => time >= cue.start && time < cue.end,
+  );
+  function goToPage(next: number) {
+    setPage(Math.max(0, Math.min(next, pageCount - 1)));
+    if (list.current) list.current.scrollTop = 0;
+  }
+  // Read along while playing, but never pull the list from under a cursor.
+  const following = playing && current >= 0;
+  const [followed, setFollowed] = useState(-1);
+  if (following && followed !== current) {
+    setFollowed(current);
+    setPage(Math.floor(current / PAGE));
+  }
+  useEffect(() => {
+    if (following && !list.current?.contains(document.activeElement))
+      showCurrent(list.current);
+  }, [following, followed]);
+
+  function updateCues(next: Cue[]) {
+    const problem = transcriptLimitError(next);
+    setError(problem ?? "");
+    if (!problem) update({ cues: next });
+  }
+  const changeCue = (id: string, changes: Partial<Cue>) =>
+    cues.map((cue) => (cue.id === id ? { ...cue, ...changes } : cue));
+  function addCaption() {
+    const start = Math.max(0, Math.min(time, duration - 0.1));
+    updateCues(
+      [
+        ...cues,
+        {
+          id: uid(),
+          start,
+          end: Math.min(start + 2, duration),
+          text: "New caption",
+        },
+      ].sort((a, b) => a.start - b.start),
+    );
+    setSearch("");
+  }
+  function splitCaption(cue: Cue) {
+    const parts = splitCue(cue, time);
+    if (!parts) return;
+    parts[1].id = uid();
+    updateCues(cues.flatMap((entry) => (entry.id === cue.id ? parts : entry)));
+  }
+
+  return (
+    <>
+      <div className={styles.toolbar}>
+        <span>{cues.length} segments</span>
+        {!!cues.length && (
+          <button
+            className="text-link"
+            aria-label="Translate captions"
+            onClick={onTranslate}
+          >
+            <Languages size={13} aria-hidden="true" /> Translate
+          </button>
+        )}
+        <button className="text-link" onClick={onTranscript}>
+          <Upload size={13} aria-hidden="true" />
+          {cues.length ? "Replace" : "Add transcript"}
+        </button>
+      </div>
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+      {!!cues.length && (
+        <div className={styles.tools}>
+          <div className="search-box">
+            <Search size={14} aria-hidden="true" />
+            <input
+              aria-label="Search transcript"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                goToPage(0);
+              }}
+              placeholder="Find words…"
+            />
+          </div>
+          <button
+            className="icon-button"
+            aria-label="Find and replace"
+            aria-pressed={replacing}
+            title="Find and replace"
+            onClick={() => setReplacing(!replacing)}
+          >
+            <Replace size={15} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Add caption at playhead"
+            title="Add a caption at the playhead"
+            onClick={addCaption}
+          >
+            <Plus size={16} />
+          </button>
+        </div>
+      )}
+      {replacing && (
+        <ReplaceBar
+          cues={cues}
+          find={search}
+          onReplace={(next, count) => {
+            updateCues(next);
+            notify(
+              `Replaced ${count} ${count === 1 ? "match" : "matches"}. Undo to go back.`,
+            );
+          }}
+        />
+      )}
+      {cues.some((cue) => cue.text.trim().split(/\s+/).length > 12) && (
+        <button
+          className={`text-link ${styles.reflow}`}
+          onClick={() =>
+            updateCues(reflowCues(cues).map((cue) => ({ ...cue, id: uid() })))
+          }
+        >
+          Shorten long captions · estimated timing
+        </button>
+      )}
+      {!!cues.length && (
+        <section
+          className={selectionStyles.selection}
+          aria-label="Transcript clip selection"
+        >
+          {(selection.startId || selection.endId) && (
+            <div className={selectionStyles.selectionHeading}>
+              <Scissors size={13} aria-hidden="true" />
+              <span>Clip from transcript</span>
+              <button
+                aria-label="Clear transcript clip selection"
+                onClick={() => setSelection(NOTHING)}
+              >
+                Clear
+              </button>
+            </div>
+          )}
+          <p role="status">
+            {range
+              ? `${formatTime(range.start, true)} – ${formatTime(range.end, true)} · ${range.cues.length} ${range.cues.length === 1 ? "caption" : "captions"}`
+              : startCue
+                ? `Start set at ${formatTime(startCue.start, true)}. Choose an End caption.`
+                : endCue
+                  ? `End set at ${formatTime(endCue.end, true)}. Choose a Start caption.`
+                  : selection.startId || selection.endId
+                    ? "The selected captions were removed. Choose Start and End again."
+                    : "Choose Start and End on any captions to make a clip."}
+          </p>
+          {range && (
+            <>
+              {search.trim() && (
+                <p>Includes every caption between the boundaries.</p>
+              )}
+              <div className={selectionStyles.selectionActions}>
+                <span>
+                  {Number((range.end - range.start).toFixed(1))}s selected
+                </span>
+                <button
+                  onClick={() => {
+                    if (
+                      onCreateClip(range.start, range.end, range.title) !==
+                      false
+                    )
+                      setSelection(NOTHING);
+                  }}
+                >
+                  Create clip
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      <div className={`transcript-list ${styles.list}`} ref={list}>
+        {!cues.length ? (
+          <div className="panel-empty">
+            <FileText size={30} />
+            <h3>Start with the words.</h3>
+            <p>
+              Import captions, paste a transcript, or transcribe privately on
+              your device.
+            </p>
+            <button className="button secondary" onClick={onTranscript}>
+              Add transcript
+            </button>
+            <button className="text-link" onClick={addCaption}>
+              <Plus size={14} aria-hidden="true" /> Write a caption yourself
+            </button>
+          </div>
+        ) : (
+          visible.map(({ cue, index }) => {
+            const active = time >= cue.start && time < cue.end;
+            const name = `caption ${index + 1}`;
+            return (
+              <div
+                key={cue.id}
+                data-current={active || undefined}
+                className={`${styles.cue} ${active ? styles.current : ""} ${selectedCueIds.has(cue.id) ? selectionStyles.selectedCue : ""}`}
+              >
+                <div className={selectionStyles.cueHeader}>
+                  <button
+                    className={styles.time}
+                    onClick={() => seek(cue.start)}
+                    aria-label={`Seek to ${formatTime(cue.start)}`}
+                  >
+                    {formatTime(cue.start, true)}
+                  </button>
+                  {cue.speaker !== undefined && (
+                    <span
+                      className={styles.speaker}
+                      title={`Speaker ${cue.speaker + 1}`}
+                    >
+                      S{cue.speaker + 1}
+                    </span>
+                  )}
+                  <div className={selectionStyles.boundaries}>
+                    <button
+                      aria-label={`Start clip at ${name}`}
+                      aria-pressed={startCue?.id === cue.id}
+                      onClick={() =>
+                        setSelection({
+                          startId: cue.id,
+                          endId: endCue?.id ?? null,
+                        })
+                      }
+                    >
+                      Start
+                    </button>
+                    <button
+                      aria-label={`End clip at ${name}`}
+                      aria-pressed={endCue?.id === cue.id}
+                      onClick={() =>
+                        setSelection({
+                          startId: startCue?.id ?? null,
+                          endId: cue.id,
+                        })
+                      }
+                    >
+                      End
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  dir="auto"
+                  aria-label={`Caption ${index + 1}`}
+                  value={cue.text}
+                  maxLength={PROJECT_LIMITS.captionCharacters}
+                  rows={Math.min(
+                    8,
+                    Math.max(2, Math.ceil(cue.text.length / 32)),
+                  )}
+                  onChange={(event) =>
+                    updateCues(changeCue(cue.id, { text: event.target.value }))
+                  }
+                />
+                <div className={styles.controls}>
+                  <SecondsField
+                    label={`Caption ${index + 1} start seconds`}
+                    value={cue.start}
+                    min={0}
+                    max={cue.end - 0.01}
+                    valid={(next) => next >= 0 && next < cue.end}
+                    onChange={(start) =>
+                      update({
+                        cues: changeCue(cue.id, { start }).sort(
+                          (a, b) => a.start - b.start,
+                        ),
+                      })
+                    }
+                  />
+                  <span aria-hidden="true">→</span>
+                  <SecondsField
+                    label={`Caption ${index + 1} end seconds`}
+                    value={cue.end}
+                    min={cue.start + 0.01}
+                    max={duration}
+                    valid={(next) => next > cue.start && next <= duration}
+                    onChange={(end) =>
+                      update({ cues: changeCue(cue.id, { end }) })
+                    }
+                  />
+                  <button
+                    className="icon-button"
+                    aria-label={`Split ${name} at playhead`}
+                    title="Split at the playhead; words are divided proportionally"
+                    disabled={
+                      time <= cue.start ||
+                      time >= cue.end ||
+                      cue.text.trim().split(/\s+/).length < 2
+                    }
+                    onClick={() => splitCaption(cue)}
+                  >
+                    <Scissors size={13} />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={`Delete ${name}`}
+                    title="Delete this caption"
+                    onClick={() =>
+                      updateCues(cues.filter((entry) => entry.id !== cue.id))
+                    }
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+      {!!cues.length && (
+        <div className={styles.pages}>
+          <span role="status">
+            {matches.length
+              ? `${currentPage * PAGE + 1}–${Math.min((currentPage + 1) * PAGE, matches.length)} of ${matches.length}`
+              : "No captions match your search"}
+          </span>
+          <button
+            className="text-link"
+            disabled={current < 0}
+            onClick={() => {
+              goToPage(Math.floor(current / PAGE));
+              requestAnimationFrame(() => showCurrent(list.current));
+            }}
+          >
+            At playhead
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Previous caption page"
+            disabled={currentPage === 0}
+            onClick={() => goToPage(currentPage - 1)}
+          >
+            ←
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Next caption page"
+            disabled={currentPage + 1 >= pageCount}
+            onClick={() => goToPage(currentPage + 1)}
+          >
+            →
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Changes the searched words everywhere at once. */
+function ReplaceBar({
+  cues,
+  find,
+  onReplace,
+}: {
+  cues: readonly Cue[];
+  find: string;
+  onReplace: (cues: Cue[], count: number) => void;
+}) {
+  const [replacement, setReplacement] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWords, setWholeWords] = useState(false);
+  const options = { matchCase, wholeWords };
+  const count = useMemo(
+    () => countMatches(cues, find, { matchCase, wholeWords }),
+    [cues, find, matchCase, wholeWords],
+  );
+  return (
+    <form
+      className={styles.replace}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (count)
+          onReplace(
+            replaceInCues(cues, find, replacement, options).cues,
+            count,
+          );
+      }}
+    >
+      <input
+        aria-label="Replace with"
+        value={replacement}
+        maxLength={PROJECT_LIMITS.captionCharacters}
+        placeholder="Replace with…"
+        onChange={(event) => setReplacement(event.target.value)}
+      />
+      <div>
+        <label>
+          <input
+            type="checkbox"
+            checked={wholeWords}
+            onChange={(event) => setWholeWords(event.target.checked)}
+          />
+          Whole words
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={matchCase}
+            onChange={(event) => setMatchCase(event.target.checked)}
+          />
+          Match case
+        </label>
+      </div>
+      <button className="button secondary compact full" disabled={!count}>
+        {find.trim()
+          ? count
+            ? `Replace all ${count}`
+            : "No matches"
+          : "Type what to find above"}
+      </button>
+    </form>
+  );
+}

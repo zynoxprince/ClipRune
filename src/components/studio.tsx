@@ -1,28 +1,17 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
   ArrowUpRight,
-  ChevronDown,
-  History,
-  HardDrive,
-  Layers,
-  Download,
   Film,
-  LayoutGrid,
   LoaderCircle,
-  MoreHorizontal,
-  Pause,
   Play,
-  Plus,
+  Scissors,
   Settings2,
   ShieldCheck,
-  Sparkles,
-  X,
-  RotateCcw,
-  RotateCw,
-  Scissors,
   SlidersHorizontal,
+  Sparkles,
+  Upload,
+  X,
 } from "lucide-react";
 import {
   type Project,
@@ -31,6 +20,7 @@ import {
   type Cue,
   type VisualSettings,
   createProject,
+  revise,
   uid,
 } from "@/lib/types";
 import {
@@ -54,11 +44,8 @@ import {
 } from "@/lib/project-session";
 import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
-import {
-  formatTime,
-  speechChunksToCues,
-  serializeSubtitles,
-} from "@/lib/transcript";
+import { speechChunksToCues, serializeSubtitles } from "@/lib/transcript";
+import { fileKind } from "@/lib/dropped-file";
 import { download, inspectVideo, safeName } from "@/lib/media";
 import { runTranscriptionJob } from "@/lib/transcription-job";
 import { Dialog } from "./dialog";
@@ -84,22 +71,45 @@ import {
   getTranscriptionModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
-import { cutAt, retighten } from "@/lib/cuts";
+import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
+import {
+  continuesEdit,
+  editSignature,
+  selectionAfter,
+  type EditMark,
+  type HistoryEntry,
+} from "@/lib/edit-history";
+import { FRAME_STEP, LARGE_STEP, SMALL_STEP } from "@/lib/shortcuts";
+import type { ShortcutId } from "@/lib/shortcuts";
 import { MAX_CLOUD_BYTES as MAX_IMPORT_BYTES } from "@/lib/cloud-limits";
 import { aiEmphasis, applyEmphasis, heuristicEmphasis } from "@/lib/emphasis";
 import type { StyleTemplate } from "@/lib/style-templates";
 import { deleteProjectBrollImages, loadBrollImages } from "@/lib/broll-store";
+import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
+import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
+import { useFileDrop } from "./use-file-drop";
+import { useShortcuts } from "./use-shortcuts";
+import { CommandButton, CommandPalette } from "./command-palette";
+import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
 import { faceFramingUnavailableReason } from "@/lib/face-framing-target";
-import { EditorTimeline } from "./editor-timeline";
+import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
+import { EditorHeader } from "./editor-header";
+import { PreviewPanel } from "./preview-panel";
+import { Sidebar } from "./sidebar";
+import {
+  captionCommands,
+  dashboardCommands,
+  editorCommands,
+  type StudioDialog,
+} from "./studio-commands";
 import type { Waveform } from "@/lib/waveform";
 import type { Word } from "@/lib/types";
-import { Preview } from "./preview";
-import { ClipPanel } from "./clip-panel";
+import { ClipPanel, type ClipPanelTab } from "./clip-panel";
 import { Dashboard } from "./dashboard";
 import { projectForClip, applyAppearance } from "@/lib/appearance";
 import {
@@ -121,6 +131,8 @@ export function Studio() {
       | "analyze"
       | "export"
       | "help"
+      | "shortcuts"
+      | "palette"
       | "history"
       | "batch"
       | "translate"
@@ -134,20 +146,27 @@ export function Studio() {
       imageModel: DEFAULT_IMAGE_MODEL,
       imageQuality: DEFAULT_IMAGE_QUALITY,
     });
-  const [toast, setToast] = useState(""),
+  const [toast, setToast] = useState<{
+      message: string;
+      /** Offers to take back what was just removed. */
+      undo?: string;
+    } | null>(null),
     [busy, setBusy] = useState(false),
     [sourceUrl, setSourceUrl] = useState<string>(),
     [media, setMedia] = useState<Blob>();
   const [selectedId, setSelectedId] = useState<string | null>(null),
-    [time, setTime] = useState(0),
-    [playing, setPlaying] = useState(false),
-    [tab, setTab] = useState<"clips" | "transcript">("clips"),
+    [tab, setTab] = useState<ClipPanelTab>("clips"),
     [inspector, setInspector] = useState<InspectorTab>("captions"),
     // Phones show one editor pane at a time; wider screens ignore this.
     [mobilePane, setMobilePane] = useState<"clips" | "preview" | "style">(
       "preview",
     );
   const [styleScope, setStyleScope] = useState<StyleScope>("all");
+  // Selected by the app because the chosen clip is gone. Style changes meant
+  // for that clip must not land on this one, so they apply to all clips until
+  // somebody picks a clip again.
+  const [standIn, setStandIn] = useState(false);
+  const scope = standIn ? "all" : styleScope;
   const [activeAnalysisId, setActiveAnalysisId] = useState<string>();
   const [conflictId, setConflictId] = useState<string>();
   const [deleteRevision, setDeleteRevision] = useState<number>();
@@ -170,8 +189,11 @@ export function Studio() {
     [maxDuration, setMaxDuration] = useState(60),
     [clipCount, setClipCount] = useState(5),
     [focus, setFocus] = useState("");
-  const [history, setHistory] = useState<Project[]>([]),
-    [future, setFuture] = useState<Project[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]),
+    [future, setFuture] = useState<HistoryEntry[]>([]);
+  const lastEdit = useRef<EditMark | null>(null);
+  const timelineRef = useRef<TimelineHandle>(null),
+    screenRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null),
     analysisController = useRef<AbortController | null>(null),
     relinkRef = useRef<HTMLInputElement>(null);
@@ -193,6 +215,15 @@ export function Studio() {
     setProject(next);
   }, []);
   const unsaved = useRef(false);
+  /** Show a changed project; the autosave below picks it up. */
+  const commit = useCallback(
+    (next: Project) => {
+      unsaved.current = true;
+      setSaveState("Saving…");
+      replaceProject(next);
+    },
+    [replaceProject],
+  );
   const selected = project?.clips.find((c) => c.id === selectedId);
   const [emphasisBusy, setEmphasisBusy] = useState(false);
   const [linkProgress, setLinkProgress] = useState<{
@@ -214,10 +245,22 @@ export function Studio() {
     // Reload only when a project opens or its list of cutaways changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brollProjectId, brollItems?.length]);
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
   const visualProject = project ? projectForClip(project, selected) : null;
-  const notify = useCallback((message: string) => setToast(message), []);
+  const notify = useCallback(
+    (message: string, undo?: string) => setToast({ message, undo }),
+    [],
+  );
+  const playback = usePlayback({
+    project,
+    clip: selected,
+    videoRef,
+    onBlocked: useCallback(
+      () =>
+        notify("Playback could not start. Check that the video is attached."),
+      [notify],
+    ),
+  });
+  const { time, playing, seek, stop: stopPlayback, show: showTime } = playback;
   const reportStorageError = useCallback(
     (error: unknown, id: string, fallback: string) => {
       if (error instanceof ProjectSessionSupersededError) return;
@@ -332,7 +375,7 @@ export function Studio() {
                 stored.media ? URL.createObjectURL(stored.media) : undefined,
               );
               setSelectedId(stored.project.clips[0]?.id ?? null);
-              setTime(stored.project.clips[0]?.start ?? 0);
+              showTime(stored.project.clips[0]?.start ?? 0);
               if (new URL(window.location.href).searchParams.has("run"))
                 setModal("history");
               else if (
@@ -353,10 +396,10 @@ export function Studio() {
     return () => {
       mounted = false;
     };
-  }, [notify, replaceProject, setSourceMedia]);
+  }, [notify, replaceProject, setSourceMedia, showTime]);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 6500);
+    const timer = setTimeout(() => setToast(null), 6500);
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
@@ -371,7 +414,7 @@ export function Studio() {
       if (projectRef.current !== project) return;
       setSaveState("Saving…");
       const source = mediaNeedsSave.current ? mediaRef.current : undefined;
-      saveProject({ ...project, updatedAt: Date.now() }, source)
+      saveProject(revise(project, {}), source)
         .then(() => {
           if (source && mediaRef.current === source)
             mediaNeedsSave.current = false;
@@ -418,21 +461,30 @@ export function Studio() {
     (changes: Partial<Project>) => {
       const current = projectRef.current;
       if (!current) return false;
-      const next = { ...current, ...changes, updatedAt: Date.now() };
+      const next = revise(current, changes);
       const error = mutationError(next);
       if (error) {
         notify(error);
         return false;
       }
-      setHistory((h) => [...h.slice(-39), current]);
+      // One drag, or one burst of typing, is one step back.
+      const signature = editSignature(current, next);
+      const at = performance.now();
+      if (!continuesEdit(lastEdit.current, signature, at))
+        setHistory((h) => [...h.slice(-39), { project: current, selectedId }]);
+      lastEdit.current = signature ? { signature, at } : null;
       setFuture([]);
-      unsaved.current = true;
-      setSaveState("Saving…");
-      replaceProject(next);
+      // The offer only ever takes back the latest change.
+      setToast((current) => (current?.undo ? null : current));
+      commit(next);
       return true;
     },
-    [replaceProject, notify, mutationError],
+    [commit, notify, mutationError, selectedId],
   );
+  function changeScope(next: StyleScope) {
+    setStyleScope(next);
+    setStandIn(false);
+  }
   const dismissFraming = useCallback(() => {
     setModal((current) => (current === "framing" ? null : current));
   }, []);
@@ -459,7 +511,7 @@ export function Studio() {
       if (error) throw new Error(error);
       if (!update({ clips: next.clips }))
         throw new Error("Could not apply the proposed focus points.");
-      setStyleScope("clip");
+      changeScope("clip");
       setInspector("frame");
       notify(
         `Applied ${points.length} focus points to this clip. Undo restores its previous framing.`,
@@ -480,166 +532,51 @@ export function Studio() {
       return notify(
         "Wait for the current audio or source operation to finish before suggesting framing.",
       );
-    setPlaying(false);
-    videoRef.current?.pause();
+    stopPlayback();
     setModal("framing");
     void faceFraming.start();
   }
-  const undo = () => {
-    const previous = history.at(-1);
-    if (previous && project) {
-      const next = {
-        ...previous,
-        // Editing history does not replace the currently attached media.
-        width: project.width,
-        height: project.height,
-        fileName: project.fileName,
-        duration: project.duration,
-        demo: project.demo,
-        analyses: project.analyses,
-        translations: project.translations,
-        waveform: project.waveform,
-        updatedAt: Date.now(),
-      };
-      const error = mutationError(next);
-      if (error) {
-        notify(error);
-        return;
-      }
-      unsaved.current = true;
-      setSaveState("Saving…");
-      setFuture((f) => [project, ...f]);
-      setHistory((h) => h.slice(0, -1));
-      replaceProject(next);
+  /** Move through the edit history. Media and AI results are never undone. */
+  function travel(target: HistoryEntry | undefined, forward: boolean) {
+    if (!target || !project) return;
+    const next = revise(target.project, {
+      width: project.width,
+      height: project.height,
+      fileName: project.fileName,
+      duration: project.duration,
+      demo: project.demo,
+      analyses: project.analyses,
+      translations: project.translations,
+      waveform: project.waveform,
+    });
+    const error = mutationError(next);
+    if (error) {
+      notify(error);
+      return;
     }
-  };
-  const redo = () => {
-    const next = future[0];
-    if (next && project) {
-      const restored = {
-        ...next,
-        width: project.width,
-        height: project.height,
-        fileName: project.fileName,
-        duration: project.duration,
-        demo: project.demo,
-        analyses: project.analyses,
-        translations: project.translations,
-        waveform: project.waveform,
-        updatedAt: Date.now(),
-      };
-      const error = mutationError(restored);
-      if (error) {
-        notify(error);
-        return;
-      }
-      unsaved.current = true;
-      setSaveState("Saving…");
-      setHistory((h) => [...h, project]);
+    lastEdit.current = null;
+    const here = { project, selectedId };
+    if (forward) {
+      setHistory((h) => [...h, here]);
       setFuture((f) => f.slice(1));
-      replaceProject(restored);
-    }
-  };
-  const seek = useCallback((value: number) => {
-    setPlaying(false);
-    videoRef.current?.pause();
-    const duration = projectRef.current?.duration ?? 0;
-    const next = Math.min(Math.max(0, value), duration);
-    setTime(next);
-    if (videoRef.current) videoRef.current.currentTime = next;
-  }, []);
-  const togglePlayback = useCallback(() => {
-    if (playing) {
-      const pausedTime = videoRef.current?.currentTime;
-      videoRef.current?.pause();
-      setPlaying(false);
-      if (pausedTime !== undefined && Number.isFinite(pausedTime))
-        setTime(
-          Math.min(project?.duration ?? pausedTime, Math.max(0, pausedTime)),
-        );
     } else {
-      const end = selected?.end ?? project?.duration ?? 0;
-      if (time >= end - 0.05) seek(selected?.start ?? 0);
-      if (videoRef.current)
-        videoRef.current
-          .play()
-          .then(() => setPlaying(true))
-          .catch(() =>
-            notify(
-              "Playback could not start. Check that the video is attached.",
-            ),
-          );
-      else if (project?.demo) setPlaying(true);
+      setFuture((f) => [here, ...f]);
+      setHistory((h) => h.slice(0, -1));
     }
-  }, [playing, selected, project, time, seek, notify]);
-  useEffect(() => {
-    if (!playing || !project) return;
-    let frame = 0;
-    let last = performance.now();
-    let lastUiUpdate = last;
-    let localTime = time;
-    const tick = (now: number) => {
-      localTime = videoRef.current
-        ? videoRef.current.currentTime
-        : localTime + (now - last) / 1000;
-      last = now;
-      // Playing a tightened clip jumps over its removed ranges.
-      const cut = selectedRef.current && cutAt(selectedRef.current, localTime);
-      if (cut) {
-        localTime = cut.end;
-        if (videoRef.current) videoRef.current.currentTime = cut.end;
-      }
-      const end = selected?.end ?? project.duration;
-      if (localTime >= end) {
-        videoRef.current?.pause();
-        setPlaying(false);
-        setTime(end);
-        return;
-      }
-      // The canvas paints at display cadence; text and controls only need 10 Hz.
-      if (now - lastUiUpdate >= 100) {
-        setTime(localTime);
-        lastUiUpdate = now;
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () =>
-      cancelAnimationFrame(
-        frame,
-      ); /* time intentionally seeds each playback session */
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, project?.id, selected?.end]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (
-        modal ||
-        !project ||
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement ||
-        e.target instanceof HTMLButtonElement
-      )
-        return;
-      if (e.code === "Space") {
-        e.preventDefault();
-        togglePlayback();
-      } else if (e.code === "ArrowRight") {
-        e.preventDefault();
-        seek(time + 1);
-      } else if (e.code === "ArrowLeft") {
-        e.preventDefault();
-        seek(time - 1);
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [modal, project, togglePlayback, seek, time]);
+    commit(next);
+    const id = selectionAfter(here, target, time);
+    if (id === selectedId) return;
+    setSelectedId(id);
+    setStandIn(project.clips.some((clip) => clip.id === id));
+    const clip = next.clips.find((entry) => entry.id === id);
+    if (clip && (time < clip.start || time >= clip.end)) seek(clip.start);
+  }
+  const undo = () => travel(history.at(-1), false);
+  const redo = () => travel(future[0], true);
   function stopWork() {
     generationReservations.current.clear();
     setActiveAnalysisId(undefined);
-    setPlaying(false);
-    videoRef.current?.pause();
+    stopPlayback();
     stopTranscription();
     faceFraming.stop();
     analysisController.current?.abort();
@@ -703,6 +640,7 @@ export function Studio() {
     mediaNeedsSave.current = false;
     setHistory([]);
     setFuture([]);
+    lastEdit.current = null;
     setStyleScope("all");
     replaceProject(p);
     setSaveState("Saved on this device");
@@ -711,7 +649,7 @@ export function Studio() {
       ...previous.filter((item) => item.id !== p.id),
     ]);
     setSelectedId(p.clips[0]?.id ?? null);
-    setTime(p.clips[0]?.start ?? 0);
+    showTime(p.clips[0]?.start ?? 0);
     setSourceMedia(blob);
     setSourceUrl(blob ? URL.createObjectURL(blob) : undefined);
     setModal(null);
@@ -816,8 +754,7 @@ export function Studio() {
   async function restore(file: File) {
     try {
       const data = await parseProjectBackup(file);
-      // Called only by the file-input event, never during render.
-      const p = { ...data, id: uid(), updatedAt: Date.now() };
+      const p = revise(data, { id: uid() });
       const error = projectBackupError(p);
       if (error) throw new Error(error);
       await saveProject(p);
@@ -830,6 +767,21 @@ export function Studio() {
         error instanceof Error
           ? error.message
           : "This is not a valid ClipRune project file.",
+      );
+    }
+  }
+  async function openSample() {
+    const p = demoProject();
+    let saved = true;
+    await saveProject(p).catch(() => {
+      saved = false;
+    });
+    await open(p);
+    if (!saved && projectRef.current?.id === p.id) {
+      unsaved.current = true;
+      setSaveState("Save failed");
+      notify(
+        "The sample could not be saved to browser storage. Download a backup to keep your edits.",
       );
     }
   }
@@ -894,13 +846,8 @@ export function Studio() {
         fileName: file.name,
       };
       const before = projectRef.current;
-      const proposed = {
-        ...before,
-        ...details,
-        demo: false,
-        waveform: undefined,
-        updatedAt: Date.now(),
-      };
+      const attached = { ...details, demo: false, waveform: undefined };
+      const proposed = revise(before, attached);
       const preflightError = mutationError(proposed);
       if (preflightError) throw new Error(preflightError);
       const growth = Math.max(
@@ -911,20 +858,10 @@ export function Studio() {
       await attachProjectMedia(project.id, file, details);
       const current = projectRef.current;
       if (current?.id !== project.id) return;
-      unsaved.current = true;
-      setSaveState("Saving…");
-      const next = {
-        ...current,
-        width: info.width,
-        height: info.height,
-        fileName: file.name,
-        demo: false,
-        waveform: undefined,
-        updatedAt: Date.now(),
-      };
+      const next = revise(current, attached);
       const error = mutationError(next, reservationId);
       if (error) throw new Error(error);
-      replaceProject(next);
+      commit(next);
       if (transcriptionController.current) cancelTranscription();
       setSourceMedia(file);
       mediaNeedsSave.current = false;
@@ -940,15 +877,17 @@ export function Studio() {
       releaseGeneration(reservationId);
     }
   }
+  function pickClip(id: string | null) {
+    setSelectedId(id);
+    setStandIn(false);
+  }
   function selectClip(clip: Clip) {
-    setPlaying(false);
-    videoRef.current?.pause();
-    setSelectedId(clip.id);
+    pickClip(clip.id);
     seek(clip.start);
   }
   function newClip() {
     if (!project) return;
-    const start = Math.min(time, Math.max(0, project.duration - 1));
+    const start = Math.min(playback.now(), Math.max(0, project.duration - 1));
     const clip = {
       id: uid(),
       title: `Clip ${project.clips.length + 1}`,
@@ -956,7 +895,7 @@ export function Studio() {
       end: Math.min(start + 30, project.duration),
     };
     if (!update({ clips: [...project.clips, clip] })) return;
-    setSelectedId(clip.id);
+    pickClip(clip.id);
     setTab("clips");
     seek(start);
   }
@@ -1000,16 +939,12 @@ export function Studio() {
       throw new Error(
         "Wait for this AI request to finish before deleting its result.",
       );
-    const next = {
-      ...current,
+    const next = revise(current, {
       [kind]: current[kind]?.filter((run) => run.id !== id),
-      updatedAt: Date.now(),
-    };
+    });
     const error = mutationError(next);
     if (error) throw new Error(error);
-    unsaved.current = true;
-    setSaveState("Saving…");
-    replaceProject(next);
+    commit(next);
     try {
       await saveProject(next);
     } catch (error) {
@@ -1028,7 +963,7 @@ export function Studio() {
       applyAppearance(
         current,
         changes,
-        styleScope === "clip" ? selected?.id : undefined,
+        scope === "clip" ? selected?.id : undefined,
       ),
     );
   }
@@ -1036,7 +971,7 @@ export function Studio() {
   function applyTemplate(template: StyleTemplate) {
     const current = projectRef.current;
     if (!current) return;
-    const target = styleScope === "clip" ? selected : undefined;
+    const target = scope === "clip" ? selected : undefined;
     const next = applyAppearance(current, template.style, target?.id);
     if (template.style.captionKeywords || template.style.captionEmoji) {
       const plain = current.cues.filter(
@@ -1078,7 +1013,9 @@ export function Studio() {
     if (!update({ clips })) return;
     const neighbor = clips[Math.min(index, clips.length - 1)];
     if (neighbor) selectClip(neighbor);
-    else setSelectedId(null);
+    else pickClip(null);
+    setStandIn(true);
+    notify("Clip deleted.", "Bring it back");
   }
   /** Captions that overlap the selected clip, or every caption with no clip. */
   const emphasisScope = (cue: Cue) =>
@@ -1126,43 +1063,210 @@ export function Studio() {
     }
   }
   function updateClip(changes: Partial<Clip>) {
-    if (!project || !selected) return;
+    const current = projectRef.current;
+    if (!current || !selected) return;
+    const moved = "start" in changes || "end" in changes;
     update({
-      clips: project.clips.map((c) => {
-        if (c.id !== selected.id) return c;
-        const next = { ...c, ...changes };
-        // Moving a clip's edges re-runs its automatic filler and pause cuts.
-        if (
-          ("start" in changes || "end" in changes) &&
-          !("cuts" in changes) &&
-          next.tighten
-        )
-          next.cuts = retighten(next, project.words);
-        return next;
-      }),
+      clips: current.clips.map((c) =>
+        c.id !== selected.id
+          ? c
+          : moved && !("cuts" in changes)
+            ? resizeClip({ ...c, ...changes }, {}, current.words)
+            : { ...c, ...changes },
+      ),
     });
   }
+  /** Start or end the selected clip where the playhead is. */
+  function setClipEdge(edge: "start" | "end") {
+    if (!selected) return;
+    const at = playback.now();
+    if (edge === "start" ? at < selected.end : at > selected.start)
+      updateClip({ [edge]: at });
+    else
+      notify(
+        edge === "start"
+          ? "Move the playhead before the clip’s end to start it there."
+          : "Move the playhead after the clip’s start to end it there.",
+      );
+  }
+  function splitSelectedClip() {
+    const current = projectRef.current;
+    if (!current || !selected) return;
+    const parts = splitClip(selected, playback.now(), current.words, uid());
+    if (!parts) {
+      notify("Move the playhead inside the clip to split it there.");
+      return;
+    }
+    if (
+      !update({
+        clips: current.clips.flatMap((clip) =>
+          clip.id === selected.id ? parts : [clip],
+        ),
+      })
+    )
+      return;
+    selectClip(parts[1]);
+    notify("Split into two clips. Undo to join them again.");
+  }
+  function duplicateSelectedClip() {
+    const current = projectRef.current;
+    if (!current || !selected) return;
+    const copy = duplicateClip(selected, uid());
+    if (
+      !update({
+        clips: current.clips.flatMap((clip) =>
+          clip.id === selected.id ? [clip, copy] : [clip],
+        ),
+      })
+    )
+      return;
+    pickClip(copy.id);
+    setTab("clips");
+    notify("Clip duplicated. Try another cut or style on the copy.");
+  }
+  function stepClip(step: 1 | -1) {
+    const clips = projectRef.current?.clips ?? [];
+    const index = clips.findIndex((clip) => clip.id === selectedId);
+    const next = clips[index < 0 ? 0 : index + step];
+    if (next) selectClip(next);
+  }
+  function toggleFullScreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else
+      screenRef.current
+        ?.requestFullscreen()
+        .catch(() =>
+          notify("This browser cannot show the preview in full screen."),
+        );
+  }
+  function openExport() {
+    if (!selected) return;
+    stopPlayback();
+    setModal("export");
+  }
+  function openDialog(dialog: StudioDialog) {
+    if (dialog === "batch") openBatchExport();
+    else setModal(dialog);
+  }
+  function openBatchExport() {
+    stopPlayback();
+    setModal("batch");
+  }
+  function changeSpeed(step: 1 | -1) {
+    const index = PLAYBACK_SPEEDS.findIndex((rate) => rate >= playback.speed);
+    const next =
+      PLAYBACK_SPEEDS[
+        Math.min(PLAYBACK_SPEEDS.length - 1, Math.max(0, index + step))
+      ];
+    playback.setSpeed(next);
+    notify(`Playing at ${next}× speed.`);
+  }
+  /** Returns false when the command has nothing to act on. */
+  function runShortcut(id: ShortcutId): boolean | void {
+    if (id === "palette" || id === "shortcuts") return setModal(id);
+    if (!project) return false;
+    const at = playback.now();
+    switch (id) {
+      case "play":
+        return playback.toggle();
+      case "back":
+        return seek(at - SMALL_STEP);
+      case "forward":
+        return seek(at + SMALL_STEP);
+      case "back-far":
+        return seek(at - LARGE_STEP);
+      case "forward-far":
+        return seek(at + LARGE_STEP);
+      case "previous-frame":
+        return seek(at - FRAME_STEP);
+      case "next-frame":
+        return seek(at + FRAME_STEP);
+      case "clip-start":
+        return seek(selected?.start ?? 0);
+      case "clip-end":
+        return seek(selected?.end ?? project.duration);
+      case "slower":
+        return changeSpeed(-1);
+      case "faster":
+        return changeSpeed(1);
+      case "loop":
+        playback.setLoop(!playback.loop);
+        return notify(playback.loop ? "Repeat is off." : "Repeat is on.");
+      case "mute":
+        playback.setMuted(!playback.muted);
+        return notify(playback.muted ? "Sound is on." : "Sound is off.");
+      case "fullscreen":
+        return toggleFullScreen();
+      case "zoom-in":
+        return timelineRef.current?.zoomIn();
+      case "zoom-out":
+        return timelineRef.current?.zoomOut();
+      case "zoom-clip":
+        return timelineRef.current?.toggleFit();
+      case "set-in":
+        return selected ? setClipEdge("start") : false;
+      case "set-out":
+        return selected ? setClipEdge("end") : false;
+      case "split":
+        return selected ? splitSelectedClip() : false;
+      case "new-clip":
+        return newClip();
+      case "duplicate":
+        return selected ? duplicateSelectedClip() : false;
+      case "delete":
+        return selected ? deleteSelectedClip() : false;
+      case "previous-clip":
+        return stepClip(-1);
+      case "next-clip":
+        return stepClip(1);
+      case "export":
+        return selected ? openExport() : false;
+      case "undo":
+        return undo();
+      case "redo":
+        return redo();
+    }
+  }
+  useShortcuts(runShortcut);
+  const [droppedCaptions, setDroppedCaptions] = useState<File>();
+  const dropping = useFileDrop((file) => {
+    // Open dialogs keep their own drop zones.
+    if (modal || deleteId || busy) return;
+    const kind = fileKind(file);
+    if (kind === "project") void restore(file);
+    else if (kind === "video") {
+      // A project that lost its video gets it back; otherwise start another.
+      if (project && !project.demo && !sourceUrl) relink(file);
+      else void importVideo(file);
+    } else if (kind === "captions" && project) {
+      setDroppedCaptions(file);
+      setModal("transcript");
+    } else
+      notify(
+        kind === "captions"
+          ? "Open a project first, then drop its captions."
+          : "Drop a video, a caption file (SRT or VTT) or a project backup.",
+      );
+  });
   function importCues(cues: Cue[], words?: Word[]) {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
     if (!current) return false;
-    const next = {
-      ...current,
-      cues,
-      ...(words ? { words } : {}),
-      updatedAt: Date.now(),
-    };
+    const next = revise(current, { cues, ...(words ? { words } : {}) });
     const error = transcriptLimitError(cues) ?? mutationError(next);
     if (error) {
       notify(error);
       return false;
     }
     setTranscribeError("");
-    setHistory((previous) => [...previous.slice(-39), current]);
+    setHistory((previous) => [
+      ...previous.slice(-39),
+      { project: current, selectedId },
+    ]);
     setFuture([]);
-    unsaved.current = true;
-    setSaveState("Saving…");
-    replaceProject(next);
+    lastEdit.current = null;
+    commit(next);
+    setDroppedCaptions(undefined);
     setModal((currentModal) =>
       currentModal === "transcript" ? null : currentModal,
     );
@@ -1180,15 +1284,13 @@ export function Studio() {
       (source && source !== mediaRef.current)
     )
       return;
-    const next = { ...current, waveform, updatedAt: Date.now() };
+    const next = revise(current, { waveform });
     const error = mutationError(next);
     if (error) {
       notify(error);
       return;
     }
-    unsaved.current = true;
-    setSaveState("Saving…");
-    replaceProject(next);
+    commit(next);
   }
   async function transcribe(language: string, model: TranscriptionModelId) {
     const source = mediaRef.current;
@@ -1345,9 +1447,7 @@ export function Studio() {
     analysisController.current = controller;
     setActiveAnalysisId(run.id);
     generationReservations.current.set(run.id, 256 * 1024);
-    replaceProject(pending);
-    unsaved.current = true;
-    setSaveState("Saving…");
+    commit(pending);
     try {
       await saveProject(pending);
       controller.signal.throwIfAborted();
@@ -1401,22 +1501,17 @@ export function Studio() {
       // the notebook even if the project no longer has room to insert them.
       const addedClips =
         base.clips.length + clips.length <= PROJECT_LIMITS.clips ? clips : [];
-      const updated = {
-        ...base,
+      const updated = revise(base, {
         clips: [...base.clips, ...addedClips],
         analyses: (base.analyses ?? [run]).map((r) =>
           r.id === run.id ? completed : r,
         ),
-        updatedAt: Date.now(),
-      };
+      });
       const budgetError = mutationError(updated, run.id);
       if (budgetError) throw new Error(budgetError);
-      unsaved.current = true;
-      setSaveState("Saving…");
-      replaceProject(updated);
+      commit(updated);
       if (addedClips.length) {
-        setSelectedId(addedClips[0].id);
-        seek(addedClips[0].start);
+        selectClip(addedClips[0]);
       }
       setTab("clips");
       setModal((current) => (current === "analyze" ? null : current));
@@ -1447,9 +1542,7 @@ export function Studio() {
       };
       const current = projectRef.current;
       if (current?.id === project.id && editorEpoch.current === generation) {
-        unsaved.current = true;
-        setSaveState("Saving…");
-        replaceProject({
+        commit({
           ...current,
           analyses: (current.analyses ?? [run]).map((r) =>
             r.id === run.id ? failedRun : r,
@@ -1480,113 +1573,53 @@ export function Studio() {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <aside className="sidebar">
-        <button className="brand" onClick={goHome} aria-label="ClipRune home">
-          <span className="brand-mark">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>
-            cliprune<span className="brand-dot">.</span>
-          </span>
-        </button>
-        <div className="workspace-label">
-          YOUR WORKSPACE <ChevronDown size={12} />
-        </div>
-        <nav>
-          <button
-            className={!project ? "nav-item active" : "nav-item"}
-            onClick={goHome}
-          >
-            <LayoutGrid size={18} /> All projects{" "}
-            <span className="nav-count">{projects.length}</span>
-          </button>
-          <button className="nav-item" onClick={() => setModal("import")}>
-            <Plus size={18} /> New project
-          </button>
-          <button className="nav-item" onClick={() => setModal("settings")}>
-            <Settings2 size={18} /> AI settings
-          </button>
-          <button className="nav-item" onClick={() => setModal("storage")}>
-            <HardDrive size={18} />
-            Device storage
-          </button>
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="local-card">
-            <span className="status-dot" /> YOUR CONTENT. YOURS.
-            <p>
-              Local-first. Open-source.
-              <br />
-              Made for your next idea.
-            </p>
-            <a
-              href="https://github.com/zynoxprince/ClipRune"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Explore the source <ArrowUpRight size={13} />
-            </a>
-          </div>
-          <button className="profile" onClick={() => setModal("help")}>
-            <span className="avatar">Y</span>
-            <span>
-              Your personal studio<small>No account needed</small>
-            </span>
-            <MoreHorizontal size={17} />
-          </button>
-        </div>
-      </aside>
+      <Sidebar
+        editing={!!project}
+        projectCount={projects.length}
+        onHome={goHome}
+        onImport={() => setModal("import")}
+        onSettings={() => setModal("settings")}
+        onStorage={() => setModal("storage")}
+        onHelp={() => setModal("help")}
+      />
       <main id="main" className="main">
-        <header className="topbar">
-          <div className="breadcrumbs">
-            <span>Workspace</span>
-            <span>/</span>
-            <strong>{project ? "Editor" : "All projects"}</strong>
-          </div>
-          <div className="top-actions">
-            <span className="local-badge">
-              <ShieldCheck size={13} /> On your device
-            </span>
-            <button
-              className="icon-button mobile-settings"
-              onClick={() => setModal("settings")}
-              aria-label="AI settings"
-            >
-              <Settings2 size={18} />
-            </button>
-            <a
-              className="github-link"
-              href="https://github.com/zynoxprince/ClipRune"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Star on GitHub <ArrowUpRight size={14} />
-            </a>
-          </div>
-        </header>
+        {!project && (
+          <header className="topbar">
+            <div className="breadcrumbs">
+              <span>Workspace</span>
+              <span>/</span>
+              <strong>All projects</strong>
+            </div>
+            <div className="top-actions">
+              <CommandButton onClick={() => setModal("palette")} />
+              <span className="local-badge">
+                <ShieldCheck size={13} /> On your device
+              </span>
+              <button
+                className="icon-button phone-only"
+                onClick={() => setModal("settings")}
+                aria-label="AI settings"
+              >
+                <Settings2 size={18} />
+              </button>
+              <a
+                className="github-link"
+                href="https://github.com/zynoxprince/ClipRune"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Star on GitHub <ArrowUpRight size={14} />
+              </a>
+            </div>
+          </header>
+        )}
         {!project ? (
           <Dashboard
             projects={projects}
             ready={ready}
             onImport={() => setModal("import")}
             onHelp={() => setModal("help")}
-            onDemo={async () => {
-              const p = demoProject();
-              let saved = true;
-              await saveProject(p).catch(() => {
-                saved = false;
-              });
-              await open(p);
-              if (!saved && projectRef.current?.id === p.id) {
-                unsaved.current = true;
-                setSaveState("Save failed");
-                notify(
-                  "The sample could not be saved to browser storage. Download a backup to keep your edits.",
-                );
-              }
-            }}
+            onDemo={openSample}
             onOpen={openSaved}
             onDelete={async (id) => {
               try {
@@ -1605,91 +1638,27 @@ export function Studio() {
         ) : (
           <div className="editor">
             <h1 className="sr-only">ClipRune video editor</h1>
-            <div className="editor-heading">
-              <div className="editor-title">
-                <button
-                  className="icon-button"
-                  onClick={goHome}
-                  aria-label="Back to projects"
-                >
-                  <ArrowLeft size={19} />
-                </button>
-                <div>
-                  <input
-                    className="title-input"
-                    aria-label="Project name"
-                    value={project.name}
-                    maxLength={300}
-                    onChange={(e) => update({ name: e.target.value })}
-                  />
-                  <span className="save-status">
-                    <span
-                      className={`status-dot ${saveState === "Save failed" || conflictId === project.id ? "danger" : ""}`}
-                    />
-                    {conflictId === project.id
-                      ? "Changes in another tab"
-                      : saveState}
-                  </span>
-                </div>
-              </div>
-              <div className="button-row">
-                <button
-                  className="icon-button"
-                  disabled={!history.length}
-                  onClick={undo}
-                  aria-label="Undo"
-                >
-                  <RotateCcw size={16} />
-                </button>
-                <button
-                  className="icon-button"
-                  disabled={!future.length}
-                  onClick={redo}
-                  aria-label="Redo"
-                >
-                  <RotateCw size={16} />
-                </button>
-                <button
-                  className="icon-button"
-                  aria-label="Analysis history"
-                  onClick={() => setModal("history")}
-                >
-                  <History size={16} />
-                </button>
-                <button
-                  className="button secondary compact"
-                  onClick={backupProject}
-                  aria-label="Backup"
-                >
-                  <Download size={15} />
-                  <span>Backup</span>
-                </button>
-                <button
-                  className="icon-button"
-                  aria-label="Batch export"
-                  title="Batch export"
-                  disabled={!project.clips.length}
-                  onClick={() => {
-                    setPlaying(false);
-                    videoRef.current?.pause();
-                    setModal("batch");
-                  }}
-                >
-                  <Layers size={17} />
-                </button>
-                <button
-                  className="button primary compact"
-                  disabled={!selected}
-                  onClick={() => {
-                    setPlaying(false);
-                    videoRef.current?.pause();
-                    setModal("export");
-                  }}
-                >
-                  <ArrowUpRight size={16} /> Export clip
-                </button>
-              </div>
-            </div>
+            <EditorHeader
+              name={project.name}
+              status={
+                conflictId === project.id ? "Changes in another tab" : saveState
+              }
+              problem={saveState === "Save failed" || conflictId === project.id}
+              canUndo={history.length > 0}
+              canRedo={future.length > 0}
+              canExport={!!selected}
+              canBatch={project.clips.length > 0}
+              onName={(name) => update({ name })}
+              onHome={goHome}
+              onCommands={() => setModal("palette")}
+              onSettings={() => setModal("settings")}
+              onUndo={undo}
+              onRedo={redo}
+              onHistory={() => setModal("history")}
+              onBackup={backupProject}
+              onBatch={openBatchExport}
+              onExport={openExport}
+            />
             {transcribing && modal !== "transcript" && (
               <TranscriptionStatus
                 message={transcribeStatus}
@@ -1742,159 +1711,78 @@ export function Studio() {
               <ClipPanel
                 key={project.id}
                 project={project}
-                time={time}
-                selectedId={selectedId}
+                sourceUrl={sourceUrl}
                 tab={tab}
-                setTab={setTab}
-                selectClip={(clip) => {
-                  selectClip(clip);
-                  setMobilePane("preview");
+                onTab={setTab}
+                selectedId={selectedId}
+                time={time}
+                playing={playing}
+                busy={modal !== null}
+                clipActions={{
+                  onSelect: (clip) => {
+                    selectClip(clip);
+                    setMobilePane("preview");
+                  },
+                  onCreate: newClip,
+                  onDuplicate: duplicateSelectedClip,
+                  onSplit: splitSelectedClip,
+                  onDelete: deleteSelectedClip,
+                  onAnalyze: () => setModal("analyze"),
+                  onTranscript: () => setModal("transcript"),
                 }}
-                newClip={newClip}
-                onCreateClip={clipFromTranscript}
-                seek={seek}
-                update={update}
-                onAnalyze={() => setModal("analyze")}
-                onTranscript={() => setModal("transcript")}
-                onTranslate={() => setModal("translate")}
+                transcript={{
+                  seek,
+                  update,
+                  notify,
+                  onTranscript: () => setModal("transcript"),
+                  onTranslate: () => setModal("translate"),
+                  onCreateClip: clipFromTranscript,
+                }}
               />
-              <section className="preview-panel">
-                <div className="preview-top">
-                  <span>
-                    <span className="status-dot" /> LIVE PREVIEW
-                  </span>
-                  <span>
-                    {(visualProject ?? project).aspect}{" "}
-                    <ChevronDown size={12} />
-                  </span>
-                </div>
-                <div className="preview-stage">
-                  <Preview
-                    project={visualProject ?? project}
-                    clip={selected}
-                    time={time}
-                    videoRef={videoRef}
-                    playing={playing}
-                    mediaFrame={mediaFrame}
-                  />
-                  {project.demo && (
-                    <span className="sample-badge">
-                      Animated sample · no audio
-                    </span>
-                  )}
-                </div>
-                {sourceUrl && (
-                  <video
-                    ref={videoRef}
-                    src={sourceUrl}
-                    className="source-video"
-                    playsInline
-                    preload="auto"
-                    onLoadedData={() => {
-                      if (videoRef.current) videoRef.current.currentTime = time;
-                      setMediaFrame((frame) => frame + 1);
-                    }}
-                    onSeeked={() => {
-                      setTime(videoRef.current?.currentTime ?? 0);
-                      setMediaFrame((frame) => frame + 1);
-                    }}
-                    onEnded={() => setPlaying(false)}
-                    onError={() =>
-                      notify(
-                        "The source video could not be decoded by this browser.",
-                      )
-                    }
-                  />
-                )}
-                <div className="playback-controls">
-                  <span>{formatTime(time, true)}</span>
-                  <button
-                    className="play-button"
-                    onClick={togglePlayback}
-                    aria-label={playing ? "Pause" : "Play"}
-                    disabled={!sourceUrl && !project.demo}
-                  >
-                    {playing ? (
-                      <Pause size={18} fill="currentColor" />
-                    ) : (
-                      <Play size={18} fill="currentColor" />
-                    )}
-                  </button>
-                  <span>{formatTime(project.duration, true)}</span>
-                </div>
-                <EditorTimeline
-                  key={`${project.id}:${sourceUrl ?? "demo"}`}
-                  project={project}
-                  selected={selected}
-                  time={time}
-                  seek={seek}
-                  media={media}
-                  onWaveform={storeWaveform}
-                  onBusyChange={setWaveformBusy}
-                  blocked={transcribing || !!faceFraming.session?.busy}
-                />
-                {selected && (
-                  <div className="trim-controls">
-                    <label>
-                      IN{" "}
-                      <input
-                        aria-label="Clip start seconds"
-                        type="number"
-                        min={0}
-                        max={selected.end - 0.1}
-                        step={0.1}
-                        value={Number(selected.start.toFixed(2))}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          if (n >= 0 && n < selected.end)
-                            updateClip({ start: n });
-                        }}
-                      />
-                    </label>
-                    <button
-                      className="text-link"
-                      onClick={() => {
-                        if (time < selected.end) updateClip({ start: time });
-                      }}
-                    >
-                      Set in
-                    </button>
-                    <span className="trim-divider" />
-                    <button
-                      className="text-link"
-                      onClick={() => {
-                        if (time > selected.start) updateClip({ end: time });
-                      }}
-                    >
-                      Set out
-                    </button>
-                    <label>
-                      OUT{" "}
-                      <input
-                        aria-label="Clip end seconds"
-                        type="number"
-                        min={selected.start + 0.1}
-                        max={project.duration}
-                        step={0.1}
-                        value={Number(selected.end.toFixed(2))}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          if (n > selected.start && n <= project.duration)
-                            updateClip({ end: n });
-                        }}
-                      />
-                    </label>
-                  </div>
-                )}
-              </section>
+              <PreviewPanel
+                project={visualProject ?? project}
+                clip={selected}
+                playback={playback}
+                videoRef={videoRef}
+                screenRef={screenRef}
+                sourceUrl={sourceUrl}
+                mediaFrame={mediaFrame}
+                onFrame={() => setMediaFrame((frame) => frame + 1)}
+                onError={() =>
+                  notify(
+                    "The source video could not be decoded by this browser.",
+                  )
+                }
+                onAspect={(aspect) => updateAppearance({ aspect })}
+                onFullScreen={toggleFullScreen}
+              />
+              <EditorTimeline
+                key={`${project.id}:${sourceUrl ?? "demo"}`}
+                ref={timelineRef}
+                project={project}
+                selected={selected}
+                focusPoints={visualProject?.cropKeyframes}
+                time={time}
+                playing={playing}
+                now={playback.now}
+                seek={seek}
+                media={media}
+                onSelect={selectClip}
+                onResize={updateClip}
+                onEdgeHere={setClipEdge}
+                onSplit={splitSelectedClip}
+                onWaveform={storeWaveform}
+                onBusyChange={setWaveformBusy}
+                blocked={transcribing || !!faceFraming.session?.busy}
+              />
               <Inspector
                 tab={inspector}
                 onTab={setInspector}
                 project={project}
                 styled={visualProject ?? project}
                 clip={selected}
-                scope={styleScope}
-                onScope={setStyleScope}
+                scope={scope}
+                onScope={changeScope}
                 source={{ videoRef, mediaFrame, time, playing }}
                 settings={settings}
                 emphasis={{
@@ -1961,8 +1849,7 @@ export function Studio() {
           onRemoved={(id) => {
             if (projectRef.current?.id === id) {
               stopTranscription();
-              setPlaying(false);
-              videoRef.current?.pause();
+              stopPlayback();
               setSourceMedia(undefined);
               mediaNeedsSave.current = false;
               setSourceUrl(undefined);
@@ -2021,10 +1908,14 @@ export function Studio() {
       )}
       {modal === "transcript" && project && (
         <TranscriptDialog
+          file={droppedCaptions}
           duration={project.duration}
           hasMedia={!!media}
           mediaBytes={media?.size}
-          onClose={() => setModal(null)}
+          onClose={() => {
+            setDroppedCaptions(undefined);
+            setModal(null);
+          }}
           onImport={(cues) => {
             const current = projectRef.current;
             if (
@@ -2091,19 +1982,15 @@ export function Studio() {
                 "Project changed. Open the original project to resume.",
               );
             const translations = current.translations ?? [];
-            const next = {
-              ...current,
-              updatedAt: Date.now(),
+            const next = revise(current, {
               translations: (translations.some((r) => r.id === run.id)
                 ? translations.map((r) => (r.id === run.id ? run : r))
                 : [...translations, run]
               ).slice(-10),
-            };
+            });
             const error = mutationError(next, run.id);
             if (error) throw new Error(error);
-            unsaved.current = true;
-            setSaveState("Saving…");
-            replaceProject(next);
+            commit(next);
             try {
               await saveProject(next);
             } catch (error) {
@@ -2246,68 +2133,59 @@ export function Studio() {
           onRestore={(clips) => {
             const restored = clips.map((c) => ({ ...c, id: uid() }));
             if (!update({ clips: [...project.clips, ...restored] })) return;
-            setSelectedId(restored[0]?.id ?? null);
-            seek(restored[0]?.start ?? 0);
+            if (restored[0]) selectClip(restored[0]);
             setModal(null);
             setTab("clips");
             notify("Saved suggestions restored. No new AI request was made.");
           }}
         />
       )}
+      {modal === "palette" && (
+        <CommandPalette
+          commands={() =>
+            project
+              ? editorCommands({
+                  project,
+                  run: runShortcut,
+                  open: openDialog,
+                  onTab: (tab) => {
+                    setInspector(tab);
+                    setMobilePane("style");
+                  },
+                  onAspect: (aspect) => updateAppearance({ aspect }),
+                  onTemplate: applyTemplate,
+                  onClip: selectClip,
+                  onTranscriptTab: () => {
+                    setTab("transcript");
+                    setMobilePane("clips");
+                  },
+                  onBackup: backupProject,
+                  onHome: goHome,
+                })
+              : dashboardCommands({
+                  projects,
+                  open: openDialog,
+                  onOpen: openSaved,
+                  onDemo: openSample,
+                  onShortcuts: () => setModal("shortcuts"),
+                })
+          }
+          searchCaptions={
+            project
+              ? (query) => captionCommands(project, query, seek)
+              : undefined
+          }
+          onClose={() => setModal(null)}
+        />
+      )}
       {modal === "help" && (
-        <Dialog title="Your creative shortcut" onClose={() => setModal(null)}>
-          <div className="help-steps">
-            <div>
-              <span>1</span>
-              <section>
-                <h3>Bring your video</h3>
-                <p>
-                  Import a browser-compatible video up to 500 MB. Files and
-                  edits are saved in this browser’s storage.
-                </p>
-              </section>
-            </div>
-            <div>
-              <span>2</span>
-              <section>
-                <h3>Find your story</h3>
-                <p>
-                  Import SRT/VTT captions, paste a transcript, or run Whisper on
-                  your device. Connect your OpenRouter key for AI clip
-                  suggestions.
-                </p>
-              </section>
-            </div>
-            <div>
-              <span>3</span>
-              <section>
-                <h3>Make it yours</h3>
-                <p>
-                  Adjust clip timing, edit words, choose captions and reframe.
-                  Space plays or pauses; arrow keys seek one second.
-                </p>
-              </section>
-            </div>
-            <div>
-              <span>4</span>
-              <section>
-                <h3>Take it anywhere</h3>
-                <p>
-                  Export captioned video or subtitle files. Download a project
-                  backup to move edits between devices; reattach the original
-                  video on the other device.
-                </p>
-              </section>
-            </div>
-          </div>
-          <div className="notice">
-            <ShieldCheck size={20} />
-            <p>
-              Clearing browser data deletes local projects. Keep your original
-              videos and download project backups for anything important.
-            </p>
-          </div>
-        </Dialog>
+        <HelpDialog
+          onShortcuts={() => setModal("shortcuts")}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === "shortcuts" && (
+        <ShortcutsDialog onClose={() => setModal(null)} />
       )}
       {deleteId && (
         <Dialog title="Delete this project?" onClose={() => setDeleteId(null)}>
@@ -2328,7 +2206,11 @@ export function Studio() {
                 try {
                   await deleteProject(deleteId, deleteRevision);
                   void deleteProjectBrollImages(deleteId).catch(() => {});
-                  setProjects(await listProjects());
+                  const remaining = await listProjects();
+                  void keepCovers(remaining.map(({ id }) => id)).catch(
+                    () => {},
+                  );
+                  setProjects(remaining);
                   setDeleteId(null);
                   notify("Project deleted.");
                 } catch (error) {
@@ -2347,13 +2229,35 @@ export function Studio() {
           </div>
         </Dialog>
       )}
+      {dropping && !modal && (
+        <div className="drop-overlay">
+          <Upload size={38} />
+          <strong>{project ? "Drop it in" : "Drop to start a project"}</strong>
+          <p>
+            {project
+              ? "Captions (SRT or VTT) go into this project. A video or a project backup opens as a new one."
+              : "A video starts a new project. A project backup picks up where you left off."}
+          </p>
+        </div>
+      )}
       {toast && (
         <div className="toast" role="status">
-          <span>{toast}</span>
+          <span>{toast.message}</span>
+          {toast.undo && (
+            <button
+              className="text-link"
+              onClick={() => {
+                setToast(null);
+                undo();
+              }}
+            >
+              {toast.undo}
+            </button>
+          )}
           <button
             aria-label="Dismiss notification"
             className="icon-button"
-            onClick={() => setToast("")}
+            onClick={() => setToast(null)}
           >
             <X size={16} />
           </button>

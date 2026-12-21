@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import {
+  canSplit,
+  duplicateClip,
+  resizeClip,
+  splitClip,
+} from "../src/lib/clip-edits";
+import { outputDuration } from "../src/lib/cuts";
+import type { Clip, Word } from "../src/lib/types";
+
+const words: Word[] = [
+  { text: "Um,", start: 1, end: 1.4 },
+  { text: "one", start: 2, end: 2.4 },
+  { text: "two", start: 2.5, end: 2.9 },
+  { text: "uh", start: 6, end: 6.4 },
+  { text: "three", start: 7, end: 7.4 },
+];
+const clip: Clip = {
+  id: "a",
+  title: "The story",
+  start: 0,
+  end: 8,
+  score: 90,
+  reason: "Strong",
+  hook: "Listen",
+  headline: "Wait for it",
+  appearance: { accent: "#ff0000" },
+};
+const cuts = [
+  { start: 1, end: 2, kind: "manual" as const },
+  { start: 3.5, end: 5, kind: "manual" as const },
+];
+
+describe("splitClip", () => {
+  it("makes two clips that meet at the playhead", () => {
+    const [first, second] = splitClip(clip, 3, words, "b")!;
+    expect(first).toEqual({ ...clip, end: 3 });
+    expect(second).toEqual({
+      id: "b",
+      title: "The story (part 2)",
+      start: 3,
+      end: 8,
+      appearance: { accent: "#ff0000" },
+    });
+  });
+  it("divides manual cuts, including one the split runs through", () => {
+    const whole = { ...clip, cuts };
+    const [first, second] = splitClip(whole, 4, words, "b")!;
+    expect(first.cuts).toEqual([
+      { start: 1, end: 2, kind: "manual" },
+      { start: 3.5, end: 4, kind: "manual" },
+    ]);
+    expect(second.cuts).toEqual([{ start: 4, end: 5, kind: "manual" }]);
+    expect(outputDuration(first) + outputDuration(second)).toBeCloseTo(
+      outputDuration(whole),
+    );
+  });
+  it("finds automatic cuts again for each half", () => {
+    const tighten = { fillers: true, pauses: false, maxPause: 0.55 };
+    const whole = resizeClip({ ...clip, tighten }, {}, words);
+    expect(whole.cuts).toHaveLength(2);
+    const [first, second] = splitClip(whole, 4, words, "b")!;
+    expect(first.cuts).toHaveLength(1);
+    expect(second.cuts).toHaveLength(1);
+    expect(second.cuts![0].start).toBeGreaterThan(4);
+    expect(second.tighten).toEqual(tighten);
+  });
+  it("refuses to leave a sliver behind", () => {
+    expect(canSplit(clip, 0.1)).toBe(false);
+    expect(splitClip(clip, 0.1, words, "b")).toBeNull();
+    expect(splitClip(clip, 7.95, words, "b")).toBeNull();
+    expect(splitClip(clip, 12, words, "b")).toBeNull();
+  });
+});
+
+describe("resizeClip", () => {
+  it("leaves manual cuts alone and refreshes automatic ones", () => {
+    expect(resizeClip({ ...clip, cuts }, { end: 6 }, words).cuts).toEqual(cuts);
+    const tight = resizeClip(
+      { ...clip, tighten: { fillers: true, pauses: false, maxPause: 0.55 } },
+      { end: 3 },
+      words,
+    );
+    expect(tight.cuts).toHaveLength(1);
+  });
+});
+
+it("duplicates everything except the identity", () => {
+  expect(duplicateClip({ ...clip, cuts }, "b")).toEqual({
+    ...clip,
+    cuts,
+    id: "b",
+    title: "The story copy",
+  });
+  expect(
+    duplicateClip({ ...clip, title: "x".repeat(300) }, "b").title,
+  ).toHaveLength(300);
+});

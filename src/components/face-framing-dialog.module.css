@@ -7,13 +7,13 @@
 }
 
 .scope {
-  color: #263525;
+  color: var(--ink);
   margin-bottom: 8px;
 }
 
 .explanation,
 .localNote {
-  color: #596451;
+  color: var(--muted);
 }
 
 .explanation {
@@ -22,11 +22,11 @@
 
 .progress {
   padding: 13px;
-  border: 1px solid #d8e3cb;
+  border: 1px solid var(--line);
   border-radius: 10px;
   margin-bottom: 16px;
-  background: #eef3e8;
-  color: #33452b;
+  background: var(--tint);
+  color: var(--tint-ink);
 }
 
 .progressHeading {
@@ -46,21 +46,21 @@
   width: 100%;
   height: 8px;
   margin-top: 10px;
-  accent-color: #58783e;
+  accent-color: var(--tint-line);
 }
 
 .progress p {
-  font-size: 11px;
+  font-size: 12.5px;
   margin-top: 9px;
 }
 
 .error {
   margin: 12px 0;
   padding: 12px;
-  border: 1px solid #e7cbbf;
+  border: 1px solid var(--danger-line);
   border-radius: 8px;
-  background: #fff5ef;
-  color: #753c2c;
+  background: var(--danger-soft);
+  color: var(--danger);
   font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -90,8 +90,8 @@
 .toggle button {
   min-height: 36px;
   padding: 7px 12px;
-  color: #43523a;
-  font-size: 11px;
+  color: var(--text);
+  font-size: 12.5px;
 }
 
 .toggle button + button {
@@ -99,8 +99,8 @@
 }
 
 .toggle button[aria-pressed="true"] {
-  background: #eaf1df;
-  color: #263525;
+  background: var(--tint);
+  color: var(--ink);
   font-weight: 650;
 }
 
@@ -145,8 +145,8 @@
 .scrub label,
 .time {
   display: block;
-  color: #596451;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -180,8 +180,8 @@
 }
 
 .stats dt {
-  color: #596451;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -195,8 +195,8 @@
 .warnings {
   margin: 13px 0 0;
   padding-left: 18px;
-  color: #66522d;
-  font-size: 11px;
+  color: var(--warning);
+  font-size: 12.5px;
   line-height: 1.6;
 }
 
@@ -206,7 +206,7 @@
 
 .localNote {
   margin-top: 18px;
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .actions {
@@ -218,7 +218,7 @@
   gap: 8px;
   padding: 16px 0;
   margin-top: 8px;
-  background: #fff;
+  background: var(--surface);
   border-top: 1px solid var(--line);
 }
 

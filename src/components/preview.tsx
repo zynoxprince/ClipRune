@@ -2,14 +2,32 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { captionFontText, loadCaptionFont } from "@/lib/caption-fonts";
 import { drawFrame, outputSize } from "@/lib/render";
+import type { OverlayBox } from "@/lib/overlay-render";
 import type { Clip, Project } from "@/lib/types";
+
+export type TextPlacement = { headline?: OverlayBox; caption?: OverlayBox };
+const NO_TEXT: TextPlacement = {};
+/** Canvas pixels to shares of the frame, whatever size it is shown at. */
+const asShares = (
+  box: OverlayBox | undefined,
+  { width, height }: { width: number; height: number },
+): OverlayBox | undefined =>
+  box && {
+    x: box.x / width,
+    y: box.y / height,
+    width: box.width / width,
+    height: box.height / height,
+  };
+
 export function Preview({
   project,
   clip,
   time,
   videoRef,
   playing = false,
+  speed = 1,
   mediaFrame = 0,
+  onText,
 }: {
   project: Project;
   /** Adds what belongs to one clip: its title, progress bar and cut words. */
@@ -17,7 +35,10 @@ export function Preview({
   time: number;
   videoRef: RefObject<HTMLVideoElement | null>;
   playing?: boolean;
+  speed?: number;
   mediaFrame?: number;
+  /** Where the title and caption of a resting frame are, as shares of it. */
+  onText?: (text: TextPlacement) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [fontRevision, setFontRevision] = useState(0);
@@ -37,6 +58,10 @@ export function Preview({
       current = false;
     };
   }, [captionFont, cues, handle, clip]);
+  const report = useRef(onText);
+  useEffect(() => {
+    report.current = onText;
+  });
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
@@ -49,9 +74,10 @@ export function Preview({
     let frame = 0;
     const paint = (now: number) => {
       const frameTime = playing
-        ? (videoRef.current?.currentTime ?? time + (now - started) / 1000)
+        ? (videoRef.current?.currentTime ??
+          time + ((now - started) / 1000) * speed)
         : time;
-      drawFrame(
+      const text = drawFrame(
         context,
         videoRef.current,
         project,
@@ -61,10 +87,16 @@ export function Preview({
         clip,
       );
       if (playing) frame = requestAnimationFrame(paint);
+      else
+        report.current?.({
+          headline: asShares(text.headline, size),
+          caption: asShares(text.caption, size),
+        });
     };
+    if (playing) report.current?.(NO_TEXT);
     paint(started);
     return () => cancelAnimationFrame(frame);
-  }, [project, clip, time, videoRef, playing, mediaFrame, fontRevision]);
+  }, [project, clip, time, videoRef, playing, speed, mediaFrame, fontRevision]);
   return (
     <canvas
       ref={canvas}

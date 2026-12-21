@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./editor.css";
 export const metadata: Metadata = {
   icons: { icon: "/icon.svg" },
   title: "ClipRune — Find your next great clip",
