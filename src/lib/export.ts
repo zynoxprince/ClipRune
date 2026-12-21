@@ -80,61 +80,32 @@ export async function exportClip(
     const { exportWithWebCodecs, WEBCODECS_MAX_OUTPUT_BYTES } =
       await import("./export-webcodecs");
     signal.throwIfAborted();
-    // Each kept range is encoded on its own, then joined without re-encoding.
-    const pieces: Blob[] = [];
-    let result: Awaited<ReturnType<typeof exportWithWebCodecs>> = null;
-    for (let index = 0; index < kept.length; index++) {
-      const [pieceStart, pieceEnd] = kept[index];
-      if (kept.length > 1)
-        onStage?.(`Encoding part ${index + 1} of ${kept.length}`);
-      result = await exportWithWebCodecs({
-        sourceBlob,
-        sourceDuration: project.duration,
-        start: pieceStart,
-        end: pieceEnd,
-        width,
-        height,
-        format,
-        videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
-        signal,
-        maxOutputBytes: options.maxOutputBytes,
-        // Keep room for audio conversion until the actual encoder choice is known.
-        onProgress: (value) =>
-          onProgress(
-            ((index + value) / kept.length) * (format === "mp4" ? 0.8 : 1),
-          ),
-        onStage: kept.length > 1 ? undefined : onStage,
-        renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
-          drawFrame(
-            context,
-            source,
-            project,
-            sourceTime,
-            frameWidth,
-            frameHeight,
-            clip,
-          ),
-      });
-      if (!result) break;
-      pieces.push(result.blob);
-    }
-    if (result && kept.length > 1) {
-      onStage?.("Joining the parts");
-      const { concatSegments } = await import("./concat-media");
-      result = {
-        ...result,
-        blob: await concatSegments(
-          pieces,
-          kept.map(([a, b]) => b - a),
-          format,
-          signal,
-          boundedExportBytes(
-            options.maxOutputBytes,
-            WEBCODECS_MAX_OUTPUT_BYTES,
-          ),
+    const result = await exportWithWebCodecs({
+      sourceBlob,
+      sourceDuration: project.duration,
+      start: kept[0][0],
+      end: kept[kept.length - 1][1],
+      parts: kept,
+      width,
+      height,
+      format,
+      videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
+      signal,
+      maxOutputBytes: options.maxOutputBytes,
+      // Keep room for audio conversion until the actual encoder choice is known.
+      onProgress: (value) => onProgress(value * (format === "mp4" ? 0.8 : 1)),
+      onStage,
+      renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
+        drawFrame(
+          context,
+          source,
+          project,
+          sourceTime,
+          frameWidth,
+          frameHeight,
+          clip,
         ),
-      };
-    }
+    });
     if (result) {
       let blob = result.blob;
       signal.throwIfAborted();
@@ -238,7 +209,7 @@ export async function exportClip(
               captureLimit,
               `This export exceeded the ${Math.ceil(captureLimit / (1024 * 1024))} MiB capture limit. Try a shorter clip or 720p resolution.`,
             );
-            if (recorder?.state === "recording") recorder.stop();
+            if (recorder && recorder.state !== "inactive") recorder.stop();
           } else chunks.push(e.data);
         }
       };
@@ -285,11 +256,17 @@ export async function exportClip(
       const time = video
         ? video.currentTime
         : clip.start + (performance.now() - started) / 1000;
-      // Skip removed ranges: seek over them and keep the last drawn frame.
       const skipped = cutAt(clip, time);
       if (skipped && video) {
+        // The jump over a cut takes a moment that nobody should see or hear.
+        if (recorder?.state === "recording") recorder.pause();
+        const resume = () => {
+          if (signal.aborted) return;
+          if (recorder?.state === "paused") recorder.resume();
+          frame = requestAnimationFrame(paint);
+        };
+        video.addEventListener("seeked", resume, { once: true });
         video.currentTime = skipped.end;
-        if (!signal.aborted) frame = requestAnimationFrame(paint);
         return;
       }
       if (time > lastMediaTime) {
@@ -302,7 +279,7 @@ export async function exportClip(
           (needsConversion ? 0.75 : 1),
       );
       if (time >= clip.end || video?.ended) {
-        if (recorder?.state === "recording") recorder.stop();
+        if (recorder?.state !== "inactive") recorder?.stop();
         return;
       }
       if (!signal.aborted) frame = requestAnimationFrame(paint);
@@ -344,7 +321,7 @@ export async function exportClip(
       document.removeEventListener("visibilitychange", onVisibility);
     if (abort) signal.removeEventListener("abort", abort);
     cancelAnimationFrame(frame);
-    if (recorder?.state === "recording") recorder.stop();
+    if (recorder && recorder.state !== "inactive") recorder.stop();
     video?.pause();
     video?.removeAttribute("src");
     video?.load();

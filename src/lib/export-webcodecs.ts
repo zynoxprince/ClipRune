@@ -1,19 +1,37 @@
-import type { Conversion, Input, Output, VideoCodec } from "mediabunny";
+import type {
+  Conversion,
+  Input,
+  Output,
+  VideoCodec,
+  VideoSample,
+} from "mediabunny";
+import { openAudioReader, type AudioReader } from "./audio-reader";
 import type { NativeAudioSource } from "./native-audio-source";
 import { createWindowedAudioPump } from "./export-audio-pump";
 import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
 import { untaggedColorSpace } from "./source-color";
+import {
+  spliceAudio,
+  splicedDuration,
+  splicedFrameTimes,
+  type KeptParts,
+} from "./splice";
 
 export const WEBCODECS_MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 4096 * 2160;
 const STALL_TIMEOUT_MS = 20_000;
-const VIDEO_COVERAGE_EPSILON = 1 / 30 + 1e-6;
+const FRAME_RATE = 30;
+const VIDEO_COVERAGE_EPSILON = 1 / FRAME_RATE + 1e-6;
+/** Rounding must not show the frame before the one that starts right now. */
+const LOOK_AHEAD = 0.0005;
 
 export type WebCodecsExportOptions = {
   sourceBlob: Blob;
   sourceDuration: number;
   start: number;
   end: number;
+  /** What to keep between start and end, when something is cut out of it. */
+  parts?: KeptParts;
   width: number;
   height: number;
   format: "mp4" | "webm";
@@ -66,6 +84,8 @@ export async function exportWithWebCodecs(
     onStage,
     renderFrame,
   } = options;
+  const parts =
+    options.parts && options.parts.length > 1 ? options.parts : undefined;
   if (signal.aborted) throw cancelled();
   const maxOutputBytes = boundedExportBytes(
     options.maxOutputBytes,
@@ -173,7 +193,7 @@ export async function exportWithWebCodecs(
       const supported = await bunny.canEncodeVideo(codec, {
         width,
         height,
-        frameRate: 30,
+        frameRate: FRAME_RATE,
         quality: videoQuality,
       });
       checkRunning();
@@ -332,84 +352,78 @@ export async function exportWithWebCodecs(
       target,
     });
     let renderedFrames = 0;
-    touch();
-    conversion = await bunny.Conversion.init({
-      input,
-      output,
-      tracks: "primary",
-      copy: false,
-      trim: { start, end },
-      ...(nativeAudio ? { composable: true } : { tags: {} }),
-      showWarnings: false,
-      video: {
-        codec: videoCodec,
-        quality: videoQuality,
-        frameRate: 30,
-        processedWidth: width,
-        processedHeight: height,
-        allowTransformationMetadata: false,
-        process(sample) {
-          checkRunning();
-          if (sample.displayWidth * sample.displayHeight > MAX_SOURCE_PIXELS)
-            throw new Error(
-              "This source changes to a frame size too large for browser encoding.",
-            );
-          if (sourceCanvas!.width !== sample.displayWidth)
-            sourceCanvas!.width = sample.displayWidth;
-          if (sourceCanvas!.height !== sample.displayHeight)
-            sourceCanvas!.height = sample.displayHeight;
-          sourceContext.clearRect(
-            0,
-            0,
-            sourceCanvas!.width,
-            sourceCanvas!.height,
-          );
-          sample.draw(
-            sourceContext,
-            0,
-            0,
-            sample.displayWidth,
-            sample.displayHeight,
-          );
-          // Conversion rebases sample timestamps to zero after trimming.
-          renderFrame(
-            context,
-            sourceCanvas!,
-            start + sample.timestamp,
-            width,
-            height,
-          );
-          renderedFrames++;
-          touch();
-          return canvas!;
-        },
-      },
-      audio: nativeAudio
-        ? { discard: true }
-        : {
-            codec: audioCodec,
-            sampleRate: 48_000,
-            numberOfChannels,
-            quality: audioQuality,
-          },
-    });
-    // init() can finish after cancellation; release its newly created resources.
-    if (stopReason || signal.aborted) {
-      release();
+    const paint = (sample: VideoSample, sourceTime: number) => {
       checkRunning();
+      if (sample.displayWidth * sample.displayHeight > MAX_SOURCE_PIXELS)
+        throw new Error(
+          "This source changes to a frame size too large for browser encoding.",
+        );
+      if (sourceCanvas!.width !== sample.displayWidth)
+        sourceCanvas!.width = sample.displayWidth;
+      if (sourceCanvas!.height !== sample.displayHeight)
+        sourceCanvas!.height = sample.displayHeight;
+      sourceContext.clearRect(0, 0, sourceCanvas!.width, sourceCanvas!.height);
+      sample.draw(
+        sourceContext,
+        0,
+        0,
+        sample.displayWidth,
+        sample.displayHeight,
+      );
+      renderFrame(context, sourceCanvas!, sourceTime, width, height);
+      renderedFrames++;
+      touch();
+    };
+    touch();
+    if (!parts) {
+      conversion = await bunny.Conversion.init({
+        input,
+        output,
+        tracks: "primary",
+        copy: false,
+        trim: { start, end },
+        ...(nativeAudio ? { composable: true } : { tags: {} }),
+        showWarnings: false,
+        video: {
+          codec: videoCodec,
+          quality: videoQuality,
+          frameRate: FRAME_RATE,
+          processedWidth: width,
+          processedHeight: height,
+          allowTransformationMetadata: false,
+          process(sample) {
+            // Conversion rebases sample timestamps to zero after trimming.
+            paint(sample, start + sample.timestamp);
+            return canvas!;
+          },
+        },
+        audio: nativeAudio
+          ? { discard: true }
+          : {
+              codec: audioCodec,
+              sampleRate: 48_000,
+              numberOfChannels,
+              quality: audioQuality,
+            },
+      });
+      // init() can finish after cancellation; release its newly created resources.
+      if (stopReason || signal.aborted) {
+        release();
+        checkRunning();
+      }
+      if (
+        !conversion.isValid ||
+        !conversion.utilizedTracks.includes(videoTrack) ||
+        (audioTrack &&
+          !nativeAudio &&
+          !conversion.utilizedTracks.includes(audioTrack))
+      )
+        return null;
     }
-    if (
-      !conversion.isValid ||
-      !conversion.utilizedTracks.includes(videoTrack) ||
-      (audioTrack &&
-        !nativeAudio &&
-        !conversion.utilizedTracks.includes(audioTrack))
-    )
-      return null;
 
     let progress = 0,
       videoProgress = 0,
-      audioProgress = nativeAudio ? 0 : 1;
+      audioProgress = 1;
     const reportProgress = () => {
       checkRunning();
       progress = Math.max(
@@ -418,24 +432,23 @@ export async function exportWithWebCodecs(
       );
       onProgress(progress);
     };
-    conversion.onProgress = (value) => {
-      checkRunning();
-      touch();
-      videoProgress = Math.min(1, Math.max(videoProgress, value));
-      reportProgress();
-    };
     let manualAudio: InstanceType<typeof bunny.AudioSampleSource> | undefined;
-    if (nativeAudio) {
+    const pumpAudio = (
+      source: AudioReader,
+      startTime: number,
+      endTime: number,
+    ) => {
       manualAudio = new bunny.AudioSampleSource({
         codec: audioCodec,
         quality: audioQuality,
         transform: { sampleRate: 48_000, numberOfChannels },
       });
-      output.addAudioTrack(manualAudio);
+      output!.addAudioTrack(manualAudio);
+      audioProgress = 0;
       audioPump = createWindowedAudioPump({
-        source: nativeAudio,
-        startTime: start,
-        endTime: end,
+        source,
+        startTime,
+        endTime,
         signal,
         makeSample(chunk, timestamp) {
           const data = new Float32Array(
@@ -458,32 +471,108 @@ export async function exportWithWebCodecs(
         },
         onActivity: touch,
       });
-    }
-    checkRunning();
-    onStage?.("Encoding your clip on your device");
-    if (audioPump) {
-      await output.start();
+      return audioPump;
+    };
+    /** Encode picture and sound side by side, half a second at a time. */
+    const encodeTogether = async (
+      duration: number,
+      video: (until: number) => Promise<unknown>,
+      audio?: ReturnType<typeof pumpAudio>,
+    ) => {
+      await output!.start();
       checkRunning();
-      const duration = end - start;
       for (
         let until = Math.min(0.5, duration);
         ;
         until = Math.min(duration, until + 0.5)
       ) {
-        await Promise.all([
-          conversion.execute({ until }),
-          audioPump.advanceUntil(until),
-        ]);
+        await Promise.all([video(until), audio?.advanceUntil(until)]);
         checkRunning();
         if (until >= duration) break;
       }
-      // A final resume drains Conversion's source after its last bounded pause.
-      await Promise.all([conversion.execute(), audioPump.finish()]);
+    };
+
+    if (conversion) {
+      const running = conversion;
+      running.onProgress = (value) => {
+        checkRunning();
+        touch();
+        videoProgress = Math.min(1, Math.max(videoProgress, value));
+        reportProgress();
+      };
+      const audio = nativeAudio && pumpAudio(nativeAudio, start, end);
       checkRunning();
-      manualAudio!.close();
-      await output.finalize();
-    } else {
-      await conversion.execute();
+      onStage?.("Encoding your clip on your device");
+      if (audio) {
+        await encodeTogether(
+          end - start,
+          (until) => running.execute({ until }),
+          audio,
+        );
+        // A final resume drains Conversion's source after its last bounded pause.
+        await Promise.all([running.execute(), audio.finish()]);
+        checkRunning();
+        manualAudio!.close();
+        await output.finalize();
+      } else {
+        await running.execute();
+      }
+    } else if (parts) {
+      const times = splicedFrameTimes(parts, FRAME_RATE);
+      const duration = splicedDuration(parts);
+      const encoder = new bunny.CanvasSource(canvas, {
+        codec: videoCodec,
+        quality: videoQuality,
+      });
+      output.addVideoTrack(encoder, { frameRate: FRAME_RATE });
+      const reader =
+        nativeAudio ??
+        (audioTrack ? await openAudioReader(audioTrack) : undefined);
+      checkRunning();
+      const audio =
+        reader && pumpAudio(spliceAudio(reader, parts), 0, duration);
+      onStage?.("Encoding your clip on your device");
+      // A clip can begin a moment before the first frame, or end after the last.
+      const samples = new bunny.VideoSampleSink(videoTrack).samplesAtTimestamps(
+        times.map((time) => Math.max(firstVideoTimestamp, time + LOOK_AHEAD)),
+      );
+      let next = 0;
+      try {
+        await encodeTogether(
+          duration,
+          async (until) => {
+            for (; next < times.length && next / FRAME_RATE < until; next++) {
+              const { value: sample } = await samples.next();
+              if (!sample) {
+                checkRunning();
+                throw new Error(
+                  "A part of this video could not be read. Choose compatibility recording and try again.",
+                );
+              }
+              try {
+                paint(sample, times[next]);
+              } finally {
+                sample.close();
+              }
+              const timestamp = next / FRAME_RATE;
+              await encoder.add(
+                timestamp,
+                Math.min(1 / FRAME_RATE, duration - timestamp),
+              );
+              videoProgress = (next + 1) / times.length;
+              reportProgress();
+            }
+          },
+          audio,
+        );
+        await audio?.finish();
+        checkRunning();
+        encoder.close();
+        manualAudio?.close();
+        await output.finalize();
+      } finally {
+        await samples.return();
+      }
     }
     checkRunning();
     if (!renderedFrames)

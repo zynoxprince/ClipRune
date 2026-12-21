@@ -39,7 +39,6 @@ export function createWindowedAudioPump<Sample extends SampleHandle>({
     sampleRate <= 0 ||
     !Number.isInteger(numberOfChannels) ||
     numberOfChannels < 1 ||
-    numberOfChannels > 2 ||
     !Number.isFinite(startTime) ||
     startTime < 0 ||
     !Number.isFinite(endTime) ||
