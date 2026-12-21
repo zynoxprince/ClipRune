@@ -3,6 +3,7 @@ import {
   DEFAULT_SPEECH_MODEL,
   SPEECH_MODELS,
   getSpeechModel,
+  workingSpeechModel,
 } from "../src/lib/speech-models";
 
 describe("audited local speech model registry", () => {
@@ -37,4 +38,10 @@ describe("audited local speech model registry", () => {
       "Choose a supported speech model",
     );
   });
+});
+
+it("listens on the device while a hosted model has no key", () => {
+  expect(workingSpeechModel("scribe-v2", true)).toBe("scribe-v2");
+  expect(workingSpeechModel("scribe-v2", false)).toBe("tiny");
+  expect(workingSpeechModel("base", false)).toBe("base");
 });

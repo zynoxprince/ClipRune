@@ -87,6 +87,16 @@ export function isCloudSpeechModel(
   return getCloudSpeechModel(value) !== null;
 }
 
+/** The preferred model, or one that needs no key while there is none. */
+export function workingSpeechModel(
+  preferred: TranscriptionModelId,
+  hasKey: boolean,
+): TranscriptionModelId {
+  return isCloudSpeechModel(preferred) && !hasKey
+    ? DEFAULT_SPEECH_MODEL
+    : preferred;
+}
+
 export function getTranscriptionModel(value: unknown): TranscriptionModelId {
   return getCloudSpeechModel(value)?.id ?? getSpeechModel(value).id;
 }

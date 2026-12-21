@@ -95,7 +95,10 @@ beforeEach(async () => {
   vi.stubGlobal("self", worker);
   await import("../src/workers/transcribe");
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("transcription worker protocol", () => {
   it("requests compatibility audio once before model loading and accepts only that pending job", async () => {
@@ -112,7 +115,7 @@ describe("transcription worker protocol", () => {
     expect(worker.postMessage).toHaveBeenLastCalledWith({
       type: "needs-audio",
       jobId: "test-job",
-      reason: "Use browser audio preparation.",
+      reason: "This video's format could not be read.",
     });
     expect(state.loadModel).not.toHaveBeenCalled();
     await worker.onmessage!(
@@ -386,6 +389,67 @@ describe("native source transcription", () => {
       jobId: "test-job",
       message: "Bad packet clock",
     });
+  });
+  it("shows percent and time left for a long video, and passes on its text", async () => {
+    vi.stubGlobal("AudioDecoder", class {});
+    // Nothing but silence, quickly made: forty minutes of it.
+    const duration = 2400;
+    const source = nativeSource(duration);
+    source.decode.mockImplementation(async (consume) => {
+      for (let second = 0; second < duration; second++)
+        await consume({
+          startFrame: second * 16000,
+          sampleRate: 16000,
+          numberOfChannels: 1,
+          numberOfFrames: 16000,
+          planes: [new Float32Array(16000)],
+        });
+    });
+    state.openNative.mockResolvedValue(source);
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const chunk = {
+      text: "So",
+      timestamp: [0, 1] as [number, number],
+    };
+    state.transcribe.mockImplementation(
+      async (windows, _components, options) => {
+        let count = 0;
+        for await (const window of windows) {
+          expect(window.samples.length).toBeGreaterThan(0);
+          now += 5000;
+          if (!count) options.onSegments?.([chunk]);
+          options.onWindow?.(++count);
+        }
+        expect(count).toBe(120);
+        return { text: "So", chunks: [chunk] };
+      },
+    );
+    await sourceRequest(duration);
+    const messages = worker.postMessage.mock.calls.map(([message]) => message);
+    const statuses = messages
+      .filter((message) => message.type === "status")
+      .map((message) => message.message);
+    const prefix = "Transcribing audio on your device… ";
+    expect(statuses[0]).toBe(`${prefix}0%`);
+    expect(statuses[60]).toBe(`${prefix}50% · about 5 min left`);
+    expect(statuses.at(-2)).toBe(`${prefix}99% · less than a minute left`);
+    expect(statuses.at(-1)).toBe("Finishing transcript…");
+    expect(messages.filter((message) => message.type === "partial")).toEqual([
+      { type: "partial", jobId: "test-job", part: { chunks: [chunk] } },
+    ]);
+    expect(messages.at(-1).type).toBe("complete");
+  });
+  it("explains what to do with a long video it cannot stream", async () => {
+    vi.stubGlobal("AudioDecoder", class {});
+    await sourceRequest(2400);
+    expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({
+      type: "error",
+      jobId: "test-job",
+      message:
+        "This video's format could not be read. Re-export this video as MP4 with AAC audio to transcribe it.",
+    });
+    expect(state.loadModel).not.toHaveBeenCalled();
   });
   it("holds native production while inference owns a window", async () => {
     const source = nativeSource(55);

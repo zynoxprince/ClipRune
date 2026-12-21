@@ -1,8 +1,5 @@
-import {
-  MAX_AUDIO_PREPARATION_BYTES,
-  MAX_AUDIO_PREPARATION_SECONDS,
-  prepareAudioSamples,
-} from "./audio-preparation";
+import { prepareAudioSamples } from "./audio-preparation";
+import { fitsInMemory } from "./speech-limits";
 import { buildWaveform, profileSound, type Waveform } from "./waveform";
 
 export type ListenRequest = { source: Blob; duration: number };
@@ -40,10 +37,7 @@ export async function listen(
   } catch (error) {
     if (signal.aborted || !(error instanceof ListenError)) throw error;
     // Web Audio reads a few more formats, but needs all of the audio at once.
-    if (
-      source.size > MAX_AUDIO_PREPARATION_BYTES ||
-      duration > MAX_AUDIO_PREPARATION_SECONDS
-    )
+    if (!fitsInMemory({ duration, bytes: source.size }))
       throw new Error(
         `${error.message} Re-export the video as MP4 with AAC audio to see and tighten its sound.`,
       );

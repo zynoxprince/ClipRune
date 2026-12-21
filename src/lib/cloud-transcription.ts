@@ -1,9 +1,5 @@
-import {
-  MAX_AUDIO_PREPARATION_BYTES,
-  MAX_AUDIO_PREPARATION_SECONDS,
-  prepareAudioSamples,
-} from "./audio-preparation";
-import { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS } from "./cloud-limits";
+import { prepareAudioSamples } from "./audio-preparation";
+import { fitsInMemory, speechSizeProblem } from "./speech-limits";
 import {
   CLOUD_SPEECH_MODEL,
   type CloudSpeechModel,
@@ -11,7 +7,10 @@ import {
 } from "./speech-models";
 import { SpeechStreamUnsupportedError, streamSpeech16k } from "./speech-stream";
 import type { SpeechChunk } from "./transcript";
-import type { TranscriptionOutput } from "./transcription-protocol";
+import type {
+  PartialTranscription,
+  TranscriptionOutput,
+} from "./transcription-protocol";
 import type { Word } from "./types";
 import { createSoundProfile, profileSound, type Waveform } from "./waveform";
 
@@ -29,7 +28,6 @@ const CONCURRENCY = 3;
 const MAX_ATTEMPTS = 3;
 /** Backoff base for retried requests; tests shrink it. */
 export const retryPolicy = { baseDelayMs: 1500 };
-export { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS };
 
 type CloudOptions = {
   key: string;
@@ -38,6 +36,8 @@ type CloudOptions = {
   language: string;
   signal: AbortSignal;
   onStatus?: (message: string) => void;
+  /** Gets every window's result in order, so that a failure loses little. */
+  onPartial?: (part: PartialTranscription) => void;
 };
 
 /** Little-endian 16-bit mono PCM WAV, the format every provider accepts. */
@@ -263,7 +263,7 @@ async function transcribeWindow(
     language,
     signal,
     model = CLOUD_SPEECH_MODEL,
-  }: Omit<CloudOptions, "onStatus">,
+  }: Omit<CloudOptions, "onStatus" | "onPartial">,
 ): Promise<WindowResult> {
   const data = toBase64(encodeWav(window.samples));
   const body = JSON.stringify({
@@ -326,13 +326,48 @@ async function transcribeWindow(
   }
 }
 
+function assemble(results: readonly WindowResult[]): TranscriptionOutput {
+  const chunks = results.flatMap((r) => r.chunks);
+  const words: Word[] | undefined = results.some((r) => r.wordLevel)
+    ? chunks.flatMap((chunk) =>
+        chunk.timestamp[0] !== null && chunk.timestamp[1] !== null
+          ? [
+              {
+                text: chunk.text,
+                start: chunk.timestamp[0],
+                end: chunk.timestamp[1],
+                ...(chunk.speaker === undefined
+                  ? {}
+                  : { speaker: chunk.speaker }),
+              },
+            ]
+          : [],
+      )
+    : undefined;
+  return {
+    text: results
+      .map((r) => r.text)
+      .filter(Boolean)
+      .join(" "),
+    chunks,
+    ...(words ? { words } : {}),
+  };
+}
+
 /**
  * Transcribe a stream of contiguous 16 kHz samples. `produce` pushes audio into
  * the feed; it is paused while all request slots are busy, so memory stays flat.
  */
 export async function transcribeStream(
   produce: (feed: (samples: Float32Array) => Promise<void>) => Promise<void>,
-  { key, language, signal, onStatus, model = CLOUD_SPEECH_MODEL }: CloudOptions,
+  {
+    key,
+    language,
+    signal,
+    onStatus,
+    onPartial,
+    model = CLOUD_SPEECH_MODEL,
+  }: CloudOptions,
   totalSeconds?: number,
 ): Promise<TranscriptionOutput> {
   signal.throwIfAborted();
@@ -349,6 +384,17 @@ export async function transcribeStream(
   let failure: unknown;
   let submitted = 0;
   let finished = 0;
+  const settled: boolean[] = [];
+  let passedOn = 0;
+  const settle = (index: number) => {
+    finished++;
+    settled[index] = true;
+    // Windows finish in any order, but are passed on in the order of speech.
+    for (; settled[passedOn]; passedOn++) {
+      const result = results[passedOn] as WindowResult | undefined;
+      if (result?.chunks.length) onPartial?.(assemble([result]));
+    }
+  };
 
   const submit = async (window: SpeechWindow) => {
     // Backpressure: wait for a free slot before accepting more audio.
@@ -360,7 +406,7 @@ export async function transcribeStream(
       peak = Math.max(peak, Math.abs(window.samples[i]));
     const index = submitted++;
     if (peak < SILENCE_PEAK) {
-      finished++;
+      settle(index);
       return;
     }
     const task: Promise<void> = transcribeWindow(window, {
@@ -371,7 +417,7 @@ export async function transcribeStream(
     })
       .then((result) => {
         results[index] = result;
-        finished++;
+        settle(index);
         onStatus?.(
           total
             ? `Transcribing with ${model.name}… ${Math.min(finished, total)} of ${total}`
@@ -407,33 +453,7 @@ export async function transcribeStream(
     signal.removeEventListener("abort", link);
   }
 
-  const done = results.filter(Boolean);
-  const chunks = done.flatMap((r) => r.chunks);
-  const wordLevel = done.some((r) => r.wordLevel);
-  const words: Word[] | undefined = wordLevel
-    ? chunks.flatMap((chunk) =>
-        chunk.timestamp[0] !== null && chunk.timestamp[1] !== null
-          ? [
-              {
-                text: chunk.text,
-                start: chunk.timestamp[0],
-                end: chunk.timestamp[1],
-                ...(chunk.speaker === undefined
-                  ? {}
-                  : { speaker: chunk.speaker }),
-              },
-            ]
-          : [],
-      )
-    : undefined;
-  return {
-    text: done
-      .map((r) => r.text)
-      .filter(Boolean)
-      .join(" "),
-    chunks,
-    ...(words ? { words } : {}),
-  };
+  return assemble(results.filter(Boolean));
 }
 
 /** Transcribe decoded 16 kHz mono samples with a hosted model through OpenRouter. */
@@ -463,6 +483,7 @@ export async function runCloudTranscription({
   language,
   signal,
   onStatus,
+  onPartial,
   onWaveform,
   model = CLOUD_SPEECH_MODEL,
 }: CloudOptions & {
@@ -474,13 +495,10 @@ export async function runCloudTranscription({
   if (!source.size) throw new Error("This source has no readable audio.");
   if (!Number.isFinite(duration) || duration <= 0)
     throw new Error("This source has no readable audio duration.");
-  if (duration > MAX_CLOUD_SECONDS)
-    throw new Error(
-      `${model.name} supports sources up to 4 hours. Trim the video or import captions.`,
-    );
-  if (source.size > MAX_CLOUD_BYTES)
-    throw new Error("Choose a video under 8 GB.");
-  const options = { key, language, signal, onStatus, model };
+  const size = { duration, bytes: source.size };
+  const tooLarge = speechSizeProblem(size);
+  if (tooLarge) throw new Error(tooLarge);
+  const options = { key, language, signal, onStatus, onPartial, model };
   onStatus?.("Reading source audio…");
   try {
     const frames = Math.max(1, Math.round(duration * SAMPLE_RATE));
@@ -514,10 +532,7 @@ export async function runCloudTranscription({
   } catch (error) {
     if (!(error instanceof SpeechStreamUnsupportedError)) throw error;
     // Short files can still use the in-memory Web Audio decoder.
-    if (
-      source.size > MAX_AUDIO_PREPARATION_BYTES ||
-      duration > MAX_AUDIO_PREPARATION_SECONDS
-    )
+    if (!fitsInMemory(size))
       throw new Error(
         `${error.message} Re-export this video as MP4 with AAC audio to transcribe it.`,
       );

@@ -59,6 +59,7 @@ function start(model?: "tiny" | "base") {
     signal: controller.signal,
     onStatus: vi.fn(),
     onWaveform: vi.fn(),
+    onPartial: vi.fn(),
   };
   const promise = runTranscriptionJob(options);
   return { options, controller, promise, worker: FakeWorker.workers.at(-1)! };
@@ -387,6 +388,23 @@ describe("speech job ownership", () => {
     expect(job.worker.terminate).toHaveBeenCalledOnce();
     expect(job.worker.onmessage).toBeNull();
     post.mockRestore();
+  });
+
+  it("passes on what was recognized so far, until the job ends", async () => {
+    const job = start();
+    const queued = job.worker.onmessage!;
+    const part = { chunks: [{ text: "So", timestamp: [0, 1] as const }] };
+    const message = { type: "partial", part } as unknown as Parameters<
+      typeof job.worker.emit
+    >[0];
+    job.worker.emit(message);
+    expect(job.options.onPartial).toHaveBeenCalledExactlyOnceWith(part);
+    job.controller.abort();
+    await expect(job.promise).rejects.toMatchObject({ name: "AbortError" });
+    queued({
+      data: { ...message, jobId: job.worker.jobId } as TranscriptionResponse,
+    });
+    expect(job.options.onPartial).toHaveBeenCalledOnce();
   });
 
   it("refuses to run compatibility recognition after native work begins", async () => {

@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fitsInMemory, speechSizeProblem } from "@/lib/speech-limits";
+import { createTimeEstimate, describeTimeLeft } from "@/lib/time-left";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("how much can be transcribed", () => {
+  const short = { duration: 1200, bytes: 100 * 1024 * 1024 };
+  const podcast = { duration: 3 * 3600, bytes: 3e9 };
+
+  it("streams hours of video where the browser can decode in pieces", () => {
+    vi.stubGlobal("AudioDecoder", class {});
+    expect(speechSizeProblem(podcast)).toBeUndefined();
+    for (const size of [
+      { ...podcast, duration: 4 * 3600 + 1 },
+      { ...podcast, bytes: 9e9 },
+    ])
+      expect(speechSizeProblem(size)).toContain("4 hours and 8 GB");
+  });
+
+  it("asks for a newer browser where all sound has to fit into memory", () => {
+    expect(fitsInMemory(short)).toBe(true);
+    expect(speechSizeProblem(short)).toBeUndefined();
+    for (const size of [
+      { ...short, duration: 1201 },
+      { ...short, bytes: short.bytes + 1 },
+      podcast,
+    ]) {
+      expect(fitsInMemory(size)).toBe(false);
+      expect(speechSizeProblem(size)).toContain("20 minutes and 100 MiB");
+    }
+  });
+});
+
+describe("time left", () => {
+  it("is as rough as the estimate", () => {
+    expect(describeTimeLeft(3)).toBe("less than a minute left");
+    expect(describeTimeLeft(70)).toBe("about 1 min left");
+    expect(describeTimeLeft(12.4 * 60)).toBe("about 12 min left");
+    expect(describeTimeLeft(89 * 60)).toBe("about 89 min left");
+    expect(describeTimeLeft(104 * 60)).toBe("about 1 h 45 min left");
+    expect(describeTimeLeft(121 * 60)).toBe("about 2 h left");
+  });
+
+  it("waits for a steady pace and follows a changing one", () => {
+    const estimate = createTimeEstimate(100);
+    let now = 0;
+    const step = (seconds: number) => estimate.step((now += seconds * 1000));
+    // The first steps are slow: something is still warming up.
+    expect(step(60)).toBeUndefined();
+    expect(step(30)).toBeUndefined();
+    expect(step(6)).toBe("about 10 min left");
+    for (let count = 0; count < 20; count++) step(6);
+    expect(step(6)).toBe("about 8 min left");
+    // The computer got busy with something else.
+    for (let count = 0; count < 9; count++) step(12);
+    expect(step(12)).toBe("about 13 min left");
+    for (let count = 0; count < 65; count++) step(1);
+    expect(step(1)).toBeUndefined();
+  });
+});

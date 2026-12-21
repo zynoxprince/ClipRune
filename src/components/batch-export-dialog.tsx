@@ -26,6 +26,7 @@ import {
   consumeExportBudget,
   ExportSizeLimitError,
 } from "@/lib/export-budget";
+import { useWakeLock } from "./use-wake-lock";
 export function BatchExportDialog({
   project: currentProject,
   sourceUrl: currentSourceUrl,
@@ -60,6 +61,7 @@ export function BatchExportDialog({
     [progress, setProgress] = useState(0),
     [stage, setStage] = useState(""),
     [error, setError] = useState("");
+  useWakeLock(running);
   const controller = useRef<AbortController | null>(null),
     alive = useRef(true);
   const ownedSourceUrl = useRef<string | undefined>(undefined);

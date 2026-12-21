@@ -10,7 +10,7 @@ import {
 export const SPEECH_SAMPLE_RATE = 16000;
 export const SPEECH_WINDOW_SECONDS = 30;
 export const SPEECH_STRIDE_SECONDS = 5;
-export const MAX_GENERATED_SPEECH_CHARACTERS = 200_000;
+export const MAX_GENERATED_SPEECH_CHARACTERS = 500_000;
 export const MAX_GENERATED_SPEECH_SEGMENTS = 20_000;
 
 export type SpeechAudioChunk = {
@@ -45,6 +45,8 @@ type SpeechOptions = {
   signal?: AbortSignal;
   language: string;
   onWindow?: (completed: number) => void;
+  /** Gets finished segments right away, before the whole result. */
+  onSegments?: (segments: SpeechChunk[]) => void;
 };
 
 /**
@@ -181,7 +183,7 @@ function dispose(value: unknown) {
 export async function transcribeSpeechWindows(
   windows: AsyncIterable<SpeechWindow> | Iterable<SpeechWindow>,
   { processor, model, tokenizer }: SpeechComponents,
-  { language, signal, onWindow }: SpeechOptions,
+  { language, signal, onWindow, onSegments }: SpeechOptions,
 ): Promise<{ text: string; chunks: SpeechChunk[] }> {
   const config = processor.feature_extractor?.config;
   if (
@@ -217,6 +219,7 @@ export async function transcribeSpeechWindows(
       );
     characters = nextCharacters;
     chunks.push(...segments);
+    if (segments.length) onSegments?.(segments);
   };
   for await (const window of windows) {
     signal?.throwIfAborted();

@@ -1,5 +1,7 @@
-import { AlertCircle, LoaderCircle, X } from "lucide-react";
+import { AlertCircle, CircleStop, LoaderCircle, X } from "lucide-react";
+import { formatTime } from "@/lib/transcript";
 import styles from "./transcription-status.module.css";
+import type { TranscriptionProblem } from "./use-transcription";
 
 export function TranscriptionStatus({
   message,
@@ -33,25 +35,38 @@ export function TranscriptionStatus({
 }
 
 export function TranscriptionFailure({
-  message,
+  problem: { message, begun },
+  onKeep,
   onReview,
   onDismiss,
 }: {
-  message: string;
+  problem: TranscriptionProblem;
+  /** Uses the captions that were ready before it ended. */
+  onKeep: () => void;
   onReview?: () => void;
   onDismiss: () => void;
 }) {
   return (
-    <div className={`${styles.notice} ${styles.failure}`}>
+    <div className={`${styles.notice} ${message ? styles.failure : ""}`}>
       <span className={styles.indicator} aria-hidden="true">
-        <AlertCircle size={19} />
+        {message ? <AlertCircle size={19} /> : <CircleStop size={19} />}
       </span>
-      <div className={styles.message} role="alert">
-        <strong>Transcription needs attention</strong>
-        <p>{message}</p>
+      <div className={styles.message} role={message ? "alert" : "status"}>
+        <strong>
+          {message ? "Transcription needs attention" : "Transcription stopped"}
+        </strong>
+        {message && <p>{message}</p>}
+        {begun && (
+          <p>The captions up to {formatTime(begun.until)} are ready to use.</p>
+        )}
       </div>
       <div className={styles.actions}>
-        {onReview && (
+        {begun && (
+          <button className="button secondary compact" onClick={onKeep}>
+            Use them
+          </button>
+        )}
+        {message && onReview && (
           <button className="button secondary compact" onClick={onReview}>
             Review options
           </button>
@@ -59,7 +74,7 @@ export function TranscriptionFailure({
         <button
           className="icon-button"
           onClick={onDismiss}
-          aria-label="Dismiss transcription error"
+          aria-label={message ? "Dismiss transcription error" : "Dismiss"}
         >
           <X size={17} />
         </button>

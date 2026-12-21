@@ -10,6 +10,12 @@ export type TranscriptionOutput = {
   words?: Word[];
 };
 
+/** What was understood since the last time, while the rest still runs. */
+export type PartialTranscription = Pick<
+  TranscriptionOutput,
+  "chunks" | "words"
+>;
+
 export type TranscriptionRequest =
   | {
       type: "transcribe-source";
@@ -34,6 +40,7 @@ export type TranscriptionResponse = { jobId: string } & (
       progress: { status: string; progress?: number };
     }
   | { type: "status"; message: string }
+  | { type: "partial"; part: PartialTranscription }
   | { type: "waveform"; waveform: Waveform }
   | { type: "complete"; output: TranscriptionOutput }
   | { type: "error"; message: string }

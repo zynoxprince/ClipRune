@@ -112,6 +112,38 @@ export default function setup() {
         ],
         { stdio: "inherit" },
       );
+    // Long enough for a transcription that is stopped halfway.
+    const long = path.join(directory, "long-tone.mp4");
+    if (!existsSync(long))
+      execFileSync(
+        "ffmpeg",
+        [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-f",
+          "lavfi",
+          "-i",
+          "color=color=0x335544:size=320x180:rate=5:duration=100",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440:sample_rate=48000:duration=100",
+          "-c:v",
+          "libx264",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "32k",
+          "-movflags",
+          "+faststart",
+          long,
+        ],
+        { stdio: "inherit" },
+      );
     const silent = path.join(directory, "video-only.mp4");
     if (!existsSync(silent))
       execFileSync(

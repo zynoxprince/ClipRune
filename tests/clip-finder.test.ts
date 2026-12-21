@@ -7,10 +7,6 @@ import {
   parseFinder,
   serializeFinder,
 } from "@/lib/clip-finder";
-import {
-  speechModelProblem,
-  workingSpeechModel,
-} from "@/lib/transcription-choice";
 
 describe("clip finder options", () => {
   it("remembers choices for the next video, but not the search", () => {
@@ -59,27 +55,5 @@ describe("clip finder options", () => {
     expect(problem(NaN, 30)).toContain("whole seconds");
     expect(problem(50, 30)).toContain("longer than the maximum");
     expect(problem(45, 90)).toContain("only 40 seconds");
-  });
-});
-
-describe("choosing a speech model", () => {
-  const short = { duration: 60, bytes: 1e6 };
-  const long = { duration: 3 * 3600, bytes: 2e9 };
-
-  it("prefers the chosen model where it works", () => {
-    expect(workingSpeechModel("scribe-v2", short, true)).toBe("scribe-v2");
-    expect(workingSpeechModel("base", short, true)).toBe("base");
-  });
-
-  it("listens on the device without a key", () => {
-    expect(speechModelProblem("scribe-v2", short, false)).toBe("key");
-    expect(workingSpeechModel("scribe-v2", short, false)).toBe("tiny");
-  });
-
-  it("keeps the choice when nothing works, so that the reason can be shown", () => {
-    const endless = { duration: 9 * 3600, bytes: 1e6 };
-    expect(workingSpeechModel("scribe-v2", endless, true)).toBe("scribe-v2");
-    expect(speechModelProblem("scribe-v2", endless, true)).toBe("size");
-    expect(speechModelProblem("scribe-v2", long, true)).toBeUndefined();
   });
 });

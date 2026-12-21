@@ -11,15 +11,13 @@ import {
 } from "@/lib/clip-finder";
 import { knowsFillers, knowsPauses } from "@/lib/cuts";
 import type { FinishOptions } from "@/lib/finish-clips";
+import { speechSizeProblem } from "@/lib/speech-limits";
 import {
   isCloudSpeechModel,
+  workingSpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { STYLE_TEMPLATES } from "@/lib/style-templates";
-import {
-  speechModelProblem,
-  workingSpeechModel,
-} from "@/lib/transcription-choice";
 import type { Project } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
@@ -30,13 +28,6 @@ const PLACES: { value: FinderPlace; label: string }[] = [
   { value: "device", label: "On this device" },
   { value: "ai", label: "With AI" },
 ];
-
-/** Why a video without captions cannot be transcribed yet. */
-const OBSTACLES = {
-  media: "Attach the source video to transcribe it, or import captions.",
-  size: "This video is too long or too large for this speech model. Choose another one, or import captions.",
-  key: "This speech model needs your OpenRouter key. Add it in AI settings, or choose Whisper.",
-};
 
 /** Everything between a raw video and a set of clips, in one place. */
 export function FindClipsDialog({
@@ -81,13 +72,18 @@ export function FindClipsDialog({
 
   // Without captions, listening comes first. Start from a model that can.
   const silent = !project.cues.length;
-  const source = { duration: project.duration, bytes: mediaBytes ?? 0 };
   const [picked, setPicked] = useState<TranscriptionModelId>();
-  const model = picked ?? workingSpeechModel(speech.model, source, hasKey);
-  const obstacle =
-    mediaBytes === undefined
-      ? "media"
-      : speechModelProblem(model, source, hasKey);
+  const model = picked ?? workingSpeechModel(speech.model, hasKey);
+  /** Why this video cannot be transcribed yet. */
+  const obstacle = (() => {
+    if (mediaBytes === undefined)
+      return "Attach the source video to transcribe it, or import captions.";
+    const { duration } = project;
+    const tooLarge = speechSizeProblem({ duration, bytes: mediaBytes });
+    if (tooLarge) return `${tooLarge} You can still import captions.`;
+    if (isCloudSpeechModel(model) && !hasKey)
+      return "This speech model needs your OpenRouter key. Add it in AI settings, or choose Whisper.";
+  })();
   const lengths = lengthProblem(options, project.duration);
   // Pauses can be heard in the video itself; fillers need every word's timing.
   const canTighten = mediaBytes !== undefined || knowsPauses(project);
@@ -120,7 +116,7 @@ export function FindClipsDialog({
               speech.onModelChange(next);
             }}
           />
-          {obstacle && <p className="error-text">{OBSTACLES[obstacle]}</p>}
+          {obstacle && <p className="error-text">{obstacle}</p>}
         </section>
       )}
       <span className="field-label">Look for clips</span>

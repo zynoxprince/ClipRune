@@ -42,10 +42,8 @@ import {
 } from "@/lib/project-session";
 import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
-import { speechChunksToCues, serializeSubtitles } from "@/lib/transcript";
 import { fileKind } from "@/lib/dropped-file";
 import { download, inspectVideo, safeName } from "@/lib/media";
-import { runTranscriptionJob } from "@/lib/transcription-job";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
 import { SettingsDialog, type Settings } from "./settings";
@@ -64,8 +62,6 @@ import {
 } from "./transcription-status";
 import {
   DEFAULT_TRANSCRIPTION_MODEL,
-  getCloudSpeechModel,
-  getSpeechModel,
   getTranscriptionModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
@@ -80,7 +76,7 @@ import {
 } from "@/lib/edit-history";
 import { FRAME_STEP, LARGE_STEP, SMALL_STEP } from "@/lib/shortcuts";
 import type { ShortcutId } from "@/lib/shortcuts";
-import { MAX_CLOUD_BYTES as MAX_IMPORT_BYTES } from "@/lib/cloud-limits";
+import { MAX_SPEECH_BYTES as MAX_IMPORT_BYTES } from "@/lib/speech-limits";
 import {
   aiEmphasis,
   applyEmphasis,
@@ -108,6 +104,8 @@ import { useListening } from "./use-listening";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useFileDrop } from "./use-file-drop";
 import { useShortcuts } from "./use-shortcuts";
+import { useTranscription } from "./use-transcription";
+import { useWakeLock } from "./use-wake-lock";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
 import { faceFramingUnavailableReason } from "@/lib/face-framing-target";
@@ -191,11 +189,8 @@ export function Studio() {
   const [mediaFrame, setMediaFrame] = useState(0);
   const [saveState, setSaveState] = useState("Saved on this device"),
     [deleteId, setDeleteId] = useState<string | null>(null);
-  const [transcribing, setTranscribing] = useState(false),
-    [transcribeStatus, setTranscribeStatus] = useState(""),
-    [transcribeError, setTranscribeError] = useState(""),
-    // Clips are looked for as soon as the captions are there.
-    [findsNext, setFindsNext] = useState(false),
+  // Clips are looked for as soon as the captions are there.
+  const [findsNext, setFindsNext] = useState(false),
     [speechLanguage, setSpeechLanguage] = useState("english"),
     [speechModel, setSpeechModel] = useState<TranscriptionModelId>(
       DEFAULT_TRANSCRIPTION_MODEL,
@@ -211,18 +206,15 @@ export function Studio() {
   const videoRef = useRef<HTMLVideoElement>(null),
     analysisController = useRef<AbortController | null>(null),
     relinkRef = useRef<HTMLInputElement>(null);
-  const transcriptionController = useRef<AbortController | null>(null);
   /** Counts searches for clips, so a closed dialog leaves nothing to happen. */
   const finderRun = useRef(0);
-  const projectRef = useRef<Project | null>(null),
-    transcriptionRun = useRef(0);
+  const projectRef = useRef<Project | null>(null);
   const generationReservations = useRef(new Map<string, number>());
   const pendingMedia = useRef<Promise<void> | null>(null);
   const mediaRef = useRef<Blob | undefined>(undefined);
   const mediaNeedsSave = useRef(false);
   const navigationVersion = useRef(0);
   const setSourceMedia = useCallback((blob: Blob | undefined) => {
-    if (mediaRef.current !== blob) setTranscribeError("");
     mediaRef.current = blob;
     setMedia(blob);
   }, []);
@@ -467,15 +459,7 @@ export function Studio() {
     },
     [sourceUrl],
   );
-  useEffect(
-    () => () => {
-      transcriptionRun.current++;
-      transcriptionController.current?.abort();
-      transcriptionController.current = null;
-      analysisController.current?.abort();
-    },
-    [],
-  );
+  useEffect(() => () => analysisController.current?.abort(), []);
   const update = useCallback(
     (changes: Partial<Project>) => {
       const current = projectRef.current;
@@ -513,6 +497,18 @@ export function Studio() {
     duration: project?.duration ?? 0,
     onHeard: storeWaveform,
   });
+  const transcription = useTranscription({
+    projectRef,
+    sourceRef: mediaRef,
+    editorEpoch,
+    media,
+    apiKey: settings.key,
+    notify,
+    onCaptions: importCues,
+    onWaveform: storeWaveform,
+  });
+  const { busy: transcribing, problem: transcriptionProblem } = transcription;
+  useWakeLock(transcribing || listening.busy);
   const faceFraming = useFaceFraming({
     project,
     sourceBlob: media,
@@ -553,11 +549,7 @@ export function Studio() {
       mediaRef.current,
     );
     if (reason) return notify(reason);
-    if (
-      transcriptionController.current ||
-      listening.busy ||
-      pendingMedia.current
-    )
+    if (transcription.isRunning() || listening.busy || pendingMedia.current)
       return notify(
         "Wait for the current audio or source operation to finish before suggesting framing.",
       );
@@ -606,7 +598,7 @@ export function Studio() {
     generationReservations.current.clear();
     setActiveAnalysisId(undefined);
     stopPlayback();
-    stopTranscription();
+    transcription.stop();
     faceFraming.stop();
     analysisController.current?.abort();
     setAnalyzing(false);
@@ -891,7 +883,7 @@ export function Studio() {
       const error = mutationError(next, reservationId);
       if (error) throw new Error(error);
       commit(next);
-      if (transcriptionController.current) cancelTranscription();
+      if (transcription.isRunning()) transcription.cancel();
       setSourceMedia(file);
       mediaNeedsSave.current = false;
       setSourceUrl(URL.createObjectURL(file));
@@ -1283,7 +1275,6 @@ export function Studio() {
       notify(error);
       return false;
     }
-    setTranscribeError("");
     setHistory((previous) => [
       ...previous.slice(-39),
       { project: current, selectedId },
@@ -1291,6 +1282,7 @@ export function Studio() {
     setFuture([]);
     lastEdit.current = null;
     commit(next);
+    transcription.dismiss();
     setDroppedCaptions(undefined);
     setModal((currentModal) =>
       currentModal === "transcript" ? null : currentModal,
@@ -1314,101 +1306,15 @@ export function Studio() {
     commit(next);
   }
   /** Resolves to whether new captions are in the project now. */
-  async function transcribe(
-    language: string,
-    model: TranscriptionModelId,
-  ): Promise<boolean> {
-    const source = mediaRef.current;
-    const sourceProject = projectRef.current;
-    if (!source || !sourceProject || transcriptionController.current)
-      return false;
+  async function transcribe(language: string, model: TranscriptionModelId) {
+    if (transcription.isRunning() || !mediaRef.current) return false;
     if (faceFraming.session?.busy || listening.busy) {
       notify(
         "Wait for the current framing or waveform operation to finish before transcribing.",
       );
       return false;
     }
-    const controller = new AbortController();
-    transcriptionController.current = controller;
-    const run = ++transcriptionRun.current;
-    const generation = editorEpoch.current;
-    const originalCues = sourceProject.cues;
-    const active = () =>
-      run === transcriptionRun.current &&
-      generation === editorEpoch.current &&
-      projectRef.current?.id === sourceProject.id &&
-      !controller.signal.aborted;
-    const finish = () => {
-      if (transcriptionController.current === controller) {
-        transcriptionController.current = null;
-        setTranscribing(false);
-      }
-    };
-    setTranscribing(true);
-    setTranscribeError("");
-    setTranscribeStatus("Preparing audio…");
-    try {
-      const job = {
-        source,
-        duration: sourceProject.duration,
-        language,
-        signal: controller.signal,
-        onStatus: (message: string) => {
-          if (active()) setTranscribeStatus(message);
-        },
-        onWaveform: (waveform: Waveform) => {
-          if (active() && source === mediaRef.current)
-            storeWaveform(waveform, source);
-        },
-      };
-      const cloudModel = getCloudSpeechModel(model);
-      const output = cloudModel
-        ? await (
-            await import("@/lib/cloud-transcription")
-          ).runCloudTranscription({
-            ...job,
-            key: settings.key,
-            model: cloudModel,
-          })
-        : await runTranscriptionJob({
-            ...job,
-            model: getSpeechModel(model).id,
-          });
-      if (!active()) return false;
-      const cues = speechChunksToCues(
-        output.chunks ?? [],
-        sourceProject.duration,
-      ).map((cue) => ({ ...cue, id: uid() }));
-      if (!cues.length) {
-        notify("No speech detected. Try importing a transcript.");
-        return false;
-      }
-      const changed =
-        projectRef.current?.cues !== originalCues ||
-        mediaRef.current !== source;
-      if (!changed && importCues(cues, output.words)) return true;
-      download(
-        new Blob([serializeSubtitles(cues)], {
-          type: "application/x-subrip",
-        }),
-        `${safeName(sourceProject.name)}-generated.srt`,
-      );
-      notify(
-        changed
-          ? "Your captions or source changed during transcription. Downloaded the generated SRT without replacing your edits."
-          : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
-      );
-    } catch (error) {
-      if (active())
-        setTranscribeError(
-          error instanceof Error
-            ? error.message
-            : "Could not prepare audio for transcription.",
-        );
-    } finally {
-      finish();
-    }
-    return false;
+    return transcription.start(language, model);
   }
   const speech: SpeechChoice = {
     model: speechModel,
@@ -1423,17 +1329,6 @@ export function Studio() {
     language: speechLanguage,
     onLanguageChange: setSpeechLanguage,
   };
-  function stopTranscription() {
-    transcriptionRun.current++;
-    transcriptionController.current?.abort();
-    transcriptionController.current = null;
-    setTranscribing(false);
-    setTranscribeError("");
-  }
-  function cancelTranscription() {
-    stopTranscription();
-    notify("Transcription cancelled.");
-  }
   function changeFinder(changes: Partial<FinderOptions>) {
     const next = { ...finder, ...changes };
     setFinder(next);
@@ -1779,18 +1674,21 @@ export function Studio() {
             />
             {transcribing && modal !== "transcript" && (
               <TranscriptionStatus
-                message={transcribeStatus}
+                message={transcription.status}
                 next={findsNext ? "Then ClipRune picks your clips." : undefined}
-                onCancel={cancelTranscription}
+                onCancel={transcription.cancel}
               />
             )}
-            {transcribeError && !transcribing && modal !== "transcript" && (
-              <TranscriptionFailure
-                message={transcribeError}
-                onReview={() => setModal("transcript")}
-                onDismiss={() => setTranscribeError("")}
-              />
-            )}
+            {transcriptionProblem &&
+              !transcribing &&
+              modal !== "transcript" && (
+                <TranscriptionFailure
+                  problem={transcriptionProblem}
+                  onKeep={transcription.keepBegun}
+                  onReview={() => setModal("transcript")}
+                  onDismiss={transcription.dismiss}
+                />
+              )}
             {conflictId === project.id && (
               <ProjectConflictNotice
                 onBackup={backupProject}
@@ -1979,7 +1877,7 @@ export function Studio() {
           }
           onRemoved={(id) => {
             if (projectRef.current?.id === id) {
-              stopTranscription();
+              transcription.stop();
               stopPlayback();
               setSourceMedia(undefined);
               mediaNeedsSave.current = false;
@@ -2064,11 +1962,12 @@ export function Studio() {
           onTranscribe={() => transcribe(speechLanguage, speechModel)}
           {...speech}
           hasKey={!!settings.key.trim()}
-          transcriptionError={transcribeError}
-          onDismissError={() => setTranscribeError("")}
+          problem={transcriptionProblem}
+          onKeepBegun={transcription.keepBegun}
+          onDismissProblem={transcription.dismiss}
           busy={transcribing}
-          status={transcribeStatus}
-          onCancel={cancelTranscription}
+          status={transcription.status}
+          onCancel={transcription.cancel}
         />
       )}
       {modal === "translate" && project && (

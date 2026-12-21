@@ -11,8 +11,8 @@ import {
 
 /** The audio cannot be streamed here; callers may try the in-memory fallback. */
 export class SpeechStreamUnsupportedError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "SpeechStreamUnsupportedError";
   }
 }
@@ -71,7 +71,7 @@ export async function streamSpeech16k(
 }
 
 /** Throws a NativeAudioUnsupportedError where another decoder has to do. */
-export async function openNativeStream(
+async function openNativeStream(
   source: Blob,
   options: Source,
 ): Promise<SpeechStream> {
@@ -128,7 +128,13 @@ async function openGenericStream(
     };
   } catch (error) {
     dispose();
-    throw error;
+    options.signal.throwIfAborted();
+    throw error instanceof SpeechStreamUnsupportedError
+      ? error
+      : new SpeechStreamUnsupportedError(
+          "This video's audio could not be read.",
+          { cause: error },
+        );
   }
 }
 

@@ -1,0 +1,30 @@
+/** How long something still takes, as roughly as anybody can know it. */
+export function describeTimeLeft(seconds: number): string {
+  if (seconds < 50) return "less than a minute left";
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 90) return `about ${minutes} min left`;
+  const rounded = Math.round(minutes / 5) * 5;
+  const rest = rounded % 60;
+  return `about ${Math.floor(rounded / 60)} h${rest ? ` ${rest} min` : ""} left`;
+}
+
+/** How many steps back the pace is measured, to follow a changing one. */
+const RECENT_STEPS = 8;
+/** The first steps include warming up and say little about the rest. */
+const FIRST_STEPS = 2;
+
+/** Estimates what is left of a job that goes in even steps. */
+export function createTimeEstimate(total: number) {
+  const moments: number[] = [];
+  return {
+    /** Call after every step; `now` is in milliseconds. */
+    step(now: number): string | undefined {
+      moments.push(now);
+      const left = total - moments.length;
+      const back = Math.min(RECENT_STEPS, moments.length - FIRST_STEPS);
+      if (back < 1 || left < 1) return undefined;
+      const spent = now - moments[moments.length - 1 - back];
+      return describeTimeLeft(((spent / back) * left) / 1000);
+    },
+  };
+}

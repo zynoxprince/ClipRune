@@ -1,10 +1,8 @@
 import { getSpeechModel, type SpeechModelId } from "./speech-models";
-import {
-  MAX_AUDIO_PREPARATION_BYTES,
-  MAX_AUDIO_PREPARATION_SECONDS,
-  prepareAudioSamples,
-} from "./audio-preparation";
+import { prepareAudioSamples } from "./audio-preparation";
+import { speechSizeProblem } from "./speech-limits";
 import type {
+  PartialTranscription,
   TranscriptionOutput,
   TranscriptionRequest,
   TranscriptionResponse,
@@ -18,6 +16,7 @@ type TranscriptionJobOptions = {
   model?: SpeechModelId;
   signal: AbortSignal;
   onStatus?: (message: string) => void;
+  onPartial?: (part: PartialTranscription) => void;
   onWaveform?: (waveform: Waveform) => void;
 };
 
@@ -29,20 +28,15 @@ export async function runTranscriptionJob({
   model,
   signal,
   onStatus,
+  onPartial,
   onWaveform,
 }: TranscriptionJobOptions): Promise<TranscriptionOutput> {
   signal.throwIfAborted();
   if (!source.size) throw new Error("This source has no readable audio.");
-  if (source.size > MAX_AUDIO_PREPARATION_BYTES)
-    throw new Error(
-      "Local transcription supports files up to 100 MiB. Use a smaller video or import captions.",
-    );
   if (!Number.isFinite(duration) || duration <= 0)
     throw new Error("This source has no readable audio duration.");
-  if (duration > MAX_AUDIO_PREPARATION_SECONDS)
-    throw new Error(
-      "Local transcription supports sources up to 20 minutes. Use a shorter video or import captions.",
-    );
+  const tooLarge = speechSizeProblem({ duration, bytes: source.size });
+  if (tooLarge) throw new Error(tooLarge);
   if (!language.trim())
     throw new Error("Choose a spoken language before transcribing.");
 
@@ -140,6 +134,10 @@ export async function runTranscriptionJob({
           case "status":
             nativeStarted = true;
             onStatus?.(data.message);
+            return;
+          case "partial":
+            nativeStarted = true;
+            onPartial?.(data.part);
             return;
           case "waveform":
             nativeStarted = true;

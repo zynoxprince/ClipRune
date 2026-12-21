@@ -1303,6 +1303,7 @@ h1 span {
   display: flex;
   align-items: center;
   gap: 9px;
+  margin-bottom: 18px;
   padding: 12px;
   border-radius: 7px;
   background: var(--sunken);

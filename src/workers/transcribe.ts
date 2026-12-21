@@ -13,25 +13,42 @@ import {
   transcribeSpeechWindows,
   type SpeechAudioChunk,
 } from "../lib/speech-windowing";
-import {
-  MAX_AUDIO_PREPARATION_BYTES,
-  MAX_AUDIO_PREPARATION_SECONDS,
-} from "../lib/audio-preparation";
+import { MAX_AUDIO_PREPARATION_SECONDS } from "../lib/audio-preparation";
 import type {
   TranscriptionRequest,
   TranscriptionResponse,
 } from "../lib/transcription-protocol";
 
-import {
-  openNativeAudioSource,
-  NativeAudioUnsupportedError,
-  type NativeAudioSource,
-} from "../lib/native-audio-source";
-import { Mono16kResampler } from "../lib/audio-resampler";
 import { SpeechChannel } from "../lib/speech-channel";
+import { fitsInMemory, speechSizeProblem } from "../lib/speech-limits";
+import {
+  openSpeechStream,
+  SpeechStreamUnsupportedError,
+  type SpeechStream,
+} from "../lib/speech-stream";
+import { createTimeEstimate } from "../lib/time-left";
 import { createSoundProfile } from "../lib/waveform";
 
+/** Up to this many windows, counting them says more than a percentage. */
+const FEW_WINDOWS = 6;
+
 env.allowLocalModels = false;
+preferProcessorEngine();
+
+/**
+ * By default the engine is one that can also drive a graphics card. The build
+ * without it is half the size and faster on the processor, which is all this
+ * worker uses.
+ */
+function preferProcessorEngine() {
+  const wasm = env.backends?.onnx?.wasm;
+  const paths = wasm?.wasmPaths;
+  if (!wasm || typeof paths !== "object") return;
+  const plain = (url?: string | URL) =>
+    url && String(url).replace(".asyncify.", ".");
+  wasm.wasmPaths = { mjs: plain(paths.mjs), wasm: plain(paths.wasm) };
+}
+
 type Transcriber = {
   model: Awaited<
     ReturnType<typeof WhisperForConditionalGeneration.from_pretrained>
@@ -55,7 +72,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   if (fallback && fallback.jobId !== jobId) return;
   busy = true;
   const controller = new AbortController();
-  let source: NativeAudioSource | undefined;
+  let stream: SpeechStream | undefined;
   let channel: SpeechChannel<SpeechAudioChunk> | undefined;
   let decode: Promise<void> | undefined;
   let sound: ReturnType<typeof createSoundProfile> | undefined;
@@ -76,21 +93,22 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       if (fallback?.jobId === jobId) return;
       if (!(request.source instanceof Blob) || !request.source.size)
         throw new Error("This source has no readable audio.");
-      if (request.source.size > MAX_AUDIO_PREPARATION_BYTES)
-        throw new Error("Local transcription supports files up to 100 MiB.");
       if (!Number.isFinite(request.duration) || request.duration <= 0)
         throw new Error("This source has no readable audio duration.");
-      if (request.duration > MAX_AUDIO_PREPARATION_SECONDS)
-        throw new Error(
-          "Local transcription supports sources up to 20 minutes.",
-        );
+      const size = { duration: request.duration, bytes: request.source.size };
+      const tooLarge = speechSizeProblem(size);
+      if (tooLarge) throw new Error(tooLarge);
       try {
-        source = await openNativeAudioSource(request.source, {
+        stream = await openSpeechStream(request.source, {
           duration: request.duration,
           signal: controller.signal,
         });
       } catch (error) {
-        if (!(error instanceof NativeAudioUnsupportedError)) throw error;
+        if (!(error instanceof SpeechStreamUnsupportedError)) throw error;
+        if (!fitsInMemory(size))
+          throw new Error(
+            `${error.message} Re-export this video as MP4 with AAC audio to transcribe it.`,
+          );
         // Compatibility is a preflight-only choice. Never restart after decoding.
         fallback = { jobId, model: selectedModel.id, language };
         post({ type: "needs-audio", jobId, reason: error.message });
@@ -151,51 +169,42 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
         : request.audio.length;
     const total = speechWindowCount(frames);
     let chunks: AsyncIterable<SpeechAudioChunk> | Iterable<SpeechAudioChunk>;
-    if (source && request.type === "transcribe-source") {
-      const nativeSource = source;
-      const nativeChannel = new SpeechChannel<SpeechAudioChunk>(
-        controller.signal,
-      );
-      channel = nativeChannel;
+    if (stream) {
+      const heard = new SpeechChannel<SpeechAudioChunk>(controller.signal);
+      channel = heard;
       const profile = createSoundProfile(frames);
       sound = profile;
-      const resampler = new Mono16kResampler(nativeSource.metadata.sampleRate, {
-        signal: controller.signal,
-        onChunk(chunk) {
-          profile.add(chunk.samples, chunk.startFrame);
-          return nativeChannel.write(chunk);
-        },
+      decode = stream.decode((samples, startFrame) => {
+        profile.add(samples, startFrame);
+        return heard.write({ samples, startFrame });
       });
-      const mono = new Float32Array(4096);
-      decode = (async () => {
-        await nativeSource.decode(async (chunk) => {
-          mono.fill(0, 0, chunk.numberOfFrames);
-          for (const plane of chunk.planes)
-            for (let index = 0; index < chunk.numberOfFrames; index++)
-              mono[index] += plane[index] / chunk.numberOfChannels;
-          await resampler.add(
-            mono.subarray(0, chunk.numberOfFrames),
-            chunk.startFrame,
-          );
-        });
-        await resampler.finish(request.duration);
-      })();
       // Observe producer failure immediately, including while inference is busy.
       void decode.then(
-        () => nativeChannel.finish(),
-        (error) => nativeChannel.fail(error),
+        () => heard.finish(),
+        (error) => heard.fail(error),
       );
-      chunks = nativeChannel;
+      chunks = heard;
     } else if (request.type === "transcribe-audio") {
       chunks = speechAudioChunks(request.audio);
     } else {
       throw new Error("Native audio preparation did not initialize.");
     }
-    post({
-      type: "status",
-      jobId,
-      message: `Transcribing audio on your device… window 1 of ${total}`,
-    });
+    const estimate = total > FEW_WINDOWS ? createTimeEstimate(total) : null;
+    const report = (completed: number) => {
+      const left = estimate && completed && estimate.step(performance.now());
+      const progress = estimate
+        ? `${Math.floor((completed / total) * 100)}%${left ? ` · ${left}` : ""}`
+        : `window ${completed + 1} of ${total}`;
+      post({
+        type: "status",
+        jobId,
+        message:
+          completed < total
+            ? `Transcribing audio on your device… ${progress}`
+            : "Finishing transcript…",
+      });
+    };
+    report(0);
     const output = await transcribeSpeechWindows(
       speechAudioWindows(chunks, { signal: controller.signal }),
       {
@@ -210,15 +219,9 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       {
         language,
         signal: controller.signal,
-        onWindow: (completed) =>
-          post({
-            type: "status",
-            jobId,
-            message:
-              completed < total
-                ? `Transcribing audio on your device… window ${completed + 1} of ${total}`
-                : "Finishing transcript…",
-          }),
+        onWindow: report,
+        onSegments: (chunks) =>
+          post({ type: "partial", jobId, part: { chunks } }),
       },
     );
     await decode;
@@ -234,7 +237,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       message: error instanceof Error ? error.message : "Transcription failed.",
     });
   } finally {
-    source?.dispose();
+    stream?.dispose();
     busy = false;
   }
 };

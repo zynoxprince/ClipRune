@@ -303,6 +303,37 @@ describe("streaming transcription", () => {
     expect([...starts].sort((a, b) => a - b)).toEqual(starts);
   });
 
+  it("passes on finished windows in the order of speech, also before a failure", async () => {
+    let sequence = 0;
+    const heard: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const mine = sequence++;
+        // The second window answers before the first one, the fourth fails.
+        await new Promise((resolve) =>
+          setTimeout(resolve, [20, 5, 30, 60][mine] ?? 0),
+        );
+        return mine === 3
+          ? Response.json({}, { status: 402 })
+          : Response.json({
+              text: `w${mine}`,
+              words: [{ word: `w${mine}`, start: 1, end: 2 }],
+            });
+      }),
+    );
+    await expect(
+      transcribeSamples(tone(130 * 5), {
+        ...options(),
+        onPartial: ({ chunks, words }) => {
+          heard.push(...chunks.map((chunk) => chunk.text));
+          expect(words).toHaveLength(chunks.length);
+        },
+      }),
+    ).rejects.toThrow(/out of credits/);
+    expect(heard).toEqual(["w0", "w1", "w2"]);
+  });
+
   it("stops everything when one window fails", async () => {
     let calls = 0;
     vi.stubGlobal(

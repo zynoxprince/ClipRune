@@ -13,6 +13,7 @@ import {
 import { serializeClipSubtitles } from "@/lib/clip-subtitles";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
+import { useWakeLock } from "./use-wake-lock";
 export function ExportDialog({
   project: currentProject,
   clip: currentClip,
@@ -46,6 +47,7 @@ export function ExportDialog({
   const dimensions = exportSize(project.aspect, resolution);
   const tooLong = outputDuration(clip) > maxExportSeconds(resolution);
   const [stage, setStage] = useState("Preparing your clip");
+  useWakeLock(progress !== null);
   const controller = useRef<AbortController | null>(null);
   const ownedSourceUrl = useRef<string | undefined>(undefined);
   useEffect(

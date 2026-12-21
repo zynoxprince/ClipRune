@@ -860,3 +860,94 @@ test("speech model and language survive fallback and reopening an active job", a
     page.getByText("Transcription needs attention", { exact: true }),
   ).toHaveCount(0);
 });
+
+test("a transcription that ends early leaves its captions to use", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { __awake: number };
+    state.__awake = 0;
+    WakeLock.prototype.request = async () => {
+      state.__awake++;
+      return {
+        release: async () => void state.__awake--,
+      } as unknown as WakeLockSentinel;
+    };
+  });
+  await installSpeechHarness(page, { nativeSource: true });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Import a video", exact: true })
+    .click();
+  await page
+    .getByLabel("Upload video", { exact: true })
+    .setInputFiles(path.join(process.cwd(), "e2e/fixtures/long-tone.mp4"));
+  await page.getByRole("button", { name: "Transcript", exact: true }).click();
+
+  const awake = () =>
+    page.evaluate(() => (window as unknown as { __awake: number }).__awake);
+  const hear = (index: number, from: number, to: number) =>
+    page.evaluate(
+      ({ index, from, to }) => {
+        const worker = (window as unknown as SpeechHarnessWindow)
+          .__speechWorkers[index];
+        const chunks = [];
+        for (let start = from; start < to; start += 10)
+          chunks.push({
+            text: `Heard at ${start}.`,
+            timestamp: [start, start + 4],
+          });
+        worker.queuedMessage?.({
+          data: { type: "partial", jobId: worker.jobId, part: { chunks } },
+        });
+      },
+      { index, from, to },
+    );
+
+  // Half a minute is quickly made again, so nothing is offered.
+  await startTranscription(page);
+  await waitForSourceWorker(page, 0);
+  expect(await awake()).toBe(1);
+  await hear(0, 0, 40);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Cancel transcription" }).click();
+  await expect(page.locator(".toast")).toContainText(
+    "Transcription cancelled.",
+  );
+  expect(await awake()).toBe(0);
+
+  await startTranscription(page);
+  await waitForSourceWorker(page, 1);
+  await hear(1, 0, 40);
+  await hear(1, 40, 80);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Cancel transcription" }).click();
+  await expect(
+    page.getByText("The captions up to 01:14 are ready to use."),
+  ).toBeVisible();
+  // Words that arrive too late change nothing.
+  await hear(1, 80, 90);
+  await page.getByRole("button", { name: "Use them" }).click();
+  await expect(page.getByText("8 segments", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
+    "Heard at 0.",
+  );
+  await expect(page.getByText("Transcription stopped")).toHaveCount(0);
+
+  // The same goes for one that breaks, seen from within its dialog.
+  await startTranscription(page, true);
+  await waitForSourceWorker(page, 2);
+  await hear(2, 0, 90);
+  await failWorker(page, 2, "out of memory");
+  await expect(page.getByText("Transcription needs attention")).toBeVisible();
+  await expect(page.getByText(/out of memory/)).toBeVisible();
+  const accessibility = await new AxeBuilder({ page })
+    .include("dialog")
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.getByRole("button", { name: "Use them" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("9 segments", { exact: true })).toBeVisible();
+  expect(await awake()).toBe(0);
+});

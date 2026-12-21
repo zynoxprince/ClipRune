@@ -8,10 +8,11 @@ import {
   SubtitleLimitError,
 } from "@/lib/transcript";
 import { transcriptLimitError } from "@/lib/project-limits";
+import { speechSizeProblem } from "@/lib/speech-limits";
 import { getCloudSpeechModel } from "@/lib/speech-models";
-import { speechModelProblem } from "@/lib/transcription-choice";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
 import { TranscriptionFailure } from "./transcription-status";
+import type { TranscriptionProblem } from "./use-transcription";
 import type { Cue } from "@/lib/types";
 
 const MAX_PASTE = 300000;
@@ -30,8 +31,9 @@ export function TranscriptDialog({
   model,
   onModelChange,
   hasKey,
-  transcriptionError,
-  onDismissError,
+  problem,
+  onKeepBegun,
+  onDismissProblem,
   busy,
   status,
   onCancel,
@@ -45,8 +47,9 @@ export function TranscriptDialog({
   onImport: (c: Cue[]) => void;
   onTranscribe: () => void;
   hasKey: boolean;
-  transcriptionError: string;
-  onDismissError: () => void;
+  problem: TranscriptionProblem | null;
+  onKeepBegun: () => void;
+  onDismissProblem: () => void;
   busy: boolean;
   status: string;
   onCancel: () => void;
@@ -54,7 +57,7 @@ export function TranscriptDialog({
   const cloudModel = getCloudSpeechModel(model);
   const cloud = cloudModel !== null;
   const [tab, setTab] = useState<"file" | "local">(
-      busy || transcriptionError ? "local" : "file",
+      busy || problem ? "local" : "file",
     ),
     [text, setText] = useState(""),
     [error, setError] = useState("");
@@ -72,9 +75,7 @@ export function TranscriptDialog({
     readVersion.current++;
     onClose();
   };
-  const tooLarge =
-    speechModelProblem(model, { duration, bytes: mediaBytes ?? 0 }, true) ===
-    "size";
+  const tooLarge = speechSizeProblem({ duration, bytes: mediaBytes ?? 0 });
   const importCues = (cues: Cue[]) => {
     const limitError = transcriptLimitError(cues);
     if (limitError) {
@@ -143,10 +144,11 @@ export function TranscriptDialog({
           Transcribe audio
         </button>
       </div>
-      {transcriptionError && !busy && (
+      {problem && !busy && (
         <TranscriptionFailure
-          message={transcriptionError}
-          onDismiss={onDismissError}
+          problem={problem}
+          onKeep={onKeepBegun}
+          onDismiss={onDismissProblem}
         />
       )}
       {busy && (
@@ -236,13 +238,13 @@ export function TranscriptDialog({
           />
           <p className="hint">
             {cloud
-              ? "Up to 4 hours and 8 GB, streamed in two-minute pieces. Keep this tab open. Longer videos can use an imported SRT or VTT transcript."
-              : "Up to 100 MiB and 20 minutes. Keep this tab open. For longer videos, import an SRT or VTT transcript, or use a cloud model."}
+              ? "Works for videos up to 4 hours, sent in two-minute pieces. Keep this tab open until it is done."
+              : "Works for videos up to 4 hours. Long ones take a while, so keep this tab open. You can go on editing, and if you stop early you can keep the captions made so far."}
           </p>
           {!busy && (
             <button
               className="button primary full"
-              disabled={!hasMedia || tooLarge || (cloud && !hasKey)}
+              disabled={!hasMedia || !!tooLarge || (cloud && !hasKey)}
               onClick={() => {
                 readVersion.current++;
                 onTranscribe();
@@ -262,9 +264,7 @@ export function TranscriptDialog({
           )}
           {tooLarge && (
             <p className="error-text">
-              {cloud
-                ? "This source exceeds the 4 hour or 8 GB limit. Import a transcript to keep editing the full video."
-                : "This source exceeds the on-device limit of 100 MiB and 20 minutes. Choose a cloud model, or import a transcript."}
+              {tooLarge} You can still import a transcript.
             </p>
           )}
           {!hasMedia && (
