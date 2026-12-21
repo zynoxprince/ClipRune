@@ -26,6 +26,12 @@ https://huggingface.co/openai/whisper-base/blob/e37978b90ca9030d5170a5c07aadb050
 Apache-2.0 text: /licenses/Transformers-Apache-2.0.txt
 These upstream notices are distinct from the Transformers.js software license.
 DM Sans and Manrope fonts are distributed under SIL Open Font License 1.1.
+Caption fonts come from the @fontsource npm packages. Anton, Bebas Neue,
+Montserrat, Poppins, Rubik, Bangers and Playfair Display are distributed under
+SIL Open Font License 1.1 (https://openfontlicense.org). Luckiest Guy and
+Permanent Marker are distributed under Apache-2.0; its text is in
+/licenses/Transformers-Apache-2.0.txt. Each package holds the font's own
+copyright notice.
 Dependency license terms remain applicable to their respective components.
 
 Optional local face framing uses @mediapipe/tasks-vision 0.10.35 and the

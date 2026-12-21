@@ -54,6 +54,10 @@ const cropKeyframes = z
       ),
     "Focus point times must be unique and in increasing order",
   );
+const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i);
+const percent = z.number().min(0).max(100);
+// New fields must stay optional and without defaults: older projects and
+// backups have to round-trip byte for byte.
 const visualSchema = z.object({
   aspect: z.enum(["9:16", "1:1", "16:9", "4:5"]),
   captionStyle: z.enum([
@@ -62,24 +66,82 @@ const visualSchema = z.object({
     "boxed",
     "serif",
     "karaoke",
+    "highlight",
     "impact",
     "wordpop",
+    "glow",
+    "typewriter",
     "none",
   ]),
   captionKeywords: z.boolean().optional(),
   captionEmoji: z.boolean().optional(),
-  accent: z.string().regex(/^#[0-9a-f]{6}$/i),
+  captionFont: z
+    .enum([
+      "auto",
+      "anton",
+      "bebas",
+      "montserrat",
+      "poppins",
+      "rubik",
+      "bangers",
+      "luckiest",
+      "marker",
+      "playfair",
+    ])
+    .optional(),
+  captionCase: z.enum(["auto", "typed", "upper", "lower"]).optional(),
+  captionAnimation: z.enum(["none", "pop", "fade", "rise"]).optional(),
+  captionWordLimit: z.number().int().min(0).max(8).optional(),
+  captionOutline: z.number().min(0).max(200).optional(),
+  captionColor: hexColor.optional(),
+  accent: hexColor,
   captionPosition: z.number().min(10).max(90),
   fontSize: z.number().min(3).max(12),
-  cropX: z.number().min(0).max(100),
-  cropY: z.number().min(0).max(100).optional(),
+  cropX: percent,
+  cropY: percent.optional(),
+  cropZoom: z.number().min(100).max(300).optional(),
+  splitX: percent.optional(),
+  splitY: percent.optional(),
+  splitX2: percent.optional(),
+  splitY2: percent.optional(),
   cropKeyframes: cropKeyframes.optional(),
-  frameMode: z.enum(["fill", "fit"]).optional(),
+  frameMode: z.enum(["fill", "fit", "split"]).optional(),
   frameBackground: z.enum(["blur", "solid"]).optional(),
-  backgroundColor: z
-    .string()
-    .regex(/^#[0-9a-f]{6}$/i)
+  backgroundColor: hexColor.optional(),
+  look: z
+    .enum([
+      "none",
+      "vivid",
+      "bright",
+      "golden",
+      "cool",
+      "cinema",
+      "vintage",
+      "mono",
+      "noir",
+    ])
     .optional(),
+  brightness: z.number().min(50).max(150).optional(),
+  contrast: z.number().min(50).max(150).optional(),
+  saturation: z.number().min(0).max(200).optional(),
+  vignette: percent.optional(),
+  motion: z.enum(["none", "push", "punch"]).optional(),
+  progressBar: z.enum(["none", "top", "bottom"]).optional(),
+  headlineStyle: z.enum(["banner", "accent", "outline"]).optional(),
+  headlinePosition: z.number().min(5).max(90).optional(),
+  headlineSize: z.number().min(3).max(12).optional(),
+  headlineSeconds: z.number().min(0).max(60).optional(),
+  handle: z.string().max(PROJECT_LIMITS.handleCharacters).optional(),
+  handlePosition: z
+    .enum(["top-left", "top-right", "bottom-left", "bottom-right"])
+    .optional(),
+});
+const postCopy = z.object({
+  title: z.string().max(PROJECT_LIMITS.postTitleCharacters),
+  caption: z.string().max(PROJECT_LIMITS.postCaptionCharacters),
+  hashtags: z
+    .array(z.string().max(PROJECT_LIMITS.hashtagCharacters))
+    .max(PROJECT_LIMITS.hashtags),
 });
 const clip = z
   .object({
@@ -99,6 +161,8 @@ const clip = z
       })
       .optional(),
     appearance: visualSchema.partial().optional(),
+    headline: z.string().max(PROJECT_LIMITS.headlineCharacters).optional(),
+    post: postCopy.optional(),
   })
   .refine((c) => c.end > c.start);
 export const projectSchema = z

@@ -7,7 +7,7 @@ import {
   normalizeToken,
   parseEmphasisResponse,
 } from "@/lib/emphasis";
-import { activeWordIndex, wordTimes } from "@/lib/caption-render";
+import { activeWordIndex, wordTimes } from "@/lib/caption-words";
 import type { Cue } from "@/lib/types";
 
 const cue = (id: string, text: string, start = 0, end = 3): Cue => ({

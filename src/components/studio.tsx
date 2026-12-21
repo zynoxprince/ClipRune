@@ -18,7 +18,6 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
-  Trash2,
   X,
   RotateCcw,
   RotateCw,
@@ -88,12 +87,11 @@ import {
 import { cutAt, retighten } from "@/lib/cuts";
 import { MAX_CLOUD_BYTES as MAX_IMPORT_BYTES } from "@/lib/cloud-limits";
 import { aiEmphasis, applyEmphasis, heuristicEmphasis } from "@/lib/emphasis";
-import { TightenPanel } from "./tighten-panel";
-import { BrollPanel } from "./broll-panel";
+import type { StyleTemplate } from "@/lib/style-templates";
 import { deleteProjectBrollImages, loadBrollImages } from "@/lib/broll-store";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
-import { FramingControls } from "./framing-controls";
+import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
 import { faceFramingUnavailableReason } from "@/lib/face-framing-target";
@@ -103,7 +101,6 @@ import type { Word } from "@/lib/types";
 import { Preview } from "./preview";
 import { ClipPanel } from "./clip-panel";
 import { Dashboard } from "./dashboard";
-import { CaptionControls } from "./caption-controls";
 import { projectForClip, applyAppearance } from "@/lib/appearance";
 import {
   PROJECT_LIMITS,
@@ -145,14 +142,12 @@ export function Studio() {
     [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false),
     [tab, setTab] = useState<"clips" | "transcript">("clips"),
-    [inspector, setInspector] = useState<
-      "captions" | "frame" | "tighten" | "broll"
-    >("captions"),
+    [inspector, setInspector] = useState<InspectorTab>("captions"),
     // Phones show one editor pane at a time; wider screens ignore this.
     [mobilePane, setMobilePane] = useState<"clips" | "preview" | "style">(
       "preview",
     );
-  const [styleScope, setStyleScope] = useState<"all" | "clip">("all");
+  const [styleScope, setStyleScope] = useState<StyleScope>("all");
   const [activeAnalysisId, setActiveAnalysisId] = useState<string>();
   const [conflictId, setConflictId] = useState<string>();
   const [deleteRevision, setDeleteRevision] = useState<number>();
@@ -1037,6 +1032,54 @@ export function Studio() {
       ),
     );
   }
+  /** A template can highlight words, so pick some where none are chosen yet. */
+  function applyTemplate(template: StyleTemplate) {
+    const current = projectRef.current;
+    if (!current) return;
+    const target = styleScope === "clip" ? selected : undefined;
+    const next = applyAppearance(current, template.style, target?.id);
+    if (template.style.captionKeywords || template.style.captionEmoji) {
+      const plain = current.cues.filter(
+        (cue) =>
+          !cue.keywords?.length &&
+          !cue.emoji &&
+          (!target || (cue.end > target.start && cue.start < target.end)),
+      );
+      const ids = new Set(plain.map((cue) => cue.id));
+      if (ids.size)
+        next.cues = applyEmphasis(
+          current.cues,
+          heuristicEmphasis(plain),
+          (cue) => ids.has(cue.id),
+        );
+    }
+    if (update(next)) notify(`${template.name} applied. Undo to go back.`);
+  }
+  function copyStyleToAll() {
+    const current = projectRef.current;
+    const style = current?.clips.find((clip) => clip.id === selectedId);
+    if (!current || !style?.appearance) return;
+    // Focus points follow one shot, so they stay with the clip they belong to.
+    const { cropKeyframes, ...shared } = style.appearance;
+    const next = applyAppearance(current, shared);
+    if (cropKeyframes)
+      next.clips = next.clips.map((clip) =>
+        clip.id === style.id
+          ? { ...clip, appearance: { ...clip.appearance, cropKeyframes } }
+          : clip,
+      );
+    if (update(next)) notify("Every clip now uses this style.");
+  }
+  function deleteSelectedClip() {
+    const current = projectRef.current;
+    const index = current?.clips.findIndex((clip) => clip.id === selectedId);
+    if (!current || index === undefined || index < 0) return;
+    const clips = current.clips.filter((_, position) => position !== index);
+    if (!update({ clips })) return;
+    const neighbor = clips[Math.min(index, clips.length - 1)];
+    if (neighbor) selectClip(neighbor);
+    else setSelectedId(null);
+  }
   /** Captions that overlap the selected clip, or every caption with no clip. */
   const emphasisScope = (cue: Cue) =>
     !selected || (cue.end > selected.start && cue.start < selected.end);
@@ -1728,6 +1771,7 @@ export function Studio() {
                 <div className="preview-stage">
                   <Preview
                     project={visualProject ?? project}
+                    clip={selected}
                     time={time}
                     videoRef={videoRef}
                     playing={playing}
@@ -1843,221 +1887,47 @@ export function Studio() {
                   </div>
                 )}
               </section>
-              <section className="inspector">
-                <div className="panel-tabs">
-                  <button
-                    className={inspector === "captions" ? "active" : ""}
-                    aria-pressed={inspector === "captions"}
-                    onClick={() => setInspector("captions")}
-                  >
-                    Captions
-                  </button>
-                  <button
-                    className={inspector === "frame" ? "active" : ""}
-                    aria-pressed={inspector === "frame"}
-                    onClick={() => setInspector("frame")}
-                  >
-                    Layout
-                  </button>
-                  <button
-                    className={inspector === "tighten" ? "active" : ""}
-                    aria-pressed={inspector === "tighten"}
-                    onClick={() => setInspector("tighten")}
-                  >
-                    Tighten
-                  </button>
-                  <button
-                    className={inspector === "broll" ? "active" : ""}
-                    aria-pressed={inspector === "broll"}
-                    onClick={() => setInspector("broll")}
-                  >
-                    B-roll
-                  </button>
-                </div>
-                <div className="inspector-body">
-                  {inspector === "tighten" ? (
-                    <TightenPanel
-                      project={project}
-                      clip={selected}
-                      onChange={updateClip}
-                      onTranscribe={() => setModal("transcript")}
-                    />
-                  ) : inspector === "broll" ? (
-                    <BrollPanel
-                      project={project}
-                      clip={selected}
-                      settings={settings}
-                      notify={notify}
-                      onChange={(broll) => update({ broll })}
-                    />
-                  ) : (
-                    <>
-                      <div className="style-scope">
-                        <span className="field-label">
-                          Apply style changes to
-                        </span>
-                        <div className="segmented wide">
-                          <button
-                            className={
-                              !selected || styleScope === "all" ? "active" : ""
-                            }
-                            aria-pressed={!selected || styleScope === "all"}
-                            onClick={() => setStyleScope("all")}
-                          >
-                            All clips
-                          </button>
-                          <button
-                            disabled={!selected}
-                            className={
-                              selected && styleScope === "clip" ? "active" : ""
-                            }
-                            aria-pressed={!!selected && styleScope === "clip"}
-                            onClick={() => setStyleScope("clip")}
-                          >
-                            This clip
-                          </button>
-                        </div>
-                        <p className="hint">
-                          {selected && styleScope === "clip"
-                            ? "Changes affect this clip only."
-                            : "Changes apply to every clip."}
-                        </p>
-                        {selected?.appearance && (
-                          <button
-                            className="text-link"
-                            onClick={() =>
-                              updateClip({ appearance: undefined })
-                            }
-                          >
-                            Use project defaults for this clip
-                          </button>
-                        )}
-                      </div>
-                      {inspector === "captions" ? (
-                        <CaptionControls
-                          project={visualProject ?? project}
-                          update={updateAppearance}
-                          notify={notify}
-                          emphasis={{
-                            keywordCount: project.cues.filter(
-                              (cue) =>
-                                emphasisScope(cue) && !!cue.keywords?.length,
-                            ).length,
-                            emojiCount: project.cues.filter(
-                              (cue) => emphasisScope(cue) && !!cue.emoji,
-                            ).length,
-                            busy: emphasisBusy,
-                            canUseAi: !!settings.key.trim(),
-                            onQuick: () => void pickEmphasis("quick"),
-                            onAi: () => void pickEmphasis("ai"),
-                          }}
-                        />
-                      ) : (
-                        <>
-                          <FramingControls
-                            project={
-                              styleScope === "clip" && selected
-                                ? (visualProject ?? project)
-                                : project
-                            }
-                            update={updateAppearance}
-                            time={time}
-                            playing={playing}
-                            seek={seek}
-                          />
-                          <div className="divider" />
-                          <h4>Face framing</h4>
-                          <p className="hint">
-                            Preview a moving crop for the selected clip, then
-                            apply its focus points. Analysis stays on this
-                            device.
-                          </p>
-                          <button
-                            className="button secondary full"
-                            disabled={
-                              !!faceFramingUnavailableReason(
-                                project,
-                                selected,
-                                media,
-                              ) ||
-                              transcribing ||
-                              waveformBusy
-                            }
-                            onClick={suggestFaceFraming}
-                          >
-                            <Sparkles size={15} /> Suggest face framing
-                          </button>
-                          <p className="hint">
-                            {faceFramingUnavailableReason(
-                              project,
-                              selected,
-                              media,
-                            ) ??
-                              (transcribing || waveformBusy
-                                ? "Wait for audio processing to finish."
-                                : "This clip only · up to 90 seconds · MP4 sources up to 100 MiB.")}
-                          </p>
-                        </>
-                      )}
-                      {selected && (
-                        <>
-                          <div className="divider" />
-                          <label className="field-label" htmlFor="clip-title">
-                            Clip title
-                          </label>
-                          <input
-                            id="clip-title"
-                            value={selected.title}
-                            maxLength={150}
-                            onChange={(e) =>
-                              updateClip({ title: e.target.value })
-                            }
-                          />
-                          {selected.hook && (
-                            <div className="hook-card">
-                              <span>
-                                <Sparkles size={12} /> SUGGESTED POST HOOK
-                              </span>
-                              <p>{selected.hook}</p>
-                              <button
-                                className="text-link"
-                                onClick={() =>
-                                  navigator.clipboard
-                                    .writeText(selected.hook!)
-                                    .then(() => notify("Hook copied."))
-                                    .catch(() =>
-                                      notify(
-                                        "Clipboard is unavailable. Select and copy the hook text.",
-                                      ),
-                                    )
-                                }
-                              >
-                                Copy hook
-                              </button>
-                            </div>
-                          )}
-                          <button
-                            className="text-link danger-link"
-                            onClick={() => {
-                              update({
-                                clips: project.clips.filter(
-                                  (c) => c.id !== selected.id,
-                                ),
-                              });
-                              setSelectedId(
-                                project.clips.find((c) => c.id !== selected.id)
-                                  ?.id ?? null,
-                              );
-                            }}
-                          >
-                            <Trash2 size={13} /> Delete clip
-                          </button>
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
-              </section>
+              <Inspector
+                tab={inspector}
+                onTab={setInspector}
+                project={project}
+                styled={visualProject ?? project}
+                clip={selected}
+                scope={styleScope}
+                onScope={setStyleScope}
+                source={{ videoRef, mediaFrame, time, playing }}
+                settings={settings}
+                emphasis={{
+                  keywordCount: project.cues.filter(
+                    (cue) => emphasisScope(cue) && !!cue.keywords?.length,
+                  ).length,
+                  emojiCount: project.cues.filter(
+                    (cue) => emphasisScope(cue) && !!cue.emoji,
+                  ).length,
+                  busy: emphasisBusy,
+                  canUseAi: !!settings.key.trim(),
+                  onQuick: () => void pickEmphasis("quick"),
+                  onAi: () => void pickEmphasis("ai"),
+                }}
+                faceFraming={{
+                  reason: faceFramingUnavailableReason(
+                    project,
+                    selected,
+                    media,
+                  ),
+                  waiting: transcribing || waveformBusy,
+                  onSuggest: suggestFaceFraming,
+                }}
+                notify={notify}
+                seek={seek}
+                update={update}
+                updateStyle={updateAppearance}
+                updateClip={updateClip}
+                onTemplate={applyTemplate}
+                onStyleToAll={copyStyleToAll}
+                onDeleteClip={deleteSelectedClip}
+                onTranscribe={() => setModal("transcript")}
+              />
             </div>
             <nav className="mobile-tabs" aria-label="Editor sections">
               {(

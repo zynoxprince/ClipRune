@@ -58,6 +58,8 @@ export function faceFramingInputError(
     return "This video resolution is too large for local face framing.";
   if (!Object.hasOwn(ASPECTS, input.aspect))
     return "Choose a supported output aspect ratio.";
+  if (input.zoom !== undefined && !(input.zoom >= 1 && input.zoom <= 3))
+    return "Choose a crop zoom between 100% and 300%.";
   if (
     input.speakers !== undefined &&
     (!Array.isArray(input.speakers) ||
@@ -101,21 +103,27 @@ export function faceSampleTimes(start: number, end: number): number[] {
 }
 
 const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
-
-/** Face centers map to crop travel, not percentages of the whole source image. */
-export function faceBoxFocus(
-  box: FaceBox,
-  input: Pick<FaceFramingInput, "sourceWidth" | "sourceHeight" | "aspect">,
-) {
-  const rect = frameRect(
+type CropInput = Pick<
+  FaceFramingInput,
+  "sourceWidth" | "sourceHeight" | "aspect" | "zoom"
+>;
+/** The part of the source this clip shows at a given focus. */
+function cropAt(input: CropInput, focus: { x: number; y: number }) {
+  return frameRect(
     input.sourceWidth,
     input.sourceHeight,
     ASPECTS[input.aspect] * 1000,
     1000,
     "fill",
-    50,
-    50,
+    focus.x,
+    focus.y,
+    input.zoom,
   );
+}
+
+/** Face centers map to crop travel, not percentages of the whole source image. */
+export function faceBoxFocus(box: FaceBox, input: CropInput) {
+  const rect = cropAt(input, { x: 50, y: 50 });
   const travelX = Math.max(0, input.sourceWidth - rect.sw),
     travelY = Math.max(0, input.sourceHeight - rect.sh);
   return {
@@ -176,15 +184,7 @@ export function buildFaceFramingResult(
     )
   )
     throw new Error("Face analysis did not cover the selected clip.");
-  const rect = frameRect(
-    input.sourceWidth,
-    input.sourceHeight,
-    ASPECTS[input.aspect] * 1000,
-    1000,
-    "fill",
-    input.currentFocus.x,
-    input.currentFocus.y,
-  );
+  const rect = cropAt(input, input.currentFocus);
   let target = { x: rect.sx + rect.sw / 2, y: rect.sy + rect.sh / 2 };
   const focus = { ...input.currentFocus };
   let detectedFrames = 0,
@@ -240,15 +240,7 @@ export function buildFaceFramingResult(
       // Suppress small stationary detector jitter without changing hold behavior.
       if (Math.abs(next.x - focus.x) >= 1.5) focus.x = next.x;
       if (Math.abs(next.y - focus.y) >= 1.5) focus.y = next.y;
-      const crop = frameRect(
-        input.sourceWidth,
-        input.sourceHeight,
-        ASPECTS[input.aspect] * 1000,
-        1000,
-        "fill",
-        focus.x,
-        focus.y,
-      );
+      const crop = cropAt(input, focus);
       if (input.sourceWidth - crop.sw > 1e-8)
         margin = Math.min(
           margin,
@@ -275,12 +267,18 @@ export function buildFaceFramingResult(
     points = speakerPlan.points;
     margin = Infinity;
   }
-  const geometry = {
-    sourceWidth: input.sourceWidth,
-    sourceHeight: input.sourceHeight,
-    outputWidth: ASPECTS[input.aspect] * 1000,
-    outputHeight: 1000,
-  };
+  const geometry =
+    (input.zoom ?? 1) > 1
+      ? {
+          travelX: Math.max(0, input.sourceWidth - rect.sw),
+          travelY: Math.max(0, input.sourceHeight - rect.sh),
+        }
+      : {
+          sourceWidth: input.sourceWidth,
+          sourceHeight: input.sourceHeight,
+          outputWidth: ASPECTS[input.aspect] * 1000,
+          outputHeight: 1000,
+        };
   // Scale the fixture-qualified 24px budget by source size; keep at least half
   // each observed face margin. This bounds curve error, not unsampled motion.
   const tolerancePx = Math.max(

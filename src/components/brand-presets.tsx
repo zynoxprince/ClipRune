@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { BookmarkPlus, Check, RotateCcw, Trash2, X } from "lucide-react";
 import { listBrands, saveBrand, deleteBrand } from "@/lib/storage";
+import { presetFromSettings, settingsFromPreset } from "@/lib/style-templates";
 import {
   type BrandPreset,
   type Project,
@@ -38,12 +39,9 @@ export function BrandPresets({
     setBusy(true);
     try {
       const preset: BrandPreset = {
+        ...presetFromSettings(project),
         id: uid(),
         name: name.trim(),
-        captionStyle: project.captionStyle,
-        accent: project.accent,
-        captionPosition: project.captionPosition,
-        fontSize: project.fontSize,
       };
       await saveBrand(preset);
       setPresets([...presets, preset]);
@@ -60,8 +58,7 @@ export function BrandPresets({
   function apply(id: string) {
     const preset = presets.find((p) => p.id === id);
     if (!preset) return;
-    const { captionStyle, accent, fontSize, captionPosition } = preset;
-    onApply({ captionStyle, accent, fontSize, captionPosition });
+    onApply(settingsFromPreset(preset));
     onNotify(`Applied ${preset.name}.`);
   }
   return (
@@ -161,7 +158,8 @@ export function BrandPresets({
         </div>
       )}
       <p className="hint">
-        Choose All clips or This clip above before applying a preset.
+        A preset keeps your captions, effects and handle. Choose All clips or
+        This clip above before applying one.
       </p>
     </div>
   );

@@ -1,4 +1,5 @@
 import { projectForClip } from "./appearance";
+import { captionFontText, loadCaptionFont } from "./caption-fonts";
 import type { Clip, Project } from "./types";
 import { drawFrame } from "./render";
 import { cutAt, keptRanges, outputDuration, outputTimeAt } from "./cuts";
@@ -72,6 +73,9 @@ export async function exportClip(
   if (!sourceUrl && !project.demo)
     throw new Error("Reattach the source video before exporting.");
   const { width, height } = exportSize(project.aspect, resolution);
+  // A canvas never waits for fonts, so have the caption face ready first.
+  await loadCaptionFont(project.captionFont, captionFontText(project, clip));
+  signal.throwIfAborted();
   if (engine === "auto" && sourceBlob && !project.demo) {
     const { exportWithWebCodecs, WEBCODECS_MAX_OUTPUT_BYTES } =
       await import("./export-webcodecs");
@@ -108,6 +112,7 @@ export async function exportClip(
             sourceTime,
             frameWidth,
             frameHeight,
+            clip,
           ),
       });
       if (!result) break;
@@ -206,7 +211,7 @@ export async function exportClip(
     }
     if (signal.aborted)
       throw new DOMException("Export cancelled", "AbortError");
-    drawFrame(ctx, video, project, clip.start, width, height);
+    drawFrame(ctx, video, project, clip.start, width, height, clip);
     stream = canvas.captureStream(30);
     if (video) {
       audio = new AudioContext();
@@ -291,7 +296,7 @@ export async function exportClip(
         lastMediaTime = time;
         lastMovement = performance.now();
       }
-      drawFrame(ctx, video, project, time, width, height);
+      drawFrame(ctx, video, project, time, width, height, clip);
       onProgress(
         Math.min(1, outputTimeAt(clip, time) / outDuration) *
           (needsConversion ? 0.75 : 1),

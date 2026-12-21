@@ -65,6 +65,8 @@ describe("face framing proposal ownership", () => {
     { duration: 121 },
     { aspect: "1:1" },
     { frameMode: "fit" },
+    { frameMode: "split" },
+    { cropZoom: 150 },
     { cropX: 25 },
     { cropY: 25 },
     { cropKeyframes: [] },
@@ -127,5 +129,17 @@ describe("face framing proposal ownership", () => {
         blob,
       ),
     ).toMatch(/full source/);
+    // Zoomed in, even a matching shape has room to move.
+    const zoomed = {
+      ...project.clips[0],
+      appearance: { aspect: "16:9" as const, cropZoom: 150 },
+    };
+    expect(faceFramingUnavailableReason(project, zoomed, blob)).toBeUndefined();
+    expect(captureFaceFramingTarget(project, zoomed, blob, 7).input.zoom).toBe(
+      1.5,
+    );
+    expect(
+      captureFaceFramingTarget(project, project.clips[0], blob, 7).input,
+    ).not.toHaveProperty("zoom");
   });
 });

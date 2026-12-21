@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import {
   cropFocusAtTime,
@@ -20,7 +20,7 @@ export function FocusPoints({
   time,
   playing,
   needsCrop,
-  axis,
+  axes,
   seek,
   update,
 }: {
@@ -28,7 +28,8 @@ export function FocusPoints({
   time: number;
   playing: boolean;
   needsCrop: boolean;
-  axis: "horizontal" | "vertical";
+  /** Directions the crop can move; zooming in frees the second one. */
+  axes: readonly ("horizontal" | "vertical")[];
   seek: (time: number) => void;
   update: (changes: Partial<VisualSettings>) => void;
 }) {
@@ -42,7 +43,6 @@ export function FocusPoints({
   const focus = cropFocusAtTime(project, sourceTime);
   const existingPoint = points.some((point) => point.time === sourceTime);
   const atLimit = points.length >= MAX_CROP_KEYFRAMES && !existingPoint;
-  const position = axis === "horizontal" ? focus.x : focus.y;
 
   function savePoint(next = focus) {
     if (playing || !needsCrop) return;
@@ -70,40 +70,49 @@ export function FocusPoints({
 
   return (
     <section aria-label="Crop focus">
-      <div className="range-heading">
-        <label htmlFor="crop-position">
-          {axis === "horizontal" ? "Horizontal focus" : "Vertical focus"}
-        </label>
-        <span>{Math.round(position * 10) / 10}%</span>
-      </div>
-      <input
-        id="crop-position"
-        disabled={!needsCrop || (points.length > 0 && (playing || atLimit))}
-        type="range"
-        min={0}
-        max={100}
-        value={position}
-        onChange={(event) => {
-          const value = Number(event.target.value);
-          if (points.length) {
-            savePoint(
-              axis === "horizontal"
-                ? { ...focus, x: value }
-                : { ...focus, y: value },
-            );
-          } else {
-            setError("");
-            update(
-              axis === "horizontal"
-                ? { cropX: value, cropKeyframes: [] }
-                : { cropY: value, cropKeyframes: [] },
-            );
-          }
-        }}
-      />
+      {axes.map((axis) => {
+        const position = axis === "horizontal" ? focus.x : focus.y;
+        return (
+          <Fragment key={axis}>
+            <div className="range-heading">
+              <label htmlFor={`crop-${axis}`}>
+                {axis === "horizontal" ? "Horizontal focus" : "Vertical focus"}
+              </label>
+              <span>{Math.round(position * 10) / 10}%</span>
+            </div>
+            <input
+              id={`crop-${axis}`}
+              disabled={
+                !needsCrop || (points.length > 0 && (playing || atLimit))
+              }
+              type="range"
+              min={0}
+              max={100}
+              value={position}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                if (points.length) {
+                  savePoint(
+                    axis === "horizontal"
+                      ? { ...focus, x: value }
+                      : { ...focus, y: value },
+                  );
+                } else {
+                  setError("");
+                  update(
+                    axis === "horizontal"
+                      ? { cropX: value, cropKeyframes: [] }
+                      : { cropY: value, cropKeyframes: [] },
+                  );
+                }
+              }}
+            />
+          </Fragment>
+        );
+      })}
       <p className="hint">
         {!needsCrop
-          ? "Your source already matches this aspect ratio."
+          ? "Your source already matches this aspect ratio. Zoom in to reframe it."
           : points.length
             ? "Changing focus adds or updates a point at the paused playhead. The crop moves smoothly between your points."
             : "Move the crop to keep your subject in frame. Add focus points to move it over time."}

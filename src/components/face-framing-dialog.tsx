@@ -222,6 +222,7 @@ export function FaceFramingDialog({
         <div className={styles.stage}>
           <Preview
             project={previewProject}
+            clip={clip}
             time={time}
             videoRef={videoRef}
             playing={playing}

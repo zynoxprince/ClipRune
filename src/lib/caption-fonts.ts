@@ -1,0 +1,124 @@
+import type { CaptionFont, Clip, Project } from "./types";
+
+type FontFace = {
+  id: Exclude<CaptionFont, "auto">;
+  name: string;
+  family: string;
+  weight: number;
+  /** Compensates for families that look larger or smaller at the same size. */
+  scale: number;
+};
+/** Self-hosted faces declared in globals.css; nothing is fetched until used. */
+export const CAPTION_FONTS: readonly FontFace[] = [
+  { id: "anton", name: "Anton", family: "Anton", weight: 400, scale: 1.08 },
+  {
+    id: "bebas",
+    name: "Bebas Neue",
+    family: "Bebas Neue",
+    weight: 400,
+    scale: 1.2,
+  },
+  {
+    id: "montserrat",
+    name: "Montserrat",
+    family: "Montserrat Variable",
+    weight: 900,
+    scale: 0.96,
+  },
+  {
+    id: "poppins",
+    name: "Poppins",
+    family: "Poppins",
+    weight: 800,
+    scale: 0.96,
+  },
+  {
+    id: "rubik",
+    name: "Rubik",
+    family: "Rubik Variable",
+    weight: 800,
+    scale: 1,
+  },
+  {
+    id: "bangers",
+    name: "Bangers",
+    family: "Bangers",
+    weight: 400,
+    scale: 1.14,
+  },
+  {
+    id: "luckiest",
+    name: "Luckiest Guy",
+    family: "Luckiest Guy",
+    weight: 400,
+    scale: 1,
+  },
+  {
+    id: "marker",
+    name: "Permanent Marker",
+    family: "Permanent Marker",
+    weight: 400,
+    scale: 1,
+  },
+  {
+    id: "playfair",
+    name: "Playfair Display",
+    family: "Playfair Display Variable",
+    weight: 800,
+    scale: 1.04,
+  },
+];
+export function captionFontFace(id: CaptionFont | undefined) {
+  return CAPTION_FONTS.find((font) => font.id === id);
+}
+/** Canvas font string for a chosen face, or undefined for the style's own. */
+export function captionFontSpec(
+  id: CaptionFont | undefined,
+  size: number,
+): string | undefined {
+  const font = captionFontFace(id);
+  return (
+    font &&
+    `${font.weight} ${size * font.scale}px "${font.family}", Arial, sans-serif`
+  );
+}
+
+/** Every distinct character a clip can draw, so only needed subsets load. */
+export function captionFontText(
+  project: Pick<Project, "cues" | "handle">,
+  clip?: Pick<Clip, "start" | "end" | "headline">,
+): string {
+  const characters = new Set<string>();
+  const add = (text: string | undefined) => {
+    for (const character of text ?? "") characters.add(character);
+  };
+  for (const cue of project.cues)
+    if (!clip || (cue.end > clip.start && cue.start < clip.end)) add(cue.text);
+  add(clip?.headline);
+  add(project.handle);
+  const text = [...characters].join("");
+  // Uppercase styles draw letters that never appear in the transcript itself.
+  return text + text.toUpperCase() + text.toLowerCase();
+}
+
+/**
+ * Load a caption face before drawing with it: a canvas never waits for fonts
+ * and would silently paint a fallback. Resolves at once for system fonts.
+ */
+export async function loadCaptionFont(
+  id: CaptionFont | undefined,
+  text: string,
+): Promise<void> {
+  const font = captionFontFace(id);
+  if (!font || typeof document === "undefined" || !document.fonts) return;
+  const spec = `${font.weight} 40px "${font.family}"`;
+  const sample = text || "Aa";
+  if (document.fonts.check(spec, sample)) return;
+  try {
+    await document.fonts.load(spec, sample);
+  } catch {
+    throw new Error(
+      `The ${font.name} caption font could not be loaded. Check your connection, or choose another caption font.`,
+    );
+  }
+}

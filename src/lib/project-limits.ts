@@ -11,6 +11,12 @@ export const PROJECT_LIMITS = {
   analysisRuns: 1_000,
   projectNameCharacters: 300,
   clipTitleCharacters: 300,
+  headlineCharacters: 160,
+  handleCharacters: 40,
+  postTitleCharacters: 300,
+  postCaptionCharacters: 5_000,
+  hashtagCharacters: 100,
+  hashtags: 30,
   cropKeyframes: MAX_CROP_KEYFRAMES,
 } as const;
 

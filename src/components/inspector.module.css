@@ -1,0 +1,260 @@
+/* The inspector is a rail of tools beside the panel for the chosen tool. */
+.inspector {
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 4px;
+  width: 68px;
+  padding: 12px 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: #fbfcf9;
+}
+
+.rail button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  min-height: 54px;
+  padding: 7px 2px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 550;
+}
+
+.rail button:hover {
+  background: #eff3e9;
+}
+
+.rail button[aria-pressed="true"] {
+  background: #e4eed3;
+  color: #2f4720;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.section {
+  margin: 24px 0 11px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 9px 0 14px;
+}
+
+/* Templates and looks are drawn from the creator's own video. */
+.templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 12px 9px;
+}
+
+.template {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  min-width: 0;
+  text-align: center;
+}
+
+.templateFrame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #1b281e;
+  box-shadow: 0 0 0 1px #dfe5d6;
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+
+.templateFrame canvas,
+.look canvas {
+  display: block;
+  width: 100%;
+}
+
+.templateFrame i {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--lime);
+  color: #29371b;
+}
+
+.template:hover .templateFrame {
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 1px #9ab675;
+}
+
+.template[aria-pressed="true"] .templateFrame {
+  box-shadow: 0 0 0 2.5px #7ca03f;
+}
+
+.template strong {
+  font-size: 11px;
+  font-weight: 550;
+  color: #46543c;
+}
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.look {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 0 5px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #f4f6f0;
+  box-shadow: 0 0 0 1px #dfe5d6;
+  font-size: 10.5px;
+  color: #46543c;
+}
+
+.look canvas {
+  max-height: 84px;
+  object-fit: cover;
+}
+
+.look:hover {
+  box-shadow: 0 0 0 1px #9ab675;
+}
+
+.look[aria-pressed="true"] {
+  background: #eaf1df;
+  box-shadow: 0 0 0 2.5px #7ca03f;
+  font-weight: 650;
+}
+
+/* Extra caption controls stay folded away until they are wanted. */
+.details {
+  margin: 20px 0 4px;
+  border-top: 1px solid var(--line);
+}
+
+.details summary {
+  padding: 14px 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.details[open] {
+  padding-bottom: 18px;
+}
+
+.details :global(.field-label):first-of-type {
+  margin-top: 4px;
+}
+
+.fonts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.fonts button {
+  min-height: 40px;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fonts button:first-child {
+  font-size: 12px;
+}
+
+.fonts button:hover {
+  background: #f4f6f0;
+}
+
+.fonts button[aria-pressed="true"] {
+  border-color: #668244;
+  background: #eaf1df;
+}
+
+@media (max-width: 1000px) {
+  .inspector {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .rail {
+    flex-direction: row;
+    width: auto;
+    padding: 8px 12px;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+  }
+
+  .rail button {
+    min-width: 72px;
+    min-height: 52px;
+    font-size: 11.5px;
+  }
+
+  .body {
+    overflow: visible;
+    width: 100%;
+  }
+
+  .templates {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+
+  .looks {
+    grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+  }
+
+  .fonts {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
+  .fonts button {
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1000px) {
+  .rail {
+    justify-content: center;
+  }
+}

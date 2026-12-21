@@ -54,6 +54,40 @@ describe("bounded geometric face framing", () => {
     });
   });
 
+  it("lets a zoomed crop follow a face on both axes and stay on it", () => {
+    const input: FaceFramingInput = {
+      ...framingInput(),
+      aspect: "16:9",
+      zoom: 2,
+    };
+    // At 2x a 480 × 270 window travels 480 px across and 270 px down.
+    expect(faceBoxFocus(box(410, 200), input)).toEqual({ x: 50, y: 50 });
+    const corner = faceBoxFocus(box(170, 65), input);
+    expect(corner.x).toBeCloseTo(0);
+    expect(corner.y).toBeCloseTo(0);
+    const faceAt = (index: number) => box(100 + index * 90, 100 + index * 30);
+    const result = buildFaceFramingResult(
+      faceSampleTimes(2, 5).map((time, index) => ({
+        time,
+        faces: [faceAt(index)],
+      })),
+      input,
+    );
+    expect(faceFramingResultError(result, input)).toBeUndefined();
+    const focus = cropFocusAtTime(
+      { cropX: 50, cropKeyframes: result.points },
+      5,
+    );
+    const crop = frameRect(960, 540, 1920, 1080, "fill", focus.x, focus.y, 2);
+    const face = faceAt(6);
+    expect(crop.sx).toBeLessThanOrEqual(face.x);
+    expect(crop.sx + crop.sw).toBeGreaterThanOrEqual(face.x + face.width);
+    expect(crop.sy).toBeLessThanOrEqual(face.y);
+    expect(crop.sy + crop.sh).toBeGreaterThanOrEqual(face.y + face.height);
+    for (const zoom of [0.9, 3.1, NaN])
+      expect(faceFramingInputError({ ...input, zoom })).toMatch(/zoom/);
+  });
+
   it("bounds samples and deduplicates near endpoints while preserving exact source bounds", () => {
     const values = faceSampleTimes(33.1, 123.1);
     expect(values).toHaveLength(181);

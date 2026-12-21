@@ -9,6 +9,8 @@ export type FaceFramingInput = {
   sourceWidth: number;
   sourceHeight: number;
   aspect: Aspect;
+  /** Crop scale; 1 or absent shows as much of the source as fits. */
+  zoom?: number;
   currentFocus: { x: number; y: number };
   /** Diarized talking turns; with two or more voices, framing follows them. */
   speakers?: SpeakerSegment[];

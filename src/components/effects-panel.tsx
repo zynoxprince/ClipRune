@@ -1,0 +1,294 @@
+"use client";
+import { useMemo } from "react";
+import { RotateCcw } from "lucide-react";
+import { LOOKS } from "@/lib/looks";
+import { HEADLINE_DEFAULTS } from "@/lib/overlay-render";
+import { PROJECT_LIMITS } from "@/lib/project-limits";
+import type {
+  Clip,
+  Corner,
+  HeadlineStyle,
+  Motion,
+  Project,
+  VisualSettings,
+} from "@/lib/types";
+import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
+import { Choice, Slider } from "./controls";
+import styles from "./inspector.module.css";
+
+const CORNERS: { value: Corner; label: string }[] = [
+  { value: "top-left", label: "Top left" },
+  { value: "top-right", label: "Top right" },
+  { value: "bottom-left", label: "Bottom left" },
+  { value: "bottom-right", label: "Bottom right" },
+];
+const TITLE_SECONDS = [
+  { value: 2, label: "First 2 seconds" },
+  { value: 4, label: "First 4 seconds" },
+  { value: 7, label: "First 7 seconds" },
+  { value: 0, label: "Whole clip" },
+];
+
+export function EffectsPanel({
+  project,
+  clip,
+  source,
+  update,
+  updateClip,
+}: {
+  project: Project;
+  clip?: Clip;
+  source: FrameSource;
+  update: (changes: Partial<VisualSettings>) => void;
+  updateClip: (changes: Partial<Clip>) => void;
+}) {
+  const time = useRestingTime(source);
+  const looks = useMemo(() => {
+    const plain: Project = {
+      ...project,
+      captionStyle: "none",
+      motion: "none",
+      progressBar: "none",
+      handle: undefined,
+    };
+    return LOOKS.map((look) => ({
+      look,
+      project: { ...plain, look: look.id },
+    }));
+  }, [project]);
+  const adjusted =
+    (project.brightness ?? 100) !== 100 ||
+    (project.contrast ?? 100) !== 100 ||
+    (project.saturation ?? 100) !== 100 ||
+    !!project.vignette;
+  const suggestions = [
+    { label: "Use hook", text: clip?.hook },
+    { label: "Use clip title", text: clip?.title },
+  ].filter(
+    (entry): entry is { label: string; text: string } =>
+      !!entry.text && entry.text !== clip?.headline,
+  );
+  return (
+    <>
+      <div className="control-heading">
+        <h3>Set the mood.</h3>
+        <p>Color, movement and finishing touches.</p>
+      </div>
+      <h4 className={styles.section}>Color look</h4>
+      <div className={styles.looks}>
+        {looks.map(({ look, project: styled }) => (
+          <button
+            key={look.id}
+            className={styles.look}
+            aria-pressed={(project.look ?? "none") === look.id}
+            onClick={() => update({ look: look.id })}
+          >
+            <FrameThumb
+              project={styled}
+              time={time}
+              source={source}
+              height={120}
+            />
+            {look.name}
+          </button>
+        ))}
+      </div>
+      <Slider
+        label="Brightness"
+        value={project.brightness ?? 100}
+        min={50}
+        max={150}
+        onChange={(brightness) => update({ brightness })}
+      />
+      <Slider
+        label="Contrast"
+        value={project.contrast ?? 100}
+        min={50}
+        max={150}
+        onChange={(contrast) => update({ contrast })}
+      />
+      <Slider
+        label="Saturation"
+        value={project.saturation ?? 100}
+        min={0}
+        max={200}
+        onChange={(saturation) => update({ saturation })}
+      />
+      <Slider
+        label="Dark edges"
+        value={project.vignette ?? 0}
+        min={0}
+        max={100}
+        onChange={(vignette) => update({ vignette })}
+      />
+      {adjusted && (
+        <button
+          className="text-link"
+          onClick={() =>
+            update({
+              brightness: 100,
+              contrast: 100,
+              saturation: 100,
+              vignette: 0,
+            })
+          }
+        >
+          <RotateCcw size={12} /> Reset adjustments
+        </button>
+      )}
+
+      <h4 className={styles.section}>Movement</h4>
+      <Choice<Motion>
+        label="Movement"
+        value={project.motion ?? "none"}
+        options={[
+          { value: "none", label: "None" },
+          { value: "push", label: "Slow push" },
+          { value: "punch", label: "Punch-in" },
+        ]}
+        onChange={(motion) => update({ motion })}
+      />
+      <p className="hint">
+        {project.motion === "push"
+          ? "Drifts gently closer from the first second to the last."
+          : project.motion === "punch"
+            ? "Zooms in and out at each new sentence and cut, like a second camera."
+            : "Keep the picture still, or add energy without a second camera."}
+        {project.frameMode === "fit" &&
+          " Movement needs Fill frame or Split screen in Layout."}
+      </p>
+
+      <h4 className={styles.section}>On-screen title</h4>
+      {clip ? (
+        <>
+          <label className="sr-only" htmlFor="clip-headline">
+            On-screen title
+          </label>
+          <textarea
+            id="clip-headline"
+            dir="auto"
+            rows={2}
+            maxLength={PROJECT_LIMITS.headlineCharacters}
+            placeholder="A line that stops the scroll"
+            value={clip.headline ?? ""}
+            onChange={(event) =>
+              updateClip({ headline: event.target.value || undefined })
+            }
+          />
+          {suggestions.length > 0 && (
+            <div className={styles.links}>
+              {suggestions.map((entry) => (
+                <button
+                  key={entry.label}
+                  className="text-link"
+                  onClick={() =>
+                    updateClip({
+                      headline: entry.text.slice(
+                        0,
+                        PROJECT_LIMITS.headlineCharacters,
+                      ),
+                    })
+                  }
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {clip.headline && (
+            <>
+              <Choice<HeadlineStyle>
+                label="Title style"
+                value={project.headlineStyle ?? HEADLINE_DEFAULTS.style}
+                options={[
+                  { value: "banner", label: "White" },
+                  { value: "accent", label: "Accent" },
+                  { value: "outline", label: "Outline" },
+                ]}
+                onChange={(headlineStyle) => update({ headlineStyle })}
+              />
+              <label className="field-label" htmlFor="headline-seconds">
+                Show the title for
+              </label>
+              <select
+                id="headline-seconds"
+                value={project.headlineSeconds ?? HEADLINE_DEFAULTS.seconds}
+                onChange={(event) =>
+                  update({ headlineSeconds: Number(event.target.value) })
+                }
+              >
+                {TITLE_SECONDS.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+              <Slider
+                label="Title size"
+                value={project.headlineSize ?? HEADLINE_DEFAULTS.size}
+                min={3}
+                max={12}
+                step={0.5}
+                onChange={(headlineSize) => update({ headlineSize })}
+              />
+              <Slider
+                label="Title height"
+                value={project.headlinePosition ?? HEADLINE_DEFAULTS.position}
+                min={5}
+                max={90}
+                onChange={(headlinePosition) => update({ headlinePosition })}
+              />
+            </>
+          )}
+        </>
+      ) : (
+        <p className="hint">Select a clip to give it a title.</p>
+      )}
+
+      <h4 className={styles.section}>Progress bar</h4>
+      <Choice<NonNullable<VisualSettings["progressBar"]>>
+        label="Progress bar"
+        value={project.progressBar ?? "none"}
+        options={[
+          { value: "none", label: "Off" },
+          { value: "top", label: "Top" },
+          { value: "bottom", label: "Bottom" },
+        ]}
+        onChange={(progressBar) => update({ progressBar })}
+      />
+
+      <label className="field-label" htmlFor="handle">
+        Your name or @handle
+      </label>
+      <input
+        id="handle"
+        maxLength={PROJECT_LIMITS.handleCharacters}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="@yourchannel"
+        value={project.handle ?? ""}
+        onChange={(event) => update({ handle: event.target.value })}
+      />
+      {project.handle && (
+        <>
+          <label className="field-label" htmlFor="handle-corner">
+            Handle position
+          </label>
+          <select
+            id="handle-corner"
+            value={project.handlePosition ?? "top-left"}
+            onChange={(event) =>
+              update({ handlePosition: event.target.value as Corner })
+            }
+          >
+            {CORNERS.map((corner) => (
+              <option key={corner.value} value={corner.value}>
+                {corner.label}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+    </>
+  );
+}

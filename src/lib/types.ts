@@ -46,6 +46,16 @@ export type Clip = {
   /** Auto-tighten settings; cuts are recomputed when the clip range changes. */
   tighten?: { fillers: boolean; pauses: boolean; maxPause: number };
   appearance?: Partial<VisualSettings>;
+  /** On-screen title burned into this clip; empty means no title. */
+  headline?: string;
+  /** Text for posting this clip, written by the user, on device, or by AI. */
+  post?: PostCopy;
+};
+export type PostCopy = {
+  title: string;
+  caption: string;
+  /** Without the leading "#". */
+  hashtags: string[];
 };
 export type CaptionStyle =
   | "pop"
@@ -53,9 +63,40 @@ export type CaptionStyle =
   | "boxed"
   | "serif"
   | "karaoke"
+  | "highlight"
   | "impact"
   | "wordpop"
+  | "glow"
+  | "typewriter"
   | "none";
+export type CaptionFont =
+  | "auto"
+  | "anton"
+  | "bebas"
+  | "montserrat"
+  | "poppins"
+  | "rubik"
+  | "bangers"
+  | "luckiest"
+  | "marker"
+  | "playfair";
+/** "auto" keeps each style's own casing. */
+export type CaptionCase = "auto" | "typed" | "upper" | "lower";
+export type CaptionAnimation = "none" | "pop" | "fade" | "rise";
+export type LookId =
+  | "none"
+  | "vivid"
+  | "bright"
+  | "golden"
+  | "cool"
+  | "cinema"
+  | "vintage"
+  | "mono"
+  | "noir";
+/** "push" zooms in slowly; "punch" changes zoom at sentences and cuts. */
+export type Motion = "none" | "push" | "punch";
+export type HeadlineStyle = "banner" | "accent" | "outline";
+export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
 export type AnalysisRun = {
   id: string;
@@ -88,16 +129,49 @@ export type VisualSettings = {
   captionKeywords?: boolean;
   /** Show each caption's emoji. */
   captionEmoji?: boolean;
+  captionFont?: CaptionFont;
+  captionCase?: CaptionCase;
+  captionAnimation?: CaptionAnimation;
+  /** Words on screen at once; 0 or absent shows the whole caption. */
+  captionWordLimit?: number;
+  /** Outline strength as a percentage of the style's own outline. */
+  captionOutline?: number;
+  /** Text color for styles that do not take it from the accent. */
+  captionColor?: string;
   accent: string;
   captionPosition: number;
   fontSize: number;
   cropX: number;
   cropY?: number;
+  /** Crop scale in percent; 100 shows as much of the source as fits. */
+  cropZoom?: number;
+  /** Focus of each split-screen panel, separate from the normal crop. */
+  splitX?: number;
+  splitY?: number;
+  splitX2?: number;
+  splitY2?: number;
   /** undefined inherits defaults; an empty clip track explicitly disables motion. */
   cropKeyframes?: CropKeyframe[];
-  frameMode?: "fill" | "fit";
+  frameMode?: "fill" | "fit" | "split";
   frameBackground?: "blur" | "solid";
   backgroundColor?: string;
+  look?: LookId;
+  /** Percentages where 100 leaves the picture unchanged. */
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  /** Darkened edges, 0 to 100. */
+  vignette?: number;
+  motion?: Motion;
+  progressBar?: "none" | "top" | "bottom";
+  headlineStyle?: HeadlineStyle;
+  headlinePosition?: number;
+  headlineSize?: number;
+  /** How long the title stays; 0 keeps it for the whole clip. */
+  headlineSeconds?: number;
+  /** Channel name or @handle shown in a corner. */
+  handle?: string;
+  handlePosition?: Corner;
 };
 export type Project = VisualSettings & {
   id: string;
@@ -120,10 +194,12 @@ export type Project = VisualSettings & {
   waveform?: { peaks: number[]; duration: number };
 };
 export type StoredProject = { project: Project; media?: Blob; poster?: Blob };
+/** Presets saved by older versions hold only the four required fields. */
 export type BrandPreset = Pick<
   Project,
   "captionStyle" | "accent" | "captionPosition" | "fontSize"
-> & { id: string; name: string };
+> &
+  Partial<VisualSettings> & { id: string; name: string };
 export const ASPECTS: Record<Aspect, number> = {
   "9:16": 9 / 16,
   "1:1": 1,

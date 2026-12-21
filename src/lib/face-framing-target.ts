@@ -22,9 +22,10 @@ export function faceFramingUnavailableReason(
   if (!clip) return "Select a clip to suggest its framing.";
   if (!sourceBlob) return "Reattach the source video to suggest face framing.";
   const effective = projectForClip(project, clip);
-  if (effective.frameMode === "fit")
+  if (effective.frameMode === "fit" || effective.frameMode === "split")
     return "Choose Fill frame for this clip to suggest a moving crop.";
   if (
+    (effective.cropZoom ?? 100) <= 100 &&
     Math.abs(project.width / project.height - ASPECTS[effective.aspect]) < 0.001
   )
     return "This clip already shows the full source. Choose a different aspect ratio to crop it.";
@@ -40,7 +41,9 @@ function framingInput(
   words?: Project["words"],
 ): FaceFramingInput {
   const turns = speakerSegmentsFromWords(words, clip.start, clip.end);
+  const zoom = (project.cropZoom ?? 100) / 100;
   return {
+    ...(zoom > 1 ? { zoom } : {}),
     ...(distinctSpeakers(turns) >= 2 ? { speakers: turns } : {}),
     sourceBlob,
     start: clip.start,
@@ -102,6 +105,7 @@ export function faceFramingTargetIsCurrent(
     current.duration !== original.duration ||
     current.aspect !== original.aspect ||
     (current.frameMode ?? "fill") !== (original.frameMode ?? "fill") ||
+    (current.cropZoom ?? 100) !== (original.cropZoom ?? 100) ||
     current.cropX !== original.cropX ||
     (current.cropY ?? 50) !== (original.cropY ?? 50)
   )
