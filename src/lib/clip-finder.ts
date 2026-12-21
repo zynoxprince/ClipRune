@@ -64,6 +64,8 @@ const savedSchema = z
       keywords: z.boolean(),
       tighten: z.boolean(),
       title: z.boolean(),
+      // Choices saved by earlier versions know nothing about posts.
+      post: z.boolean().default(false),
     }),
   })
   .refine((lengths) => !lengthProblem(lengths, Infinity));

@@ -1,0 +1,50 @@
+.write {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+
+.write > button {
+  flex: 1 1 110px;
+  padding-inline: 8px;
+}
+
+.caption {
+  resize: vertical;
+}
+
+/* Grows with its text where browsers can do that. */
+@supports (field-sizing: content) {
+  .caption {
+    field-sizing: content;
+    min-height: 118px;
+    max-height: 340px;
+    resize: none;
+  }
+}
+
+/* The same text, shown next to a finished export. */
+.ready {
+  margin-top: 18px;
+}
+
+.text {
+  margin: 10px 0 12px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--sunken);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.text p {
+  margin: 7px 0 0;
+  white-space: pre-line;
+}
+
+.tags {
+  color: var(--tint-ink);
+}

@@ -1,7 +1,12 @@
-const graphemes =
+const segmenter =
   typeof Intl.Segmenter === "function"
     ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
     : undefined;
+/** What people see as single characters, combined emoji included. */
+export const graphemes = (text: string): string[] =>
+  segmenter
+    ? Array.from(segmenter.segment(text), ({ segment }) => segment)
+    : Array.from(text);
 export type CaptionWord = { text: string; index: number };
 export type CaptionLine = { text: string; words: CaptionWord[] };
 /** Wrap at words, and at characters for long URLs or scripts without spaces. */
@@ -22,10 +27,7 @@ export function wrapCaption(
     if (measure(token) > maxWidth) {
       flush();
       let part = "";
-      const characters = graphemes
-        ? Array.from(graphemes.segment(token), (s) => s.segment)
-        : Array.from(token);
-      for (const char of characters) {
+      for (const char of graphemes(token)) {
         if (part && measure(part + char) > maxWidth) {
           words = [{ text: part, index }];
           flush();

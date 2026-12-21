@@ -16,7 +16,13 @@ describe("clip finder options", () => {
       minDuration: 10,
       maxDuration: 30,
       focus: "something private",
-      finish: { template: "bold", keywords: true, tighten: true, title: false },
+      finish: {
+        template: "bold",
+        keywords: true,
+        tighten: true,
+        title: false,
+        post: true,
+      },
     };
     const saved = serializeFinder(options);
     expect(saved).not.toContain("private");
@@ -37,6 +43,13 @@ describe("clip finder options", () => {
     ])
       expect(parseFinder(saved)).toEqual(DEFAULT_FINDER);
     expect(parseFinder(JSON.stringify(plain))).toEqual(DEFAULT_FINDER);
+  });
+
+  it("reads choices from before there were posts", () => {
+    const { post, ...finish } = { ...DEFAULT_FINDER.finish, title: true };
+    const saved = JSON.stringify({ ...DEFAULT_FINDER, finish });
+    expect(post).toBe(false);
+    expect(parseFinder(saved).finish).toEqual({ ...finish, post: false });
   });
 
   it("looks on the device until there is a key or a choice", () => {

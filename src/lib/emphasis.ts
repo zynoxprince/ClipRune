@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { askForJson } from "./openrouter";
 import type { Cue } from "./types";
 
 export type Emphasis = { keywords: string[]; emoji?: string };
@@ -237,10 +238,7 @@ export function parseEmphasisResponse(
 const BATCH = 80;
 export async function aiEmphasis({
   cues,
-  key,
-  model,
-  signal,
-  fetchImpl = fetch,
+  ...request
 }: {
   cues: readonly Cue[];
   key: string;
@@ -250,57 +248,16 @@ export async function aiEmphasis({
 }): Promise<Map<string, Emphasis>> {
   const merged = new Map<string, Emphasis>();
   for (let from = 0; from < cues.length; from += BATCH) {
-    signal.throwIfAborted();
+    request.signal.throwIfAborted();
     const batch = cues.slice(from, from + BATCH);
-    const response = await fetchImpl(
-      "https://openrouter.ai/api/v1/chat/completions",
-      {
-        method: "POST",
-        signal,
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
-          "X-Title": "ClipRune",
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.3,
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "system",
-              content:
-                'You style captions for short-form videos. For each numbered caption choose 0 to 2 words worth emphasizing (copy them exactly as written; favor numbers, strong claims and the punchline) and optionally one emoji that matches the meaning. Be sparing: roughly one caption in three gets an emoji, and many captions need none. Reply with JSON only: {"items":[{"i":0,"keywords":["word"],"emoji":"💡"}]}. Use null for no emoji. Never invent words.',
-            },
-            {
-              role: "user",
-              content: batch.map((cue, i) => `${i}. ${cue.text}`).join("\n"),
-            },
-          ],
-        }),
-      },
-    );
-    if (response.status === 401 || response.status === 403)
-      throw new Error("OpenRouter rejected your API key. Check AI settings.");
-    if (response.status === 402)
-      throw new Error("Your OpenRouter account is out of credits.");
-    if (!response.ok)
-      throw new Error(`Caption styling failed (${response.status}).`);
-    const body = await response.json().catch(() => null);
-    const content = body?.choices?.[0]?.message?.content;
-    let json: unknown = null;
-    try {
-      json = typeof content === "string" ? JSON.parse(content) : null;
-    } catch {
-      // Some models wrap JSON in prose or fences; take the outermost object.
-      const match = typeof content === "string" && content.match(/\{[\s\S]*\}/);
-      try {
-        json = match ? JSON.parse(match[0]) : null;
-      } catch {
-        json = null;
-      }
-    }
-    for (const [id, value] of parseEmphasisResponse(json, batch))
+    const answer = await askForJson({
+      ...request,
+      instructions:
+        'You style captions for short-form videos. For each numbered caption choose 0 to 2 words worth emphasizing (copy them exactly as written; favor numbers, strong claims and the punchline) and optionally one emoji that matches the meaning. Be sparing: roughly one caption in three gets an emoji, and many captions need none. Reply with JSON only: {"items":[{"i":0,"keywords":["word"],"emoji":"💡"}]}. Use null for no emoji. Never invent words.',
+      material: batch.map((cue, i) => `${i}. ${cue.text}`).join("\n"),
+      failure: "Caption styling failed",
+    });
+    for (const [id, value] of parseEmphasisResponse(answer, batch))
       merged.set(id, value);
   }
   return merged;

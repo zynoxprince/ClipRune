@@ -63,6 +63,7 @@ test("clips are found on the device, styled, and remembered for next time", asyn
   await button(page, "10–30 s").click();
   await page.getByLabel("Give them a look").selectOption("podcast");
   await page.getByLabel("Show the title on screen").check();
+  await page.getByLabel("Draft a post").check();
   await button(page, "Find my clips").click();
 
   await expect(page.locator(".toast")).toContainText("on your device");
@@ -75,6 +76,11 @@ test("clips are found on the device, styled, and remembered for next time", asyn
     .getByRole("button", { name: "Effects" })
     .click();
   await expect(page.getByLabel("On-screen title")).not.toHaveValue("");
+  await page
+    .getByRole("group", { name: "Clip tools" })
+    .getByRole("button", { name: "Post" })
+    .click();
+  await expect(page.getByLabel("Post title")).not.toHaveValue("");
   await page.getByRole("button", { name: /^Remove (it|them)$/ }).click();
   await expect(button(page, "Clips 3")).toBeVisible();
   expect(asked).toEqual([]);

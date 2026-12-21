@@ -36,6 +36,7 @@ const everything = {
   keywords: true,
   tighten: true,
   title: true,
+  post: true,
 };
 
 describe("finishing clips", () => {
@@ -55,6 +56,7 @@ describe("finishing clips", () => {
       captionKeywords: true,
     });
     expect(fresh.headline).toBe("The biggest mistake");
+    expect(fresh.post?.title).toBe("The biggest mistake");
     expect(fresh.tighten).toMatchObject({ fillers: true, pauses: true });
     expect(outputDuration(fresh)).toBeLessThan(4);
     expect(projectSchema.safeParse(project).success).toBe(true);
@@ -82,6 +84,18 @@ describe("finishing clips", () => {
     const finished = finishClips(project, ["new"], everything);
     expect(finished.clips[1].headline).toBe("My own title");
     expect(finished.cues[0].keywords).toEqual(["was"]);
+  });
+
+  it("drafts posts without the words it cut, and keeps written ones", () => {
+    const project = podcast();
+    project.cues[0].text = "The um biggest mistake was free.";
+    project.clips[1].title = "Clip 2";
+    const own = { title: "Mine", caption: "", hashtags: [] };
+    project.clips[0].post = own;
+    const { clips } = finishClips(project, ["old", "new"], everything);
+    expect(clips[0].post).toBe(own);
+    expect(clips[1].post?.title).toBe("The biggest mistake was free");
+    expect(projectSchema.safeParse({ ...project, clips }).success).toBe(true);
   });
 
   it("cannot tighten without word timing", () => {

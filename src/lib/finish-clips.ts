@@ -7,6 +7,7 @@ import {
 } from "./cuts";
 import { fillEmphasis } from "./emphasis";
 import { shorten } from "./local-suggestions";
+import { draftPost } from "./social-post";
 import { STYLE_TEMPLATES } from "./style-templates";
 import type { Clip, Cue, Project, VisualSettings } from "./types";
 
@@ -20,11 +21,14 @@ export type FinishOptions = {
   tighten: boolean;
   /** Show the clip's title over its first seconds. */
   title: boolean;
+  /** Draft what to write when the clip is published. */
+  post: boolean;
 };
 export const NO_FINISH: FinishOptions = {
   keywords: false,
   tighten: false,
   title: false,
+  post: false,
 };
 /** Titles on the picture have to be read at a glance. */
 const HEADLINE_LENGTH = 60;
@@ -36,7 +40,7 @@ const overlaps = (cue: Cue, clip: Clip) =>
 export function finishClips(
   project: Project,
   ids: readonly string[],
-  { template, keywords, tighten, title }: FinishOptions,
+  { template, keywords, tighten, title, post }: FinishOptions,
 ): Project {
   const chosen = new Set(ids);
   const style: Partial<VisualSettings> = {
@@ -61,6 +65,7 @@ export function finishClips(
       };
       finished.cuts = retighten(finished, project);
     }
+    if (post && !clip.post) finished.post = draftPost(project, finished);
     return finished;
   });
   const cues =

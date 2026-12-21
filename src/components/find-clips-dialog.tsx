@@ -288,6 +288,17 @@ export function FindClipsDialog({
             </small>
           </span>
         </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={finish.post}
+            onChange={(event) => setFinish({ post: event.target.checked })}
+          />
+          <span>
+            Draft a post
+            <small>Title, caption and hashtags in the words of the clip</small>
+          </span>
+        </label>
       </div>
       <div className={styles.footer}>
         {error && (

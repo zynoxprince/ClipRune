@@ -26,6 +26,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   effects: "look filter color title progress bar handle watermark",
   tighten: "cut words edit by text filler um uh pause silence dead air remove",
   broll: "images cutaway pictures",
+  post: "write title caption hashtags description social copy publish",
 };
 const SHAPES: [Aspect, string][] = [
   ["9:16", "vertical tiktok reels shorts"],
@@ -163,7 +164,10 @@ export function editorCommands({
     },
     ...INSPECTOR_TABS.map((tab) => ({
       id: `tab-${tab.id}`,
-      label: `Open ${tab.label.toLowerCase()}`,
+      label:
+        tab.id === "post"
+          ? "Write the post"
+          : `Open ${tab.label.toLowerCase()}`,
       group: "Tools",
       keywords: TAB_WORDS[tab.id],
       run: () => onTab(tab.id),

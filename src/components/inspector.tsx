@@ -4,6 +4,7 @@ import {
   Crop,
   Images,
   LayoutTemplate,
+  MessageSquareText,
   Scissors,
   Sparkles,
   Trash2,
@@ -16,9 +17,11 @@ import { CaptionControls, type EmphasisControls } from "./caption-controls";
 import { EffectsPanel } from "./effects-panel";
 import type { FrameSource } from "./frame-thumb";
 import { FramingControls } from "./framing-controls";
+import { PostPanel } from "./post-panel";
 import type { Settings } from "./settings";
 import { TemplatesPanel } from "./templates-panel";
 import { TightenPanel, type ListeningControls } from "./tighten-panel";
+import type { PostTools } from "./use-posts";
 import styles from "./inspector.module.css";
 
 export const INSPECTOR_TABS = [
@@ -28,8 +31,16 @@ export const INSPECTOR_TABS = [
   { id: "effects", label: "Effects", Icon: WandSparkles },
   { id: "tighten", label: "Tighten", Icon: Scissors },
   { id: "broll", label: "B-roll", Icon: Images },
+  { id: "post", label: "Post", Icon: MessageSquareText },
 ] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number]["id"];
+/** Tools that change how the picture looks, for all clips or for one. */
+const STYLING: ReadonlySet<InspectorTab> = new Set([
+  "templates",
+  "captions",
+  "frame",
+  "effects",
+]);
 export type StyleScope = "all" | "clip";
 
 export function Inspector({
@@ -45,6 +56,7 @@ export function Inspector({
   emphasis,
   faceFraming,
   listening,
+  posts,
   notify,
   seek,
   onPlayFrom,
@@ -69,6 +81,7 @@ export function Inspector({
   emphasis: EmphasisControls;
   faceFraming: { reason?: string; waiting: boolean; onSuggest: () => void };
   listening: ListeningControls;
+  posts: PostTools;
   notify: (message: string) => void;
   seek: (time: number) => void;
   onPlayFrom: (time: number) => void;
@@ -81,7 +94,7 @@ export function Inspector({
   onDeleteClip: () => void;
   onTranscribe: () => void;
 }) {
-  const styling = tab !== "tighten" && tab !== "broll";
+  const styling = STYLING.has(tab);
   return (
     <section className={`inspector ${styles.inspector}`}>
       <div className={styles.rail} role="group" aria-label="Clip tools">
@@ -113,6 +126,15 @@ export function Inspector({
             settings={settings}
             notify={notify}
             onChange={(broll) => update({ broll })}
+          />
+        )}
+        {tab === "post" && (
+          <PostPanel
+            project={project}
+            clip={clip}
+            tools={posts}
+            onChange={updateClip}
+            onTranscribe={onTranscribe}
           />
         )}
         {styling && (
@@ -182,7 +204,6 @@ export function Inspector({
         {styling && clip && (
           <ClipDetails
             clip={clip}
-            notify={notify}
             updateClip={updateClip}
             onDelete={onDeleteClip}
           />
@@ -247,12 +268,10 @@ function ScopePicker({
 
 function ClipDetails({
   clip,
-  notify,
   updateClip,
   onDelete,
 }: {
   clip: Clip;
-  notify: (message: string) => void;
   updateClip: (changes: Partial<Clip>) => void;
   onDelete: () => void;
 }) {
@@ -268,29 +287,6 @@ function ClipDetails({
         maxLength={150}
         onChange={(event) => updateClip({ title: event.target.value })}
       />
-      {clip.hook && (
-        <div className="hook-card">
-          <span>
-            <Sparkles size={12} /> SUGGESTED POST HOOK
-          </span>
-          <p>{clip.hook}</p>
-          <button
-            className="text-link"
-            onClick={() =>
-              navigator.clipboard
-                .writeText(clip.hook!)
-                .then(() => notify("Hook copied."))
-                .catch(() =>
-                  notify(
-                    "Clipboard is unavailable. Select and copy the hook text.",
-                  ),
-                )
-            }
-          >
-            Copy hook
-          </button>
-        </div>
-      )}
       <button className="text-link danger-link" onClick={onDelete}>
         <Trash2 size={13} /> Delete clip
       </button>

@@ -8,6 +8,7 @@ import {
   spokenSentences,
   wordsOf,
 } from "./sentences";
+import { stem } from "./topic-tags";
 import type { Clip, Cue, Project } from "./types";
 
 type Range = { start: number; end: number };
@@ -33,7 +34,8 @@ const STRONG_OPENING =
 /** Openings that point at something said before the clip begins. */
 const DANGLING =
   /^(?:he|she|they|it|its|it'?s|that|that'?s|those|these|which|him|her|them|also|then|or|because|as i said|like i said)\b/iu;
-const TAKEAWAY =
+/** Words that announce what a story was good for. */
+export const TAKEAWAY =
   /\b(?:that'?s (?:why|how|it|what)|the (?:point|lesson|takeaway|key|answer|trick) is|remember|in the end|at the end of the day|which is why|so (?:if|start|go|stop|just)|the moral)\b/iu;
 const TITLE_LENGTH = 80;
 /** Pleasantries and housekeeping that no stranger scrolls back for. */
@@ -123,8 +125,6 @@ type Line = Cue & {
   focus: number;
 };
 
-const stem = (word: string) =>
-  word.length > 4 ? word.replace(/(?:ing|ers?|ed|es|s|ly)$/u, "") : word;
 function focusTerms(focus: string | undefined) {
   const terms = wordsOf(focus ?? "")
     .map(normalizeToken)

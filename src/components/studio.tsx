@@ -16,7 +16,9 @@ import {
   type AnalysisRun,
   type Clip,
   type Cue,
+  type PostCopy,
   type VisualSettings,
+  type Word,
   createProject,
   revise,
   uid,
@@ -101,6 +103,7 @@ import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
 import { useListening } from "./use-listening";
+import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useFileDrop } from "./use-file-drop";
 import { useShortcuts } from "./use-shortcuts";
@@ -120,7 +123,6 @@ import {
   type StudioDialog,
 } from "./studio-commands";
 import type { Waveform } from "@/lib/waveform";
-import type { Word } from "@/lib/types";
 import { ClipPanel, type ClipPanelTab } from "./clip-panel";
 import { Dashboard } from "./dashboard";
 import { projectForClip, applyAppearance } from "@/lib/appearance";
@@ -509,6 +511,27 @@ export function Studio() {
   });
   const { busy: transcribing, problem: transcriptionProblem } = transcription;
   useWakeLock(transcribing || listening.busy);
+  const posts = usePosts({
+    projectRef,
+    projectId: project?.id,
+    apiKey: settings.key,
+    model: settings.model,
+    notify,
+    onPosts: savePosts,
+  });
+  function savePosts(written: ReadonlyMap<string, PostCopy>) {
+    const current = projectRef.current;
+    if (!current) return false;
+    const clips = current.clips.map((clip) => {
+      const post = written.get(clip.id);
+      return post ? { ...clip, post } : clip;
+    });
+    // This is one step back, apart from typing before or after it.
+    lastEdit.current = null;
+    const saved = update({ clips });
+    lastEdit.current = null;
+    return saved;
+  }
   const faceFraming = useFaceFraming({
     project,
     sourceBlob: media,
@@ -1516,8 +1539,7 @@ export function Studio() {
       commit(updated);
       if (addedClips.length) {
         selectClip(addedClips[0]);
-        const { template, title, keywords, tighten } = finder.finish;
-        if (template || title || keywords || tighten)
+        if (Object.values(finder.finish).some(Boolean))
           update(
             finishClips(
               updated,
@@ -1834,6 +1856,7 @@ export function Studio() {
                   available: !!media,
                   blocked: transcribing || !!faceFraming.session?.busy,
                 }}
+                posts={posts}
                 notify={notify}
                 seek={seek}
                 onPlayFrom={playback.playFrom}
@@ -2038,6 +2061,12 @@ export function Studio() {
           clip={selected}
           sourceUrl={sourceUrl}
           sourceBlob={media}
+          onEditPost={(post) => {
+            setModal(null);
+            setInspector("post");
+            setMobilePane("style");
+            if (!selected.post) savePosts(new Map([[selected.id, post]]));
+          }}
           onClose={() => setModal(null)}
         />
       )}

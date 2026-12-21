@@ -1,0 +1,58 @@
+"use client";
+import { useState } from "react";
+import { PencilLine, Share2 } from "lucide-react";
+import { canShare, shareVideo } from "@/lib/share";
+import { captionText, formatHashtags, isEmptyPost } from "@/lib/social-post";
+import type { PostCopy } from "@/lib/types";
+import { CopyButton } from "./copy-button";
+import styles from "./post-panel.module.css";
+
+/** What to write next to a finished video, and a way to send both off. */
+export function SharePost({
+  post,
+  file,
+  onEdit,
+}: {
+  post: PostCopy;
+  file?: File;
+  onEdit?: () => void;
+}) {
+  const [problem, setProblem] = useState<string>();
+  const shareable = !!file && canShare(file);
+  if (isEmptyPost(post) && !shareable) return null;
+  const text = captionText(post);
+  return (
+    <section className={styles.ready} aria-label="Post it">
+      <h4>Post it</h4>
+      {!isEmptyPost(post) && (
+        <div className={styles.text}>
+          {post.title && <strong>{post.title}</strong>}
+          {post.caption && <p>{post.caption}</p>}
+          {post.hashtags.length > 0 && (
+            <p className={styles.tags}>{formatHashtags(post.hashtags)}</p>
+          )}
+        </div>
+      )}
+      <div className={styles.write}>
+        {shareable && (
+          <button
+            className="button primary"
+            onClick={async () =>
+              setProblem(await shareVideo(file, { title: post.title, text }))
+            }
+          >
+            <Share2 size={15} /> Share video
+          </button>
+        )}
+        {post.title && <CopyButton text={post.title} label="Copy title" />}
+        {text && <CopyButton text={text} label="Copy caption" />}
+      </div>
+      {problem && <p className="error-text">{problem}</p>}
+      {onEdit && (
+        <button className="text-link" onClick={onEdit}>
+          <PencilLine size={13} /> Edit this post
+        </button>
+      )}
+    </section>
+  );
+}

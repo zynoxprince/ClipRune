@@ -8,7 +8,12 @@ describe("batch export packaging", () => {
     const project = demoProject();
     const clips = [
       { ...project.clips[0], title: "Same/title" },
-      { ...project.clips[0], id: "another", title: "Same/title" },
+      {
+        ...project.clips[0],
+        id: "another",
+        title: "Same/title",
+        post: { title: "Read this", caption: "Now", hashtags: ["one"] },
+      },
     ];
     const blob = await bundleExports(
       project,
@@ -19,7 +24,11 @@ describe("batch export packaging", () => {
       })),
     );
     const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
-    expect(Object.keys(files)).toHaveLength(5);
+    // Only the clip with a post gets a text file to go with it.
+    expect(Object.keys(files)).toHaveLength(6);
+    expect(strFromU8(files["02 - Sametitle.txt"])).toBe(
+      "Read this\n\nNow\n\n#one\n",
+    );
     expect(strFromU8(files["01 - Sametitle.srt"])).toContain("00:00:00,000");
     expect(files["02 - Sametitle.webm"]).toBeDefined();
     expect(JSON.parse(strFromU8(files["manifest.json"])).clips).toHaveLength(2);

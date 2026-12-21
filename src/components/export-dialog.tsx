@@ -1,9 +1,9 @@
 "use client";
 import { outputDuration } from "@/lib/cuts";
-import { useRef, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { Download, FileText, Film, Check, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
-import type { Clip, Project } from "@/lib/types";
+import type { Clip, PostCopy, Project } from "@/lib/types";
 import {
   exportSize,
   maxExportSeconds,
@@ -13,18 +13,23 @@ import {
 import { serializeClipSubtitles } from "@/lib/clip-subtitles";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
+import { draftPost } from "@/lib/social-post";
+import { SharePost } from "./share-post";
 import { useWakeLock } from "./use-wake-lock";
 export function ExportDialog({
   project: currentProject,
   clip: currentClip,
   sourceUrl: currentSourceUrl,
   sourceBlob: currentSourceBlob,
+  onEditPost,
   onClose,
 }: {
   project: Project;
   clip: Clip;
   sourceUrl?: string;
   sourceBlob?: Blob;
+  /** Opens the post, which may be a draft that is not saved yet. */
+  onEditPost: (post: PostCopy) => void;
   onClose: () => void;
 }) {
   // Video, companion subtitles, and retries must share one caption/timing
@@ -40,7 +45,7 @@ export function ExportDialog({
   const { project, clip, sourceBlob } = snapshot;
   const [progress, setProgress] = useState<number | null>(null),
     [error, setError] = useState(""),
-    [done, setDone] = useState(false);
+    [done, setDone] = useState<File>();
   const [format, setFormat] = useState<"mp4" | "webm">("mp4");
   const [resolution, setResolution] = useState<ExportResolution>(720);
   const [engine, setEngine] = useState<ExportEngine>("auto");
@@ -58,6 +63,11 @@ export function ExportDialog({
     },
     [],
   );
+  const saved = currentClip.post;
+  const post = useMemo(
+    () => saved ?? draftPost(project, clip),
+    [saved, project, clip],
+  );
   const newerEdits =
     currentProject.updatedAt !== snapshot.originalProject.updatedAt ||
     currentProject.cues !== snapshot.originalProject.cues ||
@@ -65,7 +75,7 @@ export function ExportDialog({
   async function render() {
     if (controller.current) return;
     setError("");
-    setDone(false);
+    setDone(undefined);
     setProgress(0);
     const abort = new AbortController();
     controller.current = abort;
@@ -87,8 +97,9 @@ export function ExportDialog({
         engine,
       );
       abort.signal.throwIfAborted();
-      download(result.blob, `${safeName(clip.title)}.${result.extension}`);
-      setDone(true);
+      const name = `${safeName(clip.title)}.${result.extension}`;
+      download(result.blob, name);
+      setDone(new File([result.blob], name, { type: result.blob.type }));
     } catch (e) {
       if (e instanceof Error && e.name !== "AbortError") setError(e.message);
     } finally {
@@ -230,6 +241,9 @@ export function ExportDialog({
         <p className="success-text" role="status">
           Your video is ready. Check your browser’s downloads.
         </p>
+      )}
+      {done && (
+        <SharePost post={post} file={done} onEdit={() => onEditPost(post)} />
       )}
       {error && (
         <p className="error-text" role="alert">

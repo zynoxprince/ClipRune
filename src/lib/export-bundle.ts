@@ -1,5 +1,6 @@
 import type { Clip, Project } from "./types";
 import { safeName } from "./media";
+import { postText } from "./social-post";
 import { serializeClipSubtitles } from "./clip-subtitles";
 import {
   BATCH_ARCHIVE_MAX_BYTES,
@@ -66,6 +67,11 @@ export function prepareExportBundle(
       name: `${name}.srt`,
       blob: new Blob([serializeClipSubtitles(project, clip)]),
     });
+    if (clip.post)
+      entries.push({
+        name: `${name}.txt`,
+        blob: new Blob([`${postText(clip.post)}\n`]),
+      });
     // Stop before serializing later sidecars when their predecessors exhaust
     // the cap. Every payload, UTF-8 name, header and descriptor is counted.
     bytes = storedZipSize(entries, BATCH_ARCHIVE_MAX_BYTES);

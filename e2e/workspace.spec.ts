@@ -66,6 +66,12 @@ test("captions dropped on the editor are added, then corrected at once", async (
   page,
 }) => {
   await importVideo(page);
+  // Nothing hidden may make the page wider than the window.
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
   await drop(page, "talk.srt", "application/x-subrip", Buffer.from(CAPTIONS));
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     "Hello from Clip Rune.",

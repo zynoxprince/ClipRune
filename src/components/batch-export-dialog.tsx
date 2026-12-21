@@ -1,17 +1,18 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Download,
   FileArchive,
   LoaderCircle,
   Play,
+  Share2,
   X,
 } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
 import { outputDuration } from "@/lib/cuts";
 import { Dialog } from "./dialog";
-import type { Project } from "@/lib/types";
+import type { Clip, Project } from "@/lib/types";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import {
@@ -26,6 +27,8 @@ import {
   consumeExportBudget,
   ExportSizeLimitError,
 } from "@/lib/export-budget";
+import { canShare, shareVideo } from "@/lib/share";
+import { captionText } from "@/lib/social-post";
 import { useWakeLock } from "./use-wake-lock";
 export function BatchExportDialog({
   project: currentProject,
@@ -82,6 +85,23 @@ export function BatchExportDialog({
     0,
   );
   const readyIds = new Set(results.map((r) => r.clip.id));
+  // Phones hand a video straight to the app it is meant for.
+  const files = useMemo(
+    () =>
+      new Map(
+        results.flatMap(({ clip, blob, extension }) => {
+          const name = `${safeName(clip.title)}.${extension}`;
+          const file = new File([blob], name, { type: blob.type });
+          return canShare(file) ? [[clip.id, file] as const] : [];
+        }),
+      ),
+    [results],
+  );
+  async function share(clip: Clip, file: File) {
+    const text = clip.post ? captionText(clip.post) : "";
+    const title = clip.post?.title || clip.title;
+    setError((await shareVideo(file, { title, text })) ?? "");
+  }
   async function run() {
     if (controller.current) return;
     setError("");
@@ -206,7 +226,8 @@ export function BatchExportDialog({
     >
       <p className="muted">
         Export clips one at a time, then download one ZIP with videos, captions,
-        and a clip manifest. Finished clips stay available if you cancel.
+        their posts, and a clip manifest. Finished clips stay available if you
+        cancel.
       </p>
       {currentProject !== snapshot.originalProject && (
         <p className="hint" role="status">
@@ -303,6 +324,15 @@ export function BatchExportDialog({
             {readyIds.has(clip.id) ? (
               <>
                 <Check size={16} />
+                {files.has(clip.id) && (
+                  <button
+                    className="icon-button"
+                    aria-label={`Share ${clip.title}`}
+                    onClick={() => void share(clip, files.get(clip.id)!)}
+                  >
+                    <Share2 size={16} />
+                  </button>
+                )}
                 <button
                   className="icon-button"
                   aria-label={`Download ${clip.title}`}
