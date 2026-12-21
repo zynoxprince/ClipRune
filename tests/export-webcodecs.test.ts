@@ -6,6 +6,7 @@ import {
 } from "../src/lib/export-webcodecs";
 
 import { NativeAudioUnsupportedError } from "../src/lib/native-audio-source";
+import { untaggedColorSpace } from "../src/lib/source-color";
 import type {
   NativeAudioChunk,
   NativeAudioDecodeOptions,
@@ -42,6 +43,9 @@ const state = vi.hoisted(() => ({
   firstVideoTimestamp: 0,
   videoEndTimestamp: 60,
   computeDuration: vi.fn(async () => 60),
+  decoderConfig: { codec: "avc1.64001f" } as VideoDecoderConfig,
+  codedHeight: 1080,
+  usedDecoderConfig: null as null | VideoDecoderConfig,
   sourceAudioCodec: "opus",
   openNativeAudio: vi.fn(),
   nativeDisposed: vi.fn(),
@@ -66,13 +70,17 @@ vi.mock("../src/lib/native-audio-source", () => ({
 }));
 
 vi.mock("mediabunny", () => {
-  const videoTrack = {
+  // Each opened file has its own track, as in the real library.
+  const newVideoTrack = () => ({
+    getDecoderConfig: async () => state.decoderConfig,
+    getCodedHeight: async () => state.codedHeight,
     canDecode: async () => true,
     getDisplayWidth: async () => 320,
     getDisplayHeight: async () => 180,
     getFirstTimestamp: async () => state.firstVideoTimestamp,
     computeDuration: state.computeDuration,
-  };
+  });
+  let videoTrack = newVideoTrack();
   const audioTrack = {
     getCodec: async () => state.sourceAudioCodec,
     canDecode: async () => true,
@@ -91,6 +99,7 @@ vi.mock("mediabunny", () => {
         return true;
       }
       async getPrimaryVideoTrack() {
+        videoTrack = newVideoTrack();
         return videoTrack;
       }
       async getPrimaryAudioTrack() {
@@ -177,6 +186,7 @@ vi.mock("mediabunny", () => {
             if (this.state === "done") return;
             state.executing = true;
             this.state = "executing";
+            state.usedDecoderConfig = await videoTrack.getDecoderConfig();
             if (state.execute) await state.execute();
             else {
               config.video.process({
@@ -232,6 +242,9 @@ beforeEach(() => {
   state.firstVideoTimestamp = 0;
   state.videoEndTimestamp = 60;
   state.sourceAudioCodec = "opus";
+  state.decoderConfig = { codec: "avc1.64001f" };
+  state.codedHeight = 1080;
+  state.usedDecoderConfig = null;
   vi.clearAllMocks();
   state.openNativeAudio.mockImplementation(async () => ({
     metadata: { sampleRate: 48_000, numberOfChannels: 1 },
@@ -275,6 +288,46 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe("source color", () => {
+  it("decodes untagged standard definition the way the player shows it", async () => {
+    state.codedHeight = 360;
+    state.decoderConfig = {
+      codec: "avc1.64001f",
+      colorSpace: { fullRange: false },
+    };
+    await exportWithWebCodecs(options());
+    expect(state.usedDecoderConfig).toEqual({
+      codec: "avc1.64001f",
+      colorSpace: {
+        primaries: "smpte170m",
+        transfer: "smpte170m",
+        matrix: "smpte170m",
+        fullRange: false,
+      },
+    });
+  });
+  it("leaves HD video and named color standards alone", async () => {
+    await exportWithWebCodecs(options());
+    expect(state.usedDecoderConfig).toBe(state.decoderConfig);
+    const bt709 = { matrix: "bt709" as const };
+    for (const [codec, colorSpace, height] of [
+      ["avc1.64001f", bt709, 360],
+      ["avc1.64001f", undefined, 720],
+      // This VP9 stream says BT.709 itself, so its codec string is shortened.
+      ["vp09.00.21.08", { fullRange: false }, 360],
+      ["vp09.00.21.08.01.01.01.01.01", { fullRange: true }, 360],
+    ] as const)
+      expect(untaggedColorSpace({ codec, colorSpace }, height)).toBeUndefined();
+    for (const codec of [
+      "vp8",
+      "av01.0.01M.08",
+      "vp09.00.21.08.01.02.02.02.00",
+      "vp09.00.21.08.01.06.06.06.00",
+    ])
+      expect(untaggedColorSpace({ codec }, 480)?.matrix).toBe("smpte170m");
+  });
 });
 
 describe("native export adapter contract", () => {

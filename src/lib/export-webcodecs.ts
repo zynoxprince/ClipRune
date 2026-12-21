@@ -2,6 +2,7 @@ import type { Conversion, Input, Output, VideoCodec } from "mediabunny";
 import type { NativeAudioSource } from "./native-audio-source";
 import { createWindowedAudioPump } from "./export-audio-pump";
 import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
+import { untaggedColorSpace } from "./source-color";
 
 export const WEBCODECS_MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 4096 * 2160;
@@ -213,6 +214,19 @@ export async function exportWithWebCodecs(
       ]);
     checkRunning();
     if (sourceWidth * sourceHeight > MAX_SOURCE_PIXELS) return null;
+    const [decoderConfig, codedHeight] = await Promise.all([
+      videoTrack.getDecoderConfig(),
+      videoTrack.getCodedHeight(),
+    ]);
+    checkRunning();
+    const colorSpace =
+      decoderConfig && untaggedColorSpace(decoderConfig, codedHeight);
+    // The conversion reads its decoder settings from the track itself.
+    if (colorSpace)
+      videoTrack.getDecoderConfig = async () => ({
+        ...decoderConfig,
+        colorSpace,
+      });
     // Conversion pads between video samples but stops at the video's own end,
     // even when audio and HTMLMediaElement.duration continue much longer.
     // Recording can keep drawing changing captions over the held source frame.
