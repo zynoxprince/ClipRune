@@ -1,4 +1,5 @@
 import type { AudioSample, InputAudioTrack } from "mediabunny";
+import { TIMESTAMP_ROUNDING } from "./audio-packet-clock";
 import type {
   NativeAudioChunk,
   NativeAudioDecodeOptions,
@@ -14,37 +15,88 @@ export type AudioReader = {
 };
 
 export const MAX_CHUNK_FRAMES = 4096;
-/** Containers round timestamps, some to a whole millisecond. */
-const ROUNDING = 0.005;
 /** Decoders need a moment of sound before the first sample is right. */
 const RUN_UP = 0.1;
+/** This many blocks of sound show how a decoder answers packets. */
+const PROBED = 8;
 
 /** Reads any track the browser can decode; undefined if it holds no sound. */
 export async function openAudioReader(
   track: InputAudioTrack,
 ): Promise<AudioReader | undefined> {
-  const { AudioSampleSink } = await import("mediabunny");
-  const sink = new AudioSampleSink(track);
+  const { AudioSampleSink, EncodedPacketSink } = await import("mediabunny");
+  const sounds = new AudioSampleSink(track);
+  const packets = new EncodedPacketSink(track);
+  // The first Vorbis packet only prepares the decoder for the second one.
+  const silent = (await track.getCodec()) === "vorbis" ? 1 : 0;
+
   // Some decoders answer with another format than the one the file names.
   let metadata: AudioReader["metadata"] | undefined;
-  for await (const sample of sink.samples()) {
-    const { sampleRate, numberOfChannels } = sample;
+  const lengths: number[] = [];
+  for await (const sample of sounds.samples()) {
+    const { sampleRate, numberOfChannels, duration } = sample;
     sample.close();
-    metadata = { sampleRate, numberOfChannels };
-    break;
+    metadata ??= { sampleRate, numberOfChannels };
+    if (lengths.push(duration) === PROBED) break;
   }
   if (!metadata) return undefined;
   const format = metadata;
+
+  /**
+   * Decoders number the sound they return as if every packet followed the one
+   * before. Where a recording was joined, cut or muted, that is wrong, and all
+   * the sound after it would drift from the picture. The packets know better.
+   */
+  async function* placedByPacket(from: number) {
+    const options = { verifyKeyPackets: true };
+    const near = await packets.getKeyPacket(from, options);
+    const first = near ?? (await packets.getFirstKeyPacket(options));
+    if (!first) return;
+    // The same packet that the samples start from.
+    const samples = sounds.samples(near?.timestamp);
+    try {
+      let skip = silent;
+      for await (const { timestamp } of packets.packets(first, undefined, {
+        metadataOnly: true,
+      })) {
+        if (skip-- > 0) continue;
+        const { value: sample, done } = await samples.next();
+        if (done) return;
+        sample.setTimestamp(timestamp);
+        yield sample;
+      }
+    } finally {
+      await samples.return();
+    }
+  }
+  const starts: number[] = [];
+  for await (const packet of packets.packets(undefined, undefined, {
+    metadataOnly: true,
+  }))
+    if (starts.push(packet.timestamp) > PROBED + silent) break;
+  // Some decoders may collect several packets first. Those place themselves.
+  const answersEveryPacket =
+    lengths.filter((length, index) => {
+      const spacing = starts[silent + index + 1] - starts[silent + index];
+      return Math.abs(spacing - length) <= TIMESTAMP_ROUNDING;
+    }).length >
+    lengths.length / 2;
+
   return {
     metadata: format,
-    decode: (consume, { startTime = 0, endTime = Infinity, onProgress } = {}) =>
-      readDense(
-        sink.samples(Math.max(0, startTime - RUN_UP), endTime),
+    decode: (
+      consume,
+      { startTime = 0, endTime = Infinity, onProgress } = {},
+    ) => {
+      const from = startTime - RUN_UP;
+      return readDense(
+        answersEveryPacket ? placedByPacket(from) : sounds.samples(from),
         format,
         { startTime, endTime },
         consume,
         onProgress,
-      ),
+      );
+    },
   };
 }
 
@@ -56,7 +108,7 @@ export async function readDense(
   consume: (chunk: NativeAudioChunk) => void | Promise<void>,
   onProgress?: NativeAudioDecodeOptions["onProgress"],
 ) {
-  const tolerance = Math.round(ROUNDING * sampleRate);
+  const tolerance = Math.round(TIMESTAMP_ROUNDING * sampleRate);
   const end = Math.round(endTime * sampleRate);
   let cursor = Math.round(startTime * sampleRate);
   let decodedSamples = 0;
@@ -93,6 +145,7 @@ export async function readDense(
         expected !== undefined && Math.abs(stated - expected) <= tolerance
           ? expected
           : stated;
+      if (start >= end) break;
       expected = start + sample.numberOfFrames;
       onProgress?.({ sourceFrame: start, sampleRate, decodedSamples });
       decodedSamples++;

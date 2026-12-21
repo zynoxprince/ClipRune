@@ -297,8 +297,8 @@ export async function exportWithWebCodecs(
       }
     }
 
-    // The corrected-timing audio path has a 500 MiB safety cap. Bigger sources
-    // use the standard decode and re-encode path instead of failing.
+    // This reader also knows what an MP4 edit list leaves out of the sound. It
+    // has a 500 MiB safety cap; bigger sources use the general one.
     if (
       audioTrack &&
       sourceBlob.size <= 500 * 1024 * 1024 &&
@@ -316,9 +316,9 @@ export async function exportWithWebCodecs(
           maxDurationSeconds: 86_400,
         });
       } catch (error) {
-        // Unknown codec/container configurations keep their existing conversion
-        // path. Invalid presentation timing is terminal: recording is not a
-        // reliable repair for packet gaps or unsupported MP4 edit lists.
+        // Unknown codec/container configurations use the general reader. Invalid
+        // presentation timing is terminal: recording is not a reliable repair
+        // for unsupported MP4 edit lists.
         if (!(error instanceof NativeAudioUnsupportedError)) throw error;
       }
       if (stopReason || signal.aborted) release();
@@ -331,6 +331,10 @@ export async function exportWithWebCodecs(
           "Corrected audio channels differ from export preflight",
         );
     }
+    const sound =
+      nativeAudio ??
+      (audioTrack ? await openAudioReader(audioTrack) : undefined);
+    checkRunning();
 
     canvas = document.createElement("canvas");
     canvas.width = width;
@@ -382,7 +386,7 @@ export async function exportWithWebCodecs(
         tracks: "primary",
         copy: false,
         trim: { start, end },
-        ...(nativeAudio ? { composable: true } : { tags: {} }),
+        composable: true,
         showWarnings: false,
         video: {
           codec: videoCodec,
@@ -397,14 +401,7 @@ export async function exportWithWebCodecs(
             return canvas!;
           },
         },
-        audio: nativeAudio
-          ? { discard: true }
-          : {
-              codec: audioCodec,
-              sampleRate: 48_000,
-              numberOfChannels,
-              quality: audioQuality,
-            },
+        audio: { discard: true },
       });
       // init() can finish after cancellation; release its newly created resources.
       if (stopReason || signal.aborted) {
@@ -413,10 +410,7 @@ export async function exportWithWebCodecs(
       }
       if (
         !conversion.isValid ||
-        !conversion.utilizedTracks.includes(videoTrack) ||
-        (audioTrack &&
-          !nativeAudio &&
-          !conversion.utilizedTracks.includes(audioTrack))
+        !conversion.utilizedTracks.includes(videoTrack)
       )
         return null;
     }
@@ -500,23 +494,18 @@ export async function exportWithWebCodecs(
         videoProgress = Math.min(1, Math.max(videoProgress, value));
         reportProgress();
       };
-      const audio = nativeAudio && pumpAudio(nativeAudio, start, end);
-      checkRunning();
+      const audio = sound && pumpAudio(sound, start, end);
       onStage?.("Encoding your clip on your device");
-      if (audio) {
-        await encodeTogether(
-          end - start,
-          (until) => running.execute({ until }),
-          audio,
-        );
-        // A final resume drains Conversion's source after its last bounded pause.
-        await Promise.all([running.execute(), audio.finish()]);
-        checkRunning();
-        manualAudio!.close();
-        await output.finalize();
-      } else {
-        await running.execute();
-      }
+      await encodeTogether(
+        end - start,
+        (until) => running.execute({ until }),
+        audio,
+      );
+      // A final resume drains Conversion's source after its last bounded pause.
+      await Promise.all([running.execute(), audio?.finish()]);
+      checkRunning();
+      manualAudio?.close();
+      await output.finalize();
     } else if (parts) {
       const times = splicedFrameTimes(parts, FRAME_RATE);
       const duration = splicedDuration(parts);
@@ -525,12 +514,7 @@ export async function exportWithWebCodecs(
         quality: videoQuality,
       });
       output.addVideoTrack(encoder, { frameRate: FRAME_RATE });
-      const reader =
-        nativeAudio ??
-        (audioTrack ? await openAudioReader(audioTrack) : undefined);
-      checkRunning();
-      const audio =
-        reader && pumpAudio(spliceAudio(reader, parts), 0, duration);
+      const audio = sound && pumpAudio(spliceAudio(sound, parts), 0, duration);
       onStage?.("Encoding your clip on your device");
       // A clip can begin a moment before the first frame, or end after the last.
       const samples = new bunny.VideoSampleSink(videoTrack).samplesAtTimestamps(

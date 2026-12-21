@@ -19,7 +19,6 @@ type FakeSample = {
   draw: () => void;
 };
 type FakeConfig = {
-  composable?: boolean;
   video: { process: (sample: FakeSample) => unknown };
   output: { state: string; target: { buffer: ArrayBuffer | null } };
 };
@@ -28,7 +27,6 @@ const state = vi.hoisted(() => ({
   opusSupported: true,
   audioProbes: [] as string[],
   includeAudio: true,
-  discardAudio: false,
   disposed: vi.fn(),
   cancelled: vi.fn(),
   init: vi.fn(),
@@ -48,6 +46,7 @@ const state = vi.hoisted(() => ({
   usedDecoderConfig: null as null | VideoDecoderConfig,
   sourceAudioCodec: "opus",
   openNativeAudio: vi.fn(),
+  openAudio: vi.fn(),
   nativeDisposed: vi.fn(),
   audioAdded: vi.fn<(sample: unknown) => Promise<void>>(),
   audioConfig: vi.fn(),
@@ -67,6 +66,10 @@ vi.mock("../src/lib/native-audio-source", () => ({
       super(message);
     }
   },
+}));
+
+vi.mock("../src/lib/audio-reader", () => ({
+  openAudioReader: state.openAudio,
 }));
 
 vi.mock("mediabunny", () => {
@@ -173,10 +176,7 @@ vi.mock("mediabunny", () => {
         return {
           state: "idle",
           isValid: true,
-          utilizedTracks:
-            state.includeAudio && !state.discardAudio
-              ? [videoTrack, audioTrack]
-              : [videoTrack],
+          utilizedTracks: [videoTrack],
           onProgress: undefined as undefined | ((n: number) => void),
           async cancel() {
             this.state = "canceled";
@@ -199,7 +199,6 @@ vi.mock("mediabunny", () => {
               config.output.target.buffer = new ArrayBuffer(20);
             }
             this.state = "done";
-            if (!config.composable) config.output.state = "finalized";
           },
         };
       },
@@ -231,7 +230,6 @@ beforeEach(() => {
   state.opusSupported = true;
   state.audioProbes = [];
   state.includeAudio = true;
-  state.discardAudio = false;
   state.execute = null;
   state.config = null;
   state.write = null;
@@ -246,9 +244,8 @@ beforeEach(() => {
   state.codedHeight = 1080;
   state.usedDecoderConfig = null;
   vi.clearAllMocks();
-  state.openNativeAudio.mockImplementation(async () => ({
+  const reader = () => ({
     metadata: { sampleRate: 48_000, numberOfChannels: 1 },
-    dispose: state.nativeDisposed,
     async decode(
       consume: (chunk: NativeAudioChunk) => Promise<void>,
       range: NativeAudioDecodeOptions,
@@ -266,7 +263,12 @@ beforeEach(() => {
         });
       }
     },
+  });
+  state.openNativeAudio.mockImplementation(async () => ({
+    ...reader(),
+    dispose: state.nativeDisposed,
   }));
+  state.openAudio.mockImplementation(async () => reader());
   state.audioAdded.mockResolvedValue(undefined);
   state.computeDuration.mockImplementation(async () => state.videoEndTimestamp);
   state.encodeVideo.mockResolvedValue(true);
@@ -350,6 +352,7 @@ describe("native export adapter contract", () => {
       }),
     );
     expect(state.init.mock.calls[0][0]).not.toHaveProperty("tags");
+    expect(state.openAudio).not.toHaveBeenCalled();
     expect(state.audioConfig).toHaveBeenCalledWith(
       expect.objectContaining({
         codec: "opus",
@@ -378,19 +381,18 @@ describe("native export adapter contract", () => {
     ).toBe(true);
   });
 
-  it("keeps an unsupported AAC configuration on its existing conversion path", async () => {
+  it("reads an unsupported AAC configuration like any other sound", async () => {
     state.sourceAudioCodec = "aac";
     state.openNativeAudio.mockRejectedValueOnce(
       new NativeAudioUnsupportedError("sample-rate", "Not enabled"),
     );
     expect(await exportWithWebCodecs(options())).not.toBeNull();
-    expect(state.init).toHaveBeenCalledWith(
-      expect.objectContaining({
-        audio: expect.objectContaining({ codec: "opus" }),
-      }),
+    expect(state.openAudio).toHaveBeenCalledOnce();
+    expect(state.audioConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ codec: "opus" }),
     );
-    expect(state.init.mock.calls[0][0]).not.toHaveProperty("composable");
-    expect(state.audioAdded).not.toHaveBeenCalled();
+    expect(state.audioAdded).toHaveBeenCalled();
+    expect(state.audioClosed).toHaveBeenCalledOnce();
   });
 
   it("rejects unsafe AAC presentation before conversion without recording fallback", async () => {
@@ -530,7 +532,7 @@ describe("native export adapter contract", () => {
         trim: { start: 10.2, end: 12.1 },
       }),
     );
-    expect(request.onProgress).toHaveBeenNthCalledWith(1, 0.98);
+    expect(request.onProgress).toHaveBeenCalledWith(0.98);
     expect(request.onProgress).toHaveBeenLastCalledWith(1);
     expect(state.disposed).toHaveBeenCalledOnce();
   });
@@ -545,8 +547,10 @@ describe("native export adapter contract", () => {
     expect(state.init).toHaveBeenCalledWith(
       expect.objectContaining({
         video: expect.objectContaining({ codec: "avc" }),
-        audio: expect.objectContaining({ codec: "aac" }),
       }),
+    );
+    expect(state.audioConfig).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ codec: "aac" }),
     );
   });
 
@@ -564,11 +568,12 @@ describe("native export adapter contract", () => {
         copy: false,
         trim: { start: 10.2, end: 12.1 },
         video: expect.objectContaining({ codec: "avc", frameRate: 30 }),
-        audio: expect.objectContaining({
-          codec: "opus",
-          sampleRate: 48_000,
-          numberOfChannels: 1,
-        }),
+      }),
+    );
+    expect(state.audioConfig).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        codec: "opus",
+        transform: { sampleRate: 48_000, numberOfChannels: 1 },
       }),
     );
   });
@@ -582,11 +587,20 @@ describe("native export adapter contract", () => {
     expect(state.disposed).toHaveBeenCalledOnce();
   });
 
-  it("never silently drops a source audio track", async () => {
-    state.discardAudio = true;
-    expect(await exportWithWebCodecs(options())).toBeNull();
-    expect(state.executing).toBe(false);
-    expect(state.cancelled).toHaveBeenCalledOnce();
+  it("never silently drops a sound it cannot read", async () => {
+    const error = new Error("Decoding failed");
+    state.openAudio.mockRejectedValueOnce(error);
+    await expect(exportWithWebCodecs(options())).rejects.toBe(error);
+    expect(state.init).not.toHaveBeenCalled();
+  });
+
+  it("adds no audio track where the source's holds no sound", async () => {
+    state.openAudio.mockResolvedValueOnce(undefined);
+    expect(await exportWithWebCodecs(options())).toMatchObject({
+      extension: "webm",
+    });
+    expect(state.audioConfig).not.toHaveBeenCalled();
+    expect(state.outputFinalized).toHaveBeenCalledOnce();
   });
 
   it("can export video-only sources without audio WebCodecs", async () => {

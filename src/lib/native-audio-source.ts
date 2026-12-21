@@ -15,6 +15,8 @@ import type { Mp4AudioPresentation } from "./mp4-presentation";
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_DURATION = 1200;
 const MAX_CHUNK_FRAMES = 4096;
+/** Projects accept a copy of their video that is up to a second longer. */
+const MAX_OVERHANG = 1;
 const RATES = new Set([8000, 16000, 44100, 48000, 96000]);
 export type NativeAudioChunk = {
   startFrame: number;
@@ -216,12 +218,8 @@ export async function openNativeAudioSource(
     if (presentation.presentationEnd === null)
       throw new Error("The audio presentation endpoint is unknown.");
     const presentationEnd = presentation.presentationEnd;
-    const tolerance = Math.max(
-      1 / presentation.movieTimescale,
-      1 / timeResolution,
-    );
     if (
-      presentation.presentationEnd > duration + tolerance ||
+      presentation.presentationEnd > duration + MAX_OVERHANG ||
       presentation.presentationStart >= presentation.presentationEnd ||
       (presentation.mediaDuration ?? 0) > maxDurationSeconds + 1
     )

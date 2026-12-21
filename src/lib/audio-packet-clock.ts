@@ -116,15 +116,22 @@ export function packetFrames(
 }
 
 /**
+ * Containers round timestamps, some to a whole millisecond, and recorders
+ * jitter a little more. Within this many seconds, sound simply goes on.
+ */
+export const TIMESTAMP_ROUNDING = 0.01;
+
+/**
  * Retains the source clock despite decoded timestamps being snapped to a
- * continuous grid. Packet/output mismatches and accumulated drift fail closed.
+ * continuous grid. A packet that is late, early or drifting starts where it
+ * says it does: gaps, joined recordings and cut ones have such seams. Early
+ * ones reach back over sound that was already heard, for the caller to skip.
+ * Packet/output mismatches fail closed.
  */
 export class PacketClock {
   readonly shape: AudioPacketShape;
   readonly rate: number;
   readonly tolerance: number;
-  private previousPacket: Pick<AudioPacket, "timestamp"> | null = null;
-  private previousEncodedFrames = 0;
   private nextFrame: number | null = null;
   gapFrames = 0;
   count = 0;
@@ -137,7 +144,7 @@ export class PacketClock {
     this.rate = config.sampleRate;
     if (!Number.isFinite(timeResolution) || timeResolution < 1000)
       throw new Error("Unknown packet timestamp resolution.");
-    this.tolerance = Math.max(2, Math.ceil(this.rate / timeResolution));
+    this.tolerance = Math.round(TIMESTAMP_ROUNDING * this.rate);
   }
 
   map(packet: AudioPacket, sample: AudioPacketSample, isLast: boolean): number {
@@ -161,41 +168,31 @@ export class PacketClock {
     )
       throw new Error("Decoder packet/output frame counts do not match.");
     let start: number;
-    if (this.previousPacket === null) {
+    if (this.nextFrame === null) {
       if (!Number.isFinite(sample.timestamp))
         throw new Error("Invalid decoded sample origin.");
       start = Math.round(sample.timestamp * this.rate);
       this.anchorFrame = start;
       this.anchorTimestamp = packet.timestamp;
     } else {
-      const delta =
-        Math.round(
-          (packet.timestamp - this.previousPacket.timestamp) * this.rate,
-        ) - this.previousEncodedFrames;
-      if (delta < -this.tolerance)
-        throw new Error(
-          "Overlapping encoded audio packets require explicit mixing.",
-        );
-      const gap = delta > this.tolerance ? delta : 0;
-      start = this.nextFrame! + gap;
-      this.gapFrames += gap;
+      const stated =
+        this.anchorFrame! +
+        Math.round((packet.timestamp - this.anchorTimestamp!) * this.rate) -
+        this.shape.preSkip;
+      const residual = Math.abs(stated - this.nextFrame);
+      if (residual > this.tolerance) {
+        start = stated;
+        this.gapFrames += Math.max(0, stated - this.nextFrame);
+      } else {
+        start = this.nextFrame;
+        this.maxResidualFrames = Math.max(this.maxResidualFrames, residual);
+      }
     }
-    const absoluteExpected =
-      this.anchorFrame! +
-      Math.round((packet.timestamp - this.anchorTimestamp!) * this.rate) -
-      (this.count ? this.shape.preSkip : 0);
-    const residual = Math.abs(start - absoluteExpected);
     if (
       !Number.isSafeInteger(start) ||
-      !Number.isSafeInteger(start + sample.numberOfFrames) ||
-      residual > this.tolerance
+      !Number.isSafeInteger(start + sample.numberOfFrames)
     )
-      throw new Error(
-        "Encoded audio clock accumulated unsupported timestamp drift.",
-      );
-    this.maxResidualFrames = Math.max(this.maxResidualFrames, residual);
-    this.previousPacket = { timestamp: packet.timestamp };
-    this.previousEncodedFrames = encodedFrames;
+      throw new Error("Encoded audio lies outside any timeline.");
     this.nextFrame = start + sample.numberOfFrames;
     this.count++;
     return start;

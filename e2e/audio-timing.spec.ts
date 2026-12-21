@@ -251,6 +251,36 @@ test("AAC gap stays silent in a nonzero WebM trim", async ({
   expect(output.rms(1.7, 1.9)).toBeGreaterThan(0.02);
 });
 
+for (const file of ["aac-gap.mov", "aac-gap.mkv"])
+  test(`sound stays with the picture after a gap in ${file}`, async ({
+    page,
+  }, testInfo) => {
+    await openClip(page, file, 1.5, 3.5);
+    const output = inspect(
+      await exportFile(page, testInfo.outputPath("gap.webm")),
+      2,
+    );
+    expect(output.rms(0.7, 1.3)).toBeLessThan(1e-4);
+    expect(output.rms(0.1, 0.3)).toBeGreaterThan(0.02);
+    expect(output.rms(1.7, 1.9)).toBeGreaterThan(0.02);
+  });
+
+test("a joined recording can be exported across its seams", async ({
+  page,
+}, testInfo) => {
+  await openClip(page, "aac-joined.mp4", 1, 5.5);
+  const output = inspect(
+    await exportFile(page, testInfo.outputPath("joined.webm")),
+    4.5,
+  );
+  // Parts begin near 1.5, 3 and 4.5 seconds: 0.5, 2 and 3.5 in the clip.
+  for (const start of [0.5, 2, 3.5]) {
+    expect(output.rms(start - 0.3, start - 0.05)).toBeLessThan(0.002);
+    expect(output.rms(start + 0.07, start + 0.17)).toBeGreaterThan(0.1);
+    expect(output.rms(start + 0.35, start + 0.6)).toBeLessThan(0.002);
+  }
+});
+
 test("AAC gap survives real browser hybrid MP4 conversion with unchanged video packets", async ({
   page,
 }, testInfo) => {

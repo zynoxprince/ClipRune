@@ -176,6 +176,49 @@ export function ensureAudioTimingFixtures(directory: string): void {
       "-bsf:a",
       "noise=drop='between(pts*tb,2,3)'",
     ]);
+  // The same packets in containers that other tools and phones write.
+  for (const [file, format] of [
+    ["aac-gap.mov", "mov"],
+    ["aac-gap.mkv", "matroska"],
+  ])
+    if (!existsSync(path.join(directory, file)))
+      ffmpeg(path.join(directory, file), [
+        "-copyts",
+        "-i",
+        gap,
+        "-c",
+        "copy",
+        "-f",
+        format,
+      ]);
+
+  // Four recordings joined without encoding them again. Every part starts with
+  // a fifth of a second of sound.
+  const joined = path.join(directory, "aac-joined.mp4");
+  if (!existsSync(joined)) {
+    const part = path.join(directory, `.aac-part-${process.pid}.mp4`);
+    const list = path.join(directory, `.aac-parts-${process.pid}.txt`);
+    try {
+      ffmpeg(part, [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=30:duration=1.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=0.3*sin(2*PI*440*t)*lt(t\\,0.2):sample_rate=48000:duration=1.5",
+        ...VIDEO_ENCODING,
+        "-b:a",
+        "64k",
+      ]);
+      writeFileSync(list, `file ${path.basename(part)}\n`.repeat(4));
+      ffmpeg(joined, ["-f", "concat", "-safe", "0", "-i", list, "-c", "copy"]);
+    } finally {
+      rmSync(part, { force: true });
+      rmSync(list, { force: true });
+    }
+  }
 
   for (const rate of [48000, 24000]) {
     const prefix = rate === 48000 ? "aac" : "aac-24k";

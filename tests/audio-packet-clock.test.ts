@@ -127,10 +127,11 @@ it("applies Opus pre-skip only to the first output and accepts zero packet durat
   expect(clock.map(packet(0.041, 19 << 3, 0), sample(960, 0.0335), false)).toBe(
     1608,
   );
+  // After a gap, sound starts where its packet says, minus the pre-skip.
   expect(clock.map(packet(1.061, 19 << 3, 0), sample(720, 0.0535), true)).toBe(
-    50568,
+    50616,
   );
-  expect(clock.gapFrames).toBe(48000);
+  expect(clock.gapFrames).toBe(50616 - 2568);
 });
 
 it("retains the timeline when Opus packet frame durations change", () => {
@@ -141,13 +142,30 @@ it("retains the timeline when Opus packet frame durations change", () => {
   expect(clock.map(packet(0.091, 19 << 3), sample(960), true)).toBe(4008);
 });
 
-it("rejects repeatedly swallowed sub-tick gaps", () => {
+it("returns to the packets' time once small gaps add up", () => {
   const clock = new PacketClock(opus(), 1000);
-  clock.map(packet(0), sample(648), false);
-  clock.map(packet(0.021), sample(960), false);
-  expect(() => clock.map(packet(0.042), sample(960), false)).toThrow(
-    "accumulated",
+  const starts = Array.from({ length: 13 }, (_, n) =>
+    clock.map(packet(n * 0.021), sample(n ? 960 : 648), false),
   );
+  // Every packet is a millisecond later than the last one ended.
+  expect(starts.slice(0, 11)).toEqual(
+    Array.from({ length: 11 }, (_, n) => (n ? 648 + (n - 1) * 960 : 0)),
+  );
+  expect(starts[11]).toBe(11 * 1008 - 312);
+  expect(starts[12]).toBe(starts[11] + 960);
+  expect(clock.maxResidualFrames).toBeLessThanOrEqual(480);
+});
+
+it("goes on through the seams of joined recordings", () => {
+  // The second part begins with a packet that only primes the decoder. It lies
+  // over the last packet of the first part.
+  const clock = new PacketClock(aac(), 48000);
+  const at = (frame: number) =>
+    clock.map(packet(frame / 48000), sample(1024), false);
+  expect([0, 1024, 1025, 2049, 3073].map(at)).toEqual([
+    0, 1024, 1025, 2049, 3073,
+  ]);
+  expect(clock.gapFrames).toBe(0);
 });
 
 it("does not accumulate normal quantized grid error", () => {
@@ -163,12 +181,7 @@ it("does not accumulate normal quantized grid error", () => {
   expect(clock.count).toBe(10000);
 });
 
-it("rejects overlap and missing or extra decoded frames", () => {
-  const clock = new PacketClock(aac(), 48000);
-  clock.map(packet(0), sample(1024), false);
-  expect(() => clock.map(packet(0.01), sample(1024), false)).toThrow(
-    "Overlapping",
-  );
+it("rejects missing or extra decoded frames", () => {
   expect(() =>
     new PacketClock(opus(), 1000).map(packet(0), sample(960), false),
   ).toThrow("frame counts");
@@ -251,5 +264,5 @@ it("accepts a shortened final packet only and rejects unsafe frame positions", (
       sample(1024, Number.MAX_SAFE_INTEGER),
       true,
     ),
-  ).toThrow("drift");
+  ).toThrow("outside");
 });

@@ -371,6 +371,26 @@ describe("native AAC source timeline", () => {
     expectClosed(f, 2);
   });
 
+  it("skips what a joined recording says twice", async () => {
+    // The third packet lies over the second one, all but its last frame.
+    const f = fixture({
+      starts: [0, 1024, 1025, 2049],
+      durationFrames: 3073,
+    });
+    const source = await openNativeAudioSource(sourceBlob, {
+      duration: f.duration,
+    });
+    const chunks: NativeAudioChunk[] = [];
+    const stats = await source.decode((chunk) => {
+      chunks.push(chunk);
+    });
+    expectDense(chunks, 0, 3073);
+    const pcm = collect(chunks);
+    expect(pcm.slice(2046, 2051)).toEqual([11023, 11024, 21024, 30001, 30002]);
+    expect(stats.insertedSilenceFrames).toBe(0);
+    expectClosed(f);
+  });
+
   it("returns a selected source range with exact clipping across a packet gap", async () => {
     const f = fixture({ starts: [0, 2048], durationFrames: 4096 });
     const source = await openNativeAudioSource(sourceBlob, {
@@ -821,7 +841,7 @@ describe("native audio preflight and limits", () => {
 
   it.each([
     ["unknown endpoint", { presentationEnd: null }],
-    ["endpoint beyond duration", { presentationEnd: 1 }],
+    ["endpoint far beyond duration", { presentationEnd: 2 }],
     ["empty presentation", { presentationStart: 1 }],
     ["excess stored media", { mediaDuration: 1202 }],
   ] satisfies [string, Partial<Mp4AudioPresentation>][])(

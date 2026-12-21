@@ -11,3 +11,5 @@ benchmark-results/
 public/ffmpeg/
 public/face-framing/
 e2e/fixtures/*.mp4
+e2e/fixtures/*.mov
+e2e/fixtures/*.mkv
