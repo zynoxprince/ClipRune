@@ -157,7 +157,7 @@ test("AI connection flow and controlled response updates the clips", async ({
       },
     });
   });
-  await page.getByRole("button", { name: "Find clips with AI" }).click();
+  await page.getByRole("button", { name: "Find clips" }).click();
   await page.getByRole("button", { name: "Find my clips" }).click();
   await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
     "A new AI clip",

@@ -68,6 +68,7 @@ const everywhere = (open: (dialog: StudioDialog) => void): Command[] => [
 /** Everything the editor can do, for the command menu. */
 export function editorCommands({
   project,
+  canFind,
   run,
   open,
   onTab,
@@ -79,6 +80,8 @@ export function editorCommands({
   onHome,
 }: {
   project: Project;
+  /** There are captions to search, or a video to get them from. */
+  canFind: boolean;
   run: (id: ShortcutId) => void;
   open: (dialog: StudioDialog) => void;
   onTab: (tab: InspectorTab) => void;
@@ -110,15 +113,19 @@ export function editorCommands({
       "transcribe speech subtitles srt vtt import",
       "Project",
     ),
-    ...(hasCaptions
+    ...(canFind
       ? [
           dialogCommand(
             open,
             "analyze",
             "Find clips",
-            "ai suggest moments highlights",
+            "ai suggest moments highlights auto automatic",
             "Project",
           ),
+        ]
+      : []),
+    ...(hasCaptions
+      ? [
           dialogCommand(
             open,
             "translate",

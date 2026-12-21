@@ -14,6 +14,10 @@ const POWER = new Set(
     /\s+/,
   ),
 );
+/** Everyday words that say little on their own. */
+export const isStopWord = (word: string) => STOP.has(normalizeToken(word));
+/** Words that carry weight in a spoken sentence. */
+export const isPowerWord = (word: string) => POWER.has(normalizeToken(word));
 /** Prefix keys match plurals and -ing/-ed forms ("mistakes", "winning"). */
 export const EMOJI_MAP: Record<string, string> = {
   money: "💰",
@@ -322,4 +326,18 @@ export function applyEmphasis(
         }
       : rest;
   });
+}
+
+/** Pick words to highlight in captions that have none yet; others stay. */
+export function fillEmphasis(
+  cues: readonly Cue[],
+  inScope: (cue: Cue) => boolean,
+): Cue[] {
+  const plain = cues.filter(
+    (cue) => !cue.keywords?.length && !cue.emoji && inScope(cue),
+  );
+  const ids = new Set(plain.map((cue) => cue.id));
+  return applyEmphasis(cues, heuristicEmphasis(plain), (cue) =>
+    ids.has(cue.id),
+  );
 }

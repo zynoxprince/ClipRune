@@ -107,6 +107,9 @@ const LANGUAGE_CODES: Readonly<Record<string, string>> = Object.freeze({
   dutch: "nl",
 });
 
+/** Languages offered for transcription, as Whisper names them. */
+export const SPOKEN_LANGUAGES: readonly string[] = Object.keys(LANGUAGE_CODES);
+
 /** ISO 639-1 code for a spoken-language name; unknown names auto-detect. */
 export function speechLanguageCode(language: string): string | undefined {
   return LANGUAGE_CODES[language.trim().toLowerCase()];

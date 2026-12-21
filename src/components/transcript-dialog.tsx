@@ -8,14 +8,9 @@ import {
   SubtitleLimitError,
 } from "@/lib/transcript";
 import { transcriptLimitError } from "@/lib/project-limits";
-import { MAX_CLOUD_BYTES, MAX_CLOUD_SECONDS } from "@/lib/cloud-limits";
-import {
-  CLOUD_SPEECH_MODELS,
-  SPEECH_MODELS,
-  getCloudSpeechModel,
-  getTranscriptionModel,
-  type TranscriptionModelId,
-} from "@/lib/speech-models";
+import { getCloudSpeechModel } from "@/lib/speech-models";
+import { speechModelProblem } from "@/lib/transcription-choice";
+import { SpeechOptions, type SpeechChoice } from "./speech-options";
 import { TranscriptionFailure } from "./transcription-status";
 import type { Cue } from "@/lib/types";
 
@@ -40,7 +35,7 @@ export function TranscriptDialog({
   busy,
   status,
   onCancel,
-}: {
+}: SpeechChoice & {
   /** Captions to import right away, dropped on the window. */
   file?: File;
   duration: number;
@@ -49,10 +44,6 @@ export function TranscriptDialog({
   onClose: () => void;
   onImport: (c: Cue[]) => void;
   onTranscribe: () => void;
-  language: string;
-  onLanguageChange: (language: string) => void;
-  model: TranscriptionModelId;
-  onModelChange: (model: TranscriptionModelId) => void;
   hasKey: boolean;
   transcriptionError: string;
   onDismissError: () => void;
@@ -81,10 +72,9 @@ export function TranscriptDialog({
     readVersion.current++;
     onClose();
   };
-  // Hosted models stream their audio, so they accept far longer sources.
-  const tooLarge = cloud
-    ? duration > MAX_CLOUD_SECONDS || (mediaBytes ?? 0) > MAX_CLOUD_BYTES
-    : duration > 1200 || (mediaBytes ?? 0) > 100 * 1024 * 1024;
+  const tooLarge =
+    speechModelProblem(model, { duration, bytes: mediaBytes ?? 0 }, true) ===
+    "size";
   const importCues = (cues: Cue[]) => {
     const limitError = transcriptLimitError(cues);
     if (limitError) {
@@ -237,66 +227,13 @@ export function TranscriptDialog({
               ? `${cloudModel.name} sends this video's audio to OpenRouter and ${cloudModel.vendor} using your OpenRouter key, and returns word-level timing. Choose on-device Whisper if the audio must stay on this device. Review generated captions and timing.`
               : "Whisper transcribes on your device. First use downloads the model and speech engine; your audio stays local. Review generated captions and timing."}
           </p>
-          <label className="field-label" htmlFor="speech-model">
-            Speech model
-          </label>
-          <select
-            id="speech-model"
-            value={model}
-            onChange={(event) =>
-              onModelChange(getTranscriptionModel(event.target.value))
-            }
+          <SpeechOptions
+            model={model}
+            onModelChange={onModelChange}
+            language={language}
+            onLanguageChange={onLanguageChange}
             disabled={busy}
-            aria-describedby="speech-model-help"
-          >
-            {CLOUD_SPEECH_MODELS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label} — {option.strength}, uses your key
-              </option>
-            ))}
-            {SPEECH_MODELS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label} —{" "}
-                {option.id === "tiny" ? "faster" : "larger model"}
-              </option>
-            ))}
-          </select>
-          <p id="speech-model-help" className="hint">
-            {cloud
-              ? "Billed to your OpenRouter account by audio length. Needs an internet connection."
-              : model === "tiny"
-                ? "About 44 MB of model files, plus the speech engine. Faster processing and lower memory use."
-                : "About 80 MB of model files, plus the speech engine. May improve recognition; takes longer and uses more memory. Choose Tiny on slower devices."}
-          </p>
-          <label className="field-label" htmlFor="language">
-            Spoken language
-          </label>
-          <select
-            id="language"
-            value={language}
-            onChange={(e) => onLanguageChange(e.target.value)}
-            disabled={busy}
-          >
-            {[
-              "english",
-              "spanish",
-              "french",
-              "german",
-              "hindi",
-              "portuguese",
-              "italian",
-              "japanese",
-              "chinese",
-              "arabic",
-              "russian",
-              "korean",
-              "dutch",
-            ].map((l) => (
-              <option key={l} value={l}>
-                {l[0].toUpperCase() + l.slice(1)}
-              </option>
-            ))}
-          </select>
+          />
           <p className="hint">
             {cloud
               ? "Up to 4 hours and 8 GB, streamed in two-minute pieces. Keep this tab open. Longer videos can use an imported SRT or VTT transcript."

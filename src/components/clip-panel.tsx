@@ -19,6 +19,7 @@ export function ClipPanel({
   time,
   playing,
   busy,
+  canFind,
   clipActions,
   transcript,
 }: {
@@ -31,6 +32,8 @@ export function ClipPanel({
   playing: boolean;
   /** Something else needs the video or the processor right now. */
   busy: boolean;
+  /** There are captions to search, or a video to get them from. */
+  canFind: boolean;
   clipActions: ClipActions;
   transcript: Omit<
     ComponentProps<typeof TranscriptPanel>,
@@ -73,6 +76,7 @@ export function ClipPanel({
           selectedId={selectedId}
           time={time}
           stills={stills}
+          canFind={canFind}
           actions={clipActions}
         />
       ) : (

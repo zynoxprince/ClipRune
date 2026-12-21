@@ -3,13 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Film,
-  LoaderCircle,
   Play,
   Scissors,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -82,7 +80,21 @@ import {
 import { FRAME_STEP, LARGE_STEP, SMALL_STEP } from "@/lib/shortcuts";
 import type { ShortcutId } from "@/lib/shortcuts";
 import { MAX_CLOUD_BYTES as MAX_IMPORT_BYTES } from "@/lib/cloud-limits";
-import { aiEmphasis, applyEmphasis, heuristicEmphasis } from "@/lib/emphasis";
+import {
+  aiEmphasis,
+  applyEmphasis,
+  fillEmphasis,
+  heuristicEmphasis,
+} from "@/lib/emphasis";
+import {
+  DEFAULT_FINDER,
+  parseFinder,
+  serializeFinder,
+  type FinderOptions,
+  type FinderPlace,
+} from "@/lib/clip-finder";
+import { finishClips } from "@/lib/finish-clips";
+import { suggestClips } from "@/lib/local-suggestions";
 import type { StyleTemplate } from "@/lib/style-templates";
 import { deleteProjectBrollImages, loadBrollImages } from "@/lib/broll-store";
 import { keepCovers } from "@/lib/cover-store";
@@ -118,6 +130,8 @@ import {
   transcriptLimitError,
 } from "@/lib/project-limits";
 import { BatchExportDialog } from "./batch-export-dialog";
+import { FindClipsDialog } from "./find-clips-dialog";
+import type { SpeechChoice } from "./speech-options";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
 export function Studio() {
@@ -179,16 +193,15 @@ export function Studio() {
   const [transcribing, setTranscribing] = useState(false),
     [transcribeStatus, setTranscribeStatus] = useState(""),
     [transcribeError, setTranscribeError] = useState(""),
+    // Clips are looked for as soon as the captions are there.
+    [findsNext, setFindsNext] = useState(false),
     [speechLanguage, setSpeechLanguage] = useState("english"),
     [speechModel, setSpeechModel] = useState<TranscriptionModelId>(
       DEFAULT_TRANSCRIPTION_MODEL,
     ),
     [analyzing, setAnalyzing] = useState(false),
     [analysisError, setAnalysisError] = useState("");
-  const [minDuration, setMinDuration] = useState(15),
-    [maxDuration, setMaxDuration] = useState(60),
-    [clipCount, setClipCount] = useState(5),
-    [focus, setFocus] = useState("");
+  const [finder, setFinder] = useState(DEFAULT_FINDER);
   const [history, setHistory] = useState<HistoryEntry[]>([]),
     [future, setFuture] = useState<HistoryEntry[]>([]);
   const lastEdit = useRef<EditMark | null>(null);
@@ -225,6 +238,7 @@ export function Studio() {
     [replaceProject],
   );
   const selected = project?.clips.find((c) => c.id === selectedId);
+  const canFind = !!project?.cues.length || !!media;
   const [emphasisBusy, setEmphasisBusy] = useState(false);
   const [linkProgress, setLinkProgress] = useState<{
     loaded: number;
@@ -327,6 +341,8 @@ export function Studio() {
         try {
           const speech = localStorage.getItem("cliprune:speech-model");
           if (mounted && speech) setSpeechModel(getTranscriptionModel(speech));
+          if (mounted)
+            setFinder(parseFinder(localStorage.getItem("cliprune:finder")));
           const downloader = localStorage.getItem("cliprune:downloader");
           if (mounted && downloader)
             setSettings((previous) => ({ ...previous, downloader }));
@@ -979,21 +995,11 @@ export function Studio() {
     if (!current) return;
     const target = scope === "clip" ? selected : undefined;
     const next = applyAppearance(current, template.style, target?.id);
-    if (template.style.captionKeywords || template.style.captionEmoji) {
-      const plain = current.cues.filter(
-        (cue) =>
-          !cue.keywords?.length &&
-          !cue.emoji &&
-          (!target || (cue.end > target.start && cue.start < target.end)),
+    if (template.style.captionKeywords || template.style.captionEmoji)
+      next.cues = fillEmphasis(
+        current.cues,
+        (cue) => !target || (cue.end > target.start && cue.start < target.end),
       );
-      const ids = new Set(plain.map((cue) => cue.id));
-      if (ids.size)
-        next.cues = applyEmphasis(
-          current.cues,
-          heuristicEmphasis(plain),
-          (cue) => ids.has(cue.id),
-        );
-    }
     if (update(next)) notify(`${template.name} applied. Undo to go back.`);
   }
   function copyStyleToAll() {
@@ -1298,15 +1304,20 @@ export function Studio() {
     }
     commit(next);
   }
-  async function transcribe(language: string, model: TranscriptionModelId) {
+  /** Resolves to whether new captions are in the project now. */
+  async function transcribe(
+    language: string,
+    model: TranscriptionModelId,
+  ): Promise<boolean> {
     const source = mediaRef.current;
     const sourceProject = projectRef.current;
-    if (!source || !sourceProject || transcriptionController.current) return;
+    if (!source || !sourceProject || transcriptionController.current)
+      return false;
     if (faceFraming.session?.busy || waveformBusy) {
       notify(
         "Wait for the current framing or waveform operation to finish before transcribing.",
       );
-      return;
+      return false;
     }
     const controller = new AbortController();
     transcriptionController.current = controller;
@@ -1354,29 +1365,30 @@ export function Studio() {
             ...job,
             model: getSpeechModel(model).id,
           });
-      if (!active()) return;
+      if (!active()) return false;
       const cues = speechChunksToCues(
         output.chunks ?? [],
         sourceProject.duration,
       ).map((cue) => ({ ...cue, id: uid() }));
-      if (cues.length) {
-        const changed =
-          projectRef.current?.cues !== originalCues ||
-          mediaRef.current !== source;
-        if (changed || !importCues(cues, output.words)) {
-          download(
-            new Blob([serializeSubtitles(cues)], {
-              type: "application/x-subrip",
-            }),
-            `${safeName(sourceProject.name)}-generated.srt`,
-          );
-          notify(
-            changed
-              ? "Your captions or source changed during transcription. Downloaded the generated SRT without replacing your edits."
-              : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
-          );
-        }
-      } else notify("No speech detected. Try importing a transcript.");
+      if (!cues.length) {
+        notify("No speech detected. Try importing a transcript.");
+        return false;
+      }
+      const changed =
+        projectRef.current?.cues !== originalCues ||
+        mediaRef.current !== source;
+      if (!changed && importCues(cues, output.words)) return true;
+      download(
+        new Blob([serializeSubtitles(cues)], {
+          type: "application/x-subrip",
+        }),
+        `${safeName(sourceProject.name)}-generated.srt`,
+      );
+      notify(
+        changed
+          ? "Your captions or source changed during transcription. Downloaded the generated SRT without replacing your edits."
+          : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
+      );
     } catch (error) {
       if (active())
         setTranscribeError(
@@ -1387,7 +1399,21 @@ export function Studio() {
     } finally {
       finish();
     }
+    return false;
   }
+  const speech: SpeechChoice = {
+    model: speechModel,
+    onModelChange: (next) => {
+      setSpeechModel(next);
+      try {
+        localStorage.setItem("cliprune:speech-model", next);
+      } catch {
+        /* Preference is optional when storage is unavailable. */
+      }
+    },
+    language: speechLanguage,
+    onLanguageChange: setSpeechLanguage,
+  };
   function stopTranscription() {
     transcriptionRun.current++;
     transcriptionController.current?.abort();
@@ -1399,18 +1425,78 @@ export function Studio() {
     stopTranscription();
     notify("Transcription cancelled.");
   }
+  function changeFinder(changes: Partial<FinderOptions>) {
+    const next = { ...finder, ...changes };
+    setFinder(next);
+    try {
+      localStorage.setItem("cliprune:finder", serializeFinder(next));
+    } catch {
+      /* Preferences are optional when storage is unavailable. */
+    }
+  }
+  /** Look for moments, after listening to a video that has no captions. */
+  async function findClips(place: FinderPlace, model: TranscriptionModelId) {
+    if (place === "ai" && !settings.key) {
+      setModal("settings");
+      notify("Add your OpenRouter key, then choose Find clips.");
+      return;
+    }
+    setAnalysisError("");
+    if (!projectRef.current?.cues.length) {
+      setModal(null);
+      setFindsNext(true);
+      const heard = await transcribe(speechLanguage, model);
+      setFindsNext(false);
+      if (!heard) return;
+    }
+    if (place === "device") suggestOnDevice();
+    else {
+      // The dialog shows progress, and closing it stops the request.
+      setModal((open) => open ?? "analyze");
+      await analyze();
+    }
+  }
+  function suggestOnDevice() {
+    const current = projectRef.current;
+    if (!current) return;
+    const clips: Clip[] = suggestClips(current, {
+      ...finder,
+      taken: current.clips,
+    }).map((clip) => ({ ...clip, id: uid() }));
+    const ids = clips.map(({ id }) => id);
+    const next = finishClips(
+      { ...current, clips: [...current.clips, ...clips] },
+      ids,
+      finder.finish,
+    );
+    const problem = clips.length
+      ? mutationError(next)
+      : `Nothing${current.clips.length ? " new" : ""} stands out at this length. Try another length${finder.focus.trim() ? " or leave out what you are looking for" : ""}.`;
+    if (problem) {
+      setAnalysisError(problem);
+      setModal((open) => open ?? "analyze");
+      return;
+    }
+    if (!update(next)) return;
+    selectClip(clips[0]);
+    setTab("clips");
+    setModal((open) => (open === "analyze" ? null : open));
+    notify(
+      clips.length === 1
+        ? "Found one moment, right on your device."
+        : `Found ${clips.length} moments, right on your device.`,
+      clips.length === 1 ? "Remove it" : "Remove them",
+    );
+  }
   async function analyze() {
+    const project = projectRef.current;
     if (
       !project ||
       analyzing ||
       (analysisController.current && !analysisController.current.signal.aborted)
     )
       return;
-    if (!settings.key) {
-      setModal("settings");
-      notify("Add your OpenRouter key, then choose Find clips.");
-      return;
-    }
+    const { minDuration, maxDuration, count, focus } = finder;
     try {
       getProjectSession(project.id).assertWritable();
     } catch (error) {
@@ -1430,7 +1516,7 @@ export function Studio() {
       focus,
       minDuration,
       maxDuration,
-      count: clipCount,
+      count,
       clips: [],
     };
     const pending = {
@@ -1440,7 +1526,7 @@ export function Studio() {
     const limitError =
       projectLimitError(pending) ??
       projectBackupError(pending, reservedBytes() + 256 * 1024);
-    if (limitError || project.clips.length + clipCount > PROJECT_LIMITS.clips) {
+    if (limitError || project.clips.length + count > PROJECT_LIMITS.clips) {
       setAnalysisError(
         limitError ??
           `This project supports up to ${PROJECT_LIMITS.clips.toLocaleString()} clips. Remove clips or request fewer suggestions.`,
@@ -1479,7 +1565,7 @@ export function Studio() {
           })),
           minDuration,
           maxDuration,
-          count: clipCount,
+          count,
           focus,
         }),
       });
@@ -1518,6 +1604,15 @@ export function Studio() {
       commit(updated);
       if (addedClips.length) {
         selectClip(addedClips[0]);
+        const { template, title, keywords, tighten } = finder.finish;
+        if (template || title || keywords || tighten)
+          update(
+            finishClips(
+              updated,
+              addedClips.map(({ id }) => id),
+              finder.finish,
+            ),
+          );
       }
       setTab("clips");
       setModal((current) => (current === "analyze" ? null : current));
@@ -1668,6 +1763,7 @@ export function Studio() {
             {transcribing && modal !== "transcript" && (
               <TranscriptionStatus
                 message={transcribeStatus}
+                next={findsNext ? "Then ClipRune picks your clips." : undefined}
                 onCancel={cancelTranscription}
               />
             )}
@@ -1724,6 +1820,7 @@ export function Studio() {
                 time={time}
                 playing={playing}
                 busy={modal !== null}
+                canFind={canFind}
                 clipActions={{
                   onSelect: (clip) => {
                     selectClip(clip);
@@ -1741,6 +1838,7 @@ export function Studio() {
                   update,
                   notify,
                   onTranscript: () => setModal("transcript"),
+                  onFindClips: media ? () => setModal("analyze") : undefined,
                   onTranslate: () => setModal("translate"),
                   onCreateClip: clipFromTranscript,
                 }}
@@ -1942,18 +2040,8 @@ export function Studio() {
             importCues(cues);
           }}
           onTranscribe={() => transcribe(speechLanguage, speechModel)}
-          language={speechLanguage}
-          onLanguageChange={setSpeechLanguage}
-          model={speechModel}
+          {...speech}
           hasKey={!!settings.key.trim()}
-          onModelChange={(next) => {
-            setSpeechModel(next);
-            try {
-              localStorage.setItem("cliprune:speech-model", next);
-            } catch {
-              /* Preference is optional when storage is unavailable. */
-            }
-          }}
           transcriptionError={transcribeError}
           onDismissError={() => setTranscribeError("")}
           busy={transcribing}
@@ -2033,106 +2121,24 @@ export function Studio() {
         />
       )}
       {modal === "analyze" && project && (
-        <Dialog
-          title="Find the moments that matter"
+        <FindClipsDialog
+          project={project}
+          mediaBytes={media?.size}
+          options={finder}
+          onOptions={changeFinder}
+          speech={speech}
+          aiModel={settings.model}
+          hasKey={!!settings.key.trim()}
+          busy={analyzing}
+          error={analysisError}
+          onFind={findClips}
+          onTranscript={() => setModal("transcript")}
+          onSettings={() => setModal("settings")}
           onClose={() => {
             analysisController.current?.abort();
             setModal(null);
           }}
-        >
-          <p className="muted">
-            AI reads your transcript to find self-contained stories with a
-            strong hook and a natural ending.
-          </p>
-          <div className="two-columns">
-            <div>
-              <label className="field-label" htmlFor="min-duration">
-                Minimum length (seconds)
-              </label>
-              <input
-                id="min-duration"
-                type="number"
-                min={5}
-                max={120}
-                value={minDuration}
-                onChange={(e) => setMinDuration(Number(e.target.value))}
-              />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="max-duration">
-                Maximum length (seconds)
-              </label>
-              <input
-                id="max-duration"
-                type="number"
-                min={10}
-                max={180}
-                value={maxDuration}
-                onChange={(e) => setMaxDuration(Number(e.target.value))}
-              />
-            </div>
-          </div>
-          <label className="field-label" htmlFor="clip-count">
-            Number of suggestions
-          </label>
-          <select
-            id="clip-count"
-            value={clipCount}
-            onChange={(e) => setClipCount(Number(e.target.value))}
-          >
-            {[3, 5, 8, 10].map((n) => (
-              <option key={n} value={n}>
-                Up to {n} clips
-              </option>
-            ))}
-          </select>
-          <label className="field-label" htmlFor="focus">
-            What are you looking for? <span className="muted">Optional</span>
-          </label>
-          <textarea
-            id="focus"
-            rows={3}
-            maxLength={1000}
-            value={focus}
-            onChange={(e) => setFocus(e.target.value)}
-            placeholder="Practical advice for first-time founders, surprising takes, funny moments…"
-          />
-          <p className="hint">
-            Using {settings.model}. Your transcript is sent to OpenRouter. New
-            suggestions are added to your existing clips.
-          </p>
-          {minDuration > project.duration && (
-            <p className="error-text">
-              This source is only {Math.floor(project.duration)} seconds long.
-              Choose a shorter minimum, or create a clip manually.
-            </p>
-          )}
-          {analysisError && (
-            <p role="alert" className="error-text">
-              {analysisError}
-            </p>
-          )}
-          <button
-            className="button primary full"
-            disabled={
-              analyzing ||
-              minDuration > maxDuration ||
-              minDuration < 5 ||
-              minDuration > 120 ||
-              maxDuration < 10 ||
-              maxDuration > 180 ||
-              minDuration > project.duration
-            }
-            onClick={analyze}
-          >
-            {analyzing ? (
-              <LoaderCircle size={17} className="spin" />
-            ) : (
-              <Sparkles size={17} />
-            )}{" "}
-            {analyzing ? "Looking for your best moments…" : "Find my clips"}
-          </button>
-        </Dialog>
+        />
       )}
       {modal === "history" && project && (
         <AnalysisHistory
@@ -2157,6 +2163,7 @@ export function Studio() {
             project
               ? editorCommands({
                   project,
+                  canFind,
                   run: runShortcut,
                   open: openDialog,
                   onTab: (tab) => {

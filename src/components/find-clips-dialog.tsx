@@ -1,0 +1,317 @@
+"use client";
+import { useState } from "react";
+import { LoaderCircle, Sparkles } from "lucide-react";
+import {
+  CLIP_COUNTS,
+  CLIP_LENGTHS,
+  finderPlace,
+  lengthProblem,
+  type FinderOptions,
+  type FinderPlace,
+} from "@/lib/clip-finder";
+import type { FinishOptions } from "@/lib/finish-clips";
+import {
+  isCloudSpeechModel,
+  type TranscriptionModelId,
+} from "@/lib/speech-models";
+import { STYLE_TEMPLATES } from "@/lib/style-templates";
+import {
+  speechModelProblem,
+  workingSpeechModel,
+} from "@/lib/transcription-choice";
+import type { Project } from "@/lib/types";
+import { Choice } from "./controls";
+import { Dialog } from "./dialog";
+import { SpeechOptions, type SpeechChoice } from "./speech-options";
+import styles from "./find-clips-dialog.module.css";
+
+const PLACES: { value: FinderPlace; label: string }[] = [
+  { value: "device", label: "On this device" },
+  { value: "ai", label: "With AI" },
+];
+
+/** Why a video without captions cannot be transcribed yet. */
+const OBSTACLES = {
+  media: "Attach the source video to transcribe it, or import captions.",
+  size: "This video is too long or too large for this speech model. Choose another one, or import captions.",
+  key: "This speech model needs your OpenRouter key. Add it in AI settings, or choose Whisper.",
+};
+
+/** Everything between a raw video and a set of clips, in one place. */
+export function FindClipsDialog({
+  project,
+  mediaBytes,
+  options,
+  onOptions,
+  speech,
+  aiModel,
+  hasKey,
+  busy,
+  error,
+  onFind,
+  onTranscript,
+  onSettings,
+  onClose,
+}: {
+  project: Project;
+  /** Size of the attached video; absent when there is none. */
+  mediaBytes?: number;
+  options: FinderOptions;
+  onOptions: (changes: Partial<FinderOptions>) => void;
+  speech: SpeechChoice;
+  aiModel: string;
+  hasKey: boolean;
+  busy: boolean;
+  error: string;
+  /** Start looking; the model is only for videos without captions. */
+  onFind: (place: FinderPlace, model: TranscriptionModelId) => void;
+  onTranscript: () => void;
+  onSettings: () => void;
+  onClose: () => void;
+}) {
+  const place = finderPlace(options, hasKey);
+  const { minDuration, maxDuration, finish } = options;
+  const length = CLIP_LENGTHS.find(
+    (entry) =>
+      entry.minDuration === minDuration && entry.maxDuration === maxDuration,
+  );
+  const [custom, setCustom] = useState(!length);
+
+  // Without captions, listening comes first. Start from a model that can.
+  const silent = !project.cues.length;
+  const source = { duration: project.duration, bytes: mediaBytes ?? 0 };
+  const [picked, setPicked] = useState<TranscriptionModelId>();
+  const model = picked ?? workingSpeechModel(speech.model, source, hasKey);
+  const obstacle =
+    mediaBytes === undefined
+      ? "media"
+      : speechModelProblem(model, source, hasKey);
+  const lengths = lengthProblem(options, project.duration);
+  const canTighten = silent
+    ? isCloudSpeechModel(model)
+    : !!project.words?.length;
+
+  const setFinish = (changes: Partial<FinishOptions>) =>
+    onOptions({ finish: { ...finish, ...changes } });
+  return (
+    <Dialog title="Find the moments that matter" onClose={onClose}>
+      <p className="muted">
+        ClipRune looks for self-contained stories with a strong hook and a
+        natural ending. New clips are added to the ones you have.
+      </p>
+      {silent && (
+        <section className={styles.first}>
+          <h3>First, the words</h3>
+          <p className="hint">
+            This video has no captions yet, so ClipRune listens to it before it
+            looks for clips. You can also{" "}
+            <button className="text-link" onClick={onTranscript}>
+              import captions
+            </button>
+            .
+          </p>
+          <SpeechOptions
+            {...speech}
+            model={model}
+            onModelChange={(next) => {
+              setPicked(next);
+              speech.onModelChange(next);
+            }}
+          />
+          {obstacle && <p className="error-text">{OBSTACLES[obstacle]}</p>}
+        </section>
+      )}
+      <span className="field-label">Look for clips</span>
+      <Choice
+        label="Look for clips"
+        value={place}
+        options={PLACES}
+        onChange={(next) => onOptions({ place: next })}
+      />
+      <p className="hint">
+        {place === "device" ? (
+          "Free, private and instant. Goes by strong openings, complete thoughts and pace, and understands English best."
+        ) : (
+          <>
+            {aiModel} reads for meaning and finds subtler moments. Your
+            transcript is sent to OpenRouter and billed to your key.{" "}
+            {!hasKey && (
+              <button className="text-link" onClick={onSettings}>
+                Add your key
+              </button>
+            )}
+          </>
+        )}
+      </p>
+      <span className="field-label">Clip length</span>
+      <Choice
+        label="Clip length"
+        value={custom || !length ? "custom" : length.id}
+        options={[
+          ...CLIP_LENGTHS.map((entry) => ({
+            value: entry.id as string,
+            label: `${entry.minDuration}–${entry.maxDuration} s`,
+          })),
+          { value: "custom", label: "Custom" },
+        ]}
+        onChange={(id) => {
+          const next = CLIP_LENGTHS.find((entry) => entry.id === id);
+          setCustom(!next);
+          if (next)
+            onOptions({
+              minDuration: next.minDuration,
+              maxDuration: next.maxDuration,
+            });
+        }}
+      />
+      {(custom || !length) && (
+        <div className="two-columns">
+          <div>
+            <label className="field-label" htmlFor="min-duration">
+              Minimum length (seconds)
+            </label>
+            <input
+              id="min-duration"
+              type="number"
+              min={5}
+              max={120}
+              value={minDuration}
+              onChange={(event) =>
+                onOptions({ minDuration: Number(event.target.value) })
+              }
+            />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="max-duration">
+              Maximum length (seconds)
+            </label>
+            <input
+              id="max-duration"
+              type="number"
+              min={10}
+              max={180}
+              value={maxDuration}
+              onChange={(event) =>
+                onOptions({ maxDuration: Number(event.target.value) })
+              }
+            />
+          </div>
+        </div>
+      )}
+      {lengths && <p className="error-text">{lengths}</p>}
+      <div className="two-columns">
+        <div>
+          <label className="field-label" htmlFor="clip-count">
+            Number of suggestions
+          </label>
+          <select
+            id="clip-count"
+            value={options.count}
+            onChange={(event) =>
+              onOptions({ count: Number(event.target.value) })
+            }
+          >
+            {CLIP_COUNTS.map((count) => (
+              <option key={count} value={count}>
+                Up to {count} clips
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="clip-look">
+            Give them a look
+          </label>
+          <select
+            id="clip-look"
+            value={finish.template ?? ""}
+            onChange={(event) =>
+              setFinish({ template: event.target.value || undefined })
+            }
+          >
+            <option value="">Keep the current look</option>
+            {STYLE_TEMPLATES.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.name}: {template.description}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <label className="field-label" htmlFor="focus">
+        What are you looking for? <span className="muted">Optional</span>
+      </label>
+      <textarea
+        id="focus"
+        rows={2}
+        maxLength={1000}
+        value={options.focus}
+        onChange={(event) => onOptions({ focus: event.target.value })}
+        placeholder="Practical advice for first-time founders, surprising takes, funny moments…"
+      />
+      <div className={styles.finish} role="group" aria-label="Ready to post">
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={finish.title}
+            onChange={(event) => setFinish({ title: event.target.checked })}
+          />
+          <span>
+            Show the title on screen
+            <small>Over the first seconds of every new clip</small>
+          </span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={finish.keywords}
+            onChange={(event) => setFinish({ keywords: event.target.checked })}
+          />
+          <span>
+            Highlight key words
+            <small>Colors a strong word here and there</small>
+          </span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={finish.tighten && canTighten}
+            disabled={!canTighten}
+            onChange={(event) => setFinish({ tighten: event.target.checked })}
+          />
+          <span>
+            Cut filler words and long pauses
+            <small>
+              {canTighten
+                ? "Removes “um”, “uh” and dead air"
+                : "Needs the word timing of a cloud speech model"}
+            </small>
+          </span>
+        </label>
+      </div>
+      <div className={styles.footer}>
+        {error && (
+          <p role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+        <button
+          className="button primary full"
+          disabled={busy || !!lengths || (silent && !!obstacle)}
+          onClick={() => onFind(place, model)}
+        >
+          {busy ? (
+            <LoaderCircle size={17} className="spin" />
+          ) : (
+            <Sparkles size={17} />
+          )}{" "}
+          {busy
+            ? "Looking for your best moments…"
+            : silent
+              ? "Transcribe and find my clips"
+              : "Find my clips"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}

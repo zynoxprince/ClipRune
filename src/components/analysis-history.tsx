@@ -91,7 +91,7 @@ export function AnalysisHistory({
         <div className="panel-empty">
           <Sparkles size={28} />
           <h3>Your next good idea starts here.</h3>
-          <p>Use Find clips with AI to start your analysis history.</p>
+          <p>Choose Find clips, then With AI, to start your history.</p>
         </div>
       ) : (
         <div className="analysis-history">

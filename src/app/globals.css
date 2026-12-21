@@ -1169,9 +1169,10 @@ h1 span {
 
 /* Dialogs */
 .dialog {
+  --dialog-space: 27px;
   width: min(520px, calc(100vw - 28px));
   max-height: 90dvh;
-  padding: 27px;
+  padding: var(--dialog-space);
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 17px;
@@ -1893,7 +1894,7 @@ h1 span {
     flex-wrap: wrap;
   }
   .dialog {
-    padding: 22px;
+    --dialog-space: 22px;
   }
   .dialog-heading h2 {
     font-size: 19px;

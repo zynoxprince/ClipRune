@@ -7,6 +7,7 @@ import {
   Replace,
   Scissors,
   Search,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -35,6 +36,7 @@ export function TranscriptPanel({
   update,
   notify,
   onTranscript,
+  onFindClips,
   onTranslate,
   onCreateClip,
 }: {
@@ -45,6 +47,8 @@ export function TranscriptPanel({
   update: (changes: Partial<Project>) => void;
   notify: (message: string) => void;
   onTranscript: () => void;
+  /** Transcribe the video and pick clips in one go; needs the video. */
+  onFindClips?: () => void;
   onTranslate: () => void;
   onCreateClip: (start: number, end: number, title: string) => void | boolean;
 }) {
@@ -266,6 +270,12 @@ export function TranscriptPanel({
               Import captions, paste a transcript, or transcribe privately on
               your device.
             </p>
+            {onFindClips && (
+              <button className="button primary" onClick={onFindClips}>
+                <Sparkles size={15} aria-hidden="true" /> Transcribe and find
+                clips
+              </button>
+            )}
             <button className="button secondary" onClick={onTranscript}>
               Add transcript
             </button>

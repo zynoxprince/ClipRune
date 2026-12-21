@@ -3,9 +3,12 @@ import styles from "./transcription-status.module.css";
 
 export function TranscriptionStatus({
   message,
+  next,
   onCancel,
 }: {
   message: string;
+  /** What happens with the captions once they are there. */
+  next?: string;
   onCancel: () => void;
 }) {
   return (
@@ -16,6 +19,7 @@ export function TranscriptionStatus({
       <div className={styles.message}>
         <strong>Transcribing on your device</strong>
         <p role="status">{message}</p>
+        {next && <p>{next}</p>}
       </div>
       <button
         className={`button secondary compact ${styles.cancel}`}

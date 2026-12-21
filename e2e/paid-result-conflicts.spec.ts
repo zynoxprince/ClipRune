@@ -91,7 +91,7 @@ test("a conflicting AI result stays recoverable without overwriting another tab 
       .click();
     await tabB.getByLabel("OpenRouter API key").fill(apiKey);
     await tabB.getByRole("button", { name: "Save settings" }).click();
-    await tabB.getByRole("button", { name: "Find clips with AI" }).click();
+    await tabB.getByRole("button", { name: "Find clips" }).click();
     await tabB.getByRole("button", { name: "Find my clips" }).click();
     await expect.poll(() => requests).toBe(1);
     // Settle B's pending-run autosave before A adopts the same saved revision.
@@ -185,7 +185,7 @@ test("a conflicting AI result stays recoverable without overwriting another tab 
     expect(backupText).not.toContain(apiKey);
     expect(await readStoredProject(tabA, projectId)).toEqual(savedByA);
 
-    await tabB.getByRole("button", { name: "Find clips with AI" }).click();
+    await tabB.getByRole("button", { name: "Find clips" }).click();
     await tabB.getByRole("button", { name: "Find my clips" }).click();
     await expect(
       tabB

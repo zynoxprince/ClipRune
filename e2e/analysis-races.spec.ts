@@ -45,7 +45,7 @@ test("late analysis persistence preserves newer edits and the active dialog", as
       },
     }),
   );
-  await page.getByRole("button", { name: "Find clips with AI" }).click();
+  await page.getByRole("button", { name: "Find clips" }).click();
   await page.getByRole("button", { name: "Find my clips" }).click();
   await page.waitForFunction("window.__completedWriteStarted === true");
   if (

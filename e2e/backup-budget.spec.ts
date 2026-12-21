@@ -59,9 +59,7 @@ test("near-limit projects block extra edits and paid requests, archive history, 
     requests++;
     return route.fulfill({ json: { clips: [] } });
   });
-  await page
-    .getByRole("button", { name: "Find clips with AI", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Find clips", exact: true }).click();
   await page
     .getByRole("button", { name: "Find my clips", exact: true })
     .click();

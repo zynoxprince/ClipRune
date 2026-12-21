@@ -1,5 +1,5 @@
 "use client";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
@@ -43,12 +43,15 @@ export function ClipList({
   selectedId,
   time,
   stills,
+  canFind,
   actions,
 }: {
   project: Project;
   selectedId: string | null;
   time: number;
   stills: SourceStills;
+  /** There are captions to search, or a video to get them from. */
+  canFind: boolean;
   actions: ClipActions;
 }) {
   const [order, setOrder] = useState<Order>("made");
@@ -67,10 +70,10 @@ export function ClipList({
       <div className={styles.toolbar}>
         <button
           className="button primary full"
-          disabled={!project.cues.length}
+          disabled={!canFind}
           onClick={actions.onAnalyze}
         >
-          <Sparkles size={16} /> Find clips with AI
+          <Sparkles size={16} /> Find clips
         </button>
         <div className={styles.row}>
           <button className="text-link" onClick={actions.onCreate}>
@@ -113,9 +116,9 @@ export function ClipList({
               is in here somewhere.
             </h3>
             <p>
-              {project.cues.length
-                ? "Let AI find the moments, or set your own in and out points."
-                : "Add a transcript to discover clips with AI, or create one manually."}
+              {canFind
+                ? "Let ClipRune find the best moments for you, or set your own in and out points."
+                : "Attach the video or add a transcript to find clips, or create one manually."}
             </p>
             {!project.cues.length && (
               <button
@@ -130,6 +133,16 @@ export function ClipList({
       </div>
     </>
   );
+}
+
+/** Scroll the list, and never the page, until the whole card is visible. */
+function showWithin(card: HTMLElement | null) {
+  const list = card?.parentElement;
+  if (!card || !list) return;
+  const box = card.getBoundingClientRect();
+  const view = list.getBoundingClientRect();
+  if (box.top < view.top) list.scrollTop += box.top - view.top;
+  else if (box.bottom > view.bottom) list.scrollTop += box.bottom - view.bottom;
 }
 
 function ClipCard({
@@ -150,10 +163,18 @@ function ClipCard({
   actions: ClipActions;
 }) {
   const hint = useShortcutHint();
+  const card = useRef<HTMLElement>(null);
   const styled = useMemo(() => projectForClip(project, clip), [project, clip]);
   const about = clip.reason ?? clip.hook;
+  // Clips can be selected from the timeline or added at the end of the list.
+  useEffect(() => {
+    if (selected) showWithin(card.current);
+  }, [selected]);
   return (
-    <article className={`${styles.card} ${selected ? styles.selected : ""}`}>
+    <article
+      ref={card}
+      className={`${styles.card} ${selected ? styles.selected : ""}`}
+    >
       <button
         className={styles.open}
         aria-pressed={selected}
@@ -177,7 +198,7 @@ function ClipCard({
             {clip.score !== undefined && (
               <span
                 className={styles.score}
-                title="AI editorial quality estimate; not a prediction of views"
+                title="An editorial estimate, not a prediction of views"
               >
                 <Sparkles size={11} />
                 {clip.score}

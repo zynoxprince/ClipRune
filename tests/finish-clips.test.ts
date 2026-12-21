@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { projectForClip } from "@/lib/appearance";
+import { outputDuration } from "@/lib/cuts";
+import { finishClips, NO_FINISH } from "@/lib/finish-clips";
+import { projectSchema } from "@/lib/project-schema";
+import { createProject, type Project } from "@/lib/types";
+
+const spoken = (text: string, start: number) => ({
+  text,
+  start,
+  end: start + 0.4,
+});
+function podcast(): Project {
+  return {
+    ...createProject("Podcast", 60, "podcast.mp4", 1920, 1080),
+    cues: [
+      { id: "a", start: 0, end: 4, text: "The biggest mistake was free." },
+      { id: "b", start: 30, end: 34, text: "Never work for money alone." },
+    ],
+    words: [
+      spoken("The", 0),
+      spoken("um", 0.6),
+      spoken("biggest", 1.2),
+      spoken("mistake", 3.5),
+      spoken("Never", 30),
+      spoken("work", 30.5),
+    ],
+    clips: [
+      { id: "old", title: "Made by hand", start: 0, end: 10 },
+      { id: "new", title: "The biggest mistake", start: 0, end: 5 },
+    ],
+  };
+}
+const everything = {
+  template: "bold",
+  keywords: true,
+  tighten: true,
+  title: true,
+};
+
+describe("finishing clips", () => {
+  it("changes nothing when nothing is asked for", () => {
+    const project = podcast();
+    expect(finishClips(project, ["new"], NO_FINISH)).toEqual(project);
+  });
+
+  it("gives new clips a look, a title and shorter pauses", () => {
+    const project = finishClips(podcast(), ["new"], everything);
+    const [old, fresh] = project.clips;
+    expect(old).toEqual(podcast().clips[0]);
+    expect(projectForClip(project, old).captionStyle).toBe("pop");
+    expect(projectForClip(project, fresh)).toMatchObject({
+      captionStyle: "impact",
+      motion: "punch",
+      captionKeywords: true,
+    });
+    expect(fresh.headline).toBe("The biggest mistake");
+    expect(fresh.tighten).toMatchObject({ fillers: true, pauses: true });
+    expect(outputDuration(fresh)).toBeLessThan(4);
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+
+  it("styles the whole project when every clip is new", () => {
+    const project = finishClips(podcast(), ["old", "new"], everything);
+    expect(project.captionStyle).toBe("impact");
+    expect(project.clips.every((clip) => !clip.appearance)).toBe(true);
+  });
+
+  it("highlights words only in captions of the chosen clips", () => {
+    const project = finishClips(podcast(), ["new"], {
+      ...NO_FINISH,
+      keywords: true,
+    });
+    expect(project.cues[0].keywords?.length).toBeGreaterThan(0);
+    expect(project.cues[1].keywords).toBeUndefined();
+  });
+
+  it("keeps titles and words that somebody chose", () => {
+    const project = podcast();
+    project.clips[1].headline = "My own title";
+    project.cues[0].keywords = ["was"];
+    const finished = finishClips(project, ["new"], everything);
+    expect(finished.clips[1].headline).toBe("My own title");
+    expect(finished.cues[0].keywords).toEqual(["was"]);
+  });
+
+  it("cannot tighten without word timing", () => {
+    const project = { ...podcast(), words: undefined };
+    const [, fresh] = finishClips(project, ["new"], everything).clips;
+    expect(fresh.tighten).toBeUndefined();
+    expect(fresh.cuts).toBeUndefined();
+  });
+
+  it("keeps on-screen titles short enough to read", () => {
+    const project = podcast();
+    project.clips[1].title =
+      "The biggest mistake I ever made in my whole life was charging nine dollars a month";
+    const [, fresh] = finishClips(project, ["new"], {
+      ...NO_FINISH,
+      title: true,
+    }).clips;
+    expect(fresh.headline!.length).toBeLessThanOrEqual(60);
+    expect(fresh.title).toHaveLength(82);
+  });
+});
