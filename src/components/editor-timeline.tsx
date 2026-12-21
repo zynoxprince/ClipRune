@@ -44,6 +44,7 @@ import { buildWaveform, type Waveform } from "@/lib/waveform";
 import { SecondsField } from "./controls";
 import { followPointer } from "./follow-pointer";
 import { useShortcutHint } from "./shortcut-keys";
+import { useWheel, wheelZoom } from "./use-wheel";
 import styles from "./editor-timeline.module.css";
 
 export type TimelineHandle = {
@@ -169,33 +170,21 @@ export function EditorTimeline({
     return view.start + share * length;
   };
 
-  // Pinching a trackpad arrives as a wheel event with Ctrl. The page would
-  // zoom unless a listener that is not passive handles it.
-  const onWheel = useRef<(event: WheelEvent) => void>(undefined);
-  useEffect(() => {
-    onWheel.current = (event) => {
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        const amount = Math.max(-50, Math.min(50, event.deltaY));
-        const factor = Math.exp(-amount * 0.01);
-        show(zoomView(view, factor, timeAt(event.clientX), duration));
-      } else if (
-        event.shiftKey ||
-        Math.abs(event.deltaX) > Math.abs(event.deltaY)
-      ) {
-        event.preventDefault();
-        const moved =
-          ((event.deltaX || event.deltaY) / Math.max(1, width)) * length;
-        show({ start: view.start + moved, end: view.end + moved });
-      }
-    };
+  useWheel(root, (event) => {
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const middle = timeAt(event.clientX);
+      show(zoomView(view, wheelZoom(event), middle, duration));
+    } else if (
+      event.shiftKey ||
+      Math.abs(event.deltaX) > Math.abs(event.deltaY)
+    ) {
+      event.preventDefault();
+      const moved =
+        ((event.deltaX || event.deltaY) / Math.max(1, width)) * length;
+      show({ start: view.start + moved, end: view.end + moved });
+    }
   });
-  useEffect(() => {
-    const element = root.current;
-    const listen = (event: WheelEvent) => onWheel.current?.(event);
-    element?.addEventListener("wheel", listen, { passive: false });
-    return () => element?.removeEventListener("wheel", listen);
-  }, []);
 
   // Ten updates a second look jerky when zoomed in, so the line moves itself.
   useEffect(() => {

@@ -1,5 +1,8 @@
 "use client";
 import {
+  useCallback,
+  useMemo,
+  useState,
   useSyncExternalStore,
   type CSSProperties,
   type RefObject,
@@ -14,14 +17,22 @@ import {
   RotateCw,
   SkipBack,
   SkipForward,
+  Smartphone,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { outputDuration, outputTimeAt } from "@/lib/cuts";
 import { LARGE_STEP } from "@/lib/shortcuts";
 import { formatTime } from "@/lib/transcript";
-import { ASPECTS, type Aspect, type Clip, type Project } from "@/lib/types";
-import { Preview } from "./preview";
+import {
+  ASPECTS,
+  type Aspect,
+  type Clip,
+  type Project,
+  type VisualSettings,
+} from "@/lib/types";
+import { Preview, type TextPlacement } from "./preview";
+import { PreviewHandles } from "./preview-handles";
 import { useShortcutHint } from "./shortcut-keys";
 import { PLAYBACK_SPEEDS, type Playback } from "./use-playback";
 import styles from "./preview-panel.module.css";
@@ -44,7 +55,9 @@ export function PreviewPanel({
   mediaFrame,
   onFrame,
   onError,
-  onAspect,
+  onStyle,
+  onText,
+  onProblem,
   onFullScreen,
 }: {
   /** The project as this clip will be exported, with its own style applied. */
@@ -59,10 +72,26 @@ export function PreviewPanel({
   /** The video has a newly decoded picture. */
   onFrame: () => void;
   onError: () => void;
-  onAspect: (aspect: Aspect) => void;
+  onStyle: (changes: Partial<VisualSettings>) => void;
+  /** Somebody clicked the captions or the title to change how they look. */
+  onText: (text: keyof TextPlacement) => void;
+  onProblem: (message: string) => void;
   onFullScreen: () => void;
 }) {
   const { time, playing, speed } = playback;
+  const [safeZones, setSafeZones] = useState(false);
+  // Dragging on the picture only touches the project once it is finished.
+  const [draft, setDraft] = useState<Partial<VisualSettings> | null>(null);
+  const shown = useMemo(
+    () => (draft ? { ...project, ...draft } : project),
+    [project, draft],
+  );
+  const [text, setText] = useState<TextPlacement>({});
+  const placeHandles = useCallback(
+    (next: TextPlacement) =>
+      setText((current) => (samePlaces(current, next) ? current : next)),
+    [],
+  );
   return (
     <section className={`preview-panel ${styles.panel}`} aria-label="Preview">
       <div className={styles.top}>
@@ -70,7 +99,9 @@ export function PreviewPanel({
           className={styles.shape}
           aria-label="Video shape"
           value={project.aspect}
-          onChange={(event) => onAspect(event.target.value as Aspect)}
+          onChange={(event) =>
+            onStyle({ aspect: event.target.value as Aspect })
+          }
         >
           {SHAPES.map((shape) => (
             <option key={shape.value} value={shape.value}>
@@ -78,6 +109,16 @@ export function PreviewPanel({
             </option>
           ))}
         </select>
+        {project.aspect === "9:16" && (
+          <button
+            className={styles.toggle}
+            aria-pressed={safeZones}
+            title="Show roughly where TikTok, Reels and Shorts put their buttons and text"
+            onClick={() => setSafeZones(!safeZones)}
+          >
+            <Smartphone size={14} aria-hidden="true" /> Safe zones
+          </button>
+        )}
       </div>
       <div ref={screenRef} className={styles.screen}>
         <div className={styles.stage}>
@@ -86,16 +127,32 @@ export function PreviewPanel({
             style={{ "--ratio": ASPECTS[project.aspect] } as CSSProperties}
           >
             <Preview
-              project={project}
+              project={shown}
               clip={clip}
               time={time}
               videoRef={videoRef}
               playing={playing}
               speed={speed}
               mediaFrame={mediaFrame}
+              onText={placeHandles}
             />
             {project.demo && (
               <span className={styles.badge}>Animated sample · no audio</span>
+            )}
+            {(sourceUrl || project.demo) && (
+              <PreviewHandles
+                project={shown}
+                clip={clip}
+                time={time}
+                playing={playing}
+                text={text}
+                safeZones={safeZones}
+                onDraft={setDraft}
+                onStyle={onStyle}
+                onProblem={onProblem}
+                onText={onText}
+                onClick={playback.toggle}
+              />
             )}
           </div>
         </div>
@@ -130,6 +187,21 @@ export function PreviewPanel({
     </section>
   );
 }
+
+const samePlaces = (a: TextPlacement, b: TextPlacement) =>
+  (["headline", "caption"] as const).every((key) => {
+    const before = a[key],
+      after = b[key];
+    return (
+      before === after ||
+      (!!before &&
+        !!after &&
+        before.x === after.x &&
+        before.y === after.y &&
+        before.width === after.width &&
+        before.height === after.height)
+    );
+  });
 
 function Transport({
   project,

@@ -201,8 +201,8 @@ function SplitControls({
   return (
     <>
       <p className="hint">
-        Show two people, or a face and the screen, from one recording. Aim each
-        half at its subject.
+        Show two people, or a face and the screen, from one recording. Drag each
+        half of the picture to aim it at its subject.
       </p>
       <Slider
         label={`${names[0]} left–right`}

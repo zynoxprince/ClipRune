@@ -116,6 +116,7 @@ export function CaptionControls({
         value={project.captionPosition}
         onChange={(e) => update({ captionPosition: Number(e.target.value) })}
       />
+      <p className="hint">You can also drag captions on the picture.</p>
       {followsWords && (
         <p className="hint">
           Words follow the exact timing from cloud transcription, and estimated

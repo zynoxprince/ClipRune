@@ -36,6 +36,26 @@
   background: var(--surface);
 }
 
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.toggle:hover {
+  background: var(--hover);
+}
+
+.toggle[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--tint-ink);
+}
+
 .screen {
   display: flex;
   flex: 1;
@@ -196,6 +216,11 @@
   .transport .speed {
     min-height: 40px;
     font-size: 16px;
+  }
+
+  .toggle {
+    min-height: 40px;
+    font-size: 13px;
   }
 
   .transport :global(.icon-button) {

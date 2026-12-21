@@ -956,16 +956,22 @@ export function Studio() {
       throw error;
     }
   }
-  function updateAppearance(changes: Partial<VisualSettings>) {
+  function updateAppearance(
+    changes: Partial<VisualSettings>,
+    clipId = scope === "clip" ? selected?.id : undefined,
+  ) {
     const current = projectRef.current;
-    if (!current) return;
-    update(
-      applyAppearance(
-        current,
-        changes,
-        scope === "clip" ? selected?.id : undefined,
-      ),
-    );
+    if (current) update(applyAppearance(current, changes, clipId));
+  }
+  /** Changes made by dragging the picture itself. */
+  function updateFromPicture(changes: Partial<VisualSettings>) {
+    const { cropKeyframes } = changes;
+    if (!cropKeyframes) updateAppearance(changes);
+    // Focus points follow one shot. They stay on the track they came from, and
+    // tracks of other clips are left alone.
+    else if (scope === "clip" || selected?.appearance?.cropKeyframes)
+      updateAppearance(changes, selected?.id);
+    else update({ cropKeyframes });
   }
   /** A template can highlight words, so pick some where none are chosen yet. */
   function applyTemplate(template: StyleTemplate) {
@@ -1753,7 +1759,12 @@ export function Studio() {
                     "The source video could not be decoded by this browser.",
                   )
                 }
-                onAspect={(aspect) => updateAppearance({ aspect })}
+                onStyle={updateFromPicture}
+                onText={(text) => {
+                  setInspector(text === "caption" ? "captions" : "effects");
+                  setMobilePane("style");
+                }}
+                onProblem={notify}
                 onFullScreen={toggleFullScreen}
               />
               <EditorTimeline

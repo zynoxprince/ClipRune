@@ -5,7 +5,7 @@ const DRAG_THRESHOLD = 3;
 
 /**
  * Follow a pressed pointer until it is released, at most once per frame.
- * Escape or an interrupted touch cancels the drag.
+ * Escape, an interrupted touch or the element disappearing cancels the drag.
  */
 export function followPointer(
   event: ReactPointerEvent<HTMLElement>,
@@ -47,6 +47,7 @@ export function followPointer(
     element.removeEventListener("pointermove", onMove);
     element.removeEventListener("pointerup", onUp);
     element.removeEventListener("pointercancel", onCancel);
+    document.removeEventListener("lostpointercapture", onLost, true);
     window.removeEventListener("keydown", onKey, true);
     if (element.hasPointerCapture(pointerId))
       element.releasePointerCapture(pointerId);
@@ -62,6 +63,10 @@ export function followPointer(
     release();
     cancel?.();
   };
+  // A removed element gets no further events; the document hears about it.
+  const onLost = (pointer: PointerEvent) => {
+    if (pointer.pointerId === pointerId) onCancel();
+  };
   const onKey = (key: KeyboardEvent) => {
     if (key.key !== "Escape") return;
     key.preventDefault();
@@ -71,5 +76,6 @@ export function followPointer(
   element.addEventListener("pointermove", onMove);
   element.addEventListener("pointerup", onUp);
   element.addEventListener("pointercancel", onCancel);
+  document.addEventListener("lostpointercapture", onLost, true);
   window.addEventListener("keydown", onKey, true);
 }

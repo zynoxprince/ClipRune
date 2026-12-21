@@ -1,0 +1,100 @@
+/* Colors are fixed here: this layer sits on the picture, not on the page. */
+.layer {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Phones still scroll the page up and down over the picture. */
+  touch-action: pan-y;
+}
+
+.movable {
+  cursor: grab;
+}
+
+.dragging,
+.dragging .text {
+  cursor: grabbing;
+}
+
+.text {
+  position: absolute;
+  min-height: 26px;
+  border-radius: 6px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+/* A little room around the words makes them easier to catch. */
+.text::before {
+  position: absolute;
+  inset: -7px -9px;
+  border: 1.5px dashed transparent;
+  border-radius: 8px;
+  content: "";
+}
+
+.text:hover::before,
+.grabbed::before {
+  border-color: #ffffffd9;
+  background: #ffffff14;
+  box-shadow: 0 0 0 1px #0006;
+}
+
+.text > span {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: -9px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #101a12;
+  color: #f2f7ec;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.text:hover > span,
+.grabbed > span {
+  opacity: 1;
+}
+
+.guide {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: 1.5px solid #d4f77d;
+  box-shadow: 0 0 0 0.5px #0006;
+}
+
+.zones {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.zones > span {
+  position: absolute;
+  border: 1px dashed #fffc;
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax #a3123659;
+}
+
+.zones > small {
+  position: absolute;
+  bottom: 5%;
+  left: 50%;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #101a12cc;
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}

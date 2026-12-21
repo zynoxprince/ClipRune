@@ -3,6 +3,7 @@ import { Fragment, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import {
   cropFocusAtTime,
+  focusPointTime,
   MAX_CROP_KEYFRAMES,
   upsertCropKeyframe,
 } from "@/lib/crop-motion";
@@ -35,11 +36,7 @@ export function FocusPoints({
 }) {
   const [error, setError] = useState("");
   const points = project.cropKeyframes ?? [];
-  // Restored projects can have finer timing than the UI's new-point precision.
-  // A jump to an existing point must edit that exact source time, even at cap.
-  const sourceTime =
-    points.find((point) => point.time === time)?.time ??
-    Math.min(project.duration, Math.max(0, Math.round(time * 1000) / 1000));
+  const sourceTime = focusPointTime(points, time, project.duration);
   const focus = cropFocusAtTime(project, sourceTime);
   const existingPoint = points.some((point) => point.time === sourceTime);
   const atLimit = points.length >= MAX_CROP_KEYFRAMES && !existingPoint;
@@ -114,8 +111,8 @@ export function FocusPoints({
         {!needsCrop
           ? "Your source already matches this aspect ratio. Zoom in to reframe it."
           : points.length
-            ? "Changing focus adds or updates a point at the paused playhead. The crop moves smoothly between your points."
-            : "Move the crop to keep your subject in frame. Add focus points to move it over time."}
+            ? "Changing focus, here or by dragging the picture, adds or updates a point at the paused playhead. The crop moves smoothly between your points."
+            : "Drag the picture itself, or this slider, to keep your subject in frame. Add focus points to move the crop over time."}
       </p>
       <div className={styles.heading}>
         <h4>Focus movement</h4>

@@ -1,8 +1,8 @@
 "use client";
 import { Keyboard, ShieldCheck } from "lucide-react";
-import { SHORTCUT_GROUPS } from "@/lib/shortcuts";
+import { POINTER_TIPS, SHORTCUT_GROUPS } from "@/lib/shortcuts";
 import { Dialog } from "./dialog";
-import { AllKeys } from "./shortcut-keys";
+import { AllKeys, Keys } from "./shortcut-keys";
 import styles from "./shortcuts.module.css";
 
 const STEPS = [
@@ -16,7 +16,7 @@ const STEPS = [
   },
   {
     title: "Make it yours",
-    text: "Drag a clip’s edges on the timeline, fix the words, and start from a template. What you see in the preview is what gets exported.",
+    text: "Drag a clip’s edges on the timeline, fix the words, and start from a template. Drag captions or the picture itself to place them. What you see in the preview is what gets exported.",
   },
   {
     title: "Take it anywhere",
@@ -77,6 +77,19 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
             </dl>
           </section>
         ))}
+        <section className={styles.group}>
+          <h3>Mouse and trackpad</h3>
+          <dl>
+            {POINTER_TIPS.map((tip) => (
+              <div key={tip.label}>
+                <dt>{tip.label}</dt>
+                <dd>
+                  <Keys keys={tip.keys} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       </div>
     </Dialog>
   );

@@ -66,6 +66,21 @@ export function cropFocusAtTime(
   };
 }
 
+/**
+ * The time to use for a point at the playhead. Restored projects can have finer
+ * timing than new points, and those must be edited at their exact time.
+ */
+export function focusPointTime(
+  points: readonly CropKeyframe[],
+  time: number,
+  duration: number,
+): number {
+  return (
+    points.find((point) => point.time === time)?.time ??
+    Math.min(duration, Math.max(0, Math.round(time * 1000) / 1000))
+  );
+}
+
 /** Replace an exact source-time point or insert one without changing old data. */
 export function upsertCropKeyframe(
   points: readonly CropKeyframe[] | undefined,

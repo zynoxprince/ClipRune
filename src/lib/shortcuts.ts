@@ -105,6 +105,14 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
   },
 ];
 
+/** What a mouse or trackpad does on the picture and the timeline. */
+export const POINTER_TIPS: { label: string; keys: string[] }[] = [
+  { label: "Move captions or the title", keys: ["Drag them"] },
+  { label: "Aim the crop", keys: ["Drag the picture"] },
+  { label: "Zoom the picture or timeline", keys: ["Mod", "Scroll"] },
+  { label: "Move along the timeline", keys: ["Shift", "Scroll"] },
+];
+
 const PLAIN: Record<string, ShortcutId> = {
   k: "play",
   j: "back-far",
