@@ -4,10 +4,13 @@ import {
   CircleHelp,
   HardDrive,
   LayoutGrid,
+  Moon,
   MoreHorizontal,
   Plus,
   Settings2,
+  Sun,
 } from "lucide-react";
+import { useTheme } from "./use-theme";
 
 /** Navigation; while editing it folds down to icons to leave room for work. */
 export function Sidebar({
@@ -28,6 +31,8 @@ export function Sidebar({
   onHelp: () => void;
 }) {
   const tip = (label: string) => (editing ? label : undefined);
+  const { theme, switchTheme } = useTheme();
+  const themeLabel = theme === "dark" ? "Light theme" : "Dark theme";
   return (
     <aside className="sidebar">
       <button className="brand" onClick={onHome} aria-label="ClipRune home">
@@ -71,6 +76,14 @@ export function Sidebar({
         >
           <HardDrive size={18} />
           Device storage
+        </button>
+        <button
+          className="nav-item"
+          title={tip(themeLabel)}
+          onClick={switchTheme}
+        >
+          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}{" "}
+          {themeLabel}
         </button>
       </nav>
       {editing && (

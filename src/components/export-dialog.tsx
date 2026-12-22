@@ -154,7 +154,7 @@ export function ExportDialog({
             disabled={progress !== null}
             onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
           >
-            <option value="mp4">MP4 · for sharing</option>
+            <option value="mp4">MP4 · to share</option>
             <option value="webm">WebM · faster</option>
           </select>
         </div>

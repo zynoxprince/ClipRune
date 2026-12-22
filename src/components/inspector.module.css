@@ -67,6 +67,10 @@
   font-weight: 650;
 }
 
+.nextRow {
+  margin-top: 11px;
+}
+
 .addMusic {
   margin-top: 10px;
 }

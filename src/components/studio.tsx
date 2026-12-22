@@ -3,11 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Film,
+  Moon,
   Play,
   Scissors,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Upload,
   X,
 } from "lucide-react";
@@ -118,6 +120,7 @@ import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
 import { EditorHeader } from "./editor-header";
 import { PreviewPanel } from "./preview-panel";
 import { Sidebar } from "./sidebar";
+import { useTheme } from "./use-theme";
 import {
   captionCommands,
   dashboardCommands,
@@ -144,6 +147,7 @@ import type { SpeechChoice } from "./speech-options";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
 export function Studio() {
+  const theme = useTheme();
   const [projects, setProjects] = useState<Project[]>([]),
     [project, setProject] = useState<Project | null>(null),
     [ready, setReady] = useState(false);
@@ -1676,6 +1680,17 @@ export function Studio() {
               </span>
               <button
                 className="icon-button phone-only"
+                onClick={theme.switchTheme}
+                aria-label={`Switch to the ${theme.other} theme`}
+              >
+                {theme.other === "dark" ? (
+                  <Moon size={18} />
+                ) : (
+                  <Sun size={18} />
+                )}
+              </button>
+              <button
+                className="icon-button phone-only"
                 onClick={() => setModal("settings")}
                 aria-label="AI settings"
               >
@@ -2193,6 +2208,7 @@ export function Studio() {
                   },
                   onBackup: backupProject,
                   onHome: goHome,
+                  theme,
                 })
               : dashboardCommands({
                   projects,
@@ -2200,6 +2216,7 @@ export function Studio() {
                   onOpen: openSaved,
                   onDemo: openSample,
                   onShortcuts: () => setModal("shortcuts"),
+                  theme,
                 })
           }
           searchCaptions={

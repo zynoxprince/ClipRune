@@ -72,7 +72,7 @@ export function SoundPanel({
           </button>
         </p>
       )}
-      <label className="check-row">
+      <label className={`check-row ${styles.nextRow}`}>
         <input
           type="checkbox"
           disabled={project.demo}

@@ -4,6 +4,7 @@ import { STYLE_TEMPLATES, type StyleTemplate } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import type { Aspect, Clip, Project } from "@/lib/types";
 import { INSPECTOR_TABS, type InspectorTab } from "./inspector";
+import type { ThemeSwitch } from "./use-theme";
 
 /** Words people may type for a command that its label does not contain. */
 const SYNONYMS: Partial<Record<ShortcutId, string>> = {
@@ -60,10 +61,21 @@ const dialogCommand = (
   keywords,
   run: () => open(id),
 });
-const everywhere = (open: (dialog: StudioDialog) => void): Command[] => [
+type Everywhere = {
+  open: (dialog: StudioDialog) => void;
+  theme: ThemeSwitch;
+};
+const everywhere = ({ open, theme }: Everywhere): Command[] => [
   dialogCommand(open, "import", "New project", "import video upload link url"),
   dialogCommand(open, "settings", "AI settings", "openrouter key model"),
   dialogCommand(open, "storage", "Device storage", "space free disk delete"),
+  {
+    id: "theme",
+    label: `Switch to the ${theme.other} theme`,
+    group: "ClipRune",
+    keywords: "mode dark light night day colors appearance",
+    run: theme.switchTheme,
+  },
   dialogCommand(open, "help", "How ClipRune works", "help guide tour"),
 ];
 
@@ -81,12 +93,12 @@ export function editorCommands({
   onTranscriptTab,
   onBackup,
   onHome,
-}: {
+  theme,
+}: Everywhere & {
   project: Project;
   /** There are captions to search, or a video to get them from. */
   canFind: boolean;
   run: (id: ShortcutId) => void;
-  open: (dialog: StudioDialog) => void;
   onTab: (tab: InspectorTab) => void;
   onAspect: (aspect: Aspect) => void;
   onTemplate: (template: StyleTemplate) => void;
@@ -218,7 +230,7 @@ export function editorCommands({
       keywords: "close leave dashboard home",
       run: onHome,
     },
-    ...everywhere(open),
+    ...everywhere({ open, theme }),
   ];
 }
 
@@ -251,15 +263,15 @@ export function dashboardCommands({
   onOpen,
   onDemo,
   onShortcuts,
-}: {
+  theme,
+}: Everywhere & {
   projects: readonly Project[];
-  open: (dialog: StudioDialog) => void;
   onOpen: (id: string) => void;
   onDemo: () => void;
   onShortcuts: () => void;
 }): Command[] {
   return [
-    ...everywhere(open),
+    ...everywhere({ open, theme }),
     {
       id: "sample",
       label: "Open the sample project",
