@@ -8,6 +8,7 @@ import {
   Clapperboard,
   Film,
   LoaderCircle,
+  MonitorDown,
   Play,
   Plus,
   Search,
@@ -25,6 +26,7 @@ export function Dashboard({
   ready,
   onImport,
   onHelp,
+  onOffline,
   onDemo,
   onOpen,
   onDelete,
@@ -33,6 +35,7 @@ export function Dashboard({
   ready: boolean;
   onImport: () => void;
   onHelp: () => void;
+  onOffline: () => void;
   onDemo: () => void;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
@@ -68,9 +71,14 @@ export function Dashboard({
       )}
       <footer className="dashboard-footer">
         <span>Built for creators. Owned by everyone.</span>
-        <button className="text-link" onClick={onHelp}>
-          Meet your new workflow <ArrowUpRight size={13} />
-        </button>
+        <div>
+          <button className="text-link" onClick={onOffline}>
+            Install or use offline <MonitorDown size={13} />
+          </button>
+          <button className="text-link" onClick={onHelp}>
+            Meet your new workflow <ArrowUpRight size={13} />
+          </button>
+        </div>
       </footer>
     </div>
   );

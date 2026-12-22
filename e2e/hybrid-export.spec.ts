@@ -218,7 +218,7 @@ test("hybrid converter download cancellation permits a clean retry", async ({
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const pattern = "**/ffmpeg/ffmpeg-core.wasm";
+  const pattern = "**/ffmpeg/*/ffmpeg-core.wasm";
   await page.route(pattern, async (route) => {
     arrived = true;
     await gate;

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Languages, LoaderCircle, Trash2 } from "lucide-react";
 import { Dialog } from "./dialog";
+import { reach } from "@/lib/connection";
 import {
   LANGUAGES,
   nextTranslationBatch,
@@ -119,7 +120,7 @@ export function TranslationDialog({
         // structure, status and bounded errors fit in the remaining allowance.
         onReserve(current.id, cues.length * 25_000 + 16 * 1024);
         reservedRunId.current = current.id;
-        const response = await fetch("/api/translate", {
+        const answer = fetch("/api/translate", {
           method: "POST",
           signal: abort.signal,
           headers: {
@@ -132,6 +133,7 @@ export function TranslationDialog({
             cues,
           }),
         });
+        const response = await reach(answer, "the server of this studio");
         const result = await response.json();
         if (!response.ok)
           throw new Error(result.error || "Translation failed.");

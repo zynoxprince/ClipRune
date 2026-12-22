@@ -236,6 +236,39 @@ describe("transcription worker protocol", () => {
       progress,
     });
   });
+  it("brings a model before anything has to be understood", async () => {
+    const progress = { status: "progress", file: "decoder.onnx", loaded: 4096 };
+    state.loadModel.mockImplementation(async (_model, options) => {
+      options.progress_callback(progress);
+      return loadedComponents().model;
+    });
+    const data: Request = { type: "load-model", jobId: "ahead", model: "base" };
+    await worker.onmessage!(new MessageEvent("message", { data }));
+    expect(worker.postMessage.mock.calls.flat()).toEqual([
+      { type: "progress", jobId: "ahead", progress },
+      { type: "model-ready", jobId: "ahead" },
+    ]);
+    expect(state.loadModel.mock.calls[0][0]).toBe(
+      "onnx-community/whisper-base",
+    );
+    expect(state.loadProcessor).toHaveBeenCalledOnce();
+    expect(state.loadTokenizer).toHaveBeenCalledOnce();
+    expect(state.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("says that a model is missing when there is no connection", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    state.loadModel.mockRejectedValue(new TypeError("Failed to fetch"));
+    await request();
+    expect(worker.postMessage).toHaveBeenLastCalledWith({
+      type: "error",
+      jobId: "test-job",
+      message: expect.stringContaining(
+        "This speech model is not on this device yet.",
+      ),
+    });
+  });
+
   it("ignores another request while loading or transcribing", async () => {
     let load!: (value: ReturnType<typeof loadedComponents>["model"]) => void;
     state.loadModel.mockImplementation(

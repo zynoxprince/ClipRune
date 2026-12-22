@@ -1,6 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Download, HardDrive, LoaderCircle, ShieldCheck } from "lucide-react";
+import {
+  Download,
+  HardDrive,
+  LoaderCircle,
+  ShieldCheck,
+  WifiOff,
+} from "lucide-react";
 import { Dialog } from "./dialog";
 import { projectStorage, removeProjectMedia } from "@/lib/storage";
 import { download, safeName } from "@/lib/media";
@@ -12,12 +18,14 @@ import type { MusicLibrary } from "./use-music";
 export function StorageDialog({
   activeProject,
   music,
+  onOffline,
   onClose,
   onRemoved,
   onSaveError,
 }: {
   activeProject?: Project | null;
   music: MusicLibrary;
+  onOffline: () => void;
   onClose: () => void;
   onRemoved: (id: string) => void;
   onSaveError?: (error: unknown, id: string) => void;
@@ -289,6 +297,9 @@ export function StorageDialog({
         API keys. Clearing browser data removes local projects even with
         persistent storage enabled.
       </p>
+      <button className="text-link" disabled={busy} onClick={onOffline}>
+        <WifiOff size={14} /> See what ClipRune itself keeps to work offline
+      </button>
     </Dialog>
   );
 }

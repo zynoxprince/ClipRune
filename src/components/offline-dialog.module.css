@@ -1,0 +1,64 @@
+.offline,
+.line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.offline {
+  padding: 11px 14px;
+  border-radius: 10px;
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+.line svg {
+  color: var(--accent);
+}
+.tools {
+  margin: 18px 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  list-style: none;
+}
+.tools li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+.tools li + li {
+  border-top: 1px solid var(--line);
+}
+.tools svg {
+  flex: none;
+  color: var(--muted);
+}
+.tools .ready svg {
+  color: var(--accent);
+}
+.tools span {
+  flex: 1;
+}
+.tools small {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12.5px;
+}
+.progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  accent-color: var(--control);
+}
+.progress span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

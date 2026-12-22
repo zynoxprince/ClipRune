@@ -4,12 +4,15 @@ import {
   CircleHelp,
   HardDrive,
   LayoutGrid,
+  MonitorDown,
   Moon,
   MoreHorizontal,
   Plus,
   Settings2,
   Sun,
 } from "lucide-react";
+import { installApp } from "@/lib/install-app";
+import { useInstallation } from "./use-device";
 import { useTheme } from "./use-theme";
 
 /** Navigation; while editing it folds down to icons to leave room for work. */
@@ -33,6 +36,7 @@ export function Sidebar({
   const tip = (label: string) => (editing ? label : undefined);
   const { theme, switchTheme } = useTheme();
   const themeLabel = theme === "dark" ? "Light theme" : "Dark theme";
+  const installable = useInstallation() === "offered";
   return (
     <aside className="sidebar">
       <button className="brand" onClick={onHome} aria-label="ClipRune home">
@@ -85,6 +89,15 @@ export function Sidebar({
           {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}{" "}
           {themeLabel}
         </button>
+        {installable && (
+          <button
+            className="nav-item"
+            title={tip("Install app")}
+            onClick={() => void installApp()}
+          >
+            <MonitorDown size={18} /> Install app
+          </button>
+        )}
       </nav>
       {editing && (
         <button

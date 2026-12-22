@@ -4,7 +4,12 @@ import {
   WhisperForConditionalGeneration,
   env,
 } from "@huggingface/transformers";
-import { getSpeechModel, type SpeechModelId } from "../lib/speech-models";
+import { isOffline, missingTool } from "../lib/connection";
+import {
+  getSpeechModel,
+  type SpeechModel,
+  type SpeechModelId,
+} from "../lib/speech-models";
 import {
   SPEECH_SAMPLE_RATE,
   speechAudioChunks,
@@ -59,7 +64,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   if (busy) return;
   const request = event.data;
   if (!request || typeof request.jobId !== "string" || !request.jobId) return;
-  const { jobId, language } = request;
+  const { jobId } = request;
   const post = (message: TranscriptionResponse) => self.postMessage(message);
   if (fallback && fallback.jobId !== jobId) return;
   busy = true;
@@ -70,6 +75,12 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   let sound: ReturnType<typeof createSoundProfile> | undefined;
   try {
     const selectedModel = getSpeechModel(request.model);
+    if (request.type === "load-model") {
+      await loadModel(selectedModel, jobId, post);
+      post({ type: "model-ready", jobId });
+      return;
+    }
+    const { language } = request;
     if (
       fallback &&
       (fallback.model !== selectedModel.id || fallback.language !== language)
@@ -120,33 +131,8 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
     } else {
       throw new Error("Unsupported transcription request.");
     }
-    if (!transcriber) {
-      // Transformers 4.3 tokenizer discovery omits loader revision options.
-      // This worker owns one model; pin its public URL template too so discovery
-      // and browser cache keys use the same immutable snapshot as asset loads.
-      env.remotePathTemplate = `{model}/resolve/${selectedModel.revision}/`;
-      const options = {
-        revision: selectedModel.revision,
-        progress_callback: (progress: { status: string; progress?: number }) =>
-          post({ type: "progress", jobId, progress }),
-      };
-      const model = await WhisperForConditionalGeneration.from_pretrained(
-        selectedModel.repository,
-        { ...options, dtype: "q8", device: "wasm" },
-      );
-      try {
-        const [processor, tokenizer] = await Promise.all([
-          AutoProcessor.from_pretrained(selectedModel.repository, options),
-          AutoTokenizer.from_pretrained(selectedModel.repository, options),
-        ]);
-        transcriber = { model, processor, tokenizer };
-        loadedModelId = selectedModel.id;
-      } catch (error) {
-        await model.dispose();
-        throw error;
-      }
-    }
-    const { model, processor, tokenizer } = transcriber;
+    const { model, processor, tokenizer } =
+      transcriber ?? (await loadModel(selectedModel, jobId, post));
     if (
       !model ||
       !processor ||
@@ -233,3 +219,41 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
     busy = false;
   }
 };
+
+/** Transformers keeps the files in this browser, so they come only once. */
+async function loadModel(
+  { id, repository, revision }: SpeechModel,
+  jobId: string,
+  post: (message: TranscriptionResponse) => void,
+): Promise<Transcriber> {
+  // Transformers 4.3 tokenizer discovery omits loader revision options.
+  // This worker owns one model; pin its public URL template too so discovery
+  // and browser cache keys use the same immutable snapshot as asset loads.
+  env.remotePathTemplate = `{model}/resolve/${revision}/`;
+  const options = {
+    revision,
+    progress_callback: (progress: { status: string; progress?: number }) =>
+      post({ type: "progress", jobId, progress }),
+  };
+  try {
+    const model = await WhisperForConditionalGeneration.from_pretrained(
+      repository,
+      { ...options, dtype: "q8", device: "wasm" },
+    );
+    try {
+      const [processor, tokenizer] = await Promise.all([
+        AutoProcessor.from_pretrained(repository, options),
+        AutoTokenizer.from_pretrained(repository, options),
+      ]);
+      transcriber = { model, processor, tokenizer };
+      loadedModelId = id;
+      return transcriber;
+    } catch (error) {
+      await model.dispose();
+      throw error;
+    }
+  } catch (error) {
+    if (!isOffline()) throw error;
+    throw new Error(missingTool("This speech model"), { cause: error });
+  }
+}

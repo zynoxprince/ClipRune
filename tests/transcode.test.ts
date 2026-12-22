@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const worker = vi.hoisted(() => ({
@@ -31,9 +32,31 @@ beforeEach(() => {
   worker.deleteFile.mockResolvedValue(true);
   worker.readFile.mockResolvedValue(new Uint8Array([0, 1, 2, 3]));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("local MP4 conversion", () => {
+  it("loads the converter from where the install puts it", async () => {
+    await toMp4(new Blob(), vi.fn(), new AbortController().signal);
+    const { coreURL, wasmURL } = worker.load.mock.calls[0][0];
+    expect(existsSync(`public${coreURL}`)).toBe(true);
+    expect(existsSync(`public${wasmURL}`)).toBe(true);
+  });
+  it("says that the converter is missing, and what works without it", async () => {
+    const start = () =>
+      toMp4(new Blob(), vi.fn(), new AbortController().signal);
+    worker.load.mockRejectedValue(new Error("failed to import ffmpeg-core.js"));
+    await expect(start()).rejects.toThrow(
+      "The MP4 converter could not load. Check your connection and try again. WebM needs no converter.",
+    );
+    vi.stubGlobal("navigator", { onLine: false });
+    await expect(start()).rejects.toThrow(
+      "The MP4 converter is not on this device yet.",
+    );
+    expect(worker.terminate).toHaveBeenCalledTimes(2);
+  });
   it("preserves only the returned worker view without copying unrelated buffer bytes", async () => {
     worker.readFile.mockResolvedValueOnce(
       new Uint8Array([9, 1, 2, 3, 8]).subarray(1, 4),

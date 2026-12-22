@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   Sun,
   Upload,
+  WifiOff,
 } from "lucide-react";
 import {
   type Project,
@@ -48,6 +49,7 @@ import {
 } from "@/lib/project-session";
 import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
+import { reach } from "@/lib/connection";
 import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
@@ -68,8 +70,10 @@ import {
   TranscriptionStatus,
 } from "./transcription-status";
 import {
+  DEFAULT_SPEECH_MODEL,
   DEFAULT_TRANSCRIPTION_MODEL,
   getTranscriptionModel,
+  isCloudSpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
@@ -112,6 +116,7 @@ import { loadArtwork } from "@/lib/artwork";
 import { projectFrom, readSourceFile } from "@/lib/source-file";
 import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
+import { OfflineDialog } from "./offline-dialog";
 import { StorageDialog } from "./storage-dialog";
 import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
@@ -125,7 +130,9 @@ import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useScrollPlaces } from "./use-scroll-places";
 import { useBroll } from "./use-broll";
+import { useOffline } from "./use-device";
 import { useFileDrop, usePicturePaste } from "./use-file-drop";
+import { useOpenedFiles } from "./use-opened-files";
 import { useShortcuts } from "./use-shortcuts";
 import { useTranscription } from "./use-transcription";
 import { useWakeLock } from "./use-wake-lock";
@@ -168,6 +175,7 @@ import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
 export function Studio() {
   const theme = useTheme();
+  const offline = useOffline();
   const [projects, setProjects] = useState<Project[]>([]),
     [project, setProject] = useState<Project | null>(null),
     [ready, setReady] = useState(false);
@@ -184,6 +192,7 @@ export function Studio() {
       | "batch"
       | "reel"
       | "translate"
+      | "offline"
       | "storage"
       | "framing"
       | null
@@ -287,6 +296,13 @@ export function Studio() {
     [],
   );
   const dismissToast = useCallback(() => setToast(null), []);
+  const toldOffline = useRef(false);
+  useEffect(() => {
+    // Connections can come and go many times. Knowing it once is enough.
+    if (!offline || toldOffline.current) return;
+    toldOffline.current = true;
+    notify("You are offline. Everything on this device goes on working.");
+  }, [offline, notify]);
   const player = useSoundPlayer();
   const playback = usePlayback({
     project,
@@ -1503,6 +1519,14 @@ export function Studio() {
             : "Drop a video, a sound file, pictures, captions (SRT or VTT) or a project backup.",
       );
   });
+  useOpenedFiles(ready && !modal && !deleteId && !busy, {
+    open: (file) => {
+      if (!file) setModal("import");
+      else if (fileKind(file) === "project") void restore(file);
+      else void importSource(file);
+    },
+    lost: () => notify("The shared file did not get here. Import it instead."),
+  });
   usePicturePaste((files) => {
     if (project && !modal && !deleteId && !busy) void pictures.add(files);
   });
@@ -1702,7 +1726,7 @@ export function Studio() {
         editorEpoch.current !== generation
       )
         throw new DOMException("Analysis cancelled", "AbortError");
-      const response = await fetch("/api/analyze", {
+      const answer = fetch("/api/analyze", {
         method: "POST",
         signal: controller.signal,
         headers: {
@@ -1723,6 +1747,7 @@ export function Studio() {
           focus,
         }),
       });
+      const response = await reach(answer, "the server of this studio");
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Analysis failed.");
       if (controller.signal.aborted)
@@ -1842,9 +1867,13 @@ export function Studio() {
             </div>
             <div className="top-actions">
               <CommandButton onClick={() => setModal("palette")} />
-              <span className="local-badge">
-                <ShieldCheck size={13} /> On your device
-              </span>
+              <button
+                className="local-badge"
+                onClick={() => setModal("offline")}
+              >
+                {offline ? <WifiOff size={13} /> : <ShieldCheck size={13} />}
+                {offline ? "Working offline" : "On your device"}
+              </button>
               <button
                 className="icon-button phone-only"
                 onClick={theme.switchTheme}
@@ -1880,6 +1909,7 @@ export function Studio() {
             ready={ready}
             onImport={() => setModal("import")}
             onHelp={() => setModal("help")}
+            onOffline={() => setModal("offline")}
             onDemo={openSample}
             onOpen={openSaved}
             onDelete={async (id) => {
@@ -2163,6 +2193,7 @@ export function Studio() {
         <StorageDialog
           activeProject={project}
           music={library}
+          onOffline={() => setModal("offline")}
           onClose={() => setModal(null)}
           onSaveError={(error, id) =>
             reportStorageError(error, id, "Could not remove the stored video.")
@@ -2176,6 +2207,15 @@ export function Studio() {
               setSourceUrl(undefined);
             }
           }}
+        />
+      )}
+      {modal === "offline" && (
+        <OfflineDialog
+          speech={
+            isCloudSpeechModel(speechModel) ? DEFAULT_SPEECH_MODEL : speechModel
+          }
+          onStorage={() => setModal("storage")}
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "import" && (

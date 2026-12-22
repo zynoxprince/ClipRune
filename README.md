@@ -66,6 +66,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 **And it is made to be used**
 
+- **Install it** like an app, and it works without a connection. One button brings the tools for MP4, faces and speech ahead of time. The installed app also opens videos from your files, and takes the ones that other apps share with it.
 - Projects are saved in the browser as you go. Backups are small files that open on other devices.
 - Works on phones, with a keyboard and with screen readers, in a light and a dark theme.
 
@@ -97,9 +98,11 @@ npm run dev
 
 Open **http://localhost:3000**. The ONNX flag skips native GPU binaries that are not used here; in PowerShell, set `$env:ONNXRUNTIME_NODE_INSTALL="skip"` first.
 
-Installing copies the video converter and the face framing runtime into `public/`, and downloads and verifies two small face models. These files are not in Git. If you install with scripts disabled, run `npm run postinstall` before you start or build.
+Installing copies the video converter, the speech engine and the face framing runtime into `public/`, and downloads and verifies two small face models. These files are not in Git. If you install with scripts disabled, run `npm run postinstall` before you start or build.
 
 **Vercel:** import the repository, choose the Next.js preset with Node.js 22 or later, and keep the commands from `vercel.json`. There is no key or database to set up.
+
+**On your own computer:** `npm run build` and `npm run start` make the version that can be installed and works offline. The development server does neither.
 
 **Other hosts:** serve the headers from `next.config.ts` for all paths. Without `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, on-device transcription only uses one processor core. HTTPS is needed everywhere except on localhost.
 
@@ -115,7 +118,7 @@ Installing copies the video converter and the face framing runtime into `public/
 
 - **Browsers.** Desktop Chromium is tested most. Exports use the browser's own encoder where it has one and fall back to recording in real time. Some browsers cannot write AAC sound; a converter (31 MB, once) then does that part. Keep the tab visible while exporting.
 - **Private windows** keep at most about 2 GB of files in memory, which limits long exports.
-- **Storage.** Browsers may clear their storage when space runs out, and there is no cloud sync. Keep your original video, and download backups. Own pictures and music are not part of a backup.
+- **Storage.** Browsers may clear their storage when space runs out, and there is no cloud sync. Safari also clears it when a page has not been used for a week, unless it is on the home screen. Keep your original video, and download backups. Own pictures and music are not part of a backup.
 - **Suggestions are suggestions.** Scores don't predict views, transcripts contain mistakes (and speech recognition invents words over noise), and faces can be missed or mixed up. Look at a clip before you post it.
 - ClipRune does not publish for you, and does not download from sites like YouTube. See [link import](docs/EDITING-TOOLS.md#long-videos-and-links) for what is possible.
 
@@ -134,7 +137,7 @@ npm run test:e2e   # needs ffmpeg and ffprobe
 - **IndexedDB** for projects, videos, pictures and music, each in a store of its own. Zod checks everything that is read from files, models and storage.
 - **Canvas** with one renderer for previews, thumbnails, covers and exports, so they cannot differ.
 - **Mediabunny and WebCodecs** to read, decode and encode; **MediaRecorder** as a fallback; **FFmpeg.wasm** for AAC where the browser has no encoder.
-- **Web Workers** for speech recognition (Transformers.js, Whisper), listening for pauses, faces (MediaPipe) and conversion.
+- **Web Workers** for speech recognition (Transformers.js, Whisper), listening for pauses, faces (MediaPipe) and conversion. A **service worker** keeps the studio on the device.
 - **Vitest and Playwright.** Browser tests export real files and measure them with FFmpeg: frames, colors, timing of the sound, loudness. They make their own media, answer AI requests themselves, and check accessibility in both themes.
 
 | Document                                                                                                | About                                              |

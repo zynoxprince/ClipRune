@@ -4,6 +4,7 @@ import {
   FilesetResolver,
   type NormalizedLandmark,
 } from "@mediapipe/tasks-vision";
+import { missingTool } from "./connection";
 import assets from "./face-framing-assets.json";
 import type { FaceSearch } from "./face-scan";
 
@@ -87,7 +88,12 @@ const apart = (a: NormalizedLandmark, b: NormalizedLandmark) =>
 
 async function loadModel(name: string, signal: AbortSignal) {
   const model = assets.assets.find((asset) => asset.name === name)!;
-  const response = await fetch(`${assets.publicPath}/${name}`, { signal });
+  const response = await fetch(`${assets.publicPath}/${name}`, {
+    signal,
+  }).catch((error) => {
+    signal.throwIfAborted();
+    throw new Error(missingTool("What finds faces"), { cause: error });
+  });
   if (!response.ok)
     throw new Error(
       "This installation cannot look for faces. You can still move the crop by hand.",

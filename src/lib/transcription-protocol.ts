@@ -18,6 +18,12 @@ export type PartialTranscription = Pick<
 
 export type TranscriptionRequest =
   | {
+      /** Only gets everything here that recognizing speech needs. */
+      type: "load-model";
+      jobId: string;
+      model?: SpeechModelId;
+    }
+  | {
       type: "transcribe-source";
       jobId: string;
       source: Blob;
@@ -37,8 +43,15 @@ export type TranscriptionResponse = { jobId: string } & (
   | { type: "needs-audio"; reason: string }
   | {
       type: "progress";
-      progress: { status: string; progress?: number };
+      progress: {
+        status: string;
+        /** In percent, and in bytes, of one file. */
+        progress?: number;
+        file?: string;
+        loaded?: number;
+      };
     }
+  | { type: "model-ready" }
   | { type: "status"; message: string }
   | { type: "partial"; part: PartialTranscription }
   | { type: "waveform"; waveform: Waveform }

@@ -103,6 +103,17 @@ describe("downloading", () => {
     });
   });
 
+  it("does not blame the link when there is no connection", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    const fetchImpl = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    await expect(
+      downloadVideo("https://cdn.example.com/a.mp4", { fetchImpl }),
+    ).rejects.toThrow("You are offline.");
+    vi.unstubAllGlobals();
+  });
+
   it("explains pages, HTTP errors, CORS and size problems", async () => {
     const run = (impl: unknown, options = {}) =>
       downloadVideo("https://cdn.example.com/a.mp4", {

@@ -65,7 +65,7 @@ test("MP4 converter download can be cancelled and retried", async ({
   const wait = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/ffmpeg/ffmpeg-core.wasm", async (route) => {
+  await page.route("**/ffmpeg/*/ffmpeg-core.wasm", async (route) => {
     arrived = true;
     await wait;
     await route.abort().catch(() => {});
@@ -80,7 +80,7 @@ test("MP4 converter download can be cancelled and retried", async ({
   ).toBeEnabled();
   expect(downloads).toBe(0);
   release();
-  await page.unroute("**/ffmpeg/ffmpeg-core.wasm");
+  await page.unroute("**/ffmpeg/*/ffmpeg-core.wasm");
   const download = page.waitForEvent("download", { timeout: 60000 });
   await page.getByRole("button", { name: "Export video", exact: true }).click();
   expect((await download).suggestedFilename()).toMatch(/\.mp4$/);

@@ -755,6 +755,7 @@ input[type="number"] {
   font-size: 12px;
   white-space: nowrap;
 }
+button.local-badge:hover,
 .github-link:hover {
   color: var(--ink);
 }
@@ -1225,6 +1226,11 @@ h1 span {
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 12px;
+}
+.dashboard-footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
 }
 
 /* Dialogs */

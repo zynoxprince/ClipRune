@@ -1,4 +1,5 @@
 import { FFmpeg } from "@/vendor/ffmpeg/index.js";
+import { missingTool } from "./connection";
 import { ExportSizeLimitError } from "./export-budget";
 
 type Task = {
@@ -12,6 +13,8 @@ type Task = {
 };
 type Follow = (progress: number) => void;
 
+/** `scripts/prepare-assets.mjs` puts it there, in a folder for each version. */
+const CONVERTER = "/ffmpeg/0.12.10/ffmpeg-core";
 const LOAD_TIMEOUT_MS = 60_000;
 /** Long videos take their time, but there is always something to report. */
 const STALL_TIMEOUT_MS = 120_000;
@@ -164,13 +167,20 @@ async function convert(
     });
     await phase(
       () =>
-        ffmpeg.load(
-          {
-            coreURL: "/ffmpeg/ffmpeg-core.js",
-            wasmURL: "/ffmpeg/ffmpeg-core.wasm",
-          },
-          { signal },
-        ),
+        ffmpeg
+          .load(
+            {
+              coreURL: `${CONVERTER}.js`,
+              wasmURL: `${CONVERTER}.wasm`,
+            },
+            { signal },
+          )
+          .catch(() => {
+            // It only says which file it was.
+            throw new Error(
+              `${missingTool("The MP4 converter")} WebM needs no converter.`,
+            );
+          }),
       LOAD_TIMEOUT_MS,
       "The MP4 converter could not load within 60 seconds. Check your connection and try again.",
     );

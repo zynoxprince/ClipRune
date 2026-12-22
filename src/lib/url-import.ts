@@ -1,3 +1,5 @@
+import { isOffline } from "./connection";
+
 /** Direct links stay in memory while downloading; keep that bounded. */
 export const MAX_URL_IMPORT_BYTES = 2 * 1024 * 1024 * 1024;
 
@@ -25,7 +27,7 @@ const PAGE_SITES = [
   "loom.com",
 ];
 /** The first with a type names files that have only that. */
-const TYPES: Record<string, string> = {
+export const MEDIA_TYPES: Record<string, string> = {
   mp4: "video/mp4",
   m4v: "video/mp4",
   mov: "video/quicktime",
@@ -117,7 +119,8 @@ export function fileNameFromUrl(url: URL, contentType?: string | null): string {
   const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
   const known = ALIASES[type] ?? type;
   const extension =
-    Object.entries(TYPES).find(([, mime]) => mime === known)?.[0] ?? "mp4";
+    Object.entries(MEDIA_TYPES).find(([, mime]) => mime === known)?.[0] ??
+    "mp4";
   if (!last)
     return `${known.startsWith("audio/") ? "recording" : "video"}.${extension}`;
   return /\.[a-z0-9]{2,5}$/i.test(last) ? last : `${last}.${extension}`;
@@ -126,7 +129,7 @@ export function fileNameFromUrl(url: URL, contentType?: string | null): string {
 function mimeFor(name: string, contentType: string): string {
   if (/^(video|audio)\//.test(contentType)) return contentType;
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
-  return TYPES[extension] ?? "video/mp4";
+  return MEDIA_TYPES[extension] ?? "video/mp4";
 }
 
 type FetchOptions = {
@@ -166,7 +169,9 @@ async function fetchVideoFile(
     signal?.throwIfAborted();
     void error;
     throw new UrlImportError(
-      "Could not download that link. The host must allow downloads from other sites, which many do not. Download the file and upload it here instead.",
+      isOffline()
+        ? "You are offline. Links can be imported once you are connected."
+        : "Could not download that link. The host must allow downloads from other sites, which many do not. Download the file and upload it here instead.",
     );
   }
   if (!response.ok)

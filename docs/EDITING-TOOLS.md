@@ -114,6 +114,18 @@ The timeline has pictures from the video, the waveform, captions, pictures and a
 - **Import link** downloads a video file (`.mp4`, `.mov`, `.webm`) up to 2 GB. Its host must allow downloads from other sites (CORS). YouTube, TikTok and similar links are web pages and are refused with an explanation: save the file yourself and import it. For your own YouTube videos, YouTube Studio has a download button that keeps more quality.
 - **Page links** can go through a **download service that you run yourself**. Add its address in **AI settings** under _Video download service_ (https, or http on this computer). ClipRune asks it `GET <service>?url=<link>` and accepts the video itself or JSON `{"url": "https://host/file.mp4"}` that points to a file. A `Content-Disposition` file name becomes the name of the project. The service must allow requests from browsers (CORS). ClipRune ships no downloader and cannot vouch for what a service does. Only use videos that you own or may use; downloading from a site can break its terms.
 
+## Install it, and work offline
+
+ClipRune stays on your device after the first visit. It opens without a connection, with all your projects.
+
+- **On your device**, at the top of the start page, shows what works offline. On phones it is **Install or use offline** at the bottom.
+- **Get everything ready** brings the converter for MP4, what finds faces, and the speech model that you have chosen: about 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
+- **Install ClipRune** is there when the browser offers it. In others, look for “Install” or “Add to Home Screen” in the menu, or in the share menu of an iPhone or iPad.
+- An installed ClipRune can be chosen to open video and sound files, and takes one that another app shares with it. The file goes straight to the studio and not to a server. Which of this works depends on the browser and the system; Chrome and Edge do the most.
+- AI models that use your key and link imports always need a connection. ClipRune says so when there is none, and loses nothing.
+
+With a connection, the newest version opens. If its server does not answer within four seconds, the one on your device does.
+
 ## Projects and backups
 
 Projects are saved in the browser with every change, and open again after a reload. If the same project is open in two tabs, the second one to save is told, and nothing is overwritten; it can keep a backup of its edits before it loads the newer version.

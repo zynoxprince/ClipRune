@@ -10,6 +10,8 @@ export default defineConfig({
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // Tests watch and change requests, so all of them have to reach the server.
+    serviceWorkers: "block",
     // Scribe v2 is the product default but needs a key; tests exercise Whisper.
     storageState: {
       cookies: [],

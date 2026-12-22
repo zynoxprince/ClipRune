@@ -11,7 +11,7 @@ ClipRune is a Next.js app without a backend of its own. Two stateless routes for
 | `src/components/use-*.ts`                    | What the studio delegates: playback, listening, transcribing, polishing, following faces, posts, music, batches |
 | `src/components/*-panel.tsx`, `*-dialog.tsx` | One file for each tool and dialog                                                                               |
 | `src/lib`                                    | Everything that can be thought about without React, most of it pure functions                                   |
-| `src/workers`                                | Listening, speech recognition, faces                                                                            |
+| `src/workers`                                | Listening, speech recognition, faces, and the service worker                                                    |
 | `src/vendor`                                 | A wrapper around FFmpeg.wasm                                                                                    |
 | `tests`, `e2e`                               | Unit tests, and tests in a real browser                                                                         |
 
@@ -24,6 +24,7 @@ Good places to start in `src/lib`:
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
 - **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
 - **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
+- **Working offline:** `offline-store.ts` (what is kept), `offline-copy.ts` (how it gets there), `offline-answers.ts` (what the service worker does with it), `shared-file.ts`, `install-app.ts`.
 - **Storage:** `storage.ts` (projects and videos), `broll-store.ts`, `music-store.ts`, `cover-store.ts`, `project-session.ts`, `project-backup.ts`.
 
 ## Decisions
@@ -54,6 +55,19 @@ Good places to start in `src/lib`:
 
 **Nothing is claimed that is not true.** Missing music stops an export, missing pictures are named, suggestions are called suggestions, and a tool that cannot work here says why.
 
+## Working offline
+
+Every production build ends with a list of its files, with their sizes and hashes (`scripts/list-offline-files.mjs`, `public/offline-files.json`). After the page has loaded, it compares this list with what is in the cache `cliprune-offline`, brings what is missing, and only then makes the list the valid one. So there is never half a version. Files are kept by their content, and an update brings only what has changed. The files of the version before stay as well, for tabs that still have it open.
+
+The service worker only answers:
+
+- **The page comes from the server** if it answers within four seconds, and from the device if not. Nobody works with an old studio without a reason.
+- **Files come from the device**, because their addresses change with their content. That is why the converter, the speech engine and the face models are in folders named after their versions. Keep it that way when you update one.
+- **Nothing else is touched.** Requests to other hosts, AI routes and headers pass by. Shared files are the exception: the worker takes the `POST` to `/share` and puts the file away for the studio, so that it never gets to the server.
+- If another app answers at the address of the studio, which happens on `localhost`, the worker removes itself and the store. The development server does the same with one that a build has left behind.
+
+Big files of single tools (converter, faces, speech engine) are kept from their first use, or fetched ahead in the dialog. The weights of speech models are in the cache of Transformers.js.
+
 ## Interface
 
 - Colors are tokens in `:root` of `globals.css`, with a matching list for the dark theme. Unit tests hold both to the contrast of WCAG AA. Never write a color into a component.
@@ -64,6 +78,8 @@ Good places to start in `src/lib`:
 ## Browser tests
 
 `npm run test:e2e` starts the app in development mode if it is not running. On GitHub, four machines share these tests and run them against the production build; `E2E_SERVER="npm run start" npm run test:e2e` does the same here after `npm run build`, and is quicker. Tests make their media with FFmpeg, answer AI requests themselves and never load a speech model. Files that the app exports are measured from the outside: frames and colors, the timing of sound to a few milliseconds, loudness, and the structure of MP4 files. Face framing has one test with the real models and drawn faces, all others use a stand-in for its worker.
+
+Playwright blocks service workers in all tests but `e2e/offline.spec.ts`, so that every request can be watched and changed. That file needs the production build and is left out on a development server. It gives the studio a server of its own, which can be updated, replaced, or gone.
 
 Run a file with `npx playwright test e2e/timeline.spec.ts --trace off`. Tests that depend on the clock of the machine should wait for a state, not for a time; slow machines have to pass as well.
 
@@ -85,13 +101,13 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 
 - **Paid AI requests.** Routes, requests and answers are tested with controlled responses. No key was available for a live one.
 - **Whisper with its real weights since long videos are possible.** Earlier checks with real weights are described in [speech models](SPEECH-MODELS.md); the streaming path was tested with a stand-in model.
+- **Installing on a phone, and sharing to the app.** Chromium finds nothing wrong with the manifest, and a form that sends a file like the share menu does is tested. The menus of a real system are not.
 - **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.
 - **Real footage of people** for face framing. Drawings test the mechanics, not the quality.
 
 ## Ideas for next steps
 
 - A worker for encoding, so that the tab may be hidden while it exports.
-- Installing the app, and working offline.
 - Chapters, and the speed of a clip.
 - Smaller parts for `studio.tsx`.
 

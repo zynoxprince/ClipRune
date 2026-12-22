@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Broll, Cue } from "./types";
 import { uid } from "./types";
+import { reach } from "./connection";
 import {
   DEFAULT_IMAGE_MODEL,
   DEFAULT_IMAGE_QUALITY,
@@ -100,7 +101,7 @@ export async function planBroll({
   const transcript = inside
     .map((cue) => `[${cue.start.toFixed(1)}-${cue.end.toFixed(1)}] ${cue.text}`)
     .join("\n");
-  const response = await fetchImpl(ENDPOINT, {
+  const answer = fetchImpl(ENDPOINT, {
     method: "POST",
     signal,
     headers: {
@@ -124,6 +125,7 @@ export async function planBroll({
       ],
     }),
   });
+  const response = await reach(answer, "OpenRouter");
   if (!response.ok) throw fail(response.status, "Planning B-roll");
   const body = await response.json().catch(() => null);
   const content = body?.choices?.[0]?.message?.content;
@@ -171,7 +173,7 @@ export async function generateBrollImage({
   signal: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<Blob> {
-  const response = await fetchImpl(IMAGES_ENDPOINT, {
+  const answer = fetchImpl(IMAGES_ENDPOINT, {
     method: "POST",
     signal,
     headers: {
@@ -189,6 +191,7 @@ export async function generateBrollImage({
         : {}),
     }),
   });
+  const response = await reach(answer, "OpenRouter");
   if (!response.ok) throw fail(response.status, "Generating the image");
   const body = await response.json().catch(() => null);
   const image = body?.data?.[0];

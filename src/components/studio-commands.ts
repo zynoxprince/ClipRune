@@ -50,6 +50,7 @@ export type StudioDialog =
   | "batch"
   | "reel"
   | "translate"
+  | "offline"
   | "storage";
 
 const dialogCommand = (
@@ -73,6 +74,12 @@ const everywhere = ({ open, theme }: Everywhere): Command[] => [
   dialogCommand(open, "import", "New project", "import video upload link url"),
   dialogCommand(open, "settings", "AI settings", "openrouter key model"),
   dialogCommand(open, "storage", "Device storage", "space free disk delete"),
+  dialogCommand(
+    open,
+    "offline",
+    "Install ClipRune, or use it offline",
+    "app desktop home screen internet connection plane travel",
+  ),
   {
     id: "theme",
     label: `Switch to the ${theme.other} theme`,

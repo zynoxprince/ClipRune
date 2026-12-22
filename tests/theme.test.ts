@@ -6,6 +6,7 @@ import {
   currentTheme,
   showTheme,
   subscribeTheme,
+  THEME_COLORS,
   THEME_SCRIPT,
 } from "@/lib/theme";
 
@@ -68,6 +69,13 @@ describe("colors", () => {
     ["cutaway", "track"],
   ];
 
+  it("is the same around the page as on it", () => {
+    expect(THEME_COLORS).toEqual({
+      light: `#${themes.light.bg.slice(1)}`,
+      dark: `#${themes.dark.bg.slice(1)}`,
+    });
+  });
+
   it("has a dark version of every one", () => {
     expect(Object.keys(themes.light).length).toBeGreaterThan(40);
     expect(Object.keys(themes.dark)).toEqual(Object.keys(themes.light));
@@ -96,7 +104,13 @@ describe("choosing a theme", () => {
   let saved: Map<string, string>;
   let dark: boolean;
   let system: EventTarget;
-  let page: { documentElement: { dataset: Record<string, string> } };
+  let page: {
+    documentElement: { dataset: Record<string, string> };
+    querySelectorAll: (selector: string) => typeof around;
+  };
+  /** The colors that a browser gives the parts of the window around the page. */
+  let around: { setAttribute: (name: string, value: string) => void }[];
+  let colors: string[];
   const storage = {
     getItem: (key: string) => saved.get(key) ?? null,
     setItem: (key: string, value: string) => void saved.set(key, value),
@@ -129,7 +143,14 @@ describe("choosing a theme", () => {
     saved = new Map();
     dark = false;
     system = new EventTarget();
-    page = { documentElement: { dataset: {} } };
+    colors = ["", ""];
+    around = colors.map((_, index) => ({
+      setAttribute: (_name, value) => void (colors[index] = value),
+    }));
+    page = {
+      documentElement: { dataset: {} },
+      querySelectorAll: () => around,
+    };
     vi.stubGlobal("matchMedia", matchMedia);
     vi.stubGlobal("localStorage", storage);
     vi.stubGlobal("window", new EventTarget());
@@ -184,6 +205,8 @@ describe("choosing a theme", () => {
       seen.push(page.documentElement.dataset.theme);
     });
     chooseTheme("dark");
+    // One of them is for light devices, and one for dark ones.
+    expect(colors).toEqual([THEME_COLORS.dark, THEME_COLORS.dark]);
     saved.clear();
     window.dispatchEvent(new Event("storage"));
     dark = true;

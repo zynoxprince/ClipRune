@@ -1,3 +1,5 @@
+import { reach } from "./connection";
+
 /** One request to a text model that answers with a JSON object. */
 export async function askForJson({
   key,
@@ -21,9 +23,8 @@ export async function askForJson({
   signal: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<unknown> {
-  const response = await fetchImpl(
-    "https://openrouter.ai/api/v1/chat/completions",
-    {
+  const response = await reach(
+    fetchImpl("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       signal,
       headers: {
@@ -40,7 +41,8 @@ export async function askForJson({
           { role: "user", content: material },
         ],
       }),
-    },
+    }),
+    "OpenRouter",
   );
   if (response.status === 401 || response.status === 403)
     throw new Error("OpenRouter rejected your API key. Check AI settings.");

@@ -40,6 +40,8 @@ Progress and cancellation remain available on both transcript tabs and in the ed
 
 Transformers.js 4.3.0 public model, processor, and tokenizer loaders receive the selected immutable revision. Its public remote-path template is also fixed within the dedicated worker: some SDK metadata probes do not forward the loader's revision option. Network verification checks every Hugging Face request, including those probes, for the selected repository and SHA. Browser cache keys therefore include the pinned snapshot. A future model update can require a fresh download even if an older snapshot is cached.
 
+A model can also be brought before it is needed: the worker answers `load-model` with `model-ready` once everything is in the browser's cache (`speech-model-store.ts`). [Working offline](EDITING-TOOLS.md#install-it-and-work-offline) uses this.
+
 The existing overlapping-window processor and attributed token merger are shared by both models. Changing the model does not alter source-time decoding, clip limits, or caption insertion safeguards.
 
 Leading windows containing only exact digital zero are skipped before feature extraction and inference, while still advancing progress and the original source timeline. Once any nonzero sample appears, all subsequent windows use the normal model path, including later silence. There is no loudness threshold: even an arbitrarily quiet nonzero sample keeps inference enabled. This avoids invented captions for completely zero-valued recordings; it is not voice activity detection and does not prevent hallucinations over background noise. Model files still load before processing.

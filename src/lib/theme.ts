@@ -1,5 +1,10 @@
 export type Theme = "light" | "dark";
 
+/** What is behind everything, for the parts of a window that are not ours. */
+export const THEME_COLORS: Record<Theme, string> = {
+  light: "#f8f9f6",
+  dark: "#121611",
+};
 const KEY = "cliprune:theme";
 const DARK = "(prefers-color-scheme: dark)";
 
@@ -27,7 +32,10 @@ function savedTheme(): Theme | undefined {
 export const currentTheme = (): Theme => savedTheme() ?? systemTheme();
 
 export function showTheme() {
-  document.documentElement.dataset.theme = currentTheme();
+  const theme = currentTheme();
+  document.documentElement.dataset.theme = theme;
+  for (const color of document.querySelectorAll('meta[name="theme-color"]'))
+    color.setAttribute("content", THEME_COLORS[theme]);
 }
 
 /** Choosing what the device has means following it again. */

@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
+import { listOfflineFiles } from "./scripts/list-offline-files.mjs";
 const config: NextConfig = {
   poweredByHeader: false,
+  compiler: { runAfterProductionCompile: listOfflineFiles },
   async headers() {
     return [
       {
