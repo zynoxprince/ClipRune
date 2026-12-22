@@ -1,17 +1,20 @@
 "use client";
 import type { ReactNode } from "react";
 import { ArrowLeftRight, Hand } from "lucide-react";
+import { moveWithin, within } from "@/lib/pictures";
 import {
   cornerView,
   PANEL_ZOOM,
   panelZoom,
   stopFollowing,
+  waysToMove,
   zoomPanel,
 } from "@/lib/reframe";
 import { standingView } from "@/lib/split-view";
 import { isWide, type Project, type VisualSettings } from "@/lib/types";
 import { Slider } from "./controls";
 import inspector from "./inspector.module.css";
+import { PictureChoice } from "./picture-choice";
 
 const PANELS = [0, 1] as const;
 /** What each view is called, by where people see it. */
@@ -58,8 +61,9 @@ export function SplitControls({
         <>
           {zoom}
           <p className="hint">
-            Both views keep to their people. If one of them is not quite right,
-            drag it in the preview.
+            {project.cameraAt === undefined
+              ? "Both views keep to their people. If one of them is not quite right, drag it in the preview."
+              : "The view of the camera keeps to whoever talks. If it is not quite right, drag it in the preview."}
           </p>
         </>
       ) : (
@@ -71,20 +75,33 @@ export function SplitControls({
           </p>
           {PANELS.map((panel) => {
             const [x, y] = aims[panel];
+            const at = view[panel];
+            const ways = waysToMove(project, { time, panel });
             return (
               <div key={panel}>
+                {project.cameraAt !== undefined && (
+                  <PictureChoice
+                    label={`${names[panel]} shows`}
+                    x={at.x}
+                    onChange={(focus) => update({ [x]: focus.x, [y]: focus.y })}
+                  />
+                )}
                 <Slider
                   label={`${names[panel]} left–right`}
-                  value={view[panel].x}
+                  value={within(project, at.x)}
                   min={0}
                   max={100}
-                  onChange={(value) => update({ [x]: value })}
+                  disabled={!ways.x}
+                  onChange={(value) =>
+                    update({ [x]: moveWithin(project, at.x, () => value) })
+                  }
                 />
                 <Slider
                   label={`${names[panel]} up–down`}
-                  value={view[panel].y}
+                  value={at.y}
                   min={0}
                   max={100}
+                  disabled={!ways.y}
                   onChange={(value) => update({ [y]: value })}
                 />
                 <Slider

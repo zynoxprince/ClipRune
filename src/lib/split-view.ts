@@ -5,6 +5,7 @@ import {
   positionAt,
 } from "./crop-motion";
 import { SPLIT_FOCUS } from "./framing";
+import type { Pictures } from "./pictures";
 import {
   shapedOne,
   splitPanels,
@@ -38,7 +39,7 @@ export const ROOM_KEYS = [
 export const PART_ZOOM = { min: 30, max: 400 } as const;
 
 /** What the panels of a split screen show, or the only one there is. */
-export function splitViewAt(settings: Split, time: number): Parts {
+export function splitViewAt(settings: Split & Pictures, time: number): Parts {
   const { splitKeyframes: track } = settings;
   if (!track?.length) return standingView(settings);
   const at = Math.max(0, pointBefore(track, time));
@@ -55,6 +56,7 @@ export function splitViewAt(settings: Split, time: number): Parts {
     ...positionAt(
       near.map(({ time, parts }) => ({ ...parts[index]!, time })),
       time,
+      settings,
     ),
   })) as Parts;
 }
@@ -88,7 +90,7 @@ export const isShared = (
 ): boolean =>
   settings.frameMode === "split" && splitViewAt(settings, time).length === 2;
 
-type Shared = Split & SplitRoom & Pick<VisualSettings, "frameMode">;
+type Shared = Split & Pictures & SplitRoom & Pick<VisualSettings, "frameMode">;
 /**
  * The two panels at this moment. A picture that shares the frame with a single
  * view of the video has half of it.
@@ -106,7 +108,7 @@ export const videoPanel = (settings: Shared, time: number): 0 | 1 =>
 
 /** Every view of a split screen, with its place in the frame. */
 export function splitPlaces(
-  settings: Split & SplitRoom & Pick<VisualSettings, "cropZoom">,
+  settings: Split & Pictures & SplitRoom & Pick<VisualSettings, "cropZoom">,
   time: number,
   width: number,
   height: number,

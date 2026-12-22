@@ -12,8 +12,10 @@ const config: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
           {
+            // Only the studio itself records, and only after a click.
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=()",
+            value:
+              "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
           },
           // Shared memory lets the speech model use several processor cores.
           // Workers need these headers on their own scripts as well.

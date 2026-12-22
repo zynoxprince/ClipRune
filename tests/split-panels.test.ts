@@ -98,12 +98,17 @@ describe("a small view in a corner", () => {
     const [screen, camera] = splitPanels(1920, 1080, { splitShape: WIDE });
     expect(screen).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
     expect(camera.radius).toBeGreaterThan(0);
-    // Almost all of the frame is as good as all of it.
-    const nearly = splitPanels(1920, 1080, { splitShape: 1.7 });
-    expect(smallOne(nearly)).toBe(1);
-    expect(smallOne(splitPanels(1920, 1080, { splitShape: 1.6 }))).toBe(
-      undefined,
-    );
+    // The screens of laptops would lose their sides next to another view.
+    for (const shape of [1.7, 1.6, 1.5, 1.35])
+      expect(
+        smallOne(splitPanels(1920, 1080, { splitShape: shape })),
+        `${shape}`,
+      ).toBe(1);
+    for (const shape of [1.3333, 1, 0.5625])
+      expect(
+        smallOne(splitPanels(1920, 1080, { splitShape: shape })),
+        `${shape}`,
+      ).toBe(undefined);
   });
 
   it("goes to every corner, at the same distance from the edges", () => {

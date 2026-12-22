@@ -1,5 +1,6 @@
 import { captionSpan } from "./caption-render";
 import { headlineSpan, type Span } from "./overlay-render";
+import type { Pictures } from "./pictures";
 import { ASPECTS, isWide, type Aspect, type Project } from "./types";
 import { waveHeight, waveStyle } from "./wave-settings";
 
@@ -41,6 +42,16 @@ export const pictureRatio = (project: Shown): number => {
 /** Whether nothing is cut off, unless somebody zooms in. */
 export const showsAll = (project: Shown): boolean =>
   Math.abs(project.width / project.height - pictureRatio(project)) < 0.001;
+
+/**
+ * What says which picture a crop shows, in a recording with two of them. A card
+ * in the shape of the video has both.
+ */
+export const croppedPictures = (
+  project: Project,
+  /** A picture has the other half of the frame, so there is no card. */
+  half = false,
+): Pictures => (isCard(project) && !half && showsAll(project) ? {} : project);
 
 /** Whether the words are next to a card, and not above and below it. */
 export const isBeside = (project: Project): boolean =>

@@ -53,6 +53,8 @@ export function FaceFramingDialog({
   const showingSuggestion = !!changes;
   const styled = useMemo(() => projectForClip(project, clip), [project, clip]);
   const split = styled.frameMode === "split";
+  /** Next to a screen, only one view belongs to people. */
+  const shared = split && styled.cameraAt === undefined;
   const previewProject = useMemo(
     () => ({ ...styled, ...changes }),
     [styled, changes],
@@ -155,7 +157,7 @@ export function FaceFramingDialog({
       </p>
       {!plan && (
         <p className={styles.explanation}>
-          {split
+          {shared
             ? "Each view stays with one person. Whoever is there alone has all of the frame."
             : "The crop stays with the people in the picture. If not everybody fits, it turns to whoever talks, just before they begin. Who that is can only be guessed from moving mouths, so have a look before you apply it."}
         </p>
@@ -185,7 +187,7 @@ export function FaceFramingDialog({
           </p>
           {points ? (
             <ul className={styles.notes} aria-label="Framing review notes">
-              {describeFraming(plan, split).map((note) => (
+              {describeFraming(plan, shared).map((note) => (
                 <li key={note}>{note}</li>
               ))}
             </ul>

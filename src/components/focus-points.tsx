@@ -10,8 +10,11 @@ import {
   type FocusStep,
 } from "@/lib/crop-motion";
 import { formatTime } from "@/lib/transcript";
-import { pictureRatio, showsAll } from "@/lib/picture-area";
+import { croppedPictures, showsAll } from "@/lib/picture-area";
+import { moveWithin, pictureAt, within, type Pictures } from "@/lib/pictures";
+import { waysToMove } from "@/lib/reframe";
 import type { CropKeyframe, Project, VisualSettings } from "@/lib/types";
+import { PictureChoice } from "./picture-choice";
 import styles from "./focus-points.module.css";
 
 function pointTime(time: number) {
@@ -36,18 +39,21 @@ export function FocusPoints({
   update: (changes: Partial<VisualSettings>) => void;
 }) {
   const [error, setError] = useState("");
-  const wide = project.width / project.height > pictureRatio(project);
   const zoomed = (project.cropZoom ?? 100) > 100;
   const needsCrop = zoomed || !showsAll(project);
-  /** Directions the crop can move; zooming in frees the second one. */
-  const axes = zoomed
-    ? (["horizontal", "vertical"] as const)
-    : ([wide ? "horizontal" : "vertical"] as const);
   const points = project.cropKeyframes ?? [];
   const sourceTime = focusPointTime(points, time, project.duration);
   const focus = cropFocusAtTime(project, sourceTime);
+  const pictures = croppedPictures(project);
+  const hasTwo = pictures.cameraAt !== undefined;
+  /** Directions the crop can move; zooming in frees the second one. */
+  const ways = waysToMove(project, { time: sourceTime });
+  const axes = zoomed
+    ? (["horizontal", "vertical"] as const)
+    : ([ways.x ? "horizontal" : "vertical"] as const);
   const existingPoint = points.some((point) => point.time === sourceTime);
   const atLimit = points.length >= MAX_CROP_KEYFRAMES && !existingPoint;
+  const disabled = !needsCrop || (points.length > 0 && (playing || atLimit));
 
   function savePoint(next = focus) {
     if (playing || !needsCrop) return;
@@ -68,6 +74,17 @@ export function FocusPoints({
     }
   }
 
+  /** Aims the crop somewhere else: from now on, or in all of the clip. */
+  function aim(next: Partial<typeof focus>) {
+    if (points.length) return savePoint({ ...focus, ...next });
+    setError("");
+    update({
+      ...(next.x !== undefined && { cropX: next.x }),
+      ...(next.y !== undefined && { cropY: next.y }),
+      cropKeyframes: [],
+    });
+  }
+
   function clear() {
     setError("");
     update({ cropX: focus.x, cropY: focus.y, cropKeyframes: [] });
@@ -75,8 +92,16 @@ export function FocusPoints({
 
   return (
     <section aria-label="Crop focus">
+      {hasTwo && (
+        <PictureChoice
+          label="What fills the picture"
+          x={focus.x}
+          onChange={(focus) => !disabled && aim(focus)}
+        />
+      )}
       {axes.map((axis) => {
-        const position = axis === "horizontal" ? focus.x : focus.y;
+        const position =
+          axis === "horizontal" ? within(pictures, focus.x) : focus.y;
         return (
           <Fragment key={axis}>
             <div className="range-heading">
@@ -87,29 +112,18 @@ export function FocusPoints({
             </div>
             <input
               id={`crop-${axis}`}
-              disabled={
-                !needsCrop || (points.length > 0 && (playing || atLimit))
-              }
+              disabled={disabled}
               type="range"
               min={0}
               max={100}
               value={position}
               onChange={(event) => {
                 const value = Number(event.target.value);
-                if (points.length) {
-                  savePoint(
-                    axis === "horizontal"
-                      ? { ...focus, x: value }
-                      : { ...focus, y: value },
-                  );
-                } else {
-                  setError("");
-                  update(
-                    axis === "horizontal"
-                      ? { cropX: value, cropKeyframes: [] }
-                      : { cropY: value, cropKeyframes: [] },
-                  );
-                }
+                aim(
+                  axis === "horizontal"
+                    ? { x: moveWithin(pictures, focus.x, () => value) }
+                    : { y: value },
+                );
               }}
             />
           </Fragment>
@@ -151,6 +165,7 @@ export function FocusPoints({
             <>
               <FocusList
                 points={points}
+                pictures={pictures}
                 time={sourceTime}
                 playing={playing}
                 seek={seek}
@@ -211,12 +226,14 @@ const AFTER_JUMP = 0.001;
 
 function FocusList({
   points,
+  pictures,
   time,
   playing,
   seek,
   onRemove,
 }: {
   points: readonly CropKeyframe[];
+  pictures: Pictures;
   time: number;
   playing: boolean;
   seek: (time: number) => void;
@@ -226,10 +243,12 @@ function FocusList({
   const ahead = steps.findIndex(({ to }) => to.time >= time);
   const near = (ahead < 0 ? steps.length : ahead) - MOST_ROWS / 2;
   const first = Math.max(0, Math.min(steps.length - MOST_ROWS, near));
+  const shown = (axis: "x" | "y", point: CropKeyframe) =>
+    Math.round(axis === "x" ? within(pictures, point.x) : point.y);
   const change = (axis: "x" | "y", { from, to }: FocusStep) =>
-    from && Math.round(from[axis]) !== Math.round(to[axis])
-      ? `${Math.round(from[axis])}% → ${Math.round(to[axis])}%`
-      : `${Math.round(to[axis])}%`;
+    from && shown(axis, from) !== shown(axis, to)
+      ? `${shown(axis, from)}% → ${shown(axis, to)}%`
+      : `${shown(axis, to)}%`;
   return (
     <>
       <ol className={styles.points} aria-label="Focus points" start={first + 1}>
@@ -248,6 +267,8 @@ function FocusList({
               >
                 <span>{pointTime(to.time)}</span>
                 <small>
+                  {pictures.cameraAt !== undefined &&
+                    (pictureAt(to.x) === "camera" ? "Camera · " : "Screen · ")}
                   X {change("x", step)} · Y {change("y", step)}
                 </small>
               </button>

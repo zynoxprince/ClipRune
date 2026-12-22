@@ -48,6 +48,7 @@ const SHAPES: [Aspect, string][] = [
 
 export type StudioDialog =
   | "import"
+  | "record"
   | "settings"
   | "transcript"
   | "analyze"
@@ -78,6 +79,12 @@ type Everywhere = {
 };
 const everywhere = ({ open, theme }: Everywhere): Command[] => [
   dialogCommand(open, "import", "New project", "import video upload link url"),
+  dialogCommand(
+    open,
+    "record",
+    "Record something new",
+    "camera webcam screen microphone voice podcast capture film script teleprompter",
+  ),
   dialogCommand(open, "settings", "AI settings", "openrouter key model"),
   dialogCommand(open, "storage", "Device storage", "space free disk delete"),
   dialogCommand(

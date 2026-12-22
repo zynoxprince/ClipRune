@@ -33,7 +33,10 @@ export default function manifest(): MetadataRoute.Manifest {
       },
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
     ],
-    shortcuts: [{ name: "New project", url: "/?new" }],
+    shortcuts: [
+      { name: "New project", url: "/?new" },
+      { name: "Record something new", url: "/?record" },
+    ],
     // One window has everything. A second one could only get in its way.
     launch_handler: { client_mode: ["focus-existing", "auto"] },
     file_handlers: [{ action: "/", accept: extensions }],

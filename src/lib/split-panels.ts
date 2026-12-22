@@ -23,8 +23,8 @@ export type SplitRoom = Pick<
 export const LEAST_ROOM = 25;
 /** Closer than this to the middle, in percent, both have half of the frame. */
 const HALVES = 0.5;
-/** From this share on, a panel leaves the other one no room beside it. */
-const FILLS = 0.95;
+/** Shapes are rounded, so a share can seem this much bigger than it is. */
+const ROUNDED = 0.005;
 /** How big a panel in a corner is, in percent of the frame's short side. */
 export const SMALL_PANEL = { size: 36, min: 20, max: 60 } as const;
 /** How round it is, in shares of its own side. */
@@ -34,7 +34,8 @@ const TINY = 1e-6;
 
 /**
  * Stacked panels, or side by side when the output is wider than it is tall. A
- * panel that needs all of the frame has the other one in a corner on top of it.
+ * panel that needs more of the frame than the other one can spare gets all of
+ * it, with the other one in a corner on top of it.
  */
 export function splitPanels(
   width: number,
@@ -49,12 +50,12 @@ export function splitPanels(
   if (shape) {
     const wanted =
       shape === "frame" ? all : sideBySide ? height * shape : width / shape;
-    if (wanted >= all * FILLS) {
+    const least = (all * LEAST_ROOM) / 100;
+    if (wanted > all * (1 + ROUNDED) - least) {
       const large = { x: 0, y: 0, width, height };
       const small = smallPanel(width, height, room);
       return splitShape ? [large, small] : [small, large];
     }
-    const least = (all * LEAST_ROOM) / 100;
     const part = Math.max(least, Math.min(all - least, wanted));
     // Rounding must not show more than what has this shape.
     const own = sideBySide ? Math.floor(part + TINY) : Math.ceil(part - TINY);

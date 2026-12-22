@@ -4,6 +4,23 @@ What each tool does, and how. Unless it says otherwise, a tool works on the sele
 
 Most looks and sounds can apply to **All clips** or to **This clip**; the switch is at the top of the tools. A clip with settings of its own keeps them when the settings for all clips change.
 
+## Record
+
+**Record something** on the start page, or **Or record something new** where you import a video. What you have recorded becomes a project with one clip of all of it.
+
+- **Camera** is for yourself, with a webcam or a phone. The preview is a mirror, the recording is not. In a wide picture, two lines show what an upright clip leaves of it.
+- **Screen** takes a tab, a window or everything, with your voice if you like and with its own sound if the browser hands it over. It needs a computer.
+- **Screen and camera** records both side by side in one video, so that ClipRune can arrange them later (see [below](#a-screen-and-a-camera)). It needs Chrome or Edge.
+- **Only sound** makes a [podcast without video](#podcasts-without-video).
+
+**Read from a script:** paste what you want to say, and it scrolls near the camera while you record. Set the speed in words a minute, change it with **Slower** and **Faster** while you talk, or scroll by hand. The project gets its name from the first sentence. The script stays in this browser until you change it.
+
+The countdown gives you 3 or 10 seconds to get ready. **Pause** leaves a break out. **Start over** forgets a false start of less than ten seconds, and keeps anything longer. While you show another window, the title of ClipRune's tab says how long it has been recording. It ends with **Finish**, when you stop sharing the screen, or when a device is unplugged; you never lose what was recorded until then.
+
+Voices are recorded as they are, without the filters for calls that browsers add. If the room is loud, use [**Background noise**](#sound) afterwards.
+
+**Nothing gets lost.** Every two seconds are written to the disk. Close the dialog, reload the page or let the browser crash: the recording is listed under **Not in a project yet** until you use it or delete it. **Save the file** gives you the video itself.
+
 ## Find clips
 
 **Find clips** needs captions. Without any, it offers to transcribe the video first.
@@ -85,6 +102,14 @@ A clip can have up to 100 texts.
 - The wide view shows the same in every shape of a batch. In a 16:9 video a whole screen leaves nothing beside it, so the other view goes to a corner by itself. Captions and titles stay clear of it where there is room.
 - **Frame both views** gives each of them to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the game or slides next to it, which get the wide view if there is one. Captions move to where both views meet.
 - Drag a view that is not quite right, or **Aim them by hand**: then each has its own place and zoom, also with the wheel. **Swap the two views** exchanges them, together with their room.
+
+### A screen and a camera
+
+A recording of both opens as a split screen: all of the screen, and below it whoever talks, with the crop on the face. In a 16:9 video the screen fills the frame, with the camera in a corner. Everything about split screens works here as well, and besides:
+
+- **Swap the two views**, or choose what each of them shows, **Screen** or **Camera**. Both can show parts of the same picture.
+- With **Fill frame**, choose **What fills the picture**. Add focus points to change between the two: the picture jumps then, as with two cameras in a studio. No view ever shows a piece of both.
+- **Follow the face** aims the camera's view again. Faces on the screen, in a video call for example, do not count.
 
 ## Sound
 

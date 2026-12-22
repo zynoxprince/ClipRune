@@ -270,6 +270,7 @@ export const projectSchema = z
     demo: z.boolean().optional(),
     audioOnly: z.boolean().optional(),
     artwork: picture(PROJECT_LIMITS.artworkCharacters).optional(),
+    cameraAt: z.number().min(0.1).max(0.9).optional(),
     waveform: z
       .object({
         peaks: z.array(z.number().min(0).max(1)).min(1).max(4096),

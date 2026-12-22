@@ -6,12 +6,14 @@ import {
   ArrowUpRight,
   FolderOpen,
   Link2,
+  Video,
 } from "lucide-react";
 import { SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { Dialog } from "./dialog";
 export function ImportDialog({
   onClose,
   onFile,
+  onRecord,
   onRestore,
   onLink,
   onCancelLink,
@@ -20,6 +22,8 @@ export function ImportDialog({
 }: {
   onClose: () => void;
   onFile: (file: File) => void;
+  /** Somebody has no video yet. */
+  onRecord: () => void;
   onRestore: (file: File) => void;
   onLink: (url: string) => void;
   onCancelLink: () => void;
@@ -88,6 +92,13 @@ export function ImportDialog({
           if (f) onFile(f);
         }}
       />
+      <button
+        className="button secondary full"
+        disabled={busy || downloading}
+        onClick={onRecord}
+      >
+        <Video size={16} /> Or record something new
+      </button>
       <form
         className="link-import"
         onSubmit={(e) => {

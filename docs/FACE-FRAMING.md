@@ -6,12 +6,13 @@ All of it runs in the browser. Pictures and faces never leave the device, nothin
 
 ## Use it
 
-Three ways lead there, with **Fill frame** and a shape that leaves something out, or with a **Split screen**:
+Four ways lead there, with **Fill frame** and a shape that leaves something out, or with a **Split screen**:
 
 - **Find clips** and **Polish** aim the crop of the clips they work on, unless **Keep people in the picture** is off or somebody aimed that crop by hand.
 - **Layout → Follow faces in all clips** does it for every clip at once, also for those that were aimed before. You can go on editing. A line in the clip list and in Layout says how far it is, with a button to stop it.
 - **Layout → Suggest face framing** shows a suggestion for the selected clip next to its present framing, and only changes it with **Apply to this clip**.
 - **Layout → Split screen → Frame both views** gives each view of the selected clip to one person, right away.
+- **A recording with your camera** is aimed by itself when it becomes a project.
 
 Every way ends in ordinary focus points on the clip itself. They can be moved, added and deleted, are saved in the project and its backups, and one step of Undo takes all of them back.
 
@@ -36,6 +37,7 @@ If nobody is found for a while, the crop goes back to where it was aimed by hand
 - **Somebody who is there alone** has all of the frame, for example when the camera cuts to them. Turning away for a moment is not leaving, and the frame is never divided for less than a second and a half.
 - **With more than two people**, it is whoever talks and whoever talked before them. Nobody changes sides while they are to be seen.
 - **A small camera picture** next to a game, slides or a screen gets one view, and what it is next to the other: the wide one, or the one behind a small view in a corner. Between two halves, the face comes first. That is a face lower than a sixth of the picture, close to its left or right edge, which stays where it is.
+- **A recording of a screen and a camera** that was made in ClipRune knows where the camera's picture is. Its view keeps to whoever talks there, the screen stays as it is, and faces on the screen do not count.
 - **Captions** sit where both views meet, so that they cover no face, and at their usual place while somebody has all of the frame.
 - Another shape of the frame, or another room for both views, plans all of this again.
 

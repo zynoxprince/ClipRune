@@ -1,3 +1,4 @@
+import { areApart, type Pictures } from "./pictures";
 import type { CropKeyframe, VisualSettings } from "./types";
 
 /** Enough to follow people through half an hour of hectic video. */
@@ -41,7 +42,8 @@ export function cropKeyframesError(
   }
 }
 
-type Focus = Pick<VisualSettings, "cropX" | "cropY" | "cropKeyframes">;
+type Focus = Pick<VisualSettings, "cropX" | "cropY" | "cropKeyframes"> &
+  Pictures;
 
 /** Smoothly sample a complete track at absolute source time, holding its ends. */
 export function cropFocusAtTime(
@@ -51,7 +53,7 @@ export function cropFocusAtTime(
   const points = settings.cropKeyframes;
   if (!points?.length || !Number.isFinite(sourceTime))
     return { x: settings.cropX, y: settings.cropY ?? 50 };
-  return positionAt(points, sourceTime);
+  return positionAt(points, sourceTime, settings);
 }
 
 /**
@@ -92,11 +94,13 @@ export function pointBefore(points: Timed, time: number): number {
 
 /**
  * Where a movement through these points is. It passes points on its way without
- * stopping there, but never goes further than any of them.
+ * stopping there, but never goes further than any of them. From one picture to
+ * another it jumps.
  */
 export function positionAt(
   points: readonly CropKeyframe[],
   time: number,
+  pictures: Pictures = {},
 ): { x: number; y: number } {
   const first = points[0];
   const last = points[points.length - 1];
@@ -106,6 +110,7 @@ export function positionAt(
   const left = pointBefore(points, time);
   const start = points[left];
   const end = points[left + 1];
+  if (areApart(pictures, start.x, end.x)) return { x: start.x, y: start.y };
   const seconds = end.time - start.time;
   const t = (time - start.time) / seconds;
   const smooth = t * t * (3 - 2 * t);
@@ -114,8 +119,8 @@ export function positionAt(
   const along = (axis: "x" | "y") =>
     start[axis] +
     (end[axis] - start[axis]) * smooth +
-    speedAt(points, left, axis) * leaving +
-    speedAt(points, left + 1, axis) * arriving;
+    speedAt(points, left, axis, pictures) * leaving +
+    speedAt(points, left + 1, axis, pictures) * arriving;
   return { x: along("x"), y: along("y") };
 }
 
@@ -124,12 +129,14 @@ function speedAt(
   points: readonly CropKeyframe[],
   index: number,
   axis: "x" | "y",
+  pictures: Pictures,
 ): number {
   if (index === 0 || index === points.length - 1) return 0;
   const [before, point, after] = points.slice(index - 1, index + 2);
   const arriving = point.time - before.time;
   const leaving = after.time - point.time;
   if (Math.min(arriving, leaving) < JUMP_SECONDS) return 0;
+  if ([before, after].some(({ x }) => areApart(pictures, x, point.x))) return 0;
   const from = (point[axis] - before[axis]) / arriving;
   const to = (after[axis] - point[axis]) / leaving;
   if (from * to <= 0) return 0;
@@ -147,7 +154,7 @@ export const HEAD_HEIGHT = 30;
  * height of tall videos, which nobody had a reason to aim at in a full frame.
  */
 export function halfFocusAtTime(
-  settings: Pick<VisualSettings, "cropX" | "cropY" | "cropKeyframes">,
+  settings: Focus,
   sourceTime: number,
 ): { x: number; y: number } {
   const focus = cropFocusAtTime(settings, sourceTime);

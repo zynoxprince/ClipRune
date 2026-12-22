@@ -1,0 +1,460 @@
+/* What somebody can record. */
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px;
+}
+
+.kinds button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 14px;
+  align-items: center;
+  padding: 19px 17px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  text-align: left;
+}
+
+.kinds button:hover {
+  border-color: var(--tint-line);
+  background: var(--tint);
+  color: var(--tint-ink);
+}
+
+.kinds svg {
+  grid-row: span 2;
+  color: var(--accent);
+}
+
+.kinds strong {
+  font-size: 14px;
+}
+
+.kinds span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.kinds button:hover span {
+  color: inherit;
+}
+
+.local {
+  display: flex;
+  gap: 7px;
+  margin-top: 16px;
+}
+
+.local svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* The picture while it is recorded, as large as fits. */
+.picture,
+.sound {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #0f1310;
+  color: #f4f7ee;
+}
+
+.picture {
+  --tall: min(400px, 46dvh);
+  width: min(100%, calc(var(--tall) * var(--ratio)));
+  margin: 0 auto;
+  aspect-ratio: var(--ratio);
+}
+
+.picture video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.picture video[hidden] {
+  display: none;
+}
+
+.mirrored {
+  transform: scaleX(-1);
+}
+
+.opening {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 20px;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* What is left of a wide picture in a vertical clip. */
+.upright {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  aspect-ratio: 9 / 16;
+  height: 100%;
+  margin: 0 auto;
+  border-inline: 1px dashed #ffffffb0;
+  pointer-events: none;
+}
+
+.upright span {
+  margin-bottom: 9px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #0f1310b8;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.clock,
+.countdown {
+  position: absolute;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock {
+  right: 11px;
+  bottom: 11px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 9px;
+  border-radius: 20px;
+  background: #0f1310d0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.clock::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff5a47;
+  animation: pulse 1.6s ease-in-out infinite;
+  content: "";
+}
+
+.paused::before {
+  background: #f4f7ee;
+  animation: none;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.countdown {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0f131066;
+  font-size: clamp(80px, 22vw, 150px);
+  font-weight: 800;
+  animation: count 1s ease-out both;
+}
+
+/* Whoever gets ready can still read how it begins. */
+.below {
+  inset: 52% 0 0;
+  font-size: clamp(50px, 13vw, 110px);
+}
+
+@keyframes count {
+  from {
+    opacity: 0;
+    scale: 1.25;
+  }
+  25% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* Close to the camera, which is above the screen on nearly every device. */
+.prompter {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 52%;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 15px 24px 0;
+  background: #0f1310b8;
+  scrollbar-width: none;
+  /* The last line comes into sight softly. */
+  mask-image: linear-gradient(#000 78%, #0000);
+}
+
+/* Room for the last line to get to the top. */
+.prompter::after {
+  display: block;
+  height: 200px;
+  content: "";
+}
+
+.prompter p {
+  max-width: 24em;
+  margin: 0 auto;
+  font-size: clamp(18px, 3.4vw, 25px);
+  font-weight: 650;
+  line-height: 1.42;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.prompter:focus-visible {
+  outline: 3px solid #d4f77d;
+  outline-offset: -3px;
+}
+
+.sound {
+  min-height: 170px;
+}
+
+.sound .prompter {
+  position: relative;
+  height: min(260px, 32dvh);
+}
+
+.wave {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 16px;
+  color: #d4f77d;
+}
+
+/* Settings, before it starts. */
+.controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 22px;
+  align-items: start;
+  margin-top: 6px;
+}
+
+.controls > .script,
+.controls > p {
+  grid-column: 1 / -1;
+}
+
+.device .button {
+  margin-top: 9px;
+}
+
+.level {
+  height: 6px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.level::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tint-line);
+  transform: scaleX(var(--level, 0));
+  transform-origin: left;
+  content: "";
+}
+
+.script {
+  margin-top: 16px;
+}
+
+.script summary {
+  width: fit-content;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.script textarea {
+  margin-top: 11px;
+}
+
+/* While it goes on. */
+.meanwhile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 11px;
+  margin-top: 14px;
+}
+
+.meanwhile > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.meanwhile .level {
+  flex: 1 1 150px;
+  margin: 0;
+}
+
+.meanwhile p {
+  flex-basis: 100%;
+}
+
+.reading {
+  display: flex;
+  gap: 7px;
+}
+
+.actions .main {
+  min-width: 158px;
+}
+
+/* A recording that is finished. */
+.review video {
+  display: block;
+  width: 100%;
+  max-height: min(430px, 50dvh);
+  border-radius: 12px;
+  background: #0f1310;
+}
+
+.review audio {
+  display: block;
+  width: 100%;
+}
+
+.review p,
+.unused p {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.review p {
+  margin-top: 13px;
+}
+
+.review strong,
+.unused strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review span,
+.unused span {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 20px;
+  margin-top: 15px;
+}
+
+.other span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 13px;
+  font-size: 12.5px;
+}
+
+.unused {
+  margin-top: 22px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.unused ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unused li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.unused li > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.unused li > p {
+  flex: 1;
+  font-size: 12.5px;
+}
+
+.unused li > button {
+  flex: none;
+}
+
+@media (max-width: 760px) {
+  .kinds,
+  .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kinds button {
+    padding: 14px 15px;
+  }
+
+  .actions {
+    gap: 7px;
+  }
+
+  .actions > button {
+    flex: 1;
+    padding-inline: 8px;
+  }
+
+  .actions .main {
+    flex: 1.5;
+    min-width: 0;
+  }
+
+  .unused li {
+    flex-wrap: wrap;
+  }
+
+  .unused li > p {
+    flex-basis: calc(100% - 30px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clock::before,
+  .countdown {
+    animation: none;
+  }
+}

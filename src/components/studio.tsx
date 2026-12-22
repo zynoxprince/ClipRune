@@ -1,5 +1,12 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowUpRight,
   Film,
@@ -56,6 +63,7 @@ import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
+import { RecordDialog } from "./record-dialog";
 import { SettingsDialog, type Settings } from "./settings";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -112,6 +120,10 @@ import {
   type FinderPlace,
 } from "@/lib/clip-finder";
 import { maxExportSeconds } from "@/lib/export-settings";
+import { clipOfAll, recordedProject } from "@/lib/recorded-project";
+import { usesCamera } from "@/lib/recording";
+import type { Take } from "@/lib/recording-session";
+import { removeRecording } from "@/lib/recording-store";
 import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
@@ -202,22 +214,7 @@ export function Studio() {
     [project, setProject] = useState<Project | null>(null),
     [ready, setReady] = useState(false);
   const [modal, setModal] = useState<
-      | "import"
-      | "settings"
-      | "transcript"
-      | "analyze"
-      | "export"
-      | "help"
-      | "shortcuts"
-      | "palette"
-      | "history"
-      | "batch"
-      | "reel"
-      | "translate"
-      | "offline"
-      | "storage"
-      | "framing"
-      | null
+      StudioDialog | "export" | "shortcuts" | "palette" | "framing" | null
     >(null),
     [settings, setSettings] = useState<Settings>({
       key: "",
@@ -621,6 +618,18 @@ export function Studio() {
     progress: follower.search.progress,
     onStop: follower.stop,
   };
+  /** The new project of somebody who has just recorded themselves. */
+  const [unframed, setUnframed] = useState<string>();
+  const frameRecording = useEffectEvent(() => {
+    setUnframed(undefined);
+    follower.follow(project?.clips.map(({ id }) => id) ?? []);
+  });
+  const hasUnframed = !!people && !!unframed && unframed === project?.id;
+  useEffect(() => {
+    if (!hasUnframed) return;
+    const timer = setTimeout(() => frameRecording());
+    return () => clearTimeout(timer);
+  }, [hasUnframed]);
   useWakeLock(transcribing || listening.busy || !!search);
   useWorkTitle(
     transcribing
@@ -953,7 +962,11 @@ export function Studio() {
     }
   }
   /** Starts a project with a video, or with sound alone. */
-  async function importSource(file: File) {
+  async function importSource(
+    file: File,
+    /** What is known about it if it was recorded right here. */
+    take?: Take,
+  ): Promise<{ id: string; saved: boolean } | undefined> {
     if (file.size > MAX_IMPORT_BYTES) {
       notify("Choose a file under 8 GB.");
       return;
@@ -963,10 +976,12 @@ export function Studio() {
       const { media, title, ...source } = await readSourceFile(file);
       if (source.duration > 86400)
         throw new Error("Please use a file shorter than 24 hours.");
-      const p = projectFrom(source, {
-        name: title ?? file.name.replace(/\.[^.]+$/, ""),
-        fileName: file.name,
-      });
+      const p = take
+        ? recordedProject(source, take)
+        : projectFrom(source, {
+            name: title ?? file.name.replace(/\.[^.]+$/, ""),
+            fileName: file.name,
+          });
       let saved = true;
       try {
         await saveProject(p, media);
@@ -982,11 +997,18 @@ export function Studio() {
           `${source.audioOnly ? "Recording" : "Video"} could not be saved to browser storage. You can still edit it; download a project backup before leaving.`,
         );
       }
+      return { id: p.id, saved };
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not import this file.");
     } finally {
       setBusy(false);
     }
+  }
+  /** Makes a project of a recording. Only then it can leave its own place. */
+  async function takeRecording(take: Take) {
+    const project = await importSource(take.file, take);
+    if (project && usesCamera(take.kind)) setUnframed(project.id);
+    if (project?.saved) await removeRecording(take.id).catch(() => {});
   }
   async function restore(file: File) {
     try {
@@ -1143,16 +1165,10 @@ export function Studio() {
     setTab("clips");
     seek(start);
   }
-  /** For people who want all of their video, with captions and in style. */
   function clipOfEverything() {
     const current = projectRef.current;
     if (!current) return;
-    const clip: Clip = {
-      id: uid(),
-      title: current.name.slice(0, PROJECT_LIMITS.clipTitleCharacters),
-      start: 0,
-      end: current.duration,
-    };
+    const clip = clipOfAll(current);
     if (!update({ clips: [...current.clips, clip] })) return;
     selectClip(clip);
     setTab("clips");
@@ -1609,10 +1625,11 @@ export function Studio() {
       );
   });
   useOpenedFiles(ready && !modal && !deleteId && !busy, {
-    open: (file) => {
-      if (!file) setModal("import");
-      else if (fileKind(file) === "project") void restore(file);
-      else void importSource(file);
+    open: (what) => {
+      if (what === "new") setModal("import");
+      else if (what === "record") setModal("record");
+      else if (fileKind(what) === "project") void restore(what);
+      else void importSource(what);
     },
     lost: () => notify("The shared file did not get here. Import it instead."),
   });
@@ -2006,6 +2023,7 @@ export function Studio() {
             projects={projects}
             ready={ready}
             onImport={() => setModal("import")}
+            onRecord={() => setModal("record")}
             onHelp={() => setModal("help")}
             onOffline={() => setModal("offline")}
             onDemo={openSample}
@@ -2333,10 +2351,18 @@ export function Studio() {
             setModal(null);
           }}
           onFile={(file) => void importSource(file)}
+          onRecord={() => setModal("record")}
           onRestore={restore}
           onLink={importLink}
           onCancelLink={() => linkController.current?.abort()}
           linkProgress={linkProgress}
+        />
+      )}
+      {modal === "record" && (
+        <RecordDialog
+          busy={busy}
+          onUse={(take) => void takeRecording(take)}
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "settings" && (

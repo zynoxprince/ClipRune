@@ -34,8 +34,14 @@ import {
   roundedRect,
   type OverlayBox,
 } from "./overlay-render";
-import { frameBackground, pictureArea, textColumn } from "./picture-area";
+import {
+  croppedPictures,
+  frameBackground,
+  pictureArea,
+  textColumn,
+} from "./picture-area";
 import { shownSince } from "./picture-time";
+import { cropRect } from "./pictures";
 import { smallOne } from "./split-panels";
 import { isShared, panelsAt, splitPlaces } from "./split-view";
 import { drawTexts, type DrawnText } from "./text-render";
@@ -181,16 +187,9 @@ function drawVideo(
   const focus = (half ? halfFocusAtTime : cropFocusAtTime)(project, aimed);
   const place = card ?? area;
   const r = zoomFrameRect(
-    frameRect(
-      source.width,
-      source.height,
-      place.width,
-      place.height,
-      mode === "fit" ? "fit" : "fill",
-      focus.x,
-      focus.y,
-      zoom,
-    ),
+    mode === "fit"
+      ? frameRect(source.width, source.height, width, height, "fit")
+      : cropRect(croppedPictures(project, half), source, place, focus, zoom),
     motion,
   );
   r.dx += place.x + shift;
@@ -222,16 +221,7 @@ function drawViews(
     .sort((a, b) => Number(!!a.place.radius) - Number(!!b.place.radius));
   for (const { place, focus, zoom } of views) {
     const crop = zoomFrameRect(
-      frameRect(
-        source.width,
-        source.height,
-        place.width,
-        place.height,
-        "fill",
-        focus.x,
-        focus.y,
-        zoom,
-      ),
+      cropRect(project, source, place, focus, zoom),
       motion,
     );
     const r = { ...crop, dx: place.x + change.shift * width, dy: place.y };

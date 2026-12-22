@@ -279,7 +279,10 @@ export function Inspector({
           >
             <FaceFramingTools
               {...faceFraming}
-              split={layout.frameMode === "split"}
+              split={
+                layout.frameMode === "split" &&
+                (layout.cameraAt === undefined ? "people" : "screen")
+              }
             />
           </FramingControls>
         )}

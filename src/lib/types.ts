@@ -316,6 +316,11 @@ export type Project = VisualSettings & {
   audioOnly?: boolean;
   /** That picture as a data URL; absent means one with the project's name. */
   artwork?: string;
+  /**
+   * Only of a screen with the picture of a camera next to it: where that one
+   * begins, as a share of the width.
+   */
+  cameraAt?: number;
   analyses?: AnalysisRun[];
   translations?: TranslationRun[];
   /** What listening to the source once revealed. */

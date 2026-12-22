@@ -11,7 +11,7 @@ ClipRune is a Next.js app without a backend of its own. Two stateless routes for
 | `src/components/use-*.ts`                    | What the studio delegates: playback, listening, transcribing, polishing, following faces, posts, music, batches |
 | `src/components/*-panel.tsx`, `*-dialog.tsx` | One file for each tool and dialog                                                                               |
 | `src/lib`                                    | Everything that can be thought about without React, most of it pure functions                                   |
-| `src/workers`                                | Listening, speech recognition, faces, and the service worker                                                    |
+| `src/workers`                                | Listening, speech recognition, faces, a screen with a camera, and the service worker                            |
 | `src/vendor`                                 | A wrapper around FFmpeg.wasm                                                                                    |
 | `tests`, `e2e`                               | Unit tests, and tests in a real browser                                                                         |
 
@@ -19,6 +19,7 @@ Good places to start in `src/lib`:
 
 - **What a project is:** `types.ts`, `project-schema.ts` (the only door for files and stored data), `appearance.ts` (settings for all clips or for one).
 - **Time:** `cuts.ts` (what is left out of a clip, how fast it plays, and what time that makes it in the finished clip), `splice.ts` (the same for frames and samples), `timeline.ts`.
+- **Recording:** `recording-session.ts` leads from choosing a camera to a finished recording, `capture.ts` opens devices, `recording-store.ts` keeps every piece, `side-by-side.ts` puts a screen next to a camera, and `recorded-project.ts` decides how the project begins.
 - **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly; `artwork.ts` is for the cover of a recording.
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `text-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape. `text-overlays.ts` and `cutaways.ts` move texts and pictures in time.
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
@@ -42,6 +43,10 @@ Good places to start in `src/lib`:
 **Automatic is a value of its own.** Where a card or a sound wave is, and how big a card is, can be `"auto"`. Then it follows from everything else in the frame each time it is drawn, so it is right in every shape and after every change. A number means that somebody decided, and is left alone. Text sizes are the exception: they are percent of the width, and are converted when a shape changes.
 
 **A recording is a video with a picture that never changes.** It has a duration, a width and a height, so nothing needs to know about it that does not care. `audioOnly` only leaves out what makes no sense.
+
+**A screen and a camera are one video with two pictures.** Two files would have to stay in step through every seek, cut and export. In one file they cannot drift apart, and everything that takes a video works. The project only remembers where the camera begins (`cameraAt`), and `pictures.ts` has the rule for it: focus positions from 0 to 50 belong to the screen, from 50 to 100 to the camera, and no crop shows a piece of both. The screen keeps its own shape, so nothing of it is cut off or framed in black.
+
+**A recording is safe before it is finished.** It cannot be made again, so each piece of two seconds goes to the disk at once, with a lock that ends with the tab. Whatever has pieces but no lock was left behind by a crash. A recording is only removed when a project has been saved with it, or when somebody says so.
 
 **Noise is removed by arithmetic, not by a neural network.** A trained model may take more out of a noisy room, but it is a download with a license of its own, and nobody can say what it takes for noise: laughter, a cough, music. The filter in `noise-remover.js` is one file of 17 KB that runs in exports and in the audio thread of the preview. Browsers load it there as it is, so it has to be plain JavaScript without imports. Its types come from comments.
 
@@ -80,6 +85,7 @@ Big files of single tools (converter, faces, speech engine) are kept from their 
 - Up to 1000 px the page scrolls as a whole. Up to 760 px it shows one section at a time.
 - Messages (toasts) offer to take back what happened without being asked to. Results of exports stay in the footer of their dialog.
 - ESLint runs the strict rules of the React compiler: no refs while rendering, no state set directly in effects.
+- A worker must not import from the file that starts it. The development server does not mind, but a production build never ends.
 
 ## Browser tests
 
@@ -104,6 +110,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Changing the speed of sound                                      | 30 to 150 times as fast as it plays; at 1.5×, beeps within 11 ms |
 | Removing noise                                                   | 80 to 130 times as fast as it plays; 20 dB less at a street      |
 | Planning a crop for four hours of conversation                   | 4 s                                                              |
+| Recording a flash with a beep                                    | the beep comes 23 to 38 ms later; with a screen, 0 to 28 ms      |
 
 ## Not verified
 
@@ -111,6 +118,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 - **Whisper with its real weights since long videos are possible.** Earlier checks with real weights are described in [speech models](SPEECH-MODELS.md); the streaming path was tested with a stand-in model.
 - **Installing on a phone, and sharing to the app.** Chromium finds nothing wrong with the manifest, and a form that sends a file like the share menu does is tested. The menus of a real system are not.
 - **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.
+- **Real cameras and microphones.** Recording was tested with the simulated devices of Chromium, with a real (virtual) screen, and with drawn people. Phones, Safari and Firefox were not tried.
 - **Real voices in real rooms** for the removal of noise. It was tuned and measured with generated speech and noise.
 - **Real footage of people** for face framing. Drawings test the mechanics, not the quality.
 

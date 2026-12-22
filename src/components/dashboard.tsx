@@ -15,16 +15,26 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Video,
   WandSparkles,
 } from "lucide-react";
 import { formatTime } from "@/lib/transcript";
 import type { Project } from "@/lib/types";
 import { ProjectCover, useCovers } from "./project-cover";
+import { useUnusedRecordings } from "./use-recordings";
+
+/** Ways to begin. */
+type Start = {
+  onImport: () => void;
+  onRecord: () => void;
+  onDemo: () => void;
+};
 
 export function Dashboard({
   projects,
   ready,
   onImport,
+  onRecord,
   onHelp,
   onOffline,
   onDemo,
@@ -33,13 +43,12 @@ export function Dashboard({
 }: {
   projects: Project[];
   ready: boolean;
-  onImport: () => void;
   onHelp: () => void;
   onOffline: () => void;
-  onDemo: () => void;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
-}) {
+} & Start) {
+  const start = { onImport, onRecord, onDemo };
   return (
     <div className="dashboard">
       <div className="page-heading">
@@ -54,18 +63,19 @@ export function Dashboard({
           <Plus size={18} /> New project
         </button>
       </div>
+      <UnusedNotice onLook={onRecord} />
       {!ready ? (
         <div className="empty-state">
           <LoaderCircle className="spin" /> Loading your studio…
         </div>
       ) : projects.length ? (
         <>
-          <QuickStart onImport={onImport} onDemo={onDemo} />
+          <QuickStart {...start} />
           <Projects projects={projects} onOpen={onOpen} onDelete={onDelete} />
         </>
       ) : (
         <>
-          <Hero onImport={onImport} onDemo={onDemo} />
+          <Hero {...start} />
           <Workflow />
         </>
       )}
@@ -84,17 +94,33 @@ export function Dashboard({
   );
 }
 
-function StartButtons({
-  onImport,
-  onDemo,
-}: {
-  onImport: () => void;
-  onDemo: () => void;
-}) {
+/** A recording that is in no project would be forgotten here. */
+function UnusedNotice({ onLook }: { onLook: () => void }) {
+  const { length } = useUnusedRecordings();
+  if (!length) return null;
+  return (
+    <div className="notice">
+      <Video size={17} aria-hidden="true" />
+      <p>
+        {length === 1
+          ? "Something you recorded is not in a project yet."
+          : `${length} recordings are not in a project yet.`}{" "}
+        <button className="text-link" onClick={onLook}>
+          Have a look
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function StartButtons({ onImport, onRecord, onDemo }: Start) {
   return (
     <div className="button-row">
       <button className="button primary" onClick={onImport}>
         <Upload size={16} /> Import a video
+      </button>
+      <button className="button hero-secondary" onClick={onRecord}>
+        <Video size={16} /> Record something
       </button>
       <button className="button hero-secondary" onClick={onDemo}>
         <Play size={15} /> Explore a sample
@@ -103,7 +129,7 @@ function StartButtons({
   );
 }
 
-function QuickStart(actions: { onImport: () => void; onDemo: () => void }) {
+function QuickStart(actions: Start) {
   return (
     <section className="quick-start" aria-label="Start a project">
       <div>
@@ -223,7 +249,7 @@ function ProjectCard({
   );
 }
 
-function Hero(actions: { onImport: () => void; onDemo: () => void }) {
+function Hero(actions: Start) {
   return (
     <section className="hero">
       <div className="hero-copy">

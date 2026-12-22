@@ -12,9 +12,10 @@ import {
   stillStretch,
   upsertCropKeyframe,
 } from "./crop-motion";
-import { frameRect, SAFE_ZONE, zoomFrameRect } from "./framing";
+import { SAFE_ZONE, zoomFrameRect } from "./framing";
 import { motionZoom } from "./motion";
-import { cardSize, pictureArea } from "./picture-area";
+import { cardSize, croppedPictures, pictureArea } from "./picture-area";
+import { cropRect, moveWithin, pictureSpan, type Pictures } from "./pictures";
 import { movedAlong } from "./planned-tracks";
 import { dividedAt, firstShare, smallOne, splitPanels } from "./split-panels";
 import {
@@ -120,22 +121,21 @@ function crop(project: Project, moment: FrameMoment) {
       : (view?.place ?? pictureArea(project, width, height));
   const focus =
     view?.focus ?? (half ? halfFocusAtTime : cropFocusAtTime)(project, time);
-  const rect = frameRect(
-    project.width,
-    project.height,
-    area.width,
-    area.height,
-    "fill",
-    focus.x,
-    focus.y,
+  const pictures = view ? project : croppedPictures(project, half);
+  const rect = cropRect(
+    pictures,
+    project,
+    area,
+    focus,
     view?.zoom ?? (project.cropZoom ?? MIN_ZOOM) / 100,
   );
   const range = clip ?? { start: 0, end: project.duration };
   const moving = zoomFrameRect(rect, motionZoom(project, time, range));
   return {
     focus,
+    pictures,
     travel: {
-      x: beyond(project.width, rect.sw),
+      x: beyond(pictureSpan(pictures, project.width, focus.x).width, rect.sw),
       y: beyond(project.height, rect.sh),
     },
     /** Source pixels passed by dragging across the whole frame. */
@@ -146,11 +146,17 @@ function crop(project: Project, moment: FrameMoment) {
   };
 }
 
+/** In which directions a view can show another part of the video. */
+export function waysToMove(project: Project, moment: FrameMoment) {
+  if (project.demo || project.frameMode === "fit")
+    return { x: false, y: false };
+  const { travel } = crop(project, moment);
+  return { x: travel.x >= 1, y: travel.y >= 1 };
+}
 /** Whether dragging the picture can show another part of the video. */
 export function canReframe(project: Project, moment: FrameMoment): boolean {
-  if (project.demo || project.frameMode === "fit") return false;
-  const { travel } = crop(project, moment);
-  return travel.x >= 1 || travel.y >= 1;
+  const { x, y } = waysToMove(project, moment);
+  return x || y;
 }
 
 /**
@@ -163,8 +169,10 @@ export function movePicture(
   moment: FrameMoment,
   by: Point,
 ): Partial<VisualSettings> {
-  const { focus, travel, reach } = crop(project, moment);
-  const x = aim(focus.x, by.x, { travel: travel.x, reach: reach.x }),
+  const { focus, pictures, travel, reach } = crop(project, moment);
+  const x = moveWithin(pictures, focus.x, (x) =>
+      aim(x, by.x, { travel: travel.x, reach: reach.x }),
+    ),
     y = aim(focus.y, by.y, { travel: travel.y, reach: reach.y });
   if (project.frameMode === "split") {
     const view = viewOf(project, moment);
@@ -285,6 +293,7 @@ export function zoomPanel(
   const part = { ...view[panel], zoom: Math.round(zoom * 100) / 100 };
   const area = splitPanels(width, height, project)[panel];
   const { x, y } = aimedIn(
+    project,
     project,
     { ...area, zoom: closeness(project, view[panel]) },
     { ...area, zoom: closeness(project, part) },
@@ -478,6 +487,7 @@ export function aimAgain(
     ) =>
       aimedIn(
         before,
+        before,
         viewIn(before, part, index, length === 1),
         viewIn(after, part, index, length === 1),
       )(part);
@@ -498,7 +508,13 @@ export function aimAgain(
     const { cropZoom = MIN_ZOOM } = project;
     return { ...pictureArea(project, width, height), zoom: cropZoom / 100 };
   };
-  const again = aimedIn(before, viewIn(before), viewIn(after));
+  // Both ways to count positions mean about the same place.
+  const again = aimedIn(
+    before,
+    croppedPictures(after),
+    viewIn(before),
+    viewIn(after),
+  );
   const { x, y } = again({ x: cropX, y: cropY });
   const moved = movedAlong(cropKeyframes, (track) => track.map(again));
   return {
@@ -517,27 +533,24 @@ const changed = <T extends object>(before: T, after: T): Partial<T> =>
   ) as Partial<T>;
 
 /** Moves a focus so that a view keeps its middle when it changes. */
-function aimedIn(project: Project, before: View, after: View) {
-  const visible = ({ width, height, zoom }: View) =>
-    frameRect(
-      project.width,
-      project.height,
-      width,
-      height,
-      "fill",
-      50,
-      50,
-      zoom,
+const aimedIn =
+  (
+    project: Pick<Project, "width" | "height">,
+    pictures: Pictures,
+    before: View,
+    after: View,
+  ) =>
+  <T extends Point>(focus: T): T => {
+    const [was, is] = [before, after].map((view) =>
+      cropRect(pictures, project, view, focus, view.zoom),
     );
-  const [was, is] = [visible(before), visible(after)];
-  const x = aimedAlong(project.width, was.sw, is.sw);
-  const y = aimedAlong(project.height, was.sh, is.sh);
-  return <T extends Point>(focus: T): T => ({
-    ...focus,
-    x: x(focus.x),
-    y: y(focus.y),
-  });
-}
+    const { width } = pictureSpan(pictures, project.width, focus.x);
+    return {
+      ...focus,
+      x: moveWithin(pictures, focus.x, aimedAlong(width, was.sw, is.sw)),
+      y: aimedAlong(project.height, was.sh, is.sh)(focus.y),
+    };
+  };
 /** Up to here, in percent, a crop may only stand where it has to. */
 const AT_AN_EDGE = 5;
 /**

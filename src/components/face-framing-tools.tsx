@@ -27,17 +27,19 @@ export function FaceFramingTools({
   onFollowAll,
   search,
 }: FaceFramingControls & {
-  /** The frame has room for two of them. */
-  split: boolean;
+  /** The frame has room for two of them, or for one and a screen. */
+  split: false | "people" | "screen";
 }) {
   return (
     <>
       <div className="divider" />
       <h4>Face framing</h4>
       <p className="hint">
-        {split
-          ? "Gives each view to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the screen."
-          : "Keeps people in the picture, and turns to whoever talks when not everybody fits."}{" "}
+        {split === "screen"
+          ? "Keeps whoever talks in the view of the camera. Faces on the screen do not count."
+          : split
+            ? "Gives each view to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the screen."
+            : "Keeps people in the picture, and turns to whoever talks when not everybody fits."}{" "}
         Your video stays on this device.
       </p>
       <div className={styles.actions}>
@@ -47,7 +49,15 @@ export function FaceFramingTools({
             disabled={!!reason || waiting || !!search}
             onClick={onShare}
           >
-            <Users size={15} /> Frame both views
+            {split === "screen" ? (
+              <>
+                <ScanFace size={15} /> Follow the face
+              </>
+            ) : (
+              <>
+                <Users size={15} /> Frame both views
+              </>
+            )}
           </button>
         ) : (
           <button
@@ -76,7 +86,13 @@ export function FaceFramingTools({
         {reason ??
           (waiting
             ? "Wait for audio processing to finish."
-            : `Want bigger faces? Zoom in, and ${split ? "both views stay" : "the crop stays"} with them.`)}
+            : `Want bigger faces? Zoom in, and ${
+                split === "screen"
+                  ? "the view stays with it"
+                  : split
+                    ? "both views stay with them"
+                    : "the crop stays with them"
+              }.`)}
       </p>
     </>
   );
