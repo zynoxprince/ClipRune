@@ -103,6 +103,17 @@ A clip can have up to 100 texts.
 - **Frame both views** gives each of them to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the game or slides next to it, which get the wide view if there is one. Captions move to where both views meet.
 - Drag a view that is not quite right, or **Aim them by hand**: then each has its own place and zoom, also with the wheel. **Swap the two views** exchanges them, together with their room.
 
+### Both views, or only one of them
+
+A split screen does not have to stay one. Introduce yourself alone, show both views while you explain something, and only the screen when details matter:
+
+- Press `2` or `3` to show only one of both views from the playhead on, and `1` for both again. The buttons above the preview do the same. It works while the clip plays, so playing it once is often enough.
+- `4` looks closer at the only view from the playhead on: twice as close at a screen, a little closer at a person. Press it again to see it as before. Drag the picture to choose what is seen, or zoom with `Ctrl` or `⌘` and the wheel.
+- A screen alone is seen as a whole, on a blurred copy of itself where it leaves room. A camera alone fills the frame. **Layout** has **All of it**, **Fill the frame** and any zoom in between for each of them.
+- Views **glide** from one to the other within half a second, or change with a **hard cut**.
+- The timeline shows what is seen when. Drag an edge to change the moment, drag a block to move both of its edges, or click it for its settings. `Delete` removes the change that you clicked. **Layout** lists the same, for everybody who prefers buttons.
+- These changes belong to one clip and use the time of the source, like focus points. Trimming, splitting or copying a clip keeps them, a highlight reel takes them along, and every shape of a batch has them.
+
 ### A screen and a camera
 
 A recording of both opens as a split screen: all of the screen, and below it whoever talks, with the crop on the face. In a 16:9 video the screen fills the frame, with the camera in a corner. Everything about split screens works here as well, and besides:
@@ -152,9 +163,9 @@ An export uses the state from the moment it started, whatever you go on editing.
 
 ## Timeline and keyboard
 
-The timeline has pictures from the video, the waveform, captions, your texts and pictures, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
+The timeline has pictures from the video, the waveform, captions, your texts and pictures, the views of a split screen, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
 
-`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `[` and `]` change the clip, and `E` exports. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
+`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `[` and `]` change the clip, and `E` exports. In a split screen, `1` to `4` choose what is seen from the playhead on. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
 
 ## Long videos and links
 

@@ -5,6 +5,7 @@ import {
   hasOwnStyle,
   ownSettings,
   projectForClip,
+  withoutOwnSettings,
 } from "../src/lib/appearance";
 import { projectSchema } from "../src/lib/storage";
 it("applies clip-only styling without changing defaults or sibling clips", () => {
@@ -47,6 +48,29 @@ it("keeps a clip's own sound apart from its own look", () => {
   expect(ownSettings(clips[0], "sound")).toEqual({ volume: 80, music: null });
   expect(ownSettings(clips[1], "sound")).toBeUndefined();
   expect(ownSettings(undefined, "sound")).toBeUndefined();
+});
+it("goes back to the project without forgetting which views are seen when", () => {
+  const base = demoProject();
+  const id = base.clips[0].id;
+  const splitScenes = [{ time: 3, only: 1 as const }];
+  const { clips } = applyAppearance(
+    base,
+    { accent: "#ff0000", volume: 80, splitScenes },
+    id,
+  );
+  expect(withoutOwnSettings(clips[0], "picture")).toEqual({
+    volume: 80,
+    splitScenes,
+  });
+  expect(withoutOwnSettings(clips[0], "sound")).toEqual({
+    accent: "#ff0000",
+    splitScenes,
+  });
+  // Nobody has to go back to the project because of them.
+  const [scenic] = applyAppearance(base, { splitScenes }, id).clips;
+  expect(ownSettings(scenic, "picture")).toBeUndefined();
+  expect(withoutOwnSettings(scenic, "picture")).toEqual({ splitScenes });
+  expect(withoutOwnSettings(clips[1], "picture")).toBeUndefined();
 });
 it("does not take focus points for a style that somebody gave a clip", () => {
   const { clips } = applyAppearance(

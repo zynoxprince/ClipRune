@@ -1,5 +1,4 @@
 import { ASPECTS, type Clip, type Project } from "./types";
-import { movementIn } from "./appearance";
 import { artworkOf, behindArtwork } from "./artwork";
 import { frameRect, zoomFrameRect, type FrameRect } from "./framing";
 import {
@@ -42,8 +41,9 @@ import {
 } from "./picture-area";
 import { shownSince } from "./picture-time";
 import { cropRect } from "./pictures";
+import { drawingAt, glideAt, mix, type DrawnView } from "./scene-motion";
 import { smallOne } from "./split-panels";
-import { isShared, panelsAt, splitPlaces } from "./split-view";
+import { followedAt, isShared, panelsAt, splitPlaces } from "./split-view";
 import { drawTexts, type DrawnText } from "./text-render";
 import { changeAt } from "./transitions";
 import { drawWave } from "./wave-render";
@@ -159,11 +159,11 @@ function drawVideo(
 ): Drawn {
   const area = { x: 0, y: 0, width, height };
   const mode = project.frameMode ?? "fill";
-  if (mode === "split") {
-    drawViews(ctx, video, source, project, moment, area, { filter });
-    const drawn = { ...area, x: moment.change.shift * width };
-    return { picture: drawn, ungraded: drawn };
-  }
+  if (mode === "split")
+    return drawSplit(ctx, video, source, project, moment, area, {
+      steps,
+      filter,
+    });
   const { time, aimed, range, change } = moment;
   // Beside a picture there is no room for a card and what is around it.
   const card =
@@ -204,38 +204,69 @@ function drawVideo(
   return { picture: blurred ? area : drawn, ungraded: drawn };
 }
 
-/** The views of a split screen, or only one of them. */
-function drawViews(
+/** Both views of a split screen, only one of them, or the way in between. */
+function drawSplit(
   ctx: CanvasRenderingContext2D,
   video: Source,
   source: Size,
   project: Project,
   { time, aimed, range, change }: Moment,
   { width, height }: Size,
-  { filter, only }: { filter?: string; only?: 0 | 1 },
-) {
-  const motion = motionZoom(project, time, range) * change.zoom;
-  const views = splitPlaces(project, aimed, width, height)
-    .filter((_, index) => only === undefined || index === only)
-    // Whatever lies on top of the other one comes last.
-    .sort((a, b) => Number(!!a.place.radius) - Number(!!b.place.radius));
-  for (const { place, focus, zoom } of views) {
-    const crop = zoomFrameRect(
-      cropRect(project, source, place, focus, zoom),
-      motion,
-    );
-    const r = { ...crop, dx: place.x + change.shift * width, dy: place.y };
-    if (place.radius) {
-      drawCard(ctx, video, r, { radius: place.radius, filter });
-      continue;
-    }
-    if (filter) {
-      ctx.save();
-      ctx.filter = filter;
-    }
-    drawRect(ctx, video, r);
-    if (filter) ctx.restore();
+  { steps, filter }: { steps: ReturnType<typeof lookSteps>; filter?: string },
+): Drawn {
+  const area = { x: 0, y: 0, width, height };
+  const { views, behind, moving } = drawingAt(
+    project,
+    source,
+    aimed,
+    area,
+    range,
+    {
+      motion: motionZoom(project, time, range) * change.zoom,
+      whole: change.zoom,
+    },
+  );
+  const shift = change.shift * width;
+  const blurred = !!behind.length && frameBackground(project) === "blur";
+  // With views that come and go, everything gets its look at the end.
+  const own = moving && !filter ? [] : steps;
+  for (const { opacity, ...focus } of blurred ? behind : []) {
+    const back = cropRect(project, source, area, focus);
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    drawBlurredBackdrop(ctx, video, back, width, height, own);
+    ctx.restore();
   }
+  for (const view of views) drawView(ctx, video, view, { shift, filter });
+  const all = { ...area, x: shift };
+  if (!behind.length || moving)
+    return { picture: blurred ? area : all, ungraded: blurred ? area : all };
+  const [{ place }] = views;
+  const drawn = { ...place, x: place.x + shift };
+  return { picture: blurred ? area : drawn, ungraded: drawn };
+}
+function drawView(
+  ctx: CanvasRenderingContext2D,
+  video: Source,
+  { place, crop, opacity }: DrawnView,
+  { shift, filter }: { shift: number; filter?: string },
+) {
+  const { x, y, width: dw, height: dh, radius } = place;
+  if (dw < 1 || dh < 1) return;
+  const r = { ...crop, dx: x + shift, dy: y, dw, dh };
+  if (radius && radius >= 1) {
+    drawCard(ctx, video, r, { radius, filter });
+    return;
+  }
+  if (opacity === 1 && !filter) {
+    drawRect(ctx, video, r);
+    return;
+  }
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  if (filter) ctx.filter = filter;
+  drawRect(ctx, video, r);
+  ctx.restore();
 }
 
 let cardCanvas: HTMLCanvasElement | undefined;
@@ -337,7 +368,7 @@ export function drawFrame(
   ctx.fillRect(0, 0, width, height);
   const range = clip ?? sourceRange(project);
   const change = changeAt(project.transition, range, time);
-  const track = project[movementIn(project)];
+  const track = followedAt(project, time);
   const began =
     pictureTime ??
     (track?.length && video && "currentTime" in video
@@ -366,10 +397,14 @@ export function drawFrame(
   }
   const shown = project.audioOnly ? (artworkOf(project) ?? null) : video;
   const source = sizeOf(shown);
+  // Beside a picture, views have less room before a change than after it.
+  const settled: Project = beside
+    ? { ...project, splitChange: "cut" }
+    : project;
   let drawn: Drawn[] = [];
   if (shown && source)
     drawn = [
-      drawVideo(ctx, shown, source, project, moment, area, {
+      drawVideo(ctx, shown, source, settled, moment, area, {
         half: !!half,
         // Under a picture that fades, all of it gets its look at the end.
         steps: cutaway && !half && !filter ? [] : steps,
@@ -398,9 +433,9 @@ export function drawFrame(
   if (cutaway) {
     const place = cutawayArea(project, cutaway, aimed, width, height);
     drawCutaway(ctx, cutaway, time, width, height, place, filter);
-    const only = beside ? smallOne(panels) : undefined;
-    if (only !== undefined && shown && source)
-      drawViews(ctx, shown, source, project, moment, frame, { filter, only });
+    const corner = beside ? smallOne(panels) : undefined;
+    if (corner !== undefined && shown && source)
+      drawSmall(ctx, shown, source, project, moment, frame, corner, filter);
     drawn = half
       ? [...drawn, { picture: place, ungraded: place }]
       : [{ picture: frame, ungraded: frame }];
@@ -453,9 +488,7 @@ export function drawFrame(
         marks.map((mark) => ({ ...mark, x: mark.x - column.x })),
       ),
     );
-  const seam = captionSeam(project, cutaway, aimed, width, height);
-  const captioned =
-    seam === undefined ? project : { ...project, captionPosition: seam };
+  const captioned = placeCaptions(settled, cutaway, moment, frame);
   const lines =
     (small && besideSmall(small, captioned.captionPosition, width, height)) ??
     column;
@@ -472,6 +505,56 @@ export function drawFrame(
     height,
   );
   return { headline, caption, wave, texts };
+}
+
+/** Captions between two views stay there, and move along when that changes. */
+function placeCaptions(
+  project: Project,
+  cutaway: ReturnType<typeof shownCutaway>,
+  { aimed, range }: Moment,
+  { width, height }: Size,
+): Project {
+  const positionIn = (settings: Project) =>
+    captionSeam(settings, cutaway, aimed, width, height) ??
+    project.captionPosition;
+  const glide = glideAt(project, aimed, range);
+  const now = positionIn(project);
+  const captionPosition = glide
+    ? mix(
+        positionIn({ ...project, splitScenes: [glide.before] }),
+        now,
+        glide.share,
+      )
+    : now;
+  return captionPosition === project.captionPosition
+    ? project
+    : { ...project, captionPosition };
+}
+
+/** The view in a corner, on top of a picture that has the place of the other. */
+function drawSmall(
+  ctx: CanvasRenderingContext2D,
+  video: Source,
+  source: Size,
+  project: Project,
+  { time, aimed, range, change }: Moment,
+  { width, height }: Size,
+  small: 0 | 1,
+  filter?: string,
+) {
+  const { place, focus, zoom } = splitPlaces(project, aimed, width, height)[
+    small
+  ];
+  const crop = zoomFrameRect(
+    cropRect(project, source, place, focus, zoom),
+    motionZoom(project, time, range) * change.zoom,
+  );
+  drawView(
+    ctx,
+    video,
+    { place, crop, opacity: 1 },
+    { shift: change.shift * width, filter },
+  );
 }
 
 /** The view that lies on the other one, unless a picture covers both. */

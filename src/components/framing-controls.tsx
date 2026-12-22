@@ -1,11 +1,12 @@
 "use client";
 import type { ReactNode } from "react";
 import { PLAIN_ARTWORK } from "@/lib/artwork";
-import {
-  type Project,
-  type Aspect,
-  type CardShape,
-  type VisualSettings,
+import type {
+  Aspect,
+  CardShape,
+  Clip,
+  Project,
+  VisualSettings,
 } from "@/lib/types";
 import {
   CARD_SHAPE,
@@ -21,8 +22,10 @@ import { Choice, Slider } from "./controls";
 import { FocusPoints } from "./focus-points";
 import { PictureField } from "./picture-field";
 import { PlaceByItself } from "./place-by-itself";
+import { SceneControls } from "./scene-controls";
 import { SplitControls } from "./split-controls";
 import { SplitRoomControls } from "./split-room";
+import type { SceneTools } from "./use-scenes";
 import styles from "./framing-controls.module.css";
 
 type Artwork = Pick<Project, "artwork" | "width" | "height">;
@@ -33,6 +36,7 @@ export function FramingControls({
   onArtwork,
   focus,
   onSwapViews,
+  scenes,
   time,
   playing,
   seek,
@@ -50,6 +54,13 @@ export function FramingControls({
   };
   /** For the two views of a split screen. */
   onSwapViews: () => void;
+  /** When both of them are seen. Absent if the selected clip has only one. */
+  scenes?: {
+    /** With the clip's own settings applied. */
+    project: Project;
+    clip: Clip;
+    tools: SceneTools;
+  };
   time: number;
   playing: boolean;
   seek: (time: number) => void;
@@ -72,6 +83,18 @@ export function FramingControls({
     <FocusPoints {...focus} time={time} playing={playing} seek={seek} />
   );
   const cropped = !showsAll(project) || (project.cropZoom ?? 100) > 100;
+  const background = <Background project={project} update={update} />;
+  const room = <SplitRoomControls project={project} update={update} />;
+  const views = (
+    <SplitControls
+      {...focus}
+      time={time}
+      onSwap={onSwapViews}
+      zoom={zoomSlider}
+    >
+      {children}
+    </SplitControls>
+  );
   return (
     <>
       <div className="control-heading">
@@ -130,17 +153,24 @@ export function FramingControls({
               {focusPoints}
             </>
           ) : mode === "split" ? (
-            <>
-              <SplitRoomControls project={project} update={update} />
-              <SplitControls
-                {...focus}
+            scenes ? (
+              <SceneControls
+                {...scenes}
                 time={time}
-                onSwap={onSwapViews}
-                zoom={zoomSlider}
+                updateFocus={focus.update}
+                updateStyle={update}
+                background={background}
+                follow={children}
+                room={room}
               >
-                {children}
-              </SplitControls>
-            </>
+                {views}
+              </SceneControls>
+            ) : (
+              <>
+                {room}
+                {views}
+              </>
+            )
           ) : mode === "card" ? (
             <>
               <CardControls project={project} update={update} />
@@ -151,7 +181,7 @@ export function FramingControls({
             </>
           ) : (
             <>
-              <Background project={project} update={update} />
+              {background}
               <p className="hint">
                 Keep every edge of the source visible. Captions are placed over
                 the finished frame.

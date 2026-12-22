@@ -74,3 +74,38 @@ export function cropRect(
   );
   return { ...rect, sx: span.left + rect.sx };
 }
+
+/** How big a view is, and how many times bigger than needed its picture. */
+export type Shown = Size & { zoom: number };
+/** Moves a focus so that a view keeps its middle when it changes. */
+export const keepMiddle =
+  (video: Size, pictures: Pictures, before: Shown, after: Shown) =>
+  <T extends { x: number; y: number }>(focus: T): T => {
+    const [was, is] = [before, after].map((view) =>
+      cropRect(pictures, video, view, focus, view.zoom),
+    );
+    const { width } = pictureSpan(pictures, video.width, focus.x);
+    return {
+      ...focus,
+      x: moveWithin(pictures, focus.x, aimedAlong(width, was.sw, is.sw)),
+      y: aimedAlong(video.height, was.sh, is.sh)(focus.y),
+    };
+  };
+/** Up to here, in percent, a crop may only stand where it has to. */
+const AT_AN_EDGE = 5;
+/**
+ * Turns the position of a crop into that of a bigger or smaller one around the
+ * same middle. At an edge, what matters is rather there than in the middle.
+ */
+function aimedAlong(all: number, before: number, after: number) {
+  return (percent: number) => {
+    // Without any way to go, a position says nothing.
+    if (all - before < 1 || all - after < 1) return percent;
+    const middle = before / 2 + ((all - before) * percent) / 100;
+    const same = ((middle - after / 2) / (all - after)) * 100;
+    const inside = Math.min(1, Math.min(percent, 100 - percent) / AT_AN_EDGE);
+    const next =
+      percent + (Math.max(0, Math.min(100, same)) - percent) * inside;
+    return Math.round(next * 100) / 100;
+  };
+}

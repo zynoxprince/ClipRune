@@ -4,6 +4,7 @@ import type {
   CropKeyframe,
   Project,
   SplitKeyframe,
+  SplitScene,
   TextOverlay,
   VisualSettings,
 } from "./types";
@@ -173,9 +174,32 @@ function splitPointEdit(
   return new Set(edits).size === 1 ? edits[0] : null;
 }
 
+/** Aiming or zooming the only view of one scene. */
+function sceneEdit(
+  before: readonly SplitScene[] = [],
+  after: readonly SplitScene[] = [],
+): string | null {
+  if (before.length !== after.length) return null;
+  const edited = after.flatMap((scene, index) => {
+    const was = before[index];
+    const keys = changedKeys(was, scene);
+    return keys.length ? [{ was, scene, keys }] : [];
+  });
+  if (edited.length !== 1) return null;
+  const [{ was, scene, keys }] = edited;
+  if (keys.some((key) => key === "time" || key === "only")) return null;
+  // Zooming keeps what it is aimed at.
+  if (keys.includes("zoom")) return `scene@${scene.time}:zoom`;
+  const [from, to] = [was, scene].map(({ points = [] }) => points);
+  const single = from.length < 2 && to.length === 1;
+  const aim = single ? "aim" : focusPointEdit(from, to);
+  return aim && `scene@${scene.time}:${aim}`;
+}
+
 type Settings = readonly (keyof VisualSettings)[];
 const SPLIT_AIMS: Settings = [
   "splitKeyframes",
+  "splitScenes",
   "splitX",
   "splitX2",
   "splitY",
@@ -208,9 +232,11 @@ function styleSignature(
       ? focusPointEdit(before.cropKeyframes, after.cropKeyframes)
       : key === "splitKeyframes"
         ? splitPointEdit(before.splitKeyframes, after.splitKeyframes)
-        : CONTINUOUS_STYLE.has(key)
-          ? key
-          : null,
+        : key === "splitScenes"
+          ? sceneEdit(before.splitScenes, after.splitScenes)
+          : CONTINUOUS_STYLE.has(key)
+            ? key
+            : null,
   );
   return names.length && names.every((name) => name !== null)
     ? names.sort().join()

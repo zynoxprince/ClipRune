@@ -13,7 +13,14 @@ import {
 import { suggestClips } from "./local-suggestions";
 import { PROJECT_LIMITS } from "./project-limits";
 import { aimAgain } from "./reframe";
-import { PART_ZOOM, ROOM_KEYS, SPLIT_KEYS, splitViewAt } from "./split-view";
+import { sceneAt, tidyScenes } from "./scenes";
+import {
+  MAX_SCENES,
+  PART_ZOOM,
+  ROOM_KEYS,
+  SPLIT_KEYS,
+  splitViewAt,
+} from "./split-view";
 import { closes, sortTexts } from "./text-overlays";
 import type {
   Clip,
@@ -21,6 +28,7 @@ import type {
   Cut,
   Project,
   SplitKeyframe,
+  SplitScene,
   TextOverlay,
   Transition,
   VisualSettings,
@@ -229,6 +237,7 @@ function sharedLook(
   const elsewhere: readonly string[] = [
     ...FRAMING,
     "splitKeyframes",
+    "splitScenes",
     "transition",
   ];
   const keys = Object.keys(parts[0].clip.appearance ?? {}).filter(
@@ -257,12 +266,32 @@ function framingOf(
   const split = canShare(styled);
   const alike = (than: Project, keys: readonly (keyof VisualSettings)[]) =>
     styled.every((clip) => keys.every((key) => same(clip[key], than[key])));
+  /** What each clip shows at some moment that is in the reel. */
+  const settingsAt = (time: number, of: readonly Project[]) => {
+    const index = parts.findIndex(({ clip }) =>
+      heardIn(clip)({ start: time, end: time + 1e-6 }),
+    );
+    return of[Math.max(0, index)];
+  };
+  const moments = momentsOf({ ...range, cuts: gapsOf(parts) }).map(
+    ({ start, end }) => ({ start, end, middle: (start + end) / 2 }),
+  );
+  const scenesIn = (of: readonly Project[]) => {
+    const scenes = moments.flatMap(({ start, end, middle }) =>
+      scenesBetween(settingsAt(middle, of), start, end),
+    );
+    const splitScenes = tidyScenes(scenes);
+    // Better none than only the first ones, which would never end.
+    const some = splitScenes.length && splitScenes.length <= MAX_SCENES;
+    return some ? { splitScenes } : undefined;
+  };
+  const aims = SPLIT_KEYS.filter((key) => key !== "splitScenes");
   if (
     split
-      ? alike(reel, ["frameMode", "cropZoom", ...SPLIT_KEYS, ...ROOM_KEYS])
+      ? alike(reel, ["frameMode", "cropZoom", ...aims, ...ROOM_KEYS])
       : alike(project, FRAMING)
   )
-    return;
+    return split ? scenesIn(styled) : undefined;
   const room = split ? roomOfFirst(styled) : {};
   const framed = styled.map((clip) => {
     const placed = { ...clip, ...room };
@@ -277,12 +306,8 @@ function framingOf(
     const time = at > previous ? at : previous + 0.001;
     if (time <= range.end) stops.push({ time, at, settings });
   };
-  for (const { start, end } of momentsOf({ ...range, cuts: gapsOf(parts) })) {
-    const middle = (start + end) / 2;
-    const index = parts.findIndex(({ clip }) =>
-      heardIn(clip)({ start: middle, end: middle + 1e-6 }),
-    );
-    const settings = framed[Math.max(0, index)];
+  for (const { start, end, middle } of moments) {
+    const settings = settingsAt(middle, framed);
     add(start, settings);
     for (const { time } of settings[movementIn(settings)] ?? [])
       if (time > start && time < end) add(time, settings);
@@ -297,6 +322,7 @@ function framingOf(
         time,
         parts: viewsAt(settings, at, reel.cropZoom),
       })),
+      ...scenesIn(framed),
     };
   return {
     cropKeyframes: stops.map(({ time, at, settings }) => ({
@@ -306,6 +332,19 @@ function framingOf(
   };
 }
 
+/** Which views a clip shows from one moment to another. */
+function scenesBetween(
+  { frameMode, splitScenes: scenes = [] }: Project,
+  start: number,
+  end: number,
+): SplitScene[] {
+  // Without a split screen there is only one view, whatever was chosen before.
+  if (frameMode !== "split") return [{ time: start }];
+  return [
+    { ...sceneAt(scenes, start), time: start },
+    ...scenes.filter(({ time }) => time > start && time < end),
+  ];
+}
 /** A split screen can also give all of the frame to one view, but no other. */
 function canShare(clips: readonly Project[]) {
   const layouts = clips.map(({ frameMode = "fill" }) => frameMode);

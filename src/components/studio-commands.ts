@@ -4,6 +4,7 @@ import { STYLE_TEMPLATES, type StyleTemplate } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { speedLabel } from "@/lib/cuts";
 import type { Aspect, Clip, Project } from "@/lib/types";
+import type { ViewName } from "@/lib/view-names";
 import { COMMON_SPEEDS } from "./clip-speed";
 import { INSPECTOR_TABS, type InspectorTab } from "./inspector";
 import type { ThemeSwitch } from "./use-theme";
@@ -22,6 +23,10 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
   loop: "repeat",
   mute: "sound volume",
   undo: "revert back",
+  "show-both": "switch split screen side by side together",
+  "show-first": "switch split screen alone full",
+  "show-second": "switch split screen alone full",
+  "show-closer": "zoom in out magnify punch detail",
 };
 const TAB_WORDS: Record<InspectorTab, string> = {
   templates: "style preset look brand",
@@ -59,6 +64,17 @@ export type StudioDialog =
   | "translate"
   | "offline"
   | "storage";
+
+/** What the keys for a split screen do, with the names of its views. */
+const viewCommands = ([first, second]: readonly ViewName[]): Partial<
+  Record<ShortcutId, string>
+> => ({
+  "show-both": `Show ${first.phrase} and ${second.phrase} from here on`,
+  "show-first": `Show only ${first.phrase} from here on`,
+  "show-second": `Show only ${second.phrase} from here on`,
+  "show-closer": "Zoom in from here on, or out again",
+});
+const NEED_VIEWS = Object.keys(viewCommands([{}, {}] as ViewName[]));
 
 const dialogCommand = (
   open: (dialog: StudioDialog) => void,
@@ -106,6 +122,7 @@ const everywhere = ({ open, theme }: Everywhere): Command[] => [
 /** Everything the editor can do, for the command menu. */
 export function editorCommands({
   project,
+  views,
   canFind,
   run,
   open,
@@ -127,6 +144,8 @@ export function editorCommands({
   theme,
 }: Everywhere & {
   project: Project;
+  /** Both views of the selected clip, if it has a split screen. */
+  views?: readonly ViewName[];
   /** There are captions to search, or a video to get them from. */
   canFind: boolean;
   run: (id: ShortcutId) => void;
@@ -151,13 +170,16 @@ export function editorCommands({
   onHome: () => void;
 }): Command[] {
   const hasCaptions = project.cues.length > 0;
+  const named = views && viewCommands(views);
   return [
     ...SHORTCUT_GROUPS.flatMap((group) =>
       group.items
-        .filter((item) => item.id !== "palette")
+        .filter(
+          ({ id }) => id !== "palette" && (named || !NEED_VIEWS.includes(id)),
+        )
         .map((item) => ({
           id: item.id,
-          label: item.label,
+          label: named?.[item.id] ?? item.label,
           group: group.title,
           keywords: SYNONYMS[item.id],
           shortcut: item.id,

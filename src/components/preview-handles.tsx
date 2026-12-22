@@ -17,6 +17,7 @@ import {
   cardPlace,
   cornerView,
   cutawayAxis,
+  loneSceneAt,
   moveCard,
   moveCutaway,
   movePicture,
@@ -141,12 +142,16 @@ export function PreviewHandles({
   const half = sharesFrame(cutaway);
   const aimable = !!cutaway && !!cutawayAxis(project, cutaway, time);
   const fixed = captionsFixed(project, cutaway, time);
-  // Focus points belong to one moment, which a playing video does not have.
-  const moving = project[movementIn(project)];
+  // Focus points belong to one moment, which a playing video does not have. A
+  // single view can always be aimed, as long as it stays there.
+  const alone = loneSceneAt(project, time);
+  const moving = alone
+    ? (alone.points?.length ?? 0) > 1
+    : !!project[movementIn(project)]?.length;
   const movable =
     (!cutaway || half) &&
     canReframe(project, { time, clip, half }) &&
-    !(playing && moving?.length);
+    !(playing && moving);
   const card = !cutaway && project.frameMode === "card" && cardPlace(project);
   const sideways = isWide(project.aspect);
   const divided =
@@ -160,7 +165,7 @@ export function PreviewHandles({
     event.preventDefault();
     if (project.demo || project.frameMode === "fit") return;
     if (cutaway && !half) return;
-    onStyle(zoomPicture(project, wheelZoom(event), panelUnder(event)));
+    onStyle(zoomPicture(project, wheelZoom(event), panelUnder(event), time));
   });
   /** The view that is pointed at. */
   function panelUnder({

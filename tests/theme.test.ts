@@ -59,6 +59,8 @@ describe("colors", () => {
     ["chip-ink", "chip-hover"],
     ["cutaway-ink", "cutaway"],
     ["words-ink", "words"],
+    ["view-ink", "view"],
+    ["views-ink", "views"],
   ];
   const visible = [
     ...surfaces.map((surface) => ["focus", surface]),
@@ -69,6 +71,7 @@ describe("colors", () => {
     ["wave", "track"],
     ["cutaway", "track"],
     ["words", "track"],
+    ["view", "track"],
   ];
 
   it("is the same around the page as on it", () => {

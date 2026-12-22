@@ -12,18 +12,30 @@ export function projectForClip(project: Project, clip?: Clip): Project {
   );
   return { ...project, ...overrides };
 }
-/** What a clip decides for itself, or undefined where it follows the project. */
+/**
+ * What a clip decides for itself, or undefined where it follows the project.
+ * Which views it shows when is not among that: no project could decide it.
+ */
 export function ownSettings(
   clip: Clip | undefined,
   kind: SettingsKind,
 ): Partial<VisualSettings> | undefined {
   const own = Object.entries(clip?.appearance ?? {}).filter(
-    ([key]) => SOUND.has(key) === (kind === "sound"),
+    ([key]) => key !== "splitScenes" && SOUND.has(key) === (kind === "sound"),
   );
   return own.length ? Object.fromEntries(own) : undefined;
 }
+/** What is left once a clip follows the project again. */
+export function withoutOwnSettings(
+  clip: Clip | undefined,
+  kind: SettingsKind,
+): Partial<VisualSettings> | undefined {
+  const { splitScenes } = clip?.appearance ?? {};
+  const others = ownSettings(clip, kind === "sound" ? "picture" : "sound");
+  return splitScenes ? { ...others, splitScenes } : others;
+}
 /** What follows one shot, and is no style that others could have. */
-const MOVEMENT = ["cropKeyframes", "splitKeyframes"] as const;
+const MOVEMENT = ["cropKeyframes", "splitKeyframes", "splitScenes"] as const;
 type Movement = (typeof MOVEMENT)[number];
 const isMovement = (key: string) => MOVEMENT.some((name) => name === key);
 export const hasOwnStyle = (own: Partial<VisualSettings> = {}) =>
@@ -38,7 +50,7 @@ export const styleOnly = (
 /** What moves in the layout of these settings, and what that is called. */
 export const movementIn = ({
   frameMode,
-}: Pick<VisualSettings, "frameMode">): Movement =>
+}: Pick<VisualSettings, "frameMode">): Exclude<Movement, "splitScenes"> =>
   frameMode === "split" ? "splitKeyframes" : "cropKeyframes";
 /** Global changes clear only matching overrides; other clip customizations survive. */
 export function applyAppearance(

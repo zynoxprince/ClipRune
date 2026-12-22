@@ -28,6 +28,7 @@ import {
   type Clip,
   type Cue,
   type PostCopy,
+  type SplitScene,
   type TextOverlay,
   type Transition,
   type VisualSettings,
@@ -153,6 +154,7 @@ import { useSound, useSoundPlayer } from "./use-sound";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useScrollPlaces } from "./use-scroll-places";
+import { useScenes } from "./use-scenes";
 import { TITLE, useTexts } from "./use-texts";
 import { useBroll } from "./use-broll";
 import { useOffline } from "./use-device";
@@ -165,6 +167,8 @@ import { useWorkTitle } from "./use-work-title";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
 import { cannotFollow, describeSearch, followAgain } from "@/lib/follow-faces";
+import { movingPoints } from "@/lib/split-view";
+import { viewNames } from "@/lib/view-names";
 import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
 import { EditorHeader } from "./editor-header";
 import type { TextId, WrittenTexts } from "./preview-handles";
@@ -307,9 +311,15 @@ export function Studio() {
     () => project && (movedBroll ? { ...project, broll: movedBroll } : project),
     [project, movedBroll],
   );
-  const visualProject = shownProject
+  // The same for when both views of a split screen are seen.
+  const [movedScenes, setMovedScenes] = useState<SplitScene[] | null>(null);
+  const styledProject = shownProject
     ? projectForClip(shownProject, selected)
     : null;
+  const visualProject =
+    styledProject && movedScenes
+      ? { ...styledProject, splitScenes: movedScenes }
+      : styledProject;
   // The same for a text.
   const [movedTexts, setMovedTexts] = useState<TextOverlay[] | null>(null);
   const shownClip = useMemo(
@@ -714,6 +724,14 @@ export function Studio() {
       stopPlayback();
       seek(momentOfText(item, playback.now(), clip));
     },
+  });
+  const scenes = useScenes({
+    projectRef,
+    clipId: selected?.id,
+    now: playback.now,
+    seek,
+    save: updateScenes,
+    notify,
   });
   /** Shows a text with its settings, at a moment when it is there. */
   function openText(id: string, open: (id: string) => void = texts.open) {
@@ -1255,12 +1273,22 @@ export function Studio() {
     const current = projectRef.current;
     if (!current) return;
     if (aimedAlone(current)) return updateAppearance(changes, selected?.id);
-    const { cropKeyframes, splitKeyframes, ...others } = changes;
-    update({
+    const { cropKeyframes, splitKeyframes, splitScenes, ...others } = changes;
+    const next = {
       ...applyAppearance(current, others),
       ...(cropKeyframes && { cropKeyframes }),
       ...(splitKeyframes && { splitKeyframes }),
-    });
+    };
+    update(splitScenes ? withScenes(next, splitScenes) : next);
+  }
+  /** What is seen when belongs to one clip, like everything that has a time. */
+  function withScenes(current: Project, splitScenes: SplitScene[]) {
+    const next = applyAppearance(current, { splitScenes }, selected?.id);
+    return followAgain(current, next, people);
+  }
+  function updateScenes(splitScenes: SplitScene[]) {
+    const current = projectRef.current;
+    return !!current && updateAlone(withScenes(current, splitScenes));
   }
   function swapBothViews() {
     const current = projectRef.current;
@@ -1342,11 +1370,16 @@ export function Studio() {
     setStandIn(true);
     notify("Clip deleted.", "Bring it back");
   }
-  /** What somebody works on: a text, a picture, or else the whole clip. */
+  /** What somebody works on, like a text, or else the whole clip. */
   function deleteWhatIsOpen(clip: Clip) {
     const { opened } = inspector === "broll" ? pictures : texts;
     const isOpen = ({ id }: { id: string }) => id === opened;
+    const change =
+      inspector === "frame"
+        ? scenes.openedAt(clip.appearance?.splitScenes, time)
+        : undefined;
     if (inspector === "text" && clip.texts?.some(isOpen)) texts.remove(opened!);
+    else if (change !== undefined) scenes.remove(change);
     else if (inspector === "broll" && project?.broll?.some(isOpen))
       pictures.remove(opened!);
     else deleteSelectedClip();
@@ -1572,6 +1605,14 @@ export function Studio() {
         return selected ? deleteWhatIsOpen(selected) : false;
       case "add-text":
         return texts.add();
+      case "show-both":
+        return scenes.show();
+      case "show-first":
+        return scenes.show(0);
+      case "show-second":
+        return scenes.show(1);
+      case "show-closer":
+        return scenes.zoom();
       case "previous-clip":
         return stepClip(-1);
       case "next-clip":
@@ -2185,6 +2226,7 @@ export function Studio() {
                   if (text === "headline") texts.open(TITLE);
                   showTool(TOOL_OF[text]);
                 }}
+                onShow={scenes.show}
                 onProblem={notify}
                 onFullScreen={toggleFullScreen}
               />
@@ -2193,7 +2235,7 @@ export function Studio() {
                 ref={timelineRef}
                 project={shownProject ?? project}
                 selected={shownClip}
-                focusPoints={visualProject?.[movementIn(visualProject)]}
+                focusPoints={movingPoints(visualProject ?? project)}
                 time={time}
                 playing={playing}
                 now={playback.now}
@@ -2218,6 +2260,23 @@ export function Studio() {
                   onChange: (items) => update({ broll: sortCutaways(items) }),
                 }}
                 texts={{ ...written, onDraft: setMovedTexts }}
+                views={
+                  visualProject?.frameMode === "split"
+                    ? {
+                        project: visualProject,
+                        opened:
+                          inspector === "frame"
+                            ? scenes.openedAt(visualProject.splitScenes, time)
+                            : undefined,
+                        onDraft: setMovedScenes,
+                        onOpen: (stretch) => {
+                          scenes.open(stretch);
+                          showTool("frame");
+                        },
+                        onChange: scenes.put,
+                      }
+                    : undefined
+                }
                 listening={listening}
                 blocked={listeningBlocked}
               />
@@ -2283,6 +2342,7 @@ export function Studio() {
                 updateStyle={updateAppearance}
                 updateFocus={updateFocus}
                 onSwapViews={swapBothViews}
+                scenes={scenes}
                 updateClip={updateClip}
                 onTemplate={applyTemplate}
                 onPreset={applyPreset}
@@ -2575,6 +2635,12 @@ export function Studio() {
             project
               ? editorCommands({
                   project,
+                  views:
+                    selected &&
+                    !project.demo &&
+                    visualProject?.frameMode === "split"
+                      ? viewNames(visualProject)
+                      : undefined,
                   canFind,
                   run: runShortcut,
                   open: openDialog,

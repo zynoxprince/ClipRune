@@ -402,6 +402,82 @@ describe("the look of a reel", () => {
       expect(is[1].middle).toBeCloseTo(was[1].middle, -1);
     });
 
+    it("switches between its views like each clip does", () => {
+      const project = styled({
+        early: {
+          ...split,
+          splitX: 10,
+          splitScenes: [
+            // Chosen before the clip begins.
+            { time: 50, only: 1 },
+            { time: 70 },
+            {
+              time: 80,
+              only: 0,
+              zoom: 250,
+              points: [{ time: 80, x: 33, y: 50 }],
+            },
+          ],
+        },
+        // These two show everything that a split screen shows.
+        middle: { ...split, splitX2: 80 },
+        late: { cropX: 60, splitScenes: [{ time: 3005, only: 1 }] },
+      });
+      const reel = make(project);
+      expect(reel.appearance?.splitScenes?.map(({ time }) => time)).toEqual([
+        60, 70, 80, 1200,
+      ]);
+      expect(projectSchema.safeParse(project).success).toBe(true);
+      const clipOf = (id: string) =>
+        project.clips.find((one) => one.id === id)!;
+      for (const time of [60, 65, 70, 75, 80, 89])
+        expect(views(project, reel, time)).toEqual(
+          views(project, clipOf("early"), time),
+        );
+      expect(views(project, reel, 65)).toHaveLength(1);
+      expect(views(project, reel, 85)).toMatchObject([{ x: 33, zoom: 250 }]);
+      expect(views(project, reel, 1230)).toHaveLength(2);
+      expect(views(project, reel, 3010)).toEqual([
+        { height: 1280, x: 60, zoom: 100 },
+      ]);
+    });
+
+    it("needs nothing else if that is all that clips differ in", () => {
+      const lone = [{ time: 65, only: 1 as const }];
+      const project = applyAppearance(
+        { ...talk(), ...split, splitX: 20 },
+        { splitScenes: lone },
+        "early",
+      );
+      expect(make(project).appearance).toEqual({
+        transition: "fade",
+        // Both are back as soon as another clip begins.
+        splitScenes: [...lone, { time: 1200 }],
+      });
+      // In a clip with one view of the whole frame, it says nothing.
+      const whole = applyAppearance(talk(), { splitScenes: lone }, "early");
+      expect(make(whole).appearance).toEqual({ transition: "fade" });
+      // Neither does what happens at other times, even if all clips have it.
+      const elsewhere = [{ time: 5, only: 1 as const }, { time: 9 }];
+      const own = { ...split, splitScenes: elsewhere };
+      const same = styled({ early: own, middle: own, late: own });
+      expect(make(same).appearance).toEqual({ ...split, transition: "fade" });
+    });
+
+    it("shows both views all the time if they are switched too often", () => {
+      const often = Array.from({ length: 500 }, (_, index) => ({
+        time: 60 + index * 0.05,
+        ...(index % 2 ? {} : { only: 1 as const }),
+      }));
+      const project = styled({
+        early: { ...split, splitScenes: often },
+        middle: { ...split, splitScenes: [{ time: 1210, only: 0 }] },
+        late: split,
+      });
+      const { appearance } = make(project);
+      expect(appearance?.splitScenes).toBeUndefined();
+    });
+
     it("has its small view where all clips have it", () => {
       const corner = {
         ...split,
@@ -424,10 +500,11 @@ describe("the look of a reel", () => {
     it("cannot divide what others show as a whole", () => {
       const project = styled({
         early: { frameMode: "fit" },
-        middle: { ...split, splitX: 5 },
+        middle: { ...split, splitScenes: [{ time: 1210, only: 1 }] },
       });
       const { appearance } = make(project);
       expect(appearance?.splitKeyframes).toBeUndefined();
+      expect(appearance?.splitScenes).toBeUndefined();
       expect(appearance?.frameMode).toBeUndefined();
     });
   });

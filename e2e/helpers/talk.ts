@@ -27,25 +27,36 @@ export const TWO: Somebody[] = [
     ],
   },
 ];
+/** Red on the left and blue on the right. */
+const RED_AND_BLUE = {
+  width: 960,
+  height: 540,
+  boxes: ["x=480:y=0:w=480:h=540:color=0x0000ff"],
+};
 /** Opens a talk between them, with its video. No real search looks for faces. */
 export async function openTalk(
   page: Page,
   testInfo: TestInfo,
   changes: Partial<Project> = {},
+  /** A red picture with boxes on it. */
+  { width, height, boxes } = RED_AND_BLUE,
 ) {
   await fakeFaceWorkers(page);
-  // Red on the left, blue on the right, and a tone to have some sound.
   const source = testInfo.outputPath("talk.mp4");
   execFileSync("ffmpeg", [
     ...["-hide_banner", "-loglevel", "error", "-y"],
     ...["-f", "lavfi", "-i"],
-    "color=c=0xff0000:size=960x540:rate=30:duration=12,drawbox=x=480:y=0:w=480:h=540:color=0x0000ff:t=fill",
+    [
+      `color=c=0xff0000:size=${width}x${height}:rate=30:duration=12`,
+      ...boxes.map((box) => `drawbox=${box}:t=fill`),
+    ].join(),
+    // A tone, to have some sound.
     ...["-f", "lavfi", "-i", "sine=frequency=330:duration=12"],
     ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"],
     ...["-movflags", "+faststart", source],
   ]);
   const project: Project = {
-    ...createProject("Two people", 12, "talk.mp4", 960, 540),
+    ...createProject("Two people", 12, "talk.mp4", width, height),
     captionStyle: "none",
     ...changes,
   };

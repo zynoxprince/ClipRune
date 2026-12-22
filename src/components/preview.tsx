@@ -58,7 +58,9 @@ export function Preview({
     const started = performance.now();
     // A resting picture in the middle of a change would be dark or half gone,
     // and so would a text that is only just coming.
-    const shown = playing ? project : { ...project, transition: undefined };
+    const shown: Project = playing
+      ? project
+      : { ...project, transition: undefined, splitChange: "cut" };
     const written =
       playing || !clip?.texts ? clip : { ...clip, texts: standing(clip.texts) };
     let frame = 0;

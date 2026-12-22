@@ -39,6 +39,7 @@ If nobody is found for a while, the crop goes back to where it was aimed by hand
 - **A small camera picture** next to a game, slides or a screen gets one view, and what it is next to the other: the wide one, or the one behind a small view in a corner. Between two halves, the face comes first. That is a face lower than a sixth of the picture, close to its left or right edge, which stays where it is.
 - **A recording of a screen and a camera** that was made in ClipRune knows where the camera's picture is. Its view keeps to whoever talks there, the screen stays as it is, and faces on the screen do not count.
 - **Captions** sit where both views meet, so that they cover no face, and at their usual place while somebody has all of the frame.
+- **A view that is seen alone for a while** has all of the frame, so it keeps to its people there in a way of its own. If you aim it by hand, it stays where you put it.
 - Another shape of the frame, or another room for both views, plans all of this again.
 
 ## Limits
@@ -81,6 +82,7 @@ A worker holds one full-size picture and a few small ones at a time. It closes t
 | `src/lib/face-tracks.ts`, `speaker-framing.ts`, `camera-path.ts`, `face-framing.ts` | Turn faces into focus points; pure functions                      |
 | `src/lib/shots.ts`, `lens.ts`, `split-people.ts`                                    | Shots and who counts in them, what a view shows, who shares it    |
 | `src/lib/split-view.ts`, `split-panels.ts`                                          | What a split screen shows when and where, for renderer and editor |
+| `src/lib/scenes.ts`, `scene-motion.ts`                                              | When both views are seen or only one, and how they change         |
 | `src/lib/follow-faces.ts`                                                           | Applies all of it to clips, and again when their layout changes   |
 
 A framing belongs to the clip that it was made for. The dialog closes when the video, the clip's length, or its framing changes in the meantime, and late results are ignored. Edits to captions do not matter.

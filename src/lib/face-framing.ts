@@ -65,9 +65,9 @@ export const planFraming = (
   crop: Crop,
   speech: Speech,
 ): FramingPlan | undefined =>
-  calmly((calm) =>
+  calmly(sights, (scenes, calm) =>
     planned(
-      sights,
+      scenes,
       (people, shot) =>
         runsOf(people, shot, speech, lensFor(crop, { calm }), calm),
       lensFor(crop, { calm }),
@@ -89,10 +89,10 @@ export const planSplit = (
   },
   speech: Speech,
 ): SplitPlan | undefined =>
-  calmly((calm) => {
+  calmly(sights, (scenes, calm) => {
     const whole = lensFor(crop, { calm });
     return planned(
-      sights,
+      scenes,
       (people, shot) =>
         shareFrame(people, shot, {
           crops: [
@@ -109,19 +109,33 @@ export const planSplit = (
     );
   });
 
+/** One stretch of the source, with who is there in each of its shots. */
+type Scene = Pick<Sight, "start" | "end"> & {
+  shots: { shot: Shot; people: Person[] }[];
+};
 /** Hectic videos get a calmer camera until all of it can be stored. */
 function calmly<T extends { points: unknown[] }>(
-  plan: (calm: number) => T,
+  sights: readonly Sight[],
+  plan: (scenes: readonly Scene[], calm: number) => T,
 ): T | undefined {
+  // Who is there does not depend on the camera, and takes long to find out.
+  const scenes = sights.map((sight) => ({
+    start: sight.start,
+    end: sight.end,
+    shots: shotsOf(sight).map((shot) => ({
+      shot,
+      people: worthShowing(shot.looks),
+    })),
+  }));
   for (let calm = 1; calm <= CALMEST; calm *= 2) {
-    const next = plan(calm);
+    const next = plan(scenes, calm);
     if (next.points.length <= MAX_CROP_KEYFRAMES) return next;
   }
 }
 
 type Focus = { x: number; y: number; zoom?: number };
 function planned<Point>(
-  sights: readonly Sight[],
+  scenes: readonly Scene[],
   viewsOf: (people: readonly Person[], shot: Shot) => View[],
   /** What is shown while there is nobody. */
   empty: Lens,
@@ -137,12 +151,11 @@ function planned<Point>(
     shared: 0,
   };
   let anybody = false;
-  for (const [index, sight] of sights.entries()) {
-    found.seconds += sight.end - sight.start;
-    for (const [number, shot] of shotsOf(sight).entries()) {
+  for (const [index, scene] of scenes.entries()) {
+    found.seconds += scene.end - scene.start;
+    for (const [number, { shot, people }] of scene.shots.entries()) {
       if (number) found.cuts++;
       const start = shot.start - (index && !number ? UNSEEN : 0);
-      const people = worthShowing(shot.looks);
       found.people = Math.max(found.people, atOnce(people));
       if (!people.length) {
         found.empty += shot.end - shot.start;
@@ -160,7 +173,7 @@ function planned<Point>(
       }
     }
   }
-  const end = sights.at(-1)?.end;
+  const end = scenes.at(-1)?.end;
   const last = path.at(-1);
   if (!anybody || !last || end === undefined) return { ...found, points: [] };
   if (end > last.time) path.push({ ...last, time: end });

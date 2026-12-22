@@ -78,7 +78,8 @@ describe("what a split screen shows", () => {
   });
 
   it("gives somebody who is there alone all of the frame", () => {
-    const settings = { splitKeyframes: track, cropZoom: 120 };
+    const video = { width: 1920, height: 1080 };
+    const settings = { ...video, splitKeyframes: track, cropZoom: 120 };
     const places = (time: number, width = 540) =>
       splitPlaces(settings, time, width, 960);
     expect(places(2).map(({ place }) => place)).toEqual(splitPanels(540, 960));
@@ -97,7 +98,7 @@ describe("what a split screen shows", () => {
     // A view never shows less than the video has.
     const far = [{ time: 0, parts: [{ x: 50, y: 50, zoom: 40 }] }] as const;
     const [{ zoom }] = splitPlaces(
-      { splitKeyframes: far as unknown as SplitKeyframe[] },
+      { ...video, splitKeyframes: far as unknown as SplitKeyframe[] },
       0,
       9,
       16,

@@ -61,6 +61,10 @@
   --cutaway-ink: #ffffff;
   --words: #97581a;
   --words-ink: #ffffff;
+  --view: #1f6f80;
+  --view-ink: #ffffff;
+  --views: #bcdde3;
+  --views-ink: #12353d;
   --handle: #6b942f;
   --handle-hover: #4c7215;
   --focus-mark: #27506b;
@@ -118,6 +122,10 @@
   --cutaway-ink: #221a3d;
   --words: #f0c27a;
   --words-ink: #33220a;
+  --view: #86cfdf;
+  --view-ink: #0a2a32;
+  --views: #28505a;
+  --views-ink: #d3edf2;
   --handle: #8fbf47;
   --handle-hover: #abd866;
   --focus-mark: #8fc6ea;

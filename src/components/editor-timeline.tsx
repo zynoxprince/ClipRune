@@ -21,6 +21,12 @@ import {
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { dragCutaway } from "@/lib/cutaways";
+import {
+  moveScene,
+  moveStretch,
+  stretchesOf,
+  type Stretch,
+} from "@/lib/scenes";
 import { FRAME_STEP } from "@/lib/shortcuts";
 import {
   dragText,
@@ -52,6 +58,7 @@ import {
   type Broll,
   type Clip,
   type Project,
+  type SplitScene,
   type TextOverlay,
 } from "@/lib/types";
 import { Thumb } from "./broll-panel";
@@ -59,6 +66,7 @@ import { SecondsField } from "./controls";
 import { FilmStrip } from "./film-strip";
 import { followPointer } from "./follow-pointer";
 import type { WrittenTexts } from "./preview-handles";
+import { stretchName } from "./scene-controls";
 import { useShortcutHint } from "./shortcut-keys";
 import type { Listening } from "./use-listening";
 import { useWheel, wheelZoom } from "./use-wheel";
@@ -98,6 +106,16 @@ export type CutawayTools = Draft<Broll> & {
   /** Called once per finished drag. */
   onChange: (items: Broll[]) => void;
 };
+/** The same for the changes between the views of a split screen. */
+export type ViewTools = Draft<SplitScene> & {
+  /** With the clip's own settings applied, and with a drag in progress. */
+  project: Project;
+  /** The change that is marked. */
+  opened?: number;
+  onOpen: (stretch: Stretch) => void;
+  /** Called once per finished drag, with the change that was moved. */
+  onChange: (scenes: SplitScene[], index: number) => void;
+};
 
 export function EditorTimeline({
   ref,
@@ -117,6 +135,7 @@ export function EditorTimeline({
   onSplit,
   cutaways,
   texts,
+  views,
   listening,
   blocked = false,
 }: {
@@ -141,6 +160,8 @@ export function EditorTimeline({
   onSplit: () => void;
   cutaways: CutawayTools;
   texts: WrittenTexts & Draft<TextOverlay>;
+  /** Absent unless the selected clip has a split screen. */
+  views?: ViewTools;
   listening: Listening;
   blocked?: boolean;
 }) {
@@ -290,29 +311,26 @@ export function EditorTimeline({
       },
     });
   }
-  /** Drags something that is on the picture for a while, or one of its edges. */
-  function dragBlock<T extends ClipRange & { id: string }>(
+  /** Drags something that is seen for a while, or one of its edges. */
+  function dragBlock<T>(
     event: ReactPointerEvent<HTMLElement>,
-    item: T,
     part: Edge | "whole",
     {
-      items,
-      tools,
-      seen = item,
+      seen,
       targets = [],
-      place,
-    }: {
-      /** All that are there, with this one. */
-      items: readonly T[];
-      tools: Draft<T> & {
-        onOpen: (id: string) => void;
-        onChange: (items: T[]) => void;
-      };
+      move,
+      onDraft,
+      onOpen,
+      onChange,
+    }: Draft<T> & {
       /** The part of it that can be grabbed. */
-      seen?: ClipRange;
+      seen: ClipRange;
       /** Moments to land on, besides those of the project. */
       targets?: number[];
-      place: (to: number) => ClipRange;
+      /** All that are there, and where this one is after it has moved. */
+      move: (to: number) => { items: T[]; range: ClipRange };
+      onOpen: () => void;
+      onChange: (items: T[]) => void;
     },
   ) {
     event.stopPropagation();
@@ -331,11 +349,9 @@ export function EditorTimeline({
           : part === "whole"
             ? snapStart(at, size, moments, reach)
             : snapTime(at, moments, reach);
-        const range = place(to);
-        moved = items.map((other) =>
-          other.id === item.id ? { ...other, ...range } : other,
-        );
-        tools.onDraft(moved);
+        const { items, range } = move(to);
+        moved = items;
+        onDraft(moved);
         // Show it, and what is said when it comes or goes.
         seek(
           part === "end"
@@ -344,12 +360,12 @@ export function EditorTimeline({
         );
       },
       done: (dragged) => {
-        tools.onDraft(null);
-        if (dragged) tools.onChange(moved);
-        else tools.onOpen(item.id);
+        onDraft(null);
+        if (dragged) onChange(moved);
+        else onOpen();
       },
       cancel: () => {
-        tools.onDraft(null);
+        onDraft(null);
         seek(time);
       },
     });
@@ -360,10 +376,12 @@ export function EditorTimeline({
     part: Edge | "whole",
   ) {
     const items = project.broll ?? [];
-    dragBlock(event, item, part, {
-      items,
-      tools: cutaways,
-      place: (to) => dragCutaway(items, item.id, part, to, duration),
+    dragBlock(event, part, {
+      ...cutaways,
+      onOpen: () => cutaways.onOpen(item.id),
+      seen: item,
+      move: (to) =>
+        placed(items, item, dragCutaway(items, item.id, part, to, duration)),
     });
   }
   function dragWords(
@@ -373,14 +391,51 @@ export function EditorTimeline({
     clip: Clip,
   ) {
     const items = clip.texts ?? [];
-    dragBlock(event, item, part, {
-      items,
-      tools: texts,
+    dragBlock(event, part, {
+      ...texts,
+      onOpen: () => texts.onOpen(item.id),
       seen: seenIn(item, clip),
       targets: items
         .filter(({ id }) => id !== item.id)
         .flatMap(({ start, end }) => [start, end]),
-      place: (to) => dragText(item, part, to, clip),
+      move: (to) => placed(items, item, dragText(item, part, to, clip)),
+    });
+  }
+  /**
+   * Lets views change at another moment. What is seen in between stays as long
+   * as it is when all of it is dragged.
+   */
+  function dragView(
+    event: ReactPointerEvent<HTMLElement>,
+    stretch: Stretch,
+    part: Edge | "whole",
+    clip: Clip,
+    { project: { splitScenes: scenes = [] }, ...tools }: ViewTools,
+  ) {
+    const next = (stretch.index ?? -1) + 1;
+    const index = part === "end" ? next : stretch.index!;
+    const change = part === "whole" ? moveStretch : moveScene;
+    const moves = stretch.start > clip.start && stretch.end < clip.end;
+    const onOpen = () => tools.onOpen(stretch);
+    if (part === "whole" && !moves) {
+      event.stopPropagation();
+      return followPointer(event, { move: () => undefined, done: onOpen });
+    }
+    dragBlock(event, part, {
+      onDraft: tools.onDraft,
+      onOpen,
+      onChange: (items) => tools.onChange(items, index),
+      seen: stretch,
+      move: (to) => {
+        const items = change(scenes, index, to, clip);
+        return {
+          items,
+          range: {
+            start: part === "end" ? stretch.start : items[index].time,
+            end: Math.min(clip.end, items[next]?.time ?? clip.end),
+          },
+        };
+      },
     });
   }
   function nudge(event: ReactKeyboardEvent, clip: Clip, edge: Edge) {
@@ -446,6 +501,12 @@ export function EditorTimeline({
     const most = Math.max(0, ...[...clips.values()].map(({ count }) => count));
     return { clips, count: Math.min(most, MAX_TEXT_ROWS) };
   }, [project.clips]);
+  // The same for switched views, which have one row.
+  const hasViews = project.clips.some(
+    ({ appearance }) =>
+      appearance?.splitScenes?.length &&
+      (appearance.frameMode ?? project.frameMode) === "split",
+  );
   const shown = selected && {
     ...selected,
     ...drag,
@@ -471,7 +532,7 @@ export function EditorTimeline({
     <section
       ref={root}
       className={`${styles.timeline} ${filmed ? styles.filmed : ""}`}
-      style={{ "--rows": rows.count } as CSSProperties}
+      style={{ "--rows": rows.count + Number(hasViews) } as CSSProperties}
       aria-label="Timeline"
     >
       <div className={styles.toolbar}>
@@ -674,8 +735,34 @@ export function EditorTimeline({
             )}
           </div>
         )}
-        {selected && shown && rows.count > 0 && (
+        {selected && shown && (rows.count > 0 || hasViews) && (
           <div className={styles.texts} aria-hidden="true">
+            {hasViews &&
+              views &&
+              stretchesOf(views.project.splitScenes, shown)
+                .filter(inView)
+                .map((stretch) => (
+                  <ViewBlock
+                    key={stretch.index ?? "first"}
+                    stretch={stretch}
+                    name={stretchName(views.project, stretch)}
+                    clip={shown}
+                    marked={
+                      stretch.index !== undefined &&
+                      stretch.index === views.opened
+                    }
+                    narrow={isNarrow(stretch)}
+                    style={
+                      {
+                        ...place(stretch),
+                        "--row": rows.count,
+                      } as CSSProperties
+                    }
+                    onDrag={(event, part) =>
+                      dragView(event, stretch, part, selected, views)
+                    }
+                  />
+                ))}
             {visibleTexts(shown)
               .map((item) => ({ item, seen: seenIn(item, shown) }))
               .filter(({ seen }) => inView(seen))
@@ -769,6 +856,60 @@ export function EditorTimeline({
     </section>
   );
 }
+
+/** What a clip shows of a split screen for a while. */
+function ViewBlock({
+  stretch: { start, end, only },
+  name,
+  clip,
+  marked,
+  narrow,
+  style,
+  onDrag,
+}: {
+  stretch: Stretch;
+  name: string;
+  clip: ClipRange;
+  marked: boolean;
+  narrow: boolean;
+  style: CSSProperties;
+  onDrag: (event: ReactPointerEvent<HTMLElement>, part: Edge | "whole") => void;
+}) {
+  // Where the clip itself begins or ends, there is nothing to change.
+  const fixed = { start: start <= clip.start, end: end >= clip.end };
+  const moves = !fixed.start && !fixed.end;
+  return (
+    <div
+      className={`${styles.block} ${styles.view} ${only === undefined ? styles.both : ""} ${marked ? styles.opened : ""} ${narrow ? styles.narrow : ""} ${moves ? "" : styles.fixed}`}
+      style={style}
+      title={`${name}: ${moves ? "drag to move, " : ""}click to change`}
+      onPointerDown={(event) => onDrag(event, "whole")}
+    >
+      <span>{name}</span>
+      {/* Both stay there, or a drag would end where one is not needed. */}
+      {(["start", "end"] as const).map((edge) => (
+        <i
+          key={edge}
+          data-edge={edge}
+          data-fixed={fixed[edge] || undefined}
+          onPointerDown={(event) => onDrag(event, edge)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** All that there are, after one of them has moved. */
+const placed = <T extends { id: string }>(
+  items: readonly T[],
+  item: T,
+  range: ClipRange,
+) => ({
+  items: items.map((other) =>
+    other.id === item.id ? { ...other, ...range } : other,
+  ),
+  range,
+});
 
 function WaveformButton({
   listening: { busy, share, error, start },

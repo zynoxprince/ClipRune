@@ -27,7 +27,8 @@ export const sharesFrame = (cutaway: ShownCutaway | undefined): boolean =>
  * Returns that height in percent, or nothing where they stay put.
  */
 export function captionSeam(
-  project: Pick<Project, "frameMode" | "splitKeyframes"> & SplitRoom,
+  project: Pick<Project, "frameMode" | "splitKeyframes" | "splitScenes"> &
+    SplitRoom,
   cutaway: ShownCutaway | undefined,
   time: number,
   width: number,

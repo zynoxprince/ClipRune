@@ -3,7 +3,13 @@ import { LANGUAGES } from "./translation";
 import { CLIP_SPEED } from "./cuts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
-import { movementError, PART_ZOOM, splitKeyframesError } from "./split-view";
+import {
+  movementError,
+  PART_ZOOM,
+  SCENE_ZOOM,
+  splitKeyframesError,
+  splitScenesError,
+} from "./split-view";
 import { MAX_QUIET_RANGES } from "./quiet";
 import { LEVELS_PER_SECOND } from "./sound-levels";
 import { TEXT_SIZE } from "./text-overlays";
@@ -83,6 +89,21 @@ const splitKeyframes = z
     (track) => !splitKeyframesError(track, Infinity),
     "The changes of a split screen must be in their order",
   );
+const splitScenes = z
+  .array(
+    z.object({
+      time: seconds,
+      only: z.literal(0).or(z.literal(1)).optional(),
+      zoom: z.number().min(SCENE_ZOOM.min).max(SCENE_ZOOM.max).optional(),
+      points: cropKeyframes.optional(),
+      follows: z.boolean().optional(),
+    }),
+  )
+  .max(PROJECT_LIMITS.scenesPerClip)
+  .refine(
+    (scenes) => !splitScenesError(scenes, Number.MAX_VALUE),
+    "The moments that switch views must be in their order",
+  );
 const panelShape = z.number().min(0).max(10).or(z.literal("frame"));
 const auto = z.literal("auto");
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
@@ -144,6 +165,8 @@ const visualSchema = z.object({
   splitCornerSize: z.number().min(20).max(60).optional(),
   splitCornerShape: z.enum(["square", "circle"]).optional(),
   splitKeyframes: splitKeyframes.optional(),
+  splitScenes: splitScenes.optional(),
+  splitChange: z.enum(["glide", "cut"]).optional(),
   cropKeyframes: cropKeyframes.optional(),
   frameMode: z.enum(["fill", "fit", "split", "card"]).optional(),
   frameBackground: z.enum(["blur", "solid"]).optional(),

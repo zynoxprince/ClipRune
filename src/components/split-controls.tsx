@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { ArrowLeftRight, Hand } from "lucide-react";
 import { moveWithin, within } from "@/lib/pictures";
 import {
-  cornerView,
   PANEL_ZOOM,
   panelZoom,
   stopFollowing,
@@ -11,20 +10,13 @@ import {
   zoomPanel,
 } from "@/lib/reframe";
 import { standingView } from "@/lib/split-view";
-import { isWide, type Project, type VisualSettings } from "@/lib/types";
+import type { Project, VisualSettings } from "@/lib/types";
+import { placeNames } from "@/lib/view-names";
 import { Slider } from "./controls";
 import inspector from "./inspector.module.css";
 import { PictureChoice } from "./picture-choice";
 
 const PANELS = [0, 1] as const;
-/** What each view is called, by where people see it. */
-function namesOf(project: Project) {
-  const small = cornerView(project);
-  if (small !== undefined)
-    return small ? ["Large view", "Small view"] : ["Small view", "Large view"];
-  return isWide(project.aspect) ? ["Left", "Right"] : ["Top", "Bottom"];
-}
-
 /** Two views of the same video, which follow people or are aimed by hand. */
 export function SplitControls({
   project,
@@ -47,7 +39,7 @@ export function SplitControls({
   children: ReactNode;
 }) {
   const follows = !!project.splitKeyframes?.length;
-  const names = namesOf(project);
+  const names = placeNames(project).map(({ name }) => name);
   const aims = [
     ["splitX", "splitY"],
     ["splitX2", "splitY2"],

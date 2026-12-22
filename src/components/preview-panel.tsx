@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { outputDuration, outputTimeAt } from "@/lib/cuts";
+import { sceneAt, type View } from "@/lib/scenes";
 import { LARGE_STEP } from "@/lib/shortcuts";
 import { formatTime } from "@/lib/transcript";
 import {
@@ -40,6 +41,7 @@ import {
   type TextId,
   type WrittenTexts,
 } from "./preview-handles";
+import { viewChoices } from "./scene-controls";
 import { useShortcutHint } from "./shortcut-keys";
 import { PLAYBACK_SPEEDS, type Playback } from "./use-playback";
 import styles from "./preview-panel.module.css";
@@ -50,6 +52,8 @@ const SHAPES: { value: Aspect; label: string }[] = [
   { value: "1:1", label: "1:1 square" },
   { value: "16:9", label: "16:9 landscape" },
 ];
+
+const VIEW_KEYS = ["show-both", "show-first", "show-second"] as const;
 
 /** The finished picture, the hidden source it is drawn from, and playback. */
 export function PreviewPanel({
@@ -66,6 +70,7 @@ export function PreviewPanel({
   onStyle,
   onCutaways,
   onText,
+  onShow,
   onProblem,
   onFullScreen,
 }: {
@@ -86,11 +91,15 @@ export function PreviewPanel({
   onCutaways: (broll: Project["broll"]) => void;
   /** Somebody clicked the captions or the title to change how they look. */
   onText: (text: TextId) => void;
+  /** Shows both views of a split screen from now on, or only one of them. */
+  onShow: (only?: View) => void;
   onProblem: (message: string) => void;
   onFullScreen: () => void;
 }) {
   const { time, playing, speed } = playback;
   const [safeZones, setSafeZones] = useState(false);
+  const hint = useShortcutHint();
+  const split = !!clip && !project.demo && project.frameMode === "split";
   // Dragging on the picture only touches the project once it is finished.
   const [draft, setDraft] = useState<PictureDraft | null>(null);
   const shown = useMemo(() => {
@@ -108,7 +117,7 @@ export function PreviewPanel({
   );
   return (
     <section className={`preview-panel ${styles.panel}`} aria-label="Preview">
-      <div className={styles.top}>
+      <div className={`${styles.top} ${split ? styles.switched : ""}`}>
         <select
           className={styles.shape}
           aria-label="Video shape"
@@ -126,12 +135,37 @@ export function PreviewPanel({
         {project.aspect === "9:16" && (
           <button
             className={styles.toggle}
+            aria-label="Safe zones"
             aria-pressed={safeZones}
             title="Show roughly where TikTok, Reels and Shorts put their buttons and text"
             onClick={() => setSafeZones(!safeZones)}
           >
-            <Smartphone size={14} aria-hidden="true" /> Safe zones
+            <Smartphone size={14} aria-hidden="true" />
+            <span>Safe zones</span>
           </button>
+        )}
+        {split && (
+          <div
+            className={styles.views}
+            role="group"
+            aria-label="Views from the playhead on"
+          >
+            {viewChoices(project).map(({ value, label, only }, index) => (
+              <button
+                key={value}
+                aria-pressed={sceneAt(project.splitScenes, time)?.only === only}
+                title={hint(
+                  only === undefined
+                    ? "Show both views from here on"
+                    : `Show only this view from here on`,
+                  VIEW_KEYS[index],
+                )}
+                onClick={() => onShow(only)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         )}
       </div>
       <div ref={screenRef} className={styles.screen}>

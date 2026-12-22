@@ -1,0 +1,84 @@
+/* What is seen when, one line for each change. */
+.scenes {
+  max-height: 218px;
+  margin: 0 0 16px;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  list-style: none;
+}
+
+.scenes li {
+  display: flex;
+  align-items: center;
+}
+
+.scenes li + li {
+  border-top: 1px solid var(--line);
+}
+
+.scenes [aria-current] {
+  background: var(--tint);
+}
+
+.scenes :global(.icon-button) {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-right: 3px;
+  color: var(--muted);
+}
+
+.scene {
+  display: grid;
+  /* Digits are not equally wide in this font. */
+  grid-template-columns: 50px 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 10px;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+}
+
+.scene:hover {
+  background: var(--hover);
+}
+
+.scene strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.scenes [aria-current] small {
+  color: var(--tint-ink);
+}
+
+/* Two sizes that everybody wants, right below the slider for all of them. */
+.sizes {
+  margin-top: 10px;
+}
+
+@media (max-width: 760px) {
+  .scene {
+    min-height: 44px;
+  }
+
+  .scenes :global(.icon-button) {
+    width: 40px;
+    height: 40px;
+  }
+}

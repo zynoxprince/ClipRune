@@ -189,4 +189,7 @@ export const frameBackground = ({
   frameMode,
   frameBackground,
 }: Pick<Project, "audioOnly" | "frameMode" | "frameBackground">) =>
-  frameBackground ?? (audioOnly || frameMode === "card" ? "blur" : "solid");
+  frameBackground ??
+  (audioOnly || frameMode === "card" || frameMode === "split"
+    ? "blur"
+    : "solid");

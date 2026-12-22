@@ -1,6 +1,6 @@
 import type { Cue, Project } from "./types";
 import { MAX_CROP_KEYFRAMES } from "./crop-motion";
-import { movementError } from "./split-view";
+import { MAX_SCENES, movementError } from "./split-view";
 
 export const PROJECT_LIMITS = {
   cues: 20_000,
@@ -25,6 +25,7 @@ export const PROJECT_LIMITS = {
   hashtags: 30,
   musicNameCharacters: 200,
   cropKeyframes: MAX_CROP_KEYFRAMES,
+  scenesPerClip: MAX_SCENES,
 } as const;
 
 /** Reject oversized edits before saving; never silently truncate a creator's work. */
@@ -47,6 +48,7 @@ export function projectLimitError(
     | "duration"
     | "cropKeyframes"
     | "splitKeyframes"
+    | "splitScenes"
   >,
 ): string | undefined {
   const transcriptError = transcriptLimitError(project.cues);

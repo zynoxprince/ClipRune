@@ -54,7 +54,7 @@ const seen = (
   room: SplitRoom = {},
 ) =>
   splitPlaces(
-    { splitKeyframes: plan.points, ...room },
+    { width: WIDTH, height: HEIGHT, splitKeyframes: plan.points, ...room },
     time,
     ASPECTS[aspect] * 1000,
     1000,

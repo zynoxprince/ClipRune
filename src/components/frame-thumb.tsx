@@ -140,7 +140,8 @@ export function FrameThumb({
     drawFrame(
       context,
       picture ?? videoRef?.current ?? null,
-      project,
+      // A still shows where views are, and not how they get there.
+      { ...project, splitChange: "cut" },
       time,
       size.width,
       size.height,

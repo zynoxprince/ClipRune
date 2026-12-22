@@ -28,6 +28,10 @@ export type ShortcutId =
   | "add-text"
   | "previous-clip"
   | "next-clip"
+  | "show-both"
+  | "show-first"
+  | "show-second"
+  | "show-closer"
   | "zoom-in"
   | "zoom-out"
   | "zoom-clip"
@@ -84,6 +88,19 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
       { id: "previous-clip", label: "Previous clip", keys: [["["]] },
       { id: "next-clip", label: "Next clip", keys: [["]"]] },
       { id: "export", label: "Export this clip", keys: [["E"]] },
+    ],
+  },
+  {
+    title: "Split screen, from the playhead on",
+    items: [
+      { id: "show-both", label: "Show both views", keys: [["1"]] },
+      { id: "show-first", label: "Show only the first view", keys: [["2"]] },
+      { id: "show-second", label: "Show only the second view", keys: [["3"]] },
+      {
+        id: "show-closer",
+        label: "Look closer, or as usual again",
+        keys: [["4"]],
+      },
     ],
   },
   {
@@ -146,6 +163,10 @@ const PLAIN: Record<string, ShortcutId> = {
   "-": "zoom-out",
   z: "zoom-clip",
   "?": "shortcuts",
+  1: "show-both",
+  2: "show-first",
+  3: "show-second",
+  4: "show-closer",
 };
 type Keys = Pick<
   KeyboardEvent,
@@ -170,8 +191,10 @@ export function shortcutFor(event: Keys): ShortcutId | undefined {
     if (key === "arrowright") return "forward-far";
     // Shift is how many layouts type these; held with a letter it is not ours.
     if (key.length > 1 || /\p{L}/u.test(key)) return;
+    return PLAIN[key];
   }
-  return PLAIN[key];
+  // Without Shift, the keys of French digits type something else.
+  return PLAIN[key] ?? PLAIN[/^Digit(\d)$/.exec(event.code)?.[1] ?? ""];
 }
 
 type Target = "text" | "choice" | "range" | "button" | "other";

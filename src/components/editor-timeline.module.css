@@ -293,6 +293,32 @@
   padding: 0 4px;
 }
 
+/* What is seen of a split screen: one view after the other, without gaps. */
+.view {
+  --fill: var(--view);
+  --fill-ink: var(--view-ink);
+  top: calc(var(--row) * var(--text-row) + 2px);
+  height: calc(var(--text-row) - 3px);
+  padding: 0 7px;
+  border-right: 1px solid var(--track);
+  border-left: 1px solid var(--track);
+  pointer-events: auto;
+}
+
+.both {
+  --fill: var(--views);
+  --fill-ink: var(--views-ink);
+}
+
+.view.narrow {
+  padding: 0 3px;
+}
+
+.fixed,
+.fixed:active {
+  cursor: pointer;
+}
+
 .narrow i {
   display: none;
 }
@@ -318,6 +344,10 @@
 .block:hover i::before,
 .opened i::before {
   opacity: 0.85;
+}
+
+.block [data-fixed] {
+  visibility: hidden;
 }
 
 .block [data-edge="start"] {

@@ -15,6 +15,7 @@ import {
   hasOwnStyle,
   movementIn,
   ownSettings,
+  withoutOwnSettings,
   type SettingsKind,
 } from "@/lib/appearance";
 import type { StyleTemplate } from "@/lib/style-templates";
@@ -43,6 +44,7 @@ import { TextPanel } from "./text-panel";
 import { TightenPanel, type ListeningControls } from "./tighten-panel";
 import type { BrollTools } from "./use-broll";
 import type { PostTools } from "./use-posts";
+import type { SceneTools } from "./use-scenes";
 import type { TextTools } from "./use-texts";
 import styles from "./inspector.module.css";
 
@@ -93,6 +95,7 @@ export function Inspector({
   updateStyle,
   updateFocus,
   onSwapViews,
+  scenes,
   updateClip,
   onTemplate,
   onPreset,
@@ -129,6 +132,8 @@ export function Inspector({
   /** The same, but clips with focus points of their own are left alone. */
   updateFocus: (changes: Partial<VisualSettings>) => void;
   onSwapViews: () => void;
+  /** Which views of a split screen are seen when. */
+  scenes: SceneTools;
   updateClip: (changes: Partial<Clip>) => void;
   onTemplate: (template: StyleTemplate) => void;
   onPreset: (preset: BrandPreset) => void;
@@ -149,11 +154,7 @@ export function Inspector({
       kind={kind}
       scope={scope}
       onScope={onScope}
-      onReset={() =>
-        updateClip({
-          appearance: ownSettings(clip, kind === "sound" ? "picture" : "sound"),
-        })
-      }
+      onReset={() => updateClip({ appearance: withoutOwnSettings(clip, kind) })}
       onStyleToAll={() => onStyleToAll(kind)}
     />
   );
@@ -273,6 +274,11 @@ export function Inspector({
               note: focusNote(project, clip, scope, moving),
             }}
             onSwapViews={onSwapViews}
+            scenes={
+              clip && styled.frameMode === "split"
+                ? { project: styled, clip, tools: scenes }
+                : undefined
+            }
             time={source.time}
             playing={source.playing}
             seek={seek}
