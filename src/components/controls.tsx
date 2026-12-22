@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { Check } from "lucide-react";
 import { CAPTION_FONTS } from "@/lib/caption-fonts";
 import { contrastInk } from "@/lib/overlay-render";
-import type { CaptionFont } from "@/lib/types";
+import type { CaptionFont, Corner } from "@/lib/types";
 import styles from "./inspector.module.css";
 
 /** A labelled range with its current value. */
@@ -77,6 +77,43 @@ export function Choice<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+const CORNERS: { value: Corner; label: string }[] = [
+  { value: "top-left", label: "Top left" },
+  { value: "top-right", label: "Top right" },
+  { value: "bottom-left", label: "Bottom left" },
+  { value: "bottom-right", label: "Bottom right" },
+];
+/** In which corner of the frame something is. */
+export function CornerField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: Corner;
+  onChange: (corner: Corner) => void;
+}) {
+  const id = useId();
+  return (
+    <>
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value as Corner)}
+      >
+        {CORNERS.map((corner) => (
+          <option key={corner.value} value={corner.value}>
+            {corner.label}
+          </option>
+        ))}
+      </select>
+    </>
   );
 }
 

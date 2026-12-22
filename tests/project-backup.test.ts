@@ -196,6 +196,45 @@ describe("portable project backups", () => {
     ).rejects.toThrow();
   });
 
+  it("keeps how two views divide the frame, for all clips and for one", async () => {
+    const [clip, ...others] = demoProject().clips;
+    const project: Project = {
+      ...demoProject(),
+      frameMode: "split",
+      splitShape: 1.7778,
+      splitShape2: 0,
+      clips: [
+        {
+          ...clip,
+          appearance: {
+            splitShape: "frame",
+            splitCorner: "bottom-left",
+            splitCornerSize: 45,
+            splitCornerShape: "circle",
+          },
+        },
+        ...others,
+      ],
+    };
+    const back = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    expect(await back(project)).toEqual(project);
+    expect("splitShape" in (await back(demoProject()))).toBe(false);
+    const wrong: Record<string, unknown>[] = [
+      { splitShape: -1 },
+      { splitShape: "wide" },
+      { splitShape2: 1e9 },
+      { splitCorner: "middle" },
+      { splitCornerSize: 100 },
+      { splitCornerShape: "star" },
+    ];
+    for (const changes of wrong)
+      await expect(
+        back({ ...project, ...changes }),
+        JSON.stringify(changes),
+      ).rejects.toThrow();
+  });
+
   it("keeps the speed of a clip, and none where there was none", async () => {
     const [clip, ...others] = demoProject().clips;
     const project = { ...demoProject(), clips: [{ ...clip, speed: 1.25 }] };

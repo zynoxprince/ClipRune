@@ -151,12 +151,12 @@ export function FaceFramingDialog({
       <p className={styles.scope}>
         For <strong>{clip.title}</strong> · {formatTime(clip.start, true)}–
         {formatTime(clip.end, true)} in the source video. Apply replaces this
-        clip’s {split ? "aims for both halves" : "manual focus points"}.
+        clip’s {split ? "aims for both views" : "manual focus points"}.
       </p>
       {!plan && (
         <p className={styles.explanation}>
           {split
-            ? "Each half of the frame stays with one person. Whoever is there alone has all of it."
+            ? "Each view stays with one person. Whoever is there alone has all of the frame."
             : "The crop stays with the people in the picture. If not everybody fits, it turns to whoever talks, just before they begin. Who that is can only be guessed from moving mouths, so have a look before you apply it."}
         </p>
       )}

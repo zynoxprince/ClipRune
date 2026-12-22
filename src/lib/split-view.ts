@@ -4,7 +4,13 @@ import {
   pointBefore,
   positionAt,
 } from "./crop-motion";
-import { SPLIT_FOCUS, splitPanels, type Panel } from "./framing";
+import { SPLIT_FOCUS } from "./framing";
+import {
+  shapedOne,
+  splitPanels,
+  type Panel,
+  type SplitRoom,
+} from "./split-panels";
 import type { SplitKeyframe, SplitPart, VisualSettings } from "./types";
 
 type Parts = SplitKeyframe["parts"];
@@ -19,6 +25,14 @@ export const SPLIT_KEYS = [
   "splitKeyframes",
 ] as const satisfies readonly (keyof VisualSettings)[];
 type Split = Pick<VisualSettings, (typeof SPLIT_KEYS)[number]>;
+/** Every setting that says how much of the frame each of them has. */
+export const ROOM_KEYS = [
+  "splitShape",
+  "splitShape2",
+  "splitCorner",
+  "splitCornerSize",
+  "splitCornerShape",
+] as const satisfies readonly (keyof SplitRoom)[];
 
 /** A panel can also show more than the zoom of the whole clip would. */
 export const PART_ZOOM = { min: 30, max: 400 } as const;
@@ -74,9 +88,25 @@ export const isShared = (
 ): boolean =>
   settings.frameMode === "split" && splitViewAt(settings, time).length === 2;
 
+type Shared = Split & SplitRoom & Pick<VisualSettings, "frameMode">;
+/**
+ * The two panels at this moment. A picture that shares the frame with a single
+ * view of the video has half of it.
+ */
+export const panelsAt = (
+  settings: Shared,
+  time: number,
+  width: number,
+  height: number,
+): [Panel, Panel] =>
+  splitPanels(width, height, isShared(settings, time) ? settings : undefined);
+/** Which of them stays with the video when a picture takes the other one. */
+export const videoPanel = (settings: Shared, time: number): 0 | 1 =>
+  shapedOne(settings) === 1 && isShared(settings, time) ? 0 : 1;
+
 /** Every view of a split screen, with its place in the frame. */
 export function splitPlaces(
-  settings: Split & Pick<VisualSettings, "cropZoom">,
+  settings: Split & SplitRoom & Pick<VisualSettings, "cropZoom">,
   time: number,
   width: number,
   height: number,
@@ -84,9 +114,9 @@ export function splitPlaces(
   const parts = splitViewAt(settings, time);
   const places =
     parts.length === 2
-      ? splitPanels(width, height)
+      ? splitPanels(width, height, settings)
       : [{ x: 0, y: 0, width, height }];
-  return places.map((place, index) => {
+  return places.map((place: Panel, index) => {
     const focus = parts[index]!;
     return { place, focus, zoom: closeness(settings, focus) };
   });

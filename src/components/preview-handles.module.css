@@ -114,6 +114,92 @@
   cursor: grab;
 }
 
+/* The line between two views, and something to grab where no caption is. */
+.divider {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 20px;
+  margin-top: -10px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.divider::before {
+  position: absolute;
+  inset: 9px 0;
+  background: #ffffffe6;
+  box-shadow: 0 0 0 0.5px #0006;
+  opacity: 0;
+  content: "";
+}
+
+.grip {
+  position: absolute;
+  right: 7px;
+  width: 30px;
+  height: 18px;
+  margin-top: -9px;
+  border: 2px solid #ffffff;
+  border-radius: 9px;
+  background:
+    linear-gradient(#ffffff, #ffffff) center 4px / 12px 1.5px no-repeat,
+    linear-gradient(#ffffff, #ffffff) center 8.5px / 12px 1.5px no-repeat,
+    #4c7215;
+  box-shadow: 0 0 0 1px #0006;
+  opacity: 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.grip::after {
+  position: absolute;
+  inset: -11px -7px;
+  content: "";
+}
+
+.layer:hover .grip,
+.layer:hover .divider::before,
+.dragging .grip,
+.dragging .divider::before {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .grip {
+    opacity: 1;
+  }
+}
+
+.divider.sideways {
+  inset: 0 auto;
+  width: 20px;
+  height: auto;
+  margin: 0 0 0 -10px;
+  cursor: ew-resize;
+}
+
+.divider.sideways::before {
+  inset: 0 9px;
+}
+
+.grip.sideways {
+  top: 7px;
+  right: auto;
+  width: 18px;
+  height: 30px;
+  margin: 0 0 0 -9px;
+  background:
+    linear-gradient(#ffffff, #ffffff) 4px center / 1.5px 12px no-repeat,
+    linear-gradient(#ffffff, #ffffff) 8.5px center / 1.5px 12px no-repeat,
+    #4c7215;
+  cursor: ew-resize;
+}
+
+.grip.sideways::after {
+  inset: -7px -11px;
+}
+
 .guide {
   position: absolute;
   right: 0;

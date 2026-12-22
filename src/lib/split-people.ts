@@ -52,8 +52,10 @@ type Pair = readonly [number, number];
 /** The looks from one to before another, and who shares the frame then. */
 type Turn = { from: number; to: number; pair?: Pair };
 type Options = {
-  /** What one half can show. */
-  crop: Crop;
+  /** What each part of the frame can show. */
+  crops: readonly [Crop, Crop];
+  /** The part that suits a screen or a game beside somebody. */
+  wide?: 0 | 1;
   calm: number;
   /** Who talks at each look. */
   talks: readonly number[];
@@ -197,11 +199,11 @@ function closeUps(
   first: Person,
   second: Person,
   { looks }: Shot,
-  { crop, calm }: Options,
+  { crops, calm }: Options,
 ): Shown[] | undefined {
   const faces = [first, second].map(({ seen }) => atAll(looks.length, seen));
   const lenses = faces.map((own, side) =>
-    closeUp(own, crop, { ...PERSON, calm }, faces[1 - side]),
+    closeUp(own, crops[side], { ...PERSON, calm }, faces[1 - side]),
   );
   if (!lenses[0] || !lenses[1]) return;
   return [first, second].map(({ seen }, side) => {
@@ -281,9 +283,9 @@ const usual = (
 function besideScreen(
   { seen }: Person,
   { start, end, looks }: Shot,
-  { crop, calm }: Options,
+  { crops, wide = 1, calm }: Options,
 ): Shown[] | undefined {
-  const { sourceWidth, sourceHeight } = crop;
+  const { sourceWidth, sourceHeight } = crops[0];
   const width = usual(seen, (face) => face.width);
   const middle = usual(seen, (face) => face.x + face.width / 2);
   const small = usual(seen, ({ height }) => height) < sourceHeight * SMALL;
@@ -292,20 +294,21 @@ function besideScreen(
   const moves = Math.max(spread(faces, "x"), spread(faces, "y"));
   if (!small || !aside || moves > width * MOVES || end - start < CALM_SECONDS)
     return;
-  const face = closeUp(faces, crop, { ...CAMERA, calm })!;
-  const screen = lensFor(crop, { calm });
+  const face = closeUp(faces, crops[1 - wide], { ...CAMERA, calm })!;
+  const screen = lensFor(crops[wide], { calm });
   // The middle of a screen matters most, but nobody has to be there twice.
   const beside = width * FRAME + screen.size.width / 2;
   const x =
     middle < sourceWidth / 2
       ? Math.max(sourceWidth / 2, middle + beside)
       : Math.min(sourceWidth / 2, middle - beside);
-  return [
+  const shown = [
     face.follow(
       [...seen].map(([look, box]) => ({ time: looks[look].time, box })),
     ),
     screen.standing(start, { x, y: sourceHeight / 2 }),
   ];
+  return wide ? shown : shown.reverse();
 }
 /** How far apart faces are, without a few that were somewhere else. */
 function spread(faces: readonly Face[], axis: "x" | "y") {

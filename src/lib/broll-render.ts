@@ -1,8 +1,9 @@
 import { drawBlurredBackdrop } from "./backdrop";
 import { activeBroll, brollAlpha, brollScale } from "./broll";
-import { frameRect, splitPanels, zoomFrameRect } from "./framing";
+import { frameRect, zoomFrameRect } from "./framing";
 import { getPicture } from "./picture-registry";
-import { isShared } from "./split-view";
+import { smallOne, type Panel, type SplitRoom } from "./split-panels";
+import { isShared, panelsAt, videoPanel } from "./split-view";
 import type { Broll, Project } from "./types";
 
 /** A cutaway that is on screen, with its picture. */
@@ -22,11 +23,11 @@ export const sharesFrame = (cutaway: ShownCutaway | undefined): boolean =>
   cutaway?.item.fit === "half";
 
 /**
- * Captions sit where two halves of a frame meet, so that they cover no face.
+ * Captions sit where two parts of a frame meet, so that they cover no face.
  * Returns that height in percent, or nothing where they stay put.
  */
 export function captionSeam(
-  project: Pick<Project, "frameMode" | "splitKeyframes">,
+  project: Pick<Project, "frameMode" | "splitKeyframes"> & SplitRoom,
   cutaway: ShownCutaway | undefined,
   time: number,
   width: number,
@@ -35,21 +36,30 @@ export function captionSeam(
   // Whoever aims a split screen by hand sees where its captions should be.
   if (project.frameMode === "split" && !project.splitKeyframes?.length) return;
   if (cutaway ? !sharesFrame(cutaway) : !isShared(project, time)) return;
-  const below = splitPanels(width, height)[1].y;
+  const panels = panelsAt(project, time, width, height);
+  if (smallOne(panels) !== undefined) return;
+  const below = panels[1].y;
   return below ? (below / height) * 100 : undefined;
 }
 
-/** The area that a picture fills, and which part of the picture that is. */
-export function cutawayCrop(
-  { item, image }: ShownCutaway,
+/** The part of the frame that a picture fills. */
+export function cutawayArea(
+  project: Project,
+  { item }: ShownCutaway,
   time: number,
   width: number,
   height: number,
+): Panel {
+  if (item.fit !== "half") return { x: 0, y: 0, width, height };
+  const panels = panelsAt(project, time, width, height);
+  return panels[1 - videoPanel(project, time)];
+}
+/** Which part of a picture is seen there, as a whole and while it moves. */
+export function cutawayCrop(
+  { item, image }: ShownCutaway,
+  time: number,
+  area: Panel,
 ) {
-  const area =
-    item.fit === "half"
-      ? splitPanels(width, height)[0]
-      : { x: 0, y: 0, width, height };
   const whole = frameRect(
     image.width,
     image.height,
@@ -59,7 +69,7 @@ export function cutawayCrop(
     item.x,
     item.y,
   );
-  return { area, whole, crop: zoomFrameRect(whole, brollScale(item, time)) };
+  return { whole, crop: zoomFrameRect(whole, brollScale(item, time)) };
 }
 
 /** Enough for something this soft, whatever size the frame has. */
@@ -91,6 +101,8 @@ export function drawCutaway(
   time: number,
   width: number,
   height: number,
+  /** Where it goes, unless all of it has to be seen. */
+  area: Panel,
   /** The project's look, unless the finished picture gets it later. */
   filter?: string,
 ) {
@@ -116,7 +128,7 @@ export function drawCutaway(
   } else {
     // Half of a frame has nothing behind it that could shine through.
     if (item.fit !== "half") ctx.globalAlpha = brollAlpha(item, time);
-    const { area, crop } = cutawayCrop(cutaway, time, width, height);
+    const { crop } = cutawayCrop(cutaway, time, area);
     ctx.drawImage(
       image,
       crop.sx,

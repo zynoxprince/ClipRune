@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { frameRect, splitPanels, zoomFrameRect } from "../src/lib/framing";
+import { frameRect, zoomFrameRect } from "../src/lib/framing";
 import { captionDirection, wrapCaption } from "../src/lib/caption-layout";
 import { drawFrame } from "../src/lib/render";
 import { demoProject } from "../src/lib/demo";
@@ -42,22 +42,6 @@ it("zooms into the crop without ever leaving the source", () => {
   expect(pushed.sx + pushed.sw / 2).toBeCloseTo(plain.sx + plain.sw / 2);
   expect(pushed.sy + pushed.sh / 2).toBeCloseTo(plain.sy + plain.sh / 2);
   expect(zoomFrameRect(plain, 1)).toBe(plain);
-});
-it("splits every output shape into two panels without a gap", () => {
-  for (const [width, height] of [
-    [720, 1280],
-    [1280, 1280],
-    [1024, 1280],
-    [2276, 1280],
-    [721, 1281],
-  ]) {
-    const [first, second] = splitPanels(width, height);
-    expect(first.width * first.height + second.width * second.height).toBe(
-      width * height,
-    );
-    if (width > height) expect(second.x).toBe(first.width);
-    else expect(second.y).toBe(first.height);
-  }
 });
 it("draws each split-screen panel from its own part of the video", () => {
   const drawImage = vi.fn();

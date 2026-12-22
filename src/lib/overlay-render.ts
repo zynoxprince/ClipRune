@@ -1,6 +1,7 @@
 import { captionFontSpec } from "./caption-fonts";
 import { captionDirection, wrapCaption } from "./caption-layout";
 import { outputDuration, outputTimeAt, type ClipRange } from "./cuts";
+import { CORNER_MARGIN } from "./framing";
 import { ASPECTS, type Clip, type Corner, type Project } from "./types";
 
 /** Where something was drawn, in canvas pixels, so the editor can grab it. */
@@ -216,24 +217,6 @@ export function drawHeadline(
     y: top,
     width: boxWidth,
     height: block,
-  };
-}
-
-/** How far corner marks stay away from the edges, in parts of the short side. */
-const CORNER_MARGIN = 0.045;
-/** Where something of this size goes in a corner. */
-export function cornerPlace(
-  corner: Corner,
-  size: { width: number; height: number },
-  width: number,
-  height: number,
-): OverlayBox {
-  const margin = Math.min(width, height) * CORNER_MARGIN;
-  const [vertical, horizontal] = corner.split("-");
-  return {
-    ...size,
-    x: horizontal === "left" ? margin : width - margin - size.width,
-    y: vertical === "top" ? margin : height - margin - size.height,
   };
 }
 

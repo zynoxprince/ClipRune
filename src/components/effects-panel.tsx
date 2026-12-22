@@ -9,25 +9,17 @@ import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { TRANSITIONS } from "@/lib/transitions";
 import type {
   Clip,
-  Corner,
   Motion,
   Project,
   Transition,
   VisualSettings,
 } from "@/lib/types";
 import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
-import { Choice, Slider } from "./controls";
+import { Choice, CornerField, Slider } from "./controls";
 import { PictureField } from "./picture-field";
 import type { ListeningControls } from "./tighten-panel";
 import { WaveControls } from "./wave-controls";
 import styles from "./inspector.module.css";
-
-const CORNERS: { value: Corner; label: string }[] = [
-  { value: "top-left", label: "Top left" },
-  { value: "top-right", label: "Top right" },
-  { value: "bottom-left", label: "Bottom left" },
-  { value: "bottom-right", label: "Bottom right" },
-];
 
 export function EffectsPanel({
   project,
@@ -200,24 +192,11 @@ export function EffectsPanel({
         onChange={(event) => update({ handle: event.target.value })}
       />
       {project.handle && (
-        <>
-          <label className="field-label" htmlFor="handle-corner">
-            Handle position
-          </label>
-          <select
-            id="handle-corner"
-            value={project.handlePosition ?? "top-left"}
-            onChange={(event) =>
-              update({ handlePosition: event.target.value as Corner })
-            }
-          >
-            {CORNERS.map((corner) => (
-              <option key={corner.value} value={corner.value}>
-                {corner.label}
-              </option>
-            ))}
-          </select>
-        </>
+        <CornerField
+          label="Handle position"
+          value={project.handlePosition ?? "top-left"}
+          onChange={(handlePosition) => update({ handlePosition })}
+        />
       )}
       <LogoControls project={project} update={update} />
     </>
@@ -245,22 +224,11 @@ function LogoControls({
       />
       {project.logo ? (
         <>
-          <label className="field-label" htmlFor="logo-corner">
-            Logo position
-          </label>
-          <select
-            id="logo-corner"
+          <CornerField
+            label="Logo position"
             value={project.logoPosition ?? LOGO_DEFAULTS.corner}
-            onChange={(event) =>
-              update({ logoPosition: event.target.value as Corner })
-            }
-          >
-            {CORNERS.map((corner) => (
-              <option key={corner.value} value={corner.value}>
-                {corner.label}
-              </option>
-            ))}
-          </select>
+            onChange={(logoPosition) => update({ logoPosition })}
+          />
           <Slider
             label="Logo size"
             value={project.logoSize ?? LOGO_DEFAULTS.size}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyAppearance, projectForClip } from "@/lib/appearance";
 import { cropFocusAtTime, cropKeyframesError } from "@/lib/crop-motion";
 import { keptRanges, momentsOf, outputDuration } from "@/lib/cuts";
+import { frameRect } from "@/lib/framing";
 import { isReel, makeReel, planReel, reelSeconds } from "@/lib/highlight-reel";
 import { projectSchema } from "@/lib/project-schema";
 import { splitKeyframesError, splitPlaces } from "@/lib/split-view";
@@ -371,6 +372,53 @@ describe("the look of a reel", () => {
         const clip = project.clips.find((clip) => clip.id === id)!;
         expect(views(project, reel, time)).toEqual(views(project, clip, time));
       }
+    });
+
+    it("divides the frame like its first split screen", () => {
+      const WIDE = 1.7778;
+      const project = styled({
+        early: { cropX: 70 },
+        middle: { ...split, splitShape: WIDE, splitX: 20, splitX2: 70 },
+        late: { ...split, splitX: 30, splitX2: 60, splitZoom2: 200 },
+      });
+      const reel = make(project);
+      expect(reel.appearance).toMatchObject({ splitShape: WIDE });
+      const shown = (clip: Clip, time: number) =>
+        splitPlaces(projectForClip(project, clip), time, 720, 1280).map(
+          ({ place, focus, zoom }) => {
+            const { sx, sw } = frameRect(
+              ...([1920, 1080, place.width, place.height] as const),
+              ...(["fill", focus.x, focus.y, zoom] as const),
+            );
+            return { height: place.height, middle: sx + sw / 2, sw };
+          },
+        );
+      const middle = project.clips.find(({ id }) => id === "middle")!;
+      expect(shown(reel, 1220)).toEqual(shown(middle, 1220));
+      // The other one had two halves. What was in their middle still is.
+      const late = project.clips.find(({ id }) => id === "late")!;
+      const [was, is] = [shown(late, 3015), shown(reel, 3015)];
+      expect(is.map(({ height }) => height)).toEqual([405, 875]);
+      expect(is[1].middle).toBeCloseTo(was[1].middle, -1);
+    });
+
+    it("has its small view where all clips have it", () => {
+      const corner = {
+        ...split,
+        splitShape: "frame",
+        splitCorner: "top-left",
+        splitCornerShape: "circle",
+      } as const;
+      const project = styled({ early: corner, middle: corner, late: corner });
+      expect(make(project).appearance).toEqual({
+        ...corner,
+        transition: "fade",
+      });
+      const mixed = styled({ early: corner, middle: { ...split, splitX: 5 } });
+      expect(make(mixed).appearance).toMatchObject({
+        ...corner,
+        splitShape2: 0,
+      });
     });
 
     it("cannot divide what others show as a whole", () => {

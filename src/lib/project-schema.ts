@@ -83,6 +83,7 @@ const splitKeyframes = z
     (track) => !splitKeyframesError(track, Infinity),
     "The changes of a split screen must be in their order",
   );
+const panelShape = z.number().min(0).max(10).or(z.literal("frame"));
 const auto = z.literal("auto");
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
 const captionFont = z.enum([
@@ -137,6 +138,11 @@ const visualSchema = z.object({
   splitY2: percent.optional(),
   splitZoom: partZoom.optional(),
   splitZoom2: partZoom.optional(),
+  splitShape: panelShape.optional(),
+  splitShape2: panelShape.optional(),
+  splitCorner: corner.optional(),
+  splitCornerSize: z.number().min(20).max(60).optional(),
+  splitCornerShape: z.enum(["square", "circle"]).optional(),
   splitKeyframes: splitKeyframes.optional(),
   cropKeyframes: cropKeyframes.optional(),
   frameMode: z.enum(["fill", "fit", "split", "card"]).optional(),

@@ -70,14 +70,21 @@ A clip can have up to 100 texts.
 
 ## Layout
 
-- 9:16, 4:5, 1:1 and 16:9. **Fill frame** crops, **Fit whole video** puts it on a color or on a blurred copy of itself, **Card** shows it smaller, with round corners and room for words, and **Split screen** shows two parts of the picture on top of each other.
+- 9:16, 4:5, 1:1 and 16:9. **Fill frame** crops, **Fit whole video** puts it on a color or on a blurred copy of itself, **Card** shows it smaller, with round corners and room for words, and **Split screen** shows two parts of the picture at once.
 - When a video becomes wide or upright, texts change their size so that they look as big as before.
 - **A card finds its place by itself.** It takes the room that the title, the captions and the sound wave leave free, and in a wide video the words stand next to it. Drag the card or the wave on the picture to put them somewhere else; **Place it automatically** takes that back.
 - Aim the crop by dragging the picture. `Ctrl` or `⌘` with the wheel, or two fingers, zoom around its middle.
 - **Focus points** move the crop over time. Pause, press **Add focus point**, go on to another moment and aim again: the crop travels between them. Points that follow each other within a hundredth of a second are a jump, as at a camera cut. Dragging the picture where the crop stands still moves all of that stretch. A clip can have up to 2,000 points. They use the time of the source, so trimming a clip does not move them.
 - **Face framing** sets such points for you, see [its own document](FACE-FRAMING.md).
-- **Frame both halves** gives each half of a split screen to one person, and all of it to whoever is there alone. A small camera picture shares it with the game or slides next to it. Captions move to where both halves meet. Drag a half that is not quite right, or **Aim them by hand**: then each half has its own place and zoom, also with the wheel.
 - **Safe zones** on the preview show roughly what vertical video apps cover.
+
+### Split screens
+
+- **Room for each view:** two halves, or a wide view above or below that shows all of a screen or a game, with a face in the rest of the frame. **In a corner** lets one view fill the frame, with the other one small on top of it: choose its corner, its size, and whether it is a square or a circle.
+- Drag the line between both views in the preview to give one of them more room. It snaps to the middle, and to where a whole screen fits. What is in the middle of a view stays there.
+- The wide view shows the same in every shape of a batch. In a 16:9 video a whole screen leaves nothing beside it, so the other view goes to a corner by itself. Captions and titles stay clear of it where there is room.
+- **Frame both views** gives each of them to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the game or slides next to it, which get the wide view if there is one. Captions move to where both views meet.
+- Drag a view that is not quite right, or **Aim them by hand**: then each has its own place and zoom, also with the wheel. **Swap the two views** exchanges them, together with their room.
 
 ## Sound
 
@@ -93,7 +100,7 @@ The preview plays exactly the mix that is exported. Tracks are kept in a library
 
 **Your own pictures:** choose several at once, drop them anywhere, or paste a screenshot. They start at the playhead and appear on the timeline, where they can be moved and stretched.
 
-- **Fill** covers the frame, **Whole** shows all of the picture on a soft copy of itself, and **Half** shares the frame with the video. Captions then move to where the two meet.
+- **Fill** covers the frame, **Whole** shows all of the picture on a soft copy of itself, and **Half** shares the frame with the video. Captions then move to where the two meet. In a split screen, the picture takes the wide view.
 - Drag the picture in the preview to choose the visible part.
 - Pictures belong to a moment of the video. Clips that share this moment share the picture.
 

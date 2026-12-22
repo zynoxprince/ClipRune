@@ -8,26 +8,32 @@ import {
 } from "react";
 import { movementIn } from "@/lib/appearance";
 import { sharesFrame, shownCutaway } from "@/lib/broll-render";
+import { SAFE_ZONE } from "@/lib/framing";
 import type { OverlayBox } from "@/lib/overlay-render";
 import {
+  aimAgain,
   canReframe,
   captionsFixed,
   cardPlace,
+  cornerView,
   cutawayAxis,
   moveCard,
   moveCutaway,
   movePicture,
   panelAt,
   placeAnywhere,
+  placeDivider,
   placeText,
-  SAFE_ZONE,
+  roomOf,
   zoomPicture,
   type Guides,
 } from "@/lib/reframe";
+import { isShared, videoPanel } from "@/lib/split-view";
 import { largestSize, TEXT_SIZE } from "@/lib/text-overlays";
 import { turned, type DrawnText } from "@/lib/text-render";
 import {
   ASPECTS,
+  isWide,
   type Clip,
   type Project,
   type TextOverlay,
@@ -88,9 +94,9 @@ function steady(angle: number) {
 
 /**
  * Lets people grab what they see: drag captions, the title and a sound wave up
- * or down, their own texts to anywhere, and the picture to aim the crop or to
- * move its card. Everything here is also a setting in the inspector, so this
- * layer stays hidden from assistive technology.
+ * or down, their own texts to anywhere, the picture to aim the crop or to move
+ * its card, and the line between two views. Everything here is also a setting in
+ * the inspector, so this layer stays hidden from assistive technology.
  */
 export function PreviewHandles({
   project,
@@ -127,13 +133,13 @@ export function PreviewHandles({
   const layer = useRef<HTMLDivElement>(null);
   /** Releasing a drag also counts as a click for the browser. */
   const dragged = useRef(false);
-  /** A kind of text, the id of one that somebody wrote, or the picture. */
+  /** A kind of text, the id of one somebody wrote, the picture or the line. */
   const [grabbed, setGrabbed] = useState<string | null>(null);
   const [guides, setGuides] = useState<Guides>({});
   const vertical = project.aspect === "9:16";
   const cutaway = shownCutaway(project, time);
   const half = sharesFrame(cutaway);
-  const aimable = !!cutaway && !!cutawayAxis(project, cutaway);
+  const aimable = !!cutaway && !!cutawayAxis(project, cutaway, time);
   const fixed = captionsFixed(project, cutaway, time);
   // Focus points belong to one moment, which a playing video does not have.
   const moving = project[movementIn(project)];
@@ -142,6 +148,12 @@ export function PreviewHandles({
     canReframe(project, { time, clip, half }) &&
     !(playing && moving?.length);
   const card = !cutaway && project.frameMode === "card" && cardPlace(project);
+  const sideways = isWide(project.aspect);
+  const divided =
+    !project.demo &&
+    (!cutaway || half) &&
+    isShared(project, time) &&
+    cornerView(project) === undefined;
 
   useWheel(layer, (event) => {
     if (!event.ctrlKey && !event.metaKey) return;
@@ -150,7 +162,7 @@ export function PreviewHandles({
     if (cutaway && !half) return;
     onStyle(zoomPicture(project, wheelZoom(event), panelUnder(event)));
   });
-  /** The half of the frame that is pointed at. */
+  /** The view that is pointed at. */
   function panelUnder({
     clientX,
     clientY,
@@ -159,16 +171,19 @@ export function PreviewHandles({
     clientY: number;
   }) {
     const box = layer.current!.getBoundingClientRect();
-    return panelAt(project, {
+    const point = {
       x: (clientX - box.left) / box.width,
       y: (clientY - box.top) / box.height,
-    });
+    };
+    return panelAt(project, point, time);
   }
 
   function drag(
     event: ReactPointerEvent<HTMLElement>,
     what: string,
     change: (by: Point, pointer: PointerEvent) => PictureDraft,
+    /** What changes along with it, so that the preview is right already. */
+    along: (changes: PictureDraft) => PictureDraft = () => ({}),
   ) {
     dragged.current = false;
     if (event.button !== 0 || !layer.current) return;
@@ -199,7 +214,7 @@ export function PreviewHandles({
           return;
         }
         setGrabbed(what);
-        onDraft(changes);
+        onDraft({ ...changes, ...along(changes) });
       },
       done: () => {
         stop();
@@ -237,7 +252,7 @@ export function PreviewHandles({
     const panel = panelUnder(event);
     const start = project;
     drag(event, "picture", (by) => {
-      if (!cutaway || (half && panel === 1))
+      if (!cutaway || (half && panel === videoPanel(start, time)))
         return movable
           ? movePicture(start, { time, clip, panel, half }, by)
           : {};
@@ -249,6 +264,24 @@ export function PreviewHandles({
         ),
       };
     });
+  }
+  function grabDivider(event: ReactPointerEvent<HTMLElement>) {
+    const start = project;
+    const from = roomOf(start);
+    drag(
+      event,
+      "divider",
+      (by) => {
+        const { room, snapped } = placeDivider(
+          start,
+          from + (sideways ? by.x : by.y) * 100,
+        );
+        const place = roomOf({ ...start, ...room });
+        setGuides(snapped ? { [sideways ? "x" : "y"]: place } : {});
+        return room;
+      },
+      (room) => aimAgain(start, { ...start, ...room }),
+    );
   }
   function grabText(
     event: ReactPointerEvent<HTMLElement>,
@@ -335,7 +368,14 @@ export function PreviewHandles({
     if (!dragged.current) action();
   }
 
-  const movingText = grabbed && grabbed !== "picture";
+  const movingText = grabbed && grabbed !== "picture" && grabbed !== "divider";
+  /** Something between two views, wherever that is right now. */
+  const between = (className: string) => ({
+    className: `${className} ${sideways ? styles.sideways : ""} ${grabbed === "divider" ? styles.grabbed : ""}`,
+    style: { [sideways ? "left" : "top"]: `${roomOf(project)}%` },
+    onPointerDown: grabDivider,
+    onClick: (event: MouseEvent) => event.stopPropagation(),
+  });
   return (
     <div
       ref={layer}
@@ -354,6 +394,7 @@ export function PreviewHandles({
           {safeZones && <small>Apps cover the shaded area</small>}
         </div>
       )}
+      {divided && <div {...between(styles.divider)} />}
       {guides.y !== undefined && (
         <i className={styles.guide} style={{ top: `${guides.y}%` }} />
       )}
@@ -409,6 +450,9 @@ export function PreviewHandles({
           />
         </div>
       ))}
+      {divided && (
+        <i {...between(styles.grip)} title="Drag to give one view more room" />
+      )}
     </div>
   );
 }

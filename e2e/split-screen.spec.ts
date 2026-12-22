@@ -61,7 +61,7 @@ test("each half follows one person, and somebody alone has all of it", async ({
   await button(page, "Layout").click();
   await button(page, "Split screen").click();
   await expect.poll(() => halves(page)).toEqual(BY_HAND);
-  await button(page, "Frame both halves").click();
+  await button(page, "Frame both views").click();
   // Only the clip that is open is looked at.
   expect(await asked(page, 0)).toEqual([{ first: 0, last: 25 }]);
   await showPeople(page, 0, LEAVES);
@@ -105,7 +105,7 @@ test("a half that is not quite right can be dragged, swapped or aimed by hand", 
   await openTalk(page, testInfo, { clips });
   await button(page, "Layout").click();
   await button(page, "Split screen").click();
-  await button(page, "Frame both halves").click();
+  await button(page, "Frame both views").click();
   await asked(page, 0);
   await showPeople(page, 0, TWO);
   await expect.poll(() => halves(page)).toEqual(BOTH);
@@ -184,9 +184,7 @@ test("clips that follow people do so in every layout", async ({
       }),
     )
     .toEqual([...all("left"), ...all("right")]);
-  await expect(
-    page.getByText("Both halves keep to their people"),
-  ).toBeVisible();
+  await expect(page.getByText("Both views keep to their people")).toBeVisible();
   expect(await faceWorkers(page)).toHaveLength(1);
 });
 
@@ -215,7 +213,7 @@ test("both ways to aim a split screen fit on a phone", async ({
   };
   await expect(page.getByLabel("Bottom zoom")).toBeVisible();
   await check();
-  await button(page, "Frame both halves").click();
+  await button(page, "Frame both views").click();
   await asked(page, 0);
   await showPeople(page, 0, TWO);
   await expect(button(page, "Aim them by hand")).toBeVisible();

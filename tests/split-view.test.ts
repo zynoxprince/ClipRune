@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CROP_KEYFRAMES } from "../src/lib/crop-motion";
-import { splitPanels } from "../src/lib/framing";
+import { splitPanels } from "../src/lib/split-panels";
 import { projectSchema } from "../src/lib/project-schema";
 import {
   aimPart,

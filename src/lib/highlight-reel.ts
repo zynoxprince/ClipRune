@@ -12,7 +12,8 @@ import {
 } from "./cuts";
 import { suggestClips } from "./local-suggestions";
 import { PROJECT_LIMITS } from "./project-limits";
-import { PART_ZOOM, SPLIT_KEYS, splitViewAt } from "./split-view";
+import { aimAgain } from "./reframe";
+import { PART_ZOOM, ROOM_KEYS, SPLIT_KEYS, splitViewAt } from "./split-view";
 import { closes, sortTexts } from "./text-overlays";
 import type {
   Clip,
@@ -252,16 +253,23 @@ function framingOf(
   parts: readonly ReelPart[],
   range: Range,
 ): Partial<VisualSettings> | undefined {
-  const framed = parts.map(({ clip }) => projectForClip(project, clip));
-  const split = canShare(framed);
+  const styled = parts.map(({ clip }) => projectForClip(project, clip));
+  const split = canShare(styled);
   const alike = (than: Project, keys: readonly (keyof VisualSettings)[]) =>
-    framed.every((clip) => keys.every((key) => same(clip[key], than[key])));
+    styled.every((clip) => keys.every((key) => same(clip[key], than[key])));
   if (
     split
-      ? alike(reel, ["frameMode", "cropZoom", ...SPLIT_KEYS])
+      ? alike(reel, ["frameMode", "cropZoom", ...SPLIT_KEYS, ...ROOM_KEYS])
       : alike(project, FRAMING)
   )
     return;
+  const room = split ? roomOfFirst(styled) : {};
+  const framed = styled.map((clip) => {
+    const placed = { ...clip, ...room };
+    return clip.frameMode === "split"
+      ? { ...placed, ...aimAgain(clip, placed) }
+      : clip;
+  });
   const stops: { time: number; at: number; settings: Project }[] = [];
   const add = (at: number, settings: Project) => {
     const previous = stops[stops.length - 1]?.time ?? -1;
@@ -284,6 +292,7 @@ function framingOf(
   if (split)
     return {
       frameMode: "split",
+      ...room,
       splitKeyframes: stops.map(({ time, at, settings }) => ({
         time,
         parts: viewsAt(settings, at, reel.cropZoom),
@@ -304,6 +313,20 @@ function canShare(clips: readonly Project[]) {
     layouts.includes("split") &&
     layouts.every((layout) => layout === "split" || layout === "fill")
   );
+}
+/** A reel divides its frame only in one way: that of its first split screen. */
+function roomOfFirst(clips: readonly Project[]) {
+  const first = clips.find(({ frameMode }) => frameMode === "split");
+  if (!first) return {};
+  const { splitShape = 0, splitShape2 = 0 } = first;
+  const { splitCorner, splitCornerSize, splitCornerShape } = first;
+  return {
+    splitShape,
+    splitShape2,
+    ...(splitCorner && { splitCorner }),
+    ...(splitCornerSize && { splitCornerSize }),
+    ...(splitCornerShape && { splitCornerShape }),
+  };
 }
 /** What a clip shows, in a reel that may be zoomed in differently. */
 function viewsAt(

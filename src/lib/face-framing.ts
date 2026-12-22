@@ -76,14 +76,16 @@ export const planFraming = (
   );
 
 /**
- * Gives each half of the frame to somebody while two people are there, and all
+ * Gives each panel of the frame to somebody while two people are there, and all
  * of it to whoever is there alone.
  */
 export const planSplit = (
   sights: readonly Sight[],
   crop: Crop & {
-    /** The shape of one half. */
-    half: number;
+    /** The shapes of both panels. */
+    panels: readonly [number, number];
+    /** The one that suits a screen or a game beside somebody. */
+    wide?: 0 | 1;
   },
   speech: Speech,
 ): SplitPlan | undefined =>
@@ -93,7 +95,11 @@ export const planSplit = (
       sights,
       (people, shot) =>
         shareFrame(people, shot, {
-          crop: { ...crop, ratio: crop.half },
+          crops: [
+            { ...crop, ratio: crop.panels[0] },
+            { ...crop, ratio: crop.panels[1] },
+          ],
+          wide: crop.wide,
           talks: whoTalks(people, shot.looks, speech, calm),
           calm,
           alone: (people, shot) => runsOf(people, shot, speech, whole, calm),

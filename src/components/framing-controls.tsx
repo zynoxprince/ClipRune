@@ -22,6 +22,7 @@ import { FocusPoints } from "./focus-points";
 import { PictureField } from "./picture-field";
 import { PlaceByItself } from "./place-by-itself";
 import { SplitControls } from "./split-controls";
+import { SplitRoomControls } from "./split-room";
 import styles from "./framing-controls.module.css";
 
 type Artwork = Pick<Project, "artwork" | "width" | "height">;
@@ -47,7 +48,7 @@ export function FramingControls({
     update: (changes: Partial<VisualSettings>) => void;
     note?: string;
   };
-  /** For the two halves of a split screen. */
+  /** For the two views of a split screen. */
   onSwapViews: () => void;
   time: number;
   playing: boolean;
@@ -129,14 +130,17 @@ export function FramingControls({
               {focusPoints}
             </>
           ) : mode === "split" ? (
-            <SplitControls
-              {...focus}
-              time={time}
-              onSwap={onSwapViews}
-              zoom={zoomSlider}
-            >
-              {children}
-            </SplitControls>
+            <>
+              <SplitRoomControls project={project} update={update} />
+              <SplitControls
+                {...focus}
+                time={time}
+                onSwap={onSwapViews}
+                zoom={zoomSlider}
+              >
+                {children}
+              </SplitControls>
+            </>
           ) : mode === "card" ? (
             <>
               <CardControls project={project} update={update} />

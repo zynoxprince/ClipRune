@@ -47,8 +47,8 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 **Picture**
 
-- 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, as a card with room for words, or split between two people, or a face and a screen.
-- **Face framing** keeps people in the picture and turns to whoever talks, or gives each half of a split screen to one of them, for one clip or for all. Or move the crop yourself with focus points.
+- 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, as a card with room for words, or split between two people, or a face and a screen: in halves, with a wide view, or with one of them small in a corner.
+- **Face framing** keeps people in the picture and turns to whoever talks, or gives each view of a split screen to one of them, for one clip or for all. Or move the crop yourself with focus points.
 - **Text and emoji** at any moment and place: press `T`, write, then drag, size and turn it right on the picture. Titles, notes, labels and "Follow for more", in six looks or your own, for one clip or for all.
 - Color looks, slow push and punch-in movement, a progress bar, your handle and a logo.
 - B-roll: your own pictures, over the whole frame or half of it, or pictures drawn by an AI model for what is being said.

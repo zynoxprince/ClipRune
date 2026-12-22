@@ -61,6 +61,9 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "logoOpacity",
   "logoSize",
   "saturation",
+  "splitCornerSize",
+  "splitShape",
+  "splitShape2",
   "splitX",
   "splitX2",
   "splitZoom",
@@ -171,24 +174,22 @@ function splitPointEdit(
 }
 
 type Settings = readonly (keyof VisualSettings)[];
+const SPLIT_AIMS: Settings = [
+  "splitKeyframes",
+  "splitX",
+  "splitX2",
+  "splitY",
+  "splitY2",
+];
 /** Settings that others take along, which is no edit of its own. */
 const TAKEN_ALONG: [by: keyof VisualSettings, Settings][] = [
   // Zooming keeps what the picture is aimed at.
-  [
-    "cropZoom",
-    [
-      "cropKeyframes",
-      "cropX",
-      "cropY",
-      "splitKeyframes",
-      "splitX",
-      "splitX2",
-      "splitY",
-      "splitY2",
-    ],
-  ],
+  ["cropZoom", ["cropKeyframes", "cropX", "cropY", ...SPLIT_AIMS]],
   ["splitZoom", ["splitX", "splitY"]],
   ["splitZoom2", ["splitX2", "splitY2"]],
+  // So does moving the line between two views. Only one of them has a shape.
+  ["splitShape", ["splitShape2", ...SPLIT_AIMS]],
+  ["splitShape2", ["splitShape", ...SPLIT_AIMS]],
   // The first step also keeps the size that a card has by itself.
   ["cardPosition", ["cardSize"]],
 ];

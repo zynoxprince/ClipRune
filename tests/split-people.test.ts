@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { planSplit, type SplitPlan } from "../src/lib/face-framing";
-import { frameRect, splitPanels } from "../src/lib/framing";
+import { frameRect } from "../src/lib/framing";
+import {
+  shapedOne,
+  splitPanels,
+  type SplitRoom,
+} from "../src/lib/split-panels";
 import type { Sight } from "../src/lib/shots";
 import {
   splitKeyframesError,
@@ -22,25 +27,34 @@ const planned = (
   sights: Sight[],
   aspect: Aspect = "9:16",
   rest = { x: 50, y: 50 },
+  room: SplitRoom = {},
 ): SplitPlan => {
   const ratio = ASPECTS[aspect];
-  const [half] = splitPanels(ratio * 1000, 1000);
+  const [first, second] = splitPanels(ratio * 1000, 1000, room).map(
+    ({ width, height }) => width / height,
+  );
   return planSplit(
     sights,
     {
       sourceWidth: WIDTH,
       sourceHeight: HEIGHT,
       ratio,
-      half: half.width / half.height,
+      panels: [first, second],
+      wide: shapedOne(room),
       rest,
     },
     { starts: [] },
   )!;
 };
 /** What each view shows of the source at some time. */
-const seen = (plan: SplitPlan, time: number, aspect: Aspect = "9:16") =>
+const seen = (
+  plan: SplitPlan,
+  time: number,
+  aspect: Aspect = "9:16",
+  room: SplitRoom = {},
+) =>
   splitPlaces(
-    { splitKeyframes: plan.points },
+    { splitKeyframes: plan.points, ...room },
     time,
     ASPECTS[aspect] * 1000,
     1000,
@@ -245,6 +259,31 @@ describe("a camera picture next to a screen", () => {
       expect(screen.left).toBeLessThan(WIDTH / 2);
       expect(screen.right).toBeGreaterThan(WIDTH / 2);
     }
+  });
+
+  it("leaves the wide view to the screen, wherever that is", () => {
+    const show = (room: SplitRoom, aspect: Aspect = "9:16") => {
+      const rest = { x: 50, y: 50 };
+      const plan = planned(
+        [sight(0, 20, () => [face(250)])],
+        aspect,
+        rest,
+        room,
+      );
+      return seen(plan, 10, aspect, room);
+    };
+    const [screen, camera] = show({ splitShape: 1.7778 });
+    // All of the screen, but for a last line of pixels.
+    expect(screen.sw).toBeGreaterThan(WIDTH - 10);
+    expect(shows(camera, face(250))).toBe("all");
+    expect(camera.sh).toBeLessThan(HEIGHT / 2);
+    const [above, below] = show({ splitShape2: 1.7778 });
+    expect(below.sw).toBeCloseTo(screen.sw);
+    expect(shows(above, face(250))).toBe("all");
+    const [behind, corner] = show({ splitShape: "frame" }, "16:9");
+    expect(behind.sw).toBeCloseTo(WIDTH);
+    expect(shows(corner, face(250))).toBe("all");
+    expect(corner.sw).toBeCloseTo(corner.sh);
   });
 
   it("is a person like any other if it is big, in the middle or moves", () => {

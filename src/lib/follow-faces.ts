@@ -7,15 +7,13 @@ import {
   type SplitPlan,
 } from "./face-framing";
 import type { FaceFramingProgress } from "./face-framing-job";
-import { splitPanels } from "./framing";
 import type { People } from "./people";
 import { pictureRatio, showsAll } from "./picture-area";
+import { isPlanned, markPlanned } from "./planned-tracks";
 import { speechIn } from "./speaker-framing";
+import { shapedOne, splitPanels } from "./split-panels";
 import { standingView } from "./split-view";
 import type { Clip, Project, VisualSettings } from "./types";
-
-/** Movements that were planned here, and not changed by hand since. */
-const planned = new WeakSet<readonly object[]>();
 
 /** Why the crop of a clip cannot follow anybody, or nothing if it can. */
 export function cannotFollow(
@@ -43,6 +41,12 @@ export function nothingToFollow(project: Project): string | undefined {
       : "This clip already shows the full source. Choose a different aspect ratio to crop it.";
 }
 
+/** How the two views of a split screen divide the frame. */
+const roomIn = ({ splitShape = 0, splitShape2 = 0 }: Project) => [
+  splitShape,
+  splitShape2,
+];
+
 type Framed = { project: Project; clip: Clip };
 /** Whether two clips are framed the same way, whatever else is different. */
 export function framedAlike(a: Framed, b: Framed): boolean {
@@ -54,6 +58,7 @@ export function framedAlike(a: Framed, b: Framed): boolean {
       [clip.id, momentsOf(clip)],
       [pictureRatio(styled), frameMode, cropZoom, cropX, cropY],
       [styled[movementIn(styled)] ?? [], standingView(styled)],
+      frameMode === "split" ? roomIn(styled) : [],
     ]);
   };
   return framing(a) === framing(b);
@@ -64,8 +69,8 @@ export type Framing = (FramingPlan | SplitPlan) & {
   changes: Partial<VisualSettings>;
 };
 /**
- * Where to point the crop of a clip whose people are known, or both halves of
- * its split screen. There can be too much going on for that.
+ * Where to point the crop of a clip whose people are known, or both views of its
+ * split screen. There can be too much going on for that.
  */
 export function framingFor(
   project: Project,
@@ -85,14 +90,19 @@ export function framingFor(
   const sights = people.sights(momentsOf(clip));
   const speech = speechIn(project, clip);
   if (frameMode === "split") {
-    const [half] = splitPanels(ratio * 1000, 1000);
-    const shape = { ...crop, half: half.width / half.height };
-    const plan = planSplit(sights, shape, speech);
-    if (plan) planned.add(plan.points);
+    const [first, second] = splitPanels(ratio * 1000, 1000, styled).map(
+      ({ width, height }) => width / height,
+    );
+    const plan = planSplit(
+      sights,
+      { ...crop, panels: [first, second], wide: shapedOne(styled) },
+      speech,
+    );
+    if (plan) markPlanned(plan.points);
     return plan && { ...plan, changes: { splitKeyframes: plan.points } };
   }
   const plan = planFraming(sights, crop, speech);
-  if (plan) planned.add(plan.points);
+  if (plan) markPlanned(plan.points);
   return plan && { ...plan, changes: { cropKeyframes: plan.points } };
 }
 
@@ -110,11 +120,13 @@ export function followFaces(
     const framing = framingFor(project, clip, people);
     if (!framing?.points.length) return framed;
     followed++;
-    const now = projectForClip(project, clip);
-    return JSON.stringify(now[movementIn(now)]) ===
-      JSON.stringify(framing.points)
-      ? framed
-      : applyAppearance(framed, framing.changes, clip.id);
+    const styled = projectForClip(project, clip);
+    const now = styled[movementIn(styled)];
+    if (now && JSON.stringify(now) === JSON.stringify(framing.points)) {
+      markPlanned(now);
+      return framed;
+    }
+    return applyAppearance(framed, framing.changes, clip.id);
   }, project);
   return { project: next, followed };
 }
@@ -136,13 +148,13 @@ export function followAgain(
     const [from, to] = [movementIn(was), movementIn(is)];
     const [old, kept] = [was[from], from !== to && was[to]];
     return (
-      old &&
-      planned.has(old) &&
+      isPlanned(old) &&
       // Nobody loses what they have aimed by hand in the other layout.
-      (!kept || planned.has(kept)) &&
+      (!kept || isPlanned(kept)) &&
       (pictureRatio(was) !== pictureRatio(is) ||
         was.cropZoom !== is.cropZoom ||
-        was.frameMode !== is.frameMode) &&
+        was.frameMode !== is.frameMode ||
+        String(roomIn(was)) !== String(roomIn(is))) &&
       !cannotFollow(after, clip, true) &&
       people.knows(momentsOf(clip))
     );
@@ -197,7 +209,7 @@ function describeSharing({
 }: Pick<Framing, "people" | "seconds" | "shared">) {
   if (people === 1)
     return shared
-      ? "The face has one half of the frame, and what is next to it the other."
+      ? "The face is in one view, and what is next to it in the other."
       : "There is never more than one person at once, who then has the whole frame.";
   if (!shared)
     return "These people are too close together to divide the frame between them, so whoever seems to talk has all of it.";

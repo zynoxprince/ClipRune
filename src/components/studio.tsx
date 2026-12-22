@@ -116,7 +116,7 @@ import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
 import { peopleIn } from "@/lib/people";
-import { isAim, swapViews, zoomTo } from "@/lib/reframe";
+import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
 import { settingsFromPreset, type StyleTemplate } from "@/lib/style-templates";
 import { workTitle } from "@/lib/tab-title";
 import { formatTime } from "@/lib/transcript";
@@ -1220,10 +1220,10 @@ export function Studio() {
   ) {
     const current = projectRef.current;
     if (!current) return;
-    const { aspect, cropZoom, ...others } = changes;
+    const { aspect, ...others } = changes;
     let next = applyAppearance(current, others, clipId);
     if (aspect) next = changeShape(next, aspect, clipId);
-    if (cropZoom !== undefined) next = zoomTo(next, cropZoom, clipId);
+    if (isReshaped(changes)) next = keepAims(current, next, clipId);
     update(followAgain(current, next, people));
   }
   /** Whether the picture of the selected clip is aimed for this clip only. */
@@ -1246,7 +1246,7 @@ export function Studio() {
       ...(splitKeyframes && { splitKeyframes }),
     });
   }
-  function swapHalves() {
+  function swapBothViews() {
     const current = projectRef.current;
     if (!current) return;
     update(swapViews(current, aimedAlone(current) ? selected?.id : undefined));
@@ -2264,7 +2264,7 @@ export function Studio() {
                 update={update}
                 updateStyle={updateAppearance}
                 updateFocus={updateFocus}
-                onSwapViews={swapHalves}
+                onSwapViews={swapBothViews}
                 updateClip={updateClip}
                 onTemplate={applyTemplate}
                 onPreset={applyPreset}

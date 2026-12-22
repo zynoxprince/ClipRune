@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { frameRect, splitPanels } from "../src/lib/framing";
+import { frameRect, SAFE_ZONE } from "../src/lib/framing";
+import { splitPanels } from "../src/lib/split-panels";
 import {
   canReframe,
   cardPlace,
@@ -9,7 +10,6 @@ import {
   panelZoom,
   placeAnywhere,
   placeText,
-  SAFE_ZONE,
   stopFollowing,
   swapViews,
   zoomPanel,

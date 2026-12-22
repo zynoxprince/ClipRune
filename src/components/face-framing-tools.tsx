@@ -9,7 +9,7 @@ export type FaceFramingControls = {
   waiting: boolean;
   /** Suggests a framing for the selected clip, to look at first. */
   onSuggest: () => void;
-  /** Gives both halves of its split screen to people, right away. */
+  /** Gives both views of its split screen to people, right away. */
   onShare: () => void;
   /** Lets all clips follow faces; absent when there is only one, or no video. */
   onFollowAll?: () => void;
@@ -36,7 +36,7 @@ export function FaceFramingTools({
       <h4>Face framing</h4>
       <p className="hint">
         {split
-          ? "Gives each half to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the screen."
+          ? "Gives each view to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the screen."
           : "Keeps people in the picture, and turns to whoever talks when not everybody fits."}{" "}
         Your video stays on this device.
       </p>
@@ -47,7 +47,7 @@ export function FaceFramingTools({
             disabled={!!reason || waiting || !!search}
             onClick={onShare}
           >
-            <Users size={15} /> Frame both halves
+            <Users size={15} /> Frame both views
           </button>
         ) : (
           <button
@@ -76,7 +76,7 @@ export function FaceFramingTools({
         {reason ??
           (waiting
             ? "Wait for audio processing to finish."
-            : `Want bigger faces? Zoom in, and ${split ? "both halves stay" : "the crop stays"} with them.`)}
+            : `Want bigger faces? Zoom in, and ${split ? "both views stay" : "the crop stays"} with them.`)}
       </p>
     </>
   );

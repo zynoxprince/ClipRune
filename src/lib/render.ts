@@ -1,12 +1,7 @@
 import { ASPECTS, type Clip, type Project } from "./types";
 import { movementIn } from "./appearance";
 import { artworkOf, behindArtwork } from "./artwork";
-import {
-  frameRect,
-  splitPanels,
-  zoomFrameRect,
-  type FrameRect,
-} from "./framing";
+import { frameRect, zoomFrameRect, type FrameRect } from "./framing";
 import {
   drawBlurredBackdrop,
   drawStillBackdrop,
@@ -14,6 +9,7 @@ import {
 } from "./backdrop";
 import {
   captionSeam,
+  cutawayArea,
   drawCutaway,
   sharesFrame,
   shownCutaway,
@@ -40,7 +36,8 @@ import {
 } from "./overlay-render";
 import { frameBackground, pictureArea, textColumn } from "./picture-area";
 import { shownSince } from "./picture-time";
-import { isShared, splitPlaces } from "./split-view";
+import { smallOne } from "./split-panels";
+import { isShared, panelsAt, splitPlaces } from "./split-view";
 import { drawTexts, type DrawnText } from "./text-render";
 import { changeAt } from "./transitions";
 import { drawWave } from "./wave-render";
@@ -140,7 +137,7 @@ function drawVideo(
   video: Source,
   source: Size,
   project: Project,
-  { time, aimed, range, change }: Moment,
+  moment: Moment,
   { width, height }: Size,
   {
     half,
@@ -156,6 +153,12 @@ function drawVideo(
 ): Drawn {
   const area = { x: 0, y: 0, width, height };
   const mode = project.frameMode ?? "fill";
+  if (mode === "split") {
+    drawViews(ctx, video, source, project, moment, area, { filter });
+    const drawn = { ...area, x: moment.change.shift * width };
+    return { picture: drawn, ungraded: drawn };
+  }
+  const { time, aimed, range, change } = moment;
   // Beside a picture there is no room for a card and what is around it.
   const card =
     mode === "card" && !half ? pictureArea(project, width, height) : undefined;
@@ -175,53 +178,74 @@ function drawVideo(
   const zoom = (project.cropZoom ?? 100) / 100;
   const motion =
     (mode === "fit" ? 1 : motionZoom(project, time, range)) * change.zoom;
-  let drawn: OverlayBox;
-  if (mode === "split") {
-    for (const view of splitPlaces(project, aimed, width, height)) {
-      const { place, focus } = view;
-      const r = zoomFrameRect(
-        frameRect(
-          source.width,
-          source.height,
-          place.width,
-          place.height,
-          "fill",
-          focus.x,
-          focus.y,
-          view.zoom,
-        ),
-        motion,
-      );
-      drawRect(ctx, video, { ...r, dx: place.x + shift, dy: place.y });
-    }
-    drawn = { ...area, x: shift };
-  } else {
-    const focus = (half ? halfFocusAtTime : cropFocusAtTime)(project, aimed);
-    const place = card ?? area;
-    const r = zoomFrameRect(
+  const focus = (half ? halfFocusAtTime : cropFocusAtTime)(project, aimed);
+  const place = card ?? area;
+  const r = zoomFrameRect(
+    frameRect(
+      source.width,
+      source.height,
+      place.width,
+      place.height,
+      mode === "fit" ? "fit" : "fill",
+      focus.x,
+      focus.y,
+      zoom,
+    ),
+    motion,
+  );
+  r.dx += place.x + shift;
+  r.dy += place.y;
+  if (card) {
+    const picture = drawCard(ctx, video, r, { steps, filter });
+    return { picture: blurred ? area : picture };
+  }
+  drawRect(ctx, video, r);
+  const drawn = { x: r.dx, y: r.dy, width: r.dw, height: r.dh };
+  if (filter) ctx.restore();
+  return { picture: blurred ? area : drawn, ungraded: drawn };
+}
+
+/** The views of a split screen, or only one of them. */
+function drawViews(
+  ctx: CanvasRenderingContext2D,
+  video: Source,
+  source: Size,
+  project: Project,
+  { time, aimed, range, change }: Moment,
+  { width, height }: Size,
+  { filter, only }: { filter?: string; only?: 0 | 1 },
+) {
+  const motion = motionZoom(project, time, range) * change.zoom;
+  const views = splitPlaces(project, aimed, width, height)
+    .filter((_, index) => only === undefined || index === only)
+    // Whatever lies on top of the other one comes last.
+    .sort((a, b) => Number(!!a.place.radius) - Number(!!b.place.radius));
+  for (const { place, focus, zoom } of views) {
+    const crop = zoomFrameRect(
       frameRect(
         source.width,
         source.height,
         place.width,
         place.height,
-        mode === "fit" ? "fit" : "fill",
+        "fill",
         focus.x,
         focus.y,
         zoom,
       ),
       motion,
     );
-    r.dx += place.x + shift;
-    r.dy += place.y;
-    if (card) {
-      const picture = drawCard(ctx, video, r, steps, filter);
-      return { picture: blurred ? area : picture };
+    const r = { ...crop, dx: place.x + change.shift * width, dy: place.y };
+    if (place.radius) {
+      drawCard(ctx, video, r, { radius: place.radius, filter });
+      continue;
+    }
+    if (filter) {
+      ctx.save();
+      ctx.filter = filter;
     }
     drawRect(ctx, video, r);
-    drawn = { x: r.dx, y: r.dy, width: r.dw, height: r.dh };
+    if (filter) ctx.restore();
   }
-  if (filter) ctx.restore();
-  return { picture: blurred ? area : drawn, ungraded: drawn };
 }
 
 let cardCanvas: HTMLCanvasElement | undefined;
@@ -230,11 +254,18 @@ function drawCard(
   ctx: CanvasRenderingContext2D,
   video: Source,
   r: FrameRect,
-  steps: ReturnType<typeof lookSteps>,
-  filter?: string,
+  {
+    radius = Math.min(r.dw, r.dh) * CARD_CORNERS,
+    steps = [],
+    filter,
+  }: {
+    radius?: number;
+    /** Absent if it gets its look later, with everything around it. */
+    steps?: ReturnType<typeof lookSteps>;
+    filter?: string;
+  },
 ): Drawn["picture"] {
   const short = Math.min(r.dw, r.dh);
-  const radius = short * CARD_CORNERS;
   const shape = () => roundedRect(ctx, r.dx, r.dy, r.dw, r.dh, radius);
   ctx.save();
   ctx.shadowColor = "#0000008c";
@@ -331,10 +362,10 @@ export function drawFrame(
   const filter =
     steps.length && supportsCanvasFilter(ctx) ? lookFilter(steps) : undefined;
   const cutaway = shownCutaway(project, time);
-  const [firstHalf, secondHalf] = splitPanels(width, height);
-  // The second half of a split screen stays as it is beside a picture.
-  const half =
-    sharesFrame(cutaway) && !isShared(project, aimed) ? secondHalf : undefined;
+  const beside = sharesFrame(cutaway);
+  const panels = panelsAt(project, aimed, width, height);
+  // The other view of a split screen stays as it is beside a picture.
+  const half = beside && !isShared(project, aimed) ? panels[1] : undefined;
   const area = half ?? frame;
   if (half) {
     ctx.save();
@@ -375,9 +406,13 @@ export function drawFrame(
     ctx.restore();
   }
   if (cutaway) {
-    drawCutaway(ctx, cutaway, time, width, height, filter);
+    const place = cutawayArea(project, cutaway, aimed, width, height);
+    drawCutaway(ctx, cutaway, time, width, height, place, filter);
+    const only = beside ? smallOne(panels) : undefined;
+    if (only !== undefined && shown && source)
+      drawViews(ctx, shown, source, project, moment, frame, { filter, only });
     drawn = half
-      ? [...drawn, { picture: firstHalf, ungraded: firstHalf }]
+      ? [...drawn, { picture: place, ungraded: place }]
       : [{ picture: frame, ungraded: frame }];
   }
   if (drawn.length) {
@@ -410,7 +445,8 @@ export function drawFrame(
   }
   const logo = drawLogo(ctx, project, width, height);
   const handle = drawHandle(ctx, project, width, height, logo);
-  const marks = [logo, handle].filter((mark) => mark !== undefined);
+  const small = cornerPanel(project, panels, aimed, cutaway);
+  const marks = [logo, handle, small].filter((mark) => mark !== undefined);
   drawProgressBar(ctx, project, range, time, width, height);
   const wave = drawWave(ctx, project, range, time, width, height);
   const column = textColumn(project, width, height);
@@ -430,8 +466,11 @@ export function drawFrame(
   const seam = captionSeam(project, cutaway, aimed, width, height);
   const captioned =
     seam === undefined ? project : { ...project, captionPosition: seam };
-  const caption = inColumn(ctx, captioned, column, width, (words) =>
-    drawCaption(ctx, words, time, column.width, height, clip),
+  const lines =
+    (small && besideSmall(small, captioned.captionPosition, width, height)) ??
+    column;
+  const caption = inColumn(ctx, captioned, lines, width, (words) =>
+    drawCaption(ctx, words, time, lines.width, height, clip),
   );
   const texts = drawTexts(
     ctx,
@@ -443,6 +482,37 @@ export function drawFrame(
     height,
   );
   return { headline, caption, wave, texts };
+}
+
+/** The view that lies on the other one, unless a picture covers both. */
+function cornerPanel(
+  project: Project,
+  panels: ReturnType<typeof panelsAt>,
+  time: number,
+  cutaway: ReturnType<typeof shownCutaway>,
+) {
+  if (!isShared(project, time) || (cutaway && !sharesFrame(cutaway))) return;
+  const small = smallOne(panels);
+  return small === undefined ? undefined : panels[small];
+}
+/** Captions of this many lines still fit beside a small view. */
+const CAPTION_LINES = 0.12;
+/** Less of the frame than this is too narrow for captions, in shares. */
+const NARROW = 0.4;
+/** Where captions stay in the middle and next to a small view, not on it. */
+function besideSmall(
+  { x, y, width: wide, height: high }: OverlayBox,
+  position: number,
+  width: number,
+  height: number,
+): ReturnType<typeof textColumn> | undefined {
+  const line = (height * position) / 100;
+  const around = height * CAPTION_LINES;
+  if (line + around < y || line - around > y + high) return;
+  const middle = width / 2;
+  const free = Math.min(Math.abs(x - middle), Math.abs(x + wide - middle)) * 2;
+  if (free < width * NARROW) return;
+  return { x: middle - free / 2, width: free };
 }
 
 /** Words in a part of the frame, with letters as big as in all of it. */

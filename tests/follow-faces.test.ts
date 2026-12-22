@@ -12,7 +12,14 @@ import {
 } from "../src/lib/follow-faces";
 import { splitViewAt } from "../src/lib/split-view";
 import { frameRect } from "../src/lib/framing";
-import { zoomTo } from "../src/lib/reframe";
+import {
+  cornerRoom,
+  HALVES,
+  keepAims,
+  WIDE_FIRST,
+  WIDE_SECOND,
+  zoomTo,
+} from "../src/lib/reframe";
 import {
   ASPECTS,
   createProject,
@@ -375,6 +382,45 @@ describe("a split screen that follows people", () => {
     expect(followAgain(filled, back, pair)).toBe(back);
   });
 
+  it("gives a screen the wide view, whenever there is one", () => {
+    /** A small camera picture in the lower left of a game. */
+    const camera = peopleWho(() => [{ x: 250, y: 880, size: 100 }]);
+    const change = (from: Project, changes: Partial<Project>) => {
+      const next = applyAppearance(from, changes);
+      return followAgain(from, keepAims(from, next), camera);
+    };
+    /** Which view is close to the face. */
+    const face = (project: Project) =>
+      splitViewAt(projectForClip(project, clipOf(project, "one")), 5).map(
+        ({ zoom = 100 }) => (zoom > 200 ? "face" : "game"),
+      );
+    const { project: halves } = followFaces(split, [one], camera);
+    expect(face(halves)).toEqual(["face", "game"]);
+    const top = change(halves, WIDE_FIRST);
+    expect(face(top)).toEqual(["game", "face"]);
+    expect(face(change(top, WIDE_SECOND))).toEqual(["face", "game"]);
+    const corner = change(top, cornerRoom(top));
+    expect(face(corner)).toEqual(["game", "face"]);
+    // The small view is as close in every frame, and no less planned for that.
+    const wide = change(corner, { aspect: "16:9", ...HALVES });
+    expect(face(wide)).toEqual(["face", "game"]);
+    const portrait = change(change(corner, { aspect: "16:9" }), {
+      aspect: "4:5",
+    });
+    expect(face(change(portrait, WIDE_SECOND))).toEqual(["face", "game"]);
+  });
+
+  it("goes on when a new plan is what was there already", () => {
+    const track = structuredClone(clipOf(next, "one").appearance);
+    const restored = applyAppearance(split, { ...track }, "one");
+    const wider = applyAppearance(restored, WIDE_FIRST);
+    // After opening a project again, nobody knows who has aimed it.
+    expect(followAgain(restored, wider, pair)).toBe(wider);
+    const again = followFaces(restored, [clipOf(restored, "one")], pair);
+    expect(again.project).toBe(restored);
+    expect(followAgain(restored, wider, pair)).not.toBe(wider);
+  });
+
   it("knows whether two of them show the same", () => {
     const like = (other: Project) =>
       framedAlike(
@@ -384,6 +430,8 @@ describe("a split screen that follows people", () => {
     expect(like(applyAppearance(next, { accent: "#ff0000" }))).toBe(true);
     expect(like(applyAppearance(next, { cropKeyframes: [] }))).toBe(true);
     expect(like(applyAppearance(next, { splitZoom: 150 }))).toBe(false);
+    expect(like(applyAppearance(next, WIDE_FIRST))).toBe(false);
+    expect(like(applyAppearance(next, HALVES))).toBe(true);
     expect(like(split)).toBe(false);
   });
 });
@@ -429,7 +477,7 @@ describe("telling people about it", () => {
     ].map((found) => describeFraming({ ...plan, ...found }, true).join(" "));
     expect(notes).toEqual([
       "There is never more than one person at once, who then has the whole frame.",
-      "The face has one half of the frame, and what is next to it the other.",
+      "The face is in one view, and what is next to it in the other.",
       "These people are too close together to divide the frame between them, so whoever seems to talk has all of it.",
       "Two people share the frame all the time.",
       "Two people share the frame for 24 of 40 seconds. Whoever is there alone has all of it. Up to 3 people are there at once. Whoever seems to talk is always one of the two.",

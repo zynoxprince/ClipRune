@@ -1,13 +1,26 @@
 "use client";
 import type { ReactNode } from "react";
 import { ArrowLeftRight, Hand } from "lucide-react";
-import { PANEL_ZOOM, panelZoom, stopFollowing, zoomPanel } from "@/lib/reframe";
+import {
+  cornerView,
+  PANEL_ZOOM,
+  panelZoom,
+  stopFollowing,
+  zoomPanel,
+} from "@/lib/reframe";
 import { standingView } from "@/lib/split-view";
 import { isWide, type Project, type VisualSettings } from "@/lib/types";
 import { Slider } from "./controls";
 import inspector from "./inspector.module.css";
 
 const PANELS = [0, 1] as const;
+/** What each view is called, by where people see it. */
+function namesOf(project: Project) {
+  const small = cornerView(project);
+  if (small !== undefined)
+    return small ? ["Large view", "Small view"] : ["Small view", "Large view"];
+  return isWide(project.aspect) ? ["Left", "Right"] : ["Top", "Bottom"];
+}
 
 /** Two views of the same video, which follow people or are aimed by hand. */
 export function SplitControls({
@@ -31,7 +44,7 @@ export function SplitControls({
   children: ReactNode;
 }) {
   const follows = !!project.splitKeyframes?.length;
-  const names = isWide(project.aspect) ? ["Left", "Right"] : ["Top", "Bottom"];
+  const names = namesOf(project);
   const aims = [
     ["splitX", "splitY"],
     ["splitX2", "splitY2"],
@@ -45,15 +58,15 @@ export function SplitControls({
         <>
           {zoom}
           <p className="hint">
-            Both halves keep to their people. If one of them is not quite right,
+            Both views keep to their people. If one of them is not quite right,
             drag it in the preview.
           </p>
         </>
       ) : (
         <>
-          <h4>Aim both halves</h4>
+          <h4>Aim both views</h4>
           <p className="hint">
-            Drag each half of the picture to aim it at its subject, or use these
+            Drag each view in the preview to aim it at its subject, or use these
             sliders.
           </p>
           {PANELS.map((panel) => {

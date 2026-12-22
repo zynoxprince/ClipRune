@@ -8,6 +8,8 @@ import {
   selectionAfter,
 } from "../src/lib/edit-history";
 import {
+  divideAt,
+  keepAims,
   moveCard,
   movePicture,
   stopFollowing,
@@ -133,6 +135,42 @@ describe("undo grouping", () => {
     expect(editSignature(still, closer)).toBe("splitZoom");
     expect(editSignature(closer, by(closer, 0, 170))).toBe("splitZoom");
     expect(editSignature(closer, by(closer, 1, 170))).toBe("splitZoom2");
+  });
+  it("keeps moving the line between two views together", () => {
+    const { id } = project.clips[0];
+    const split: Project = {
+      ...{ ...project, demo: false, frameMode: "split", splitX: 30 },
+      splitKeyframes: [
+        {
+          time: 0,
+          parts: [
+            { x: 20, y: 50, zoom: 200 },
+            { x: 80, y: 50, zoom: 200 },
+          ],
+        },
+      ],
+    };
+    const divide = (from: Project, percent: number, clipId?: string) => {
+      const room = divideAt(from, percent);
+      return keepAims(from, applyAppearance(from, room, clipId), clipId);
+    };
+    const steps = [30, 34, 38].map((percent) => divide(split, percent));
+    expect(steps[1].splitKeyframes).not.toEqual(steps[0].splitKeyframes);
+    expect(editSignature(steps[0], steps[1])).toBe("splitShape");
+    expect(editSignature(steps[1], steps[2])).toBe("splitShape");
+    const own = divide(split, 30, id);
+    expect(editSignature(own, divide(own, 34, id))).toBe(
+      `clip:${id}:splitShape`,
+    );
+    const corner = applyAppearance(split, { splitShape: "frame" });
+    const bigger = applyAppearance(corner, { splitCornerSize: 40 });
+    expect(editSignature(corner, bigger)).toBe("splitCornerSize");
+    expect(
+      editSignature(
+        bigger,
+        applyAppearance(bigger, { splitCorner: "top-left" }),
+      ),
+    ).toBeNull();
   });
   it("keeps dragging one half together, wherever it follows somebody", () => {
     const both = (time: number, x: number) => ({

@@ -4,6 +4,7 @@ import { followAgain } from "./follow-faces";
 import { safeName } from "./media";
 import type { People } from "./people";
 import { cardSize } from "./picture-area";
+import { aimAgain } from "./reframe";
 import { textsIn } from "./text-sizes";
 import { ASPECTS, isWide, type Aspect, type Clip, type Project } from "./types";
 
@@ -50,7 +51,12 @@ export function clipInShape(
     const size = (byItself(placed) * styled.cardSize) / byItself(styled);
     appearance.cardSize = Math.round(Math.max(40, Math.min(200, size)));
   }
-  return { ...clip, appearance };
+  // Whatever was in the middle of the picture is there in every shape.
+  const shaped = projectForClip(project, { ...clip, appearance });
+  return {
+    ...clip,
+    appearance: { ...appearance, ...aimAgain(styled, shaped) },
+  };
 }
 
 /** One video of a batch: a clip in one shape. */

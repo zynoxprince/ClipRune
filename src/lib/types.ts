@@ -152,6 +152,8 @@ export type HeadlineStyle = "banner" | "accent" | "outline";
 /** A wave that moves with the sound. "auto" shows one where there is no video. */
 export type WaveStyle = "auto" | "none" | "bars" | "memo" | "ribbon" | "blocks";
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+/** Width by height, or "frame" for what fills a frame of any shape. */
+export type PanelShape = number | "frame";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
 /** As somebody wants it, or "auto", as when absent, to go where there is room. */
 export type Placed = number | "auto";
@@ -237,6 +239,17 @@ export type VisualSettings = SoundSettings & {
   /** Zoom of each panel, in percent of the zoom that both have. */
   splitZoom?: number;
   splitZoom2?: number;
+  /**
+   * The shape that one panel keeps in every frame, while the other one gets
+   * what is left. Without any, or with 0, both have half of the frame.
+   */
+  splitShape?: PanelShape;
+  splitShape2?: PanelShape;
+  /** Where the smaller panel is that lies on the other one, and its look. */
+  splitCorner?: Corner;
+  /** In percent of the frame's short side. */
+  splitCornerSize?: number;
+  splitCornerShape?: "square" | "circle";
   /** Panels that follow people. An empty clip track explicitly disables it. */
   splitKeyframes?: SplitKeyframe[];
   /** undefined inherits defaults; an empty clip track explicitly disables motion. */

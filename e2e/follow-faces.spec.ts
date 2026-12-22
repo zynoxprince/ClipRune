@@ -136,12 +136,20 @@ test("the crop goes on following when the shape or the zoom changes", async ({
     .toBeLessThan(2);
   expect(await faceWorkers(page)).toHaveLength(1);
 
-  // Somebody knows better for one clip, and keeps what they did.
+  // Somebody knows better for one clip, and keeps what they did: the same
+  // places of the video stay in the middle, at the same times.
   await page.getByLabel("Horizontal focus", { exact: true }).fill("50");
+  const middles = ({ appearance }: Clip, width: number) =>
+    appearance!.cropKeyframes!.map(({ time, x }) => [
+      time,
+      Math.round(width / 2 + ((960 - width) * x) / 100),
+    ]);
   const byHand = (await backup(page)).clips;
+  const chosen = middles(byHand[0], 2 * half);
+  expect(new Set(chosen.map(([, x]) => x))).toEqual(new Set([480, 160, 800]));
   await page.getByRole("button", { name: "1:1 Square" }).click();
   const after = (await backup(page)).clips;
-  expect(after[0].appearance).toEqual(byHand[0].appearance);
+  expect(middles(after[0], 270)).toEqual(chosen);
   expect(after[1].appearance).not.toEqual(byHand[1].appearance);
 });
 

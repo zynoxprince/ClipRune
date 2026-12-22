@@ -72,10 +72,59 @@
   border-radius: 2px;
 }
 
-.split::before {
+.split::before,
+.halves::before {
   inset: 0 0 52%;
 }
 
-.split::after {
+.split::after,
+.halves::after {
   inset: 52% 0 0;
+}
+
+.wideFirst::before {
+  inset: 0 0 68%;
+}
+
+.wideFirst::after {
+  inset: 36% 0 0;
+}
+
+.wideSecond::before {
+  inset: 0 0 36%;
+}
+
+.wideSecond::after {
+  inset: 68% 0 0;
+}
+
+.layouts .corner::before {
+  inset: 0;
+  opacity: 0.3;
+}
+
+.layouts .corner::after {
+  inset: 13% 12% auto auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 2.5px;
+  opacity: 1;
+}
+
+/* The same in a wide frame. */
+.wide i {
+  width: 34px;
+  height: 21px;
+}
+
+.wide .halves::before {
+  inset: 0 52% 0 0;
+}
+
+.wide .halves::after {
+  inset: 0 0 0 52%;
+}
+
+.wide .corner::after {
+  inset: auto 8% 12% auto;
 }

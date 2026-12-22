@@ -8,7 +8,7 @@ import {
   movePicture,
 } from "@/lib/reframe";
 import { drawFrame } from "@/lib/render";
-import type { Broll, Project } from "@/lib/types";
+import type { Broll, Clip, Project } from "@/lib/types";
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Painted = { what: unknown; from: number[]; to: Rect; alpha: number };
@@ -40,7 +40,12 @@ const project = (changes: Partial<Project> = {}): Project => ({
 function paint(
   changes: Partial<Project>,
   time: number,
-  { width = 720, height = 1280, filters = true } = {},
+  {
+    width = 720,
+    height = 1280,
+    filters = true,
+    clip,
+  }: { width?: number; height?: number; filters?: boolean; clip?: Clip } = {},
 ) {
   const pictures: Painted[] = [];
   const texts: { text: string; y: number }[] = [];
@@ -92,6 +97,8 @@ function paint(
     },
     translate: (x: number, y: number) => (at = { x: at.x + x, y: at.y + y }),
     beginPath: vi.fn(),
+    roundRect: vi.fn(),
+    fill: vi.fn(),
     rect: vi.fn(),
     clip: vi.fn(),
   };
@@ -102,6 +109,7 @@ function paint(
     time,
     width,
     height,
+    clip,
   );
   expect(saved).toEqual([]);
   return { pictures, texts, graded, boxes };
@@ -391,6 +399,123 @@ describe("a split screen that follows people", () => {
       0.72,
       1,
     );
+  });
+});
+
+describe("two views of different sizes", () => {
+  const LAPTOP = { width: 1920, height: 1080 };
+  const upright = { x: 0, y: 0, width: 720, height: 405 };
+  const below = { x: 0, y: 405, width: 720, height: 875 };
+  const views = { frameMode: "split", splitShape: 1.7778 } as const;
+  const behind = { frameMode: "split", splitShape: "frame" } as const;
+  const small = { width: 389, height: 389, x: 1482, y: 642 };
+
+  it("shows all of a screen in the wide one", () => {
+    const [screen, camera] = paint(views, 1).pictures;
+    expect(screen.to).toEqual(upright);
+    expect(screen.from[2]).toBeCloseTo(1920, -1);
+    expect(camera.to).toEqual(below);
+    const other = { ...views, splitShape: 0, splitShape2: 1.7778 };
+    const [first, second] = paint(other, 1).pictures;
+    expect(first.to).toEqual({ ...below, y: 0 });
+    expect(second.to).toEqual({ ...upright, y: 875 });
+  });
+
+  it("puts the small one on top, whichever it is", () => {
+    const frame = { x: 0, y: 0, ...LAPTOP };
+    const order = (changes: Partial<Project>) =>
+      paint({ aspect: "16:9", ...changes }, 1, LAPTOP).pictures;
+    const [large, corner] = order({ ...behind, splitX2: 30 });
+    expect(large.to).toEqual(frame);
+    expect(corner.to).toEqual(small);
+    expect(corner.from[0]).toBeCloseTo(0.3 * (1920 - 1080));
+    const [again, first] = order({
+      ...behind,
+      ...{ splitShape: 0, splitShape2: "frame", splitX: 30 },
+    });
+    expect([again.to, first.to]).toEqual([frame, small]);
+    expect(first.from[0]).toBeCloseTo(0.3 * (1920 - 1080));
+    // Nothing is left beside a screen in a frame of the same shape.
+    expect(order(views).map(({ to }) => to)).toEqual([frame, small]);
+  });
+
+  it("puts a picture where a screen would be", () => {
+    setPicture("picture", wide);
+    const broll = [item({ fit: "half" })];
+    const top = paint({ ...views, broll }, 3).pictures;
+    expect(of(wide, top)[0].to).toEqual(upright);
+    expect(of(video, top).map(({ to }) => to)).toEqual([upright, below]);
+    const other = { splitShape: 0, splitShape2: 1.7778 };
+    const bottom = paint({ ...views, ...other, broll }, 3).pictures;
+    expect(of(wide, bottom)[0].to).toEqual({ ...upright, y: 875 });
+
+    const { pictures } = paint({ ...behind, aspect: "16:9", broll }, 3, LAPTOP);
+    expect(of(wide, pictures)[0].to).toEqual({ x: 0, y: 0, ...LAPTOP });
+    expect(pictures.at(-1)).toMatchObject({ what: video, to: small });
+    // A picture over everything also covers the small one.
+    const covered = paint(
+      { ...behind, aspect: "16:9", broll: [item()] },
+      3,
+      LAPTOP,
+    ).pictures;
+    expect(covered.at(-1)?.what).toBe(wide);
+  });
+
+  it("gives it half of the frame beside somebody who is alone", () => {
+    setPicture("picture", wide);
+    const splitKeyframes = [{ time: 0, parts: [{ x: 50, y: 50 }] }] as const;
+    const { pictures } = paint(
+      {
+        ...views,
+        splitKeyframes: [...splitKeyframes] as Project["splitKeyframes"],
+        broll: [item({ fit: "half" })],
+      },
+      3,
+    );
+    expect(of(wide, pictures)[0].to).toMatchObject({ y: 0, height: 640 });
+    expect(of(video, pictures)[0].to).toMatchObject({ y: 640, height: 640 });
+  });
+
+  it("captions people where both views meet, wherever that is", () => {
+    const parts = [
+      { x: 20, y: 50 },
+      { x: 80, y: 50 },
+    ] satisfies unknown[];
+    const splitKeyframes = [{ time: 0, parts }] as Project["splitKeyframes"];
+    const y = (changes: Partial<Project>) =>
+      paint({ ...views, splitKeyframes, ...changes }, 1).texts[0].y;
+    expect(y({})).toBeCloseTo(405, -1);
+    expect(y({ splitShape: 0 })).toBeCloseTo(640, -1);
+    // There is no such line where one view lies on the other.
+    expect(y(behind)).toBeCloseTo(1280 * 0.72, -1);
+  });
+
+  it("keeps captions and titles off the small one", () => {
+    const words = "A caption that needs all of the room there is, and more";
+    const cues = [{ id: "a", start: 0, end: 20, text: words }];
+    const box = (changes: Partial<Project>, size = LAPTOP) =>
+      paint({ aspect: "16:9", fontSize: 3.6, cues, ...changes }, 1, size).boxes
+        .caption!;
+    const alone = box({});
+    expect(alone.x + alone.width).toBeLessThan(small.x + 40);
+    const beside = box({ ...behind, captionPosition: 80 });
+    expect(beside.x + beside.width).toBeLessThan(small.x);
+    expect(beside.x + beside.width / 2).toBeCloseTo(960, 0);
+    // They have all of the width where nothing is in their way.
+    const above = box({ ...behind, captionPosition: 30 });
+    expect(above.width).toBeCloseTo(alone.width, 5);
+    const left = box({ ...behind, splitCorner: "bottom-left" });
+    expect(left.x).toBeGreaterThan(1920 - small.x);
+
+    const clip: Clip = {
+      ...{ id: "a", title: "A", start: 0, end: 9 },
+      headline: "A title that is about as wide as this",
+    };
+    const title = (changes: Partial<Project>) =>
+      paint({ headlinePosition: 16, ...changes }, 1, { clip }).boxes.headline!;
+    const [, { to }] = paint(behind, 1).pictures;
+    expect(to.y).toBeLessThan(title({}).y);
+    expect(title(behind).y).toBeGreaterThan(to.y + to.height);
   });
 });
 

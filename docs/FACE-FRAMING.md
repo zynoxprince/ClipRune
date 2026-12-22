@@ -11,7 +11,7 @@ Three ways lead there, with **Fill frame** and a shape that leaves something out
 - **Find clips** and **Polish** aim the crop of the clips they work on, unless **Keep people in the picture** is off or somebody aimed that crop by hand.
 - **Layout → Follow faces in all clips** does it for every clip at once, also for those that were aimed before. You can go on editing. A line in the clip list and in Layout says how far it is, with a button to stop it.
 - **Layout → Suggest face framing** shows a suggestion for the selected clip next to its present framing, and only changes it with **Apply to this clip**.
-- **Layout → Split screen → Frame both halves** gives each half of the selected clip to one person, right away.
+- **Layout → Split screen → Frame both views** gives each view of the selected clip to one person, right away.
 
 Every way ends in ordinary focus points on the clip itself. They can be moved, added and deleted, are saved in the project and its backups, and one step of Undo takes all of them back.
 
@@ -32,11 +32,12 @@ If nobody is found for a while, the crop goes back to where it was aimed by hand
 
 ### Split screens
 
-- **Two people** get one half each, close enough to see their faces well and to leave the other one out. Whoever sits on the left comes first. If they are too close together for that, they have the frame together, as above.
+- **Two people** get one view each, close enough to see their faces well and to leave the other one out. Whoever sits on the left comes first. If they are too close together for that, they have the frame together, as above.
 - **Somebody who is there alone** has all of the frame, for example when the camera cuts to them. Turning away for a moment is not leaving, and the frame is never divided for less than a second and a half.
 - **With more than two people**, it is whoever talks and whoever talked before them. Nobody changes sides while they are to be seen.
-- **A small camera picture** next to a game, slides or a screen gets one half, and what it is next to the other. That is a face lower than a sixth of the picture, close to its left or right edge, which stays where it is.
-- **Captions** sit where both halves meet, so that they cover no face, and at their usual place while somebody has all of the frame.
+- **A small camera picture** next to a game, slides or a screen gets one view, and what it is next to the other: the wide one, or the one behind a small view in a corner. Between two halves, the face comes first. That is a face lower than a sixth of the picture, close to its left or right edge, which stays where it is.
+- **Captions** sit where both views meet, so that they cover no face, and at their usual place while somebody has all of the frame.
+- Another shape of the frame, or another room for both views, plans all of this again.
 
 ## Limits
 
@@ -77,7 +78,7 @@ A worker holds one full-size picture and a few small ones at a time. It closes t
 | `src/lib/people.ts`, `sights.ts`                                                    | Remembers what was seen, and divides the rest between workers     |
 | `src/lib/face-tracks.ts`, `speaker-framing.ts`, `camera-path.ts`, `face-framing.ts` | Turn faces into focus points; pure functions                      |
 | `src/lib/shots.ts`, `lens.ts`, `split-people.ts`                                    | Shots and who counts in them, what a view shows, who shares it    |
-| `src/lib/split-view.ts`                                                             | What a split screen shows when, for the renderer and the editor   |
+| `src/lib/split-view.ts`, `split-panels.ts`                                          | What a split screen shows when and where, for renderer and editor |
 | `src/lib/follow-faces.ts`                                                           | Applies all of it to clips, and again when their layout changes   |
 
 A framing belongs to the clip that it was made for. The dialog closes when the video, the clip's length, or its framing changes in the meantime, and late results are ignored. Edits to captions do not matter.

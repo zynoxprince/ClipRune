@@ -27,7 +27,8 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   templates: "style preset look brand",
   captions: "subtitles font text color emoji keywords",
   text: "title headline words write font emoji sticker label note",
-  frame: "crop reframe zoom split screen aspect face",
+  frame:
+    "crop reframe zoom split screen aspect face corner bubble picture in picture pip reaction gaming",
   effects: "look filter color progress bar handle watermark logo",
   sound: "volume loudness music level audio mono fade mix song noise",
   tighten:

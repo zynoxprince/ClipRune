@@ -1,5 +1,6 @@
 import { loadDataPicture } from "./data-picture";
-import { cornerPlace, type OverlayBox } from "./overlay-render";
+import { cornerPlace } from "./framing";
+import type { OverlayBox } from "./overlay-render";
 import { getPicture } from "./picture-registry";
 import type { Corner, Project } from "./types";
 

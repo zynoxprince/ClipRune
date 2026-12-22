@@ -5,7 +5,9 @@ import { clipInShape, shapeChoices, videosOf } from "@/lib/export-shapes";
 import { cardSize } from "@/lib/picture-area";
 import { projectSchema } from "@/lib/project-schema";
 import { moveCard } from "@/lib/reframe";
-import type { Aspect, Clip, Project } from "@/lib/types";
+import { frameRect } from "@/lib/framing";
+import { splitPlaces } from "@/lib/split-view";
+import { ASPECTS, type Aspect, type Clip, type Project } from "@/lib/types";
 
 const project: Project = { ...demoProject(), aspect: "9:16", fontSize: 6 };
 const clip: Clip = {
@@ -40,6 +42,33 @@ describe("a clip in other shapes", () => {
     const tall = clipInShape(landscape, project.clips[0], "9:16");
     expect(tall.appearance?.fontSize).toBeCloseTo(6.7);
     expect(tall.appearance?.headlineSize).toBeCloseTo(10);
+  });
+
+  it("keeps what is in the middle of the picture there", () => {
+    const wide = { ...project, demo: false, width: 1920, height: 1080 };
+    const aimed = { ...clip, appearance: { cropX: 25 } } as Clip;
+    const middle = (own: Clip) => {
+      const { cropX, aspect } = projectForClip(wide, own);
+      const width = 1000 * ASPECTS[aspect];
+      const { sx, sw } = frameRect(1920, 1080, width, 1000, "fill", cropX);
+      return sx + sw / 2;
+    };
+    expect(middle(clipInShape(wide, aimed, "1:1"))).toBeCloseTo(
+      middle(aimed),
+      -1,
+    );
+    // The wide view of a split screen shows as much of a game as before.
+    const split = { frameMode: "split", splitShape: 1.7778, splitX2: 70 };
+    const game = { ...clip, appearance: split } as Clip;
+    const places = (own: Clip) => {
+      const styled = projectForClip(wide, own);
+      const width = 1000 * ASPECTS[styled.aspect];
+      return splitPlaces(styled, 0, width, 1000).map(
+        ({ place }) => place.width / place.height,
+      );
+    };
+    for (const aspect of ["1:1", "4:5", "16:9"] as const)
+      expect(places(clipInShape(wide, game, aspect))[0]).toBeCloseTo(16 / 9, 1);
   });
 
   it("finds a new place for a card and a wave that somebody moved", () => {

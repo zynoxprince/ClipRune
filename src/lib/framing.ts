@@ -1,3 +1,5 @@
+import type { Corner } from "./types";
+
 export type FrameRect = {
   sx: number;
   sy: number;
@@ -51,21 +53,27 @@ export function frameRect(
 }
 /** Two-person default: the left and right sides of a wide shot. */
 export const SPLIT_FOCUS = { x: 20, y: 50, x2: 80, y2: 50 } as const;
-export type Panel = { x: number; y: number; width: number; height: number };
-/** Stacked panels, or side by side when the output is wider than it is tall. */
-export function splitPanels(width: number, height: number): [Panel, Panel] {
-  if (width > height) {
-    const half = Math.round(width / 2);
-    return [
-      { x: 0, y: 0, width: half, height },
-      { x: half, y: 0, width: width - half, height },
-    ];
-  }
-  const half = Math.round(height / 2);
-  return [
-    { x: 0, y: 0, width, height: half },
-    { x: 0, y: half, width, height: height - half },
-  ];
+/**
+ * Roughly what short-video apps cover with their own buttons and text, in
+ * percent of a vertical frame. It differs between apps and changes over time.
+ */
+export const SAFE_ZONE = { top: 12, right: 13, bottom: 20, left: 5.5 } as const;
+/** How far corner marks stay away from the edges, in parts of the short side. */
+export const CORNER_MARGIN = 0.045;
+/** Where something of this size goes in a corner. */
+export function cornerPlace(
+  corner: Corner,
+  size: { width: number; height: number },
+  width: number,
+  height: number,
+): { x: number; y: number; width: number; height: number } {
+  const margin = Math.min(width, height) * CORNER_MARGIN;
+  const [vertical, horizontal] = corner.split("-");
+  return {
+    ...size,
+    x: horizontal === "left" ? margin : width - margin - size.width,
+    y: vertical === "top" ? margin : height - margin - size.height,
+  };
 }
 /** Push in on the middle of an existing crop without moving its centre. */
 export function zoomFrameRect(rect: FrameRect, zoom: number): FrameRect {
