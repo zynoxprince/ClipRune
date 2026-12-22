@@ -3,7 +3,11 @@ import type { DecodedMusic } from "@/lib/music-store";
 import { GAIN_STEP, type SoundMix } from "@/lib/sound-mix";
 import { createSoundPlayer } from "@/lib/sound-player";
 import { createSoundStage, type StagedMix } from "@/lib/sound-stage";
-import { FakeAudioContext, FakeNode } from "./fixtures/fake-audio";
+import {
+  FakeAudioContext,
+  FakeNode,
+  FakeWorkletNode,
+} from "./fixtures/fake-audio";
 
 const DURATION = 20;
 const gains = (value: (time: number) => number) =>
@@ -185,8 +189,100 @@ describe("playing a mix", () => {
   });
 });
 
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+describe("removing noise while it plays", () => {
+  const noise = { sampleRate: 48_000, powers: new Float32Array(9) };
+  const removing = (kind: SoundMix["noise"]): StagedMix => ({
+    mix: mixOf({ noise: kind }),
+    noise,
+  });
+  const names = (node: FakeNode) => [...node.targets].map(({ kind }) => kind);
+  beforeEach(() => {
+    FakeWorkletNode.created = [];
+    vi.stubGlobal("AudioWorkletNode", FakeWorkletNode);
+  });
+  afterEach(() => {
+    FakeAudioContext.modules = async () => {};
+    vi.unstubAllGlobals();
+  });
+
+  it("leads a video through the remover once that is there", async () => {
+    const { stage, source, voice, output } = stageFor();
+    stage.set(removing("remove"));
+    // Nobody has to wait for it in silence.
+    expect(names(source)).toEqual(["gain"]);
+    await settled();
+    expect(names(source)).toEqual(["noise-remover"]);
+    const [remover] = FakeWorkletNode.created;
+    expect([...remover.targets]).toEqual([voice]);
+    expect(remover.options.processorOptions).toEqual({ least: 0.06, noise });
+    expect(source.reaches(output)).toBe(true);
+  });
+
+  it("changes its settings without an interruption", async () => {
+    const { stage, source } = stageFor();
+    stage.set(removing("remove"));
+    await settled();
+    stage.set(removing("reduce"));
+    // The volume has nothing to do with it.
+    stage.set({ mix: mixOf({ noise: "reduce", mono: true }), noise });
+    expect(FakeWorkletNode.created).toHaveLength(1);
+    const [remover] = FakeWorkletNode.created;
+    expect(remover.messages).toEqual([{ least: 0.25, noise }]);
+    expect(names(source)).toEqual(["noise-remover"]);
+  });
+
+  it("plays past it when the noise may stay, and ends it", async () => {
+    const { stage, source, voice } = stageFor();
+    stage.set(removing("reduce"));
+    await settled();
+    stage.set({ mix: mixOf() });
+    expect([...source.targets]).toEqual([voice]);
+    const [remover] = FakeWorkletNode.created;
+    expect(remover.targets.size).toBe(0);
+    expect(remover.messages).toEqual([null]);
+    // It is there right away the second time.
+    stage.set(removing("reduce"));
+    expect(names(source)).toEqual(["noise-remover"]);
+  });
+
+  it("does not begin when nobody wants it any more", async () => {
+    const { stage, source, voice } = stageFor();
+    stage.set(removing("remove"));
+    stage.set(undefined);
+    await settled();
+    expect([...source.targets]).toEqual([voice]);
+    const closed = stageFor();
+    closed.stage.set(removing("remove"));
+    closed.stage.close();
+    await settled();
+    expect(closed.source.targets.size).toBe(0);
+    expect(FakeWorkletNode.created).toHaveLength(0);
+  });
+
+  it("keeps a video audible in a browser that cannot do it", async () => {
+    FakeAudioContext.modules = async () => {
+      throw new Error("Unsupported");
+    };
+    const { stage, source, output } = stageFor();
+    stage.set(removing("remove"));
+    await settled();
+    expect(names(source)).toEqual(["gain"]);
+    expect(source.reaches(output)).toBe(true);
+  });
+
+  it("lets go of its source", async () => {
+    const { stage, source } = stageFor();
+    stage.set(removing("remove"));
+    await settled();
+    stage.close();
+    expect(source.targets.size).toBe(0);
+    expect(FakeWorkletNode.created[0].messages).toEqual([null]);
+  });
+});
+
 describe("the preview's sound", () => {
-  const settled = () => new Promise((resolve) => setTimeout(resolve));
   const video = () => ({}) as HTMLVideoElement;
   const context = () => FakeAudioContext.created[0];
   beforeEach(() => {

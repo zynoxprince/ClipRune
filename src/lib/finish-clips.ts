@@ -9,6 +9,7 @@ import {
 } from "./cuts";
 import { fillEmphasis } from "./emphasis";
 import { shorten } from "./local-suggestions";
+import { DISTURBING, noiseBelowVoice } from "./noise-level";
 import { draftPost, isUntitled } from "./social-post";
 import { STYLE_TEMPLATES } from "./style-templates";
 import { applyStyle, sizesIn, UPRIGHT } from "./text-sizes";
@@ -28,6 +29,8 @@ export type FinishOptions = {
   post: boolean;
   /** Bring voices, and whole clips, to the same loudness. */
   loudness: boolean;
+  /** Turn steady noise down where people would hear it. */
+  noise: boolean;
 };
 export const NO_FINISH: FinishOptions = {
   keywords: false,
@@ -35,6 +38,7 @@ export const NO_FINISH: FinishOptions = {
   title: false,
   post: false,
   loudness: false,
+  noise: false,
 };
 /** Everything that makes a clip ready, in the look it has. */
 export const POLISH: FinishOptions = {
@@ -43,6 +47,7 @@ export const POLISH: FinishOptions = {
   title: true,
   post: true,
   loudness: true,
+  noise: true,
 };
 /** Titles on the picture have to be read at a glance. */
 const HEADLINE_LENGTH = 60;
@@ -51,7 +56,7 @@ const HEADLINE_LENGTH = 60;
 export function finishClips(
   project: Project,
   ids: readonly string[],
-  { template, keywords, tighten, title, post, loudness }: FinishOptions,
+  { template, keywords, tighten, title, post, loudness, noise }: FinishOptions,
 ): Project {
   const chosen = new Set(ids);
   const style: Partial<VisualSettings> = {
@@ -67,6 +72,7 @@ export function finishClips(
           const own = chosen.has(clip.id) && missing(project, clip, style);
           return own ? applyAppearance(styled, own, clip.id) : styled;
         }, project);
+  if (noise) next = turnNoiseDown(next, chosen);
   const clips = next.clips.map((clip) => {
     if (!chosen.has(clip.id)) return clip;
     const finished = { ...clip };
@@ -94,6 +100,23 @@ export function finishClips(
       ? fillEmphasis(project.cues, (cue) => heard.some((within) => within(cue)))
       : project.cues;
   return { ...next, clips, cues };
+}
+
+/** Where noise disturbs, and nobody has decided about it yet. */
+function turnNoiseDown(project: Project, chosen: ReadonlySet<string>): Project {
+  const noisy = project.clips.filter((clip) => {
+    if (!chosen.has(clip.id) || projectForClip(project, clip).noise)
+      return false;
+    const below = noiseBelowVoice(project.waveform, clip);
+    return below !== undefined && below < DISTURBING;
+  });
+  const quieter = { noise: "reduce" } as const;
+  if (noisy.length && noisy.length === project.clips.length)
+    return applyAppearance(project, quieter);
+  return noisy.reduce(
+    (next, clip) => applyAppearance(next, quieter, clip.id),
+    project,
+  );
 }
 
 /** The settings a clip does not have yet; others would only mark it as special. */
@@ -140,6 +163,10 @@ export function describeFinish(
       "highlighted key words",
     some((clip, project) => projectForClip(project, clip).evenLoudness) &&
       "evened out the loudness",
+    some((clip, project) => {
+      const { noise = "keep" } = projectForClip(project, clip);
+      return noise !== "keep";
+    }) && "turned the noise down",
     some((clip) => clip.headline) && "put a title on the picture",
     some((clip) => clip.post) && "drafted a post",
   ]);

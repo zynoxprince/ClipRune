@@ -183,6 +183,8 @@ export type TranslationRun = {
 };
 /** A track from this device's own collection; the name helps where it is gone. */
 export type MusicChoice = { id: string; name: string };
+/** What happens to noise that never changes, such as a fan or a street. */
+export type NoiseChoice = "keep" | "reduce" | "remove";
 /** How a clip sounds. Absent settings leave the sound as it was recorded. */
 export type SoundSettings = {
   /** The video's own sound in percent. */
@@ -191,6 +193,7 @@ export type SoundSettings = {
   evenLoudness?: boolean;
   /** The same on both sides, for a voice that was recorded on one only. */
   mono?: boolean;
+  noise?: NoiseChoice;
   /** Seconds in which all sound comes in and goes out. */
   fadeIn?: number;
   fadeOut?: number;

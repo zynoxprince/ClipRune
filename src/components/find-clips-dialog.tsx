@@ -332,6 +332,22 @@ export function FindClipsDialog({
         <label className="check-row">
           <input
             type="checkbox"
+            checked={finish.noise && canLevel}
+            disabled={!canLevel}
+            onChange={(event) => setFinish({ noise: event.target.checked })}
+          />
+          <span>
+            Turn background noise down
+            <small>
+              {canLevel
+                ? "Only in clips where people would hear a fan, hiss or hum"
+                : `Attach the source ${source}, so ClipRune can listen for it`}
+            </small>
+          </span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
             checked={finish.post}
             onChange={(event) => setFinish({ post: event.target.checked })}
           />

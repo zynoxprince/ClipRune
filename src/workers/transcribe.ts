@@ -27,11 +27,8 @@ import type {
 import { SpeechChannel } from "../lib/speech-channel";
 import { speechEngineFiles } from "../lib/speech-engine";
 import { fitsInMemory, speechSizeProblem } from "../lib/speech-limits";
-import {
-  openSpeechStream,
-  SpeechStreamUnsupportedError,
-  type SpeechStream,
-} from "../lib/speech-stream";
+import { SoundUnsupportedError } from "../lib/open-sound";
+import { openSpeechStream, type SpeechStream } from "../lib/speech-stream";
 import { createTimeEstimate } from "../lib/time-left";
 import { createSoundProfile } from "../lib/waveform";
 
@@ -107,7 +104,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
           signal: controller.signal,
         });
       } catch (error) {
-        if (!(error instanceof SpeechStreamUnsupportedError)) throw error;
+        if (!(error instanceof SoundUnsupportedError)) throw error;
         if (!fitsInMemory(size))
           throw new Error(
             `${error.message} Re-export this video as MP4 with AAC audio to transcribe it.`,

@@ -59,8 +59,28 @@ export class FakeTrack extends FakeNode {
   }
 }
 
+/** Work in the audio thread, with everything that was sent there. */
+export class FakeWorkletNode extends FakeNode {
+  static created: FakeWorkletNode[] = [];
+  readonly messages: unknown[] = [];
+  readonly port = {
+    postMessage: (message: unknown) => void this.messages.push(message),
+  };
+  constructor(
+    _context: unknown,
+    name: string,
+    readonly options: { processorOptions: unknown },
+  ) {
+    super(name);
+    FakeWorkletNode.created.push(this);
+  }
+}
+
 export class FakeAudioContext {
   static created: FakeAudioContext[] = [];
+  /** Set to make a browser that cannot work in the audio thread. */
+  static modules: () => Promise<void> = async () => {};
+  readonly audioWorklet = { addModule: () => FakeAudioContext.modules() };
   currentTime = 0;
   state: "suspended" | "running" | "closed" = "suspended";
   readonly destination = new FakeNode("destination");

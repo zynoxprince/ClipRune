@@ -1,7 +1,7 @@
 import { keptRanges, speedOf, type ClipRange } from "./cuts";
 import { amplitude, loudnessOf, overallLoudness, powerOf } from "./loudness";
 import { splicedDuration, type KeptParts } from "./splice";
-import type { MusicChoice, Project, SoundSettings } from "./types";
+import type { MusicChoice, NoiseChoice, Project, SoundSettings } from "./types";
 import type { Waveform } from "./waveform";
 
 /** Apps play posts about this loud; a quieter one sounds weak among others. */
@@ -15,6 +15,7 @@ export const SOUND_KEYS = [
   "volume",
   "evenLoudness",
   "mono",
+  "noise",
   "fadeIn",
   "fadeOut",
   "music",
@@ -22,6 +23,12 @@ export const SOUND_KEYS = [
   "musicDucking",
   "musicStart",
 ] as const satisfies readonly (keyof SoundSettings)[];
+
+/**
+ * What is left of steady noise, as a share of its amplitude: 12 or 24 dB less.
+ * Some has to stay, or every word would seem to come from another room.
+ */
+export const NOISE_LEFT = { reduce: 0.25, remove: 0.06 } as const;
 
 /** Gains by time: one for every step, moving in a straight line between. */
 export type Gains = Float32Array;
@@ -39,6 +46,8 @@ export type SoundMix = {
   /** For the sound of the video itself. */
   voice: Gains;
   mono: boolean;
+  /** What to do with noise under it, before anything else. */
+  noise?: Exclude<NoiseChoice, "keep">;
   /** The result may be louder than a file can hold, so peaks need catching. */
   limited: boolean;
   music?: {
@@ -67,8 +76,9 @@ export function soundMix(
 ): SoundMix | undefined {
   const { evenLoudness, music, mono = false } = project;
   const { volume = SOUND_DEFAULTS.volume, fadeIn = 0, fadeOut = 0 } = project;
-  if (volume === 100 && !evenLoudness && !mono && !fadeIn && !fadeOut && !music)
-    return undefined;
+  const noise = project.noise === "keep" ? undefined : project.noise;
+  const louder = volume !== 100 || evenLoudness || fadeIn || fadeOut;
+  if (!louder && !mono && !noise && !music) return undefined;
   const kept = keptRanges(clip);
   if (!kept.length) return undefined;
   const speed = speedOf(clip);
@@ -122,6 +132,7 @@ export function soundMix(
     duration,
     voice,
     mono,
+    noise,
     limited: volume > 100 || !!evenLoudness || !!music,
     music: under,
   };

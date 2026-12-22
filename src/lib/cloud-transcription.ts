@@ -5,7 +5,8 @@ import {
   type CloudSpeechModel,
   speechLanguageCode,
 } from "./speech-models";
-import { SpeechStreamUnsupportedError, streamSpeech16k } from "./speech-stream";
+import { SoundUnsupportedError } from "./open-sound";
+import { streamSpeech16k } from "./speech-stream";
 import type { SpeechChunk } from "./transcript";
 import type {
   PartialTranscription,
@@ -530,7 +531,7 @@ export async function runCloudTranscription({
     if (waveformOk && consumed >= frames) onWaveform?.(profile.finish());
     return output;
   } catch (error) {
-    if (!(error instanceof SpeechStreamUnsupportedError)) throw error;
+    if (!(error instanceof SoundUnsupportedError)) throw error;
     // Short files can still use the in-memory Web Audio decoder.
     if (!fitsInMemory(size))
       throw new Error(

@@ -138,7 +138,17 @@ export async function recordClip({
       const source = video ? audio.createMediaElementSource(video) : undefined;
       const destination = audio.createMediaStreamDestination();
       if (sound) {
-        const { createSoundStage } = await import("./sound-stage");
+        const [{ createSoundStage }, { loadNoiseRemover }] = await Promise.all([
+          import("./sound-stage"),
+          import("./noise-node"),
+        ]);
+        // A file must not start with the noise that it promises to remove.
+        if (sound.mix.noise)
+          await loadNoiseRemover(audio).catch(() => {
+            throw new Error(
+              "This browser cannot remove noise while it records. Choose “Keep” for background noise under Sound, or export in a current Chrome or Edge.",
+            );
+          });
         stage = createSoundStage(audio, destination, source);
         stage.set(sound);
         stage.cue(0);

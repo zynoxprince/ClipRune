@@ -7,6 +7,7 @@ import {
   parseFinder,
   serializeFinder,
 } from "@/lib/clip-finder";
+import { NO_FINISH } from "@/lib/finish-clips";
 
 describe("clip finder options", () => {
   it("remembers choices for the next video, but not the search", () => {
@@ -24,6 +25,7 @@ describe("clip finder options", () => {
         title: false,
         post: true,
         loudness: true,
+        noise: true,
       },
     };
     const saved = serializeFinder(options);
@@ -52,7 +54,7 @@ describe("clip finder options", () => {
     const { faces: _faces, ...older } = DEFAULT_FINDER;
     void _faces;
     const options = parseFinder(JSON.stringify({ ...older, finish }));
-    expect(options.finish).toEqual({ ...finish, post: false, loudness: false });
+    expect(options.finish).toEqual({ ...NO_FINISH, ...finish });
     // New clips follow faces until somebody decides otherwise.
     expect(options.faces).toBe(true);
   });

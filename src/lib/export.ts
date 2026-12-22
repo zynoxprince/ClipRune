@@ -61,16 +61,25 @@ async function hearSound(
 async function prepareSound(
   project: Project,
   clip: Clip,
+  source: Blob | undefined,
   signal: AbortSignal,
   onStage?: (stage: string) => void,
 ): Promise<StagedMix | undefined> {
   const mix = soundMix(project, clip);
-  if (!mix?.music) return mix && { mix };
-  onStage?.("Loading your music");
-  const { loadMusic } = await import("./music-store");
-  const music = await loadMusic(mix.music.choice);
-  signal.throwIfAborted();
-  return { mix, music };
+  if (!mix) return undefined;
+  const sound: StagedMix = { mix };
+  if (mix.noise && source) {
+    const { noiseOfClip } = await import("./clip-noise");
+    const { duration } = project;
+    sound.noise = await noiseOfClip(source, clip, { duration, signal });
+  }
+  if (mix.music) {
+    onStage?.("Loading your music");
+    const { loadMusic } = await import("./music-store");
+    sound.music = await loadMusic(mix.music.choice);
+    signal.throwIfAborted();
+  }
+  return sound;
 }
 type ExportedClip = {
   blob: Blob;
@@ -153,7 +162,7 @@ async function renderClip(
   await Promise.all([loadLogo(styled.logo), loadArtwork(styled)]);
   signal.throwIfAborted();
   const project = await hearSound(styled, sourceBlob, signal, onStage);
-  const sound = await prepareSound(project, clip, signal, onStage);
+  const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
   if (engine === "auto" && sourceBlob && !project.demo) {
     const { exportWithWebCodecs } = await import("./export-webcodecs");
     signal.throwIfAborted();

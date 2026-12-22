@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const drawn = vi.hoisted(() => [] as number[]);
+const sound = vi.hoisted(() => ({ load: vi.fn(), stage: vi.fn() }));
+vi.mock("../src/lib/noise-node", () => ({ loadNoiseRemover: sound.load }));
+vi.mock("../src/lib/sound-stage", () => ({ createSoundStage: sound.stage }));
 vi.mock("../src/lib/render", () => ({
   drawFrame: (...[, , , time]: [unknown, unknown, unknown, number]) =>
     void drawn.push(time),
@@ -9,6 +12,7 @@ vi.mock("fix-webm-duration", () => ({ default: async (blob: Blob) => blob }));
 
 import { WAITING_FOR_TAB } from "../src/lib/export-stages";
 import { recordClip } from "../src/lib/record-clip";
+import type { SoundMix } from "../src/lib/sound-mix";
 import { createProject, type Clip } from "../src/lib/types";
 
 /** What the recorder, the video and the sound were told, in order. */
@@ -44,6 +48,16 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 
 beforeEach(() => {
   steps = [];
+  sound.load.mockImplementation(async () => {
+    await Promise.resolve();
+    steps.push("remover");
+  });
+  sound.stage.mockImplementation(() => ({
+    set: () => steps.push("mix"),
+    cue() {},
+    follow() {},
+    close() {},
+  }));
   drawn.length = 0;
   frames = new Map();
   video = undefined;
@@ -99,7 +113,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const clip: Clip = { id: "clip", title: "Clip", start: 0, end: 4 };
-function record(own: Partial<Clip> = {}, sourceUrl?: string) {
+function record(
+  own: Partial<Clip> = {},
+  sourceUrl?: string,
+  mix?: Partial<SoundMix>,
+) {
   const controller = new AbortController();
   const onStage = vi.fn();
   const onProgress = vi.fn();
@@ -107,6 +125,15 @@ function record(own: Partial<Clip> = {}, sourceUrl?: string) {
     project: createProject("Recording", 60, "video.mp4", 320, 180),
     clip: { ...clip, ...own },
     sourceUrl,
+    sound: mix && {
+      mix: {
+        duration: 4,
+        voice: new Float32Array(2),
+        mono: false,
+        limited: false,
+        ...mix,
+      },
+    },
     width: 720,
     height: 1280,
     format: "webm",
@@ -206,6 +233,36 @@ describe("recording a clip while it plays", () => {
     paint(4);
     await result;
   });
+  it("is ready to remove noise before anything is recorded", async () => {
+    const { result } = record({}, "blob:video", { noise: "remove" });
+    await vi.waitFor(() => expect(steps).toContain("play"));
+    const order = ["remover", "mix", "record"].map((step) =>
+      steps.indexOf(step),
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThanOrEqual(0);
+    await settle();
+    paint(4);
+    await result;
+
+    steps.length = 0;
+    const plain = record({}, "blob:video", {});
+    await vi.waitFor(() => expect(steps).toContain("play"));
+    expect(steps).not.toContain("remover");
+    await settle();
+    paint(4);
+    await plain.result;
+  });
+
+  it("does not record noise that it cannot remove", async () => {
+    sound.load.mockRejectedValue(new Error("No such thing"));
+    const { result } = record({}, "blob:video", { noise: "reduce" });
+    await expect(result).rejects.toThrow(
+      "cannot remove noise while it records",
+    );
+    expect(steps).not.toContain("record");
+  });
+
   it("stops the clock of the sample while nobody sees it", async () => {
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => now);

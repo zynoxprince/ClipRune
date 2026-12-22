@@ -57,6 +57,7 @@ describe("project portability", () => {
       volume: 150,
       evenLoudness: true,
       mono: true,
+      noise: "reduce",
       fadeIn: 0.25,
       fadeOut: 2,
       music: { id: "song", name: "Song" },

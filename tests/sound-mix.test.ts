@@ -58,6 +58,17 @@ describe("how a clip sounds", () => {
     ).toBeUndefined();
   });
 
+  it("removes noise from sound that is otherwise as recorded", () => {
+    expect(soundMix(project({ noise: "keep" }), clip(0, 10))).toBeUndefined();
+    const mix = soundMix(project({ noise: "reduce" }), clip(0, 10))!;
+    expect(mix).toMatchObject({ noise: "reduce", mono: false, limited: false });
+    expect(mix.voice.every((gain) => gain === 1)).toBe(true);
+    // A clip may keep the noise that its project removes.
+    expect(
+      soundMix(project({ noise: "keep", volume: 50 }), clip(0, 10))!.noise,
+    ).toBeUndefined();
+  });
+
   it("follows the volume and fades in and out", () => {
     const mix = soundMix(
       project({ volume: 50, fadeIn: 1, fadeOut: 2 }),

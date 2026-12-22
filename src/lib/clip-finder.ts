@@ -70,6 +70,7 @@ const savedSchema = z
       // Choices saved by earlier versions know nothing about these.
       post: z.boolean().default(false),
       loudness: z.boolean().default(false),
+      noise: z.boolean().default(false),
     }),
     faces: z.boolean().default(DEFAULT_FINDER.faces),
   })

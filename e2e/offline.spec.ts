@@ -33,12 +33,19 @@ async function importVideo(page: Page, file: string) {
   await button(page, "Clips 0").click();
   await page.getByRole("button", { name: "Create a clip manually" }).click();
 }
-async function exportClip(page: Page, format: "mp4" | "webm", file: string) {
+async function exportClip(
+  page: Page,
+  format: "mp4" | "webm",
+  file: string,
+  method = "auto",
+) {
   await button(page, "Export clip").click();
   await page.getByLabel("Video format", { exact: true }).selectOption(format);
+  await page.getByLabel("Export method", { exact: true }).selectOption(method);
   const waiting = page.waitForEvent("download", { timeout: 90_000 });
   await button(page, "Export video").click();
   await (await waiting).saveAs(file);
+  await button(page, "Close dialog").click();
   const answer = execFileSync("ffprobe", [
     ...["-v", "error", "-of", "json", "-show_streams", file],
   ]);
@@ -87,6 +94,14 @@ test("the studio opens and exports without a connection", async ({
   expect(
     await exportClip(page, "webm", testInfo.outputPath("offline.webm")),
   ).toEqual(["opus", "vp9"]);
+  // A recording removes noise in the audio thread, which loads its own file.
+  await button(page, "Sound").click();
+  await page
+    .getByRole("group", { name: "Background noise" })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  const recorded = testInfo.outputPath("recorded.webm");
+  expect(await exportClip(page, "webm", recorded, "capture")).toContain("opus");
   await page.reload();
   await expect(page.getByLabel("Project name")).toHaveValue("test-video");
   expect(errors).toEqual([]);

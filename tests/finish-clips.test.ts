@@ -43,6 +43,7 @@ const everything = {
   title: true,
   post: true,
   loudness: true,
+  noise: true,
 };
 
 describe("finishing clips", () => {
@@ -197,6 +198,61 @@ describe("polishing clips", () => {
     const { next } = polish(project, ["quiet"]);
     expect(next.clips[0].title).toBe("Clip 1");
     expect(next.clips[0].headline).toBeUndefined();
+  });
+
+  describe("with noise in the recording", () => {
+    /** Voices at -20, and what the pauses of the first and last half hold. */
+    const noisy = (first: number, last: number): Project => ({
+      ...podcast(),
+      waveform: {
+        peaks: [1],
+        duration: 300,
+        quiet: [
+          [4, 6],
+          [204, 206],
+        ],
+        loudness: Array.from({ length: 1500 }, (_, index) => {
+          const time = index / 5;
+          const pause = time % 200 >= 4 && time % 200 < 6;
+          return pause ? -(time < 150 ? first : last) : 20;
+        }),
+      },
+      duration: 300,
+      clips: [
+        { id: "one", title: "Clip 1", start: 0, end: 10 },
+        { id: "two", title: "Clip 2", start: 200, end: 210 },
+      ],
+    });
+    const choices = ({ next }: { next: Project }) =>
+      next.clips.map((clip) => projectForClip(next, clip).noise);
+
+    it("turns down only what people would hear", () => {
+      const both = polish(noisy(-45, -70), ["one", "two"]);
+      expect(both.done).toContain("turned the noise down");
+      expect(choices(both)).toEqual(["reduce", undefined]);
+      const clean = polish(noisy(-61, -70), ["one", "two"]);
+      expect(clean.done).not.toContain("noise");
+      expect(choices(clean)).toEqual([undefined, undefined]);
+      const everywhere = polish(noisy(-45, -50), ["one", "two"]);
+      expect(everywhere.next.noise).toBe("reduce");
+      expect(everywhere.next.clips[0].appearance).toBeUndefined();
+    });
+
+    it("leaves a decision alone that somebody made", () => {
+      const project = noisy(-45, -45);
+      project.clips[0].appearance = { noise: "keep" };
+      project.clips[1].appearance = { noise: "remove" };
+      const both = polish(project, ["one", "two"]);
+      expect(choices(both)).toEqual(["keep", "remove"]);
+      expect(both.done).not.toContain("noise");
+    });
+
+    it("stays out of clips that nobody chose", () => {
+      expect(choices(polish(noisy(-45, -45), ["two"]))).toEqual([
+        undefined,
+        "reduce",
+      ]);
+    });
   });
 
   it("highlights nothing in between the moments of a reel", () => {

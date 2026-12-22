@@ -43,6 +43,8 @@ Good places to start in `src/lib`:
 
 **A recording is a video with a picture that never changes.** It has a duration, a width and a height, so nothing needs to know about it that does not care. `audioOnly` only leaves out what makes no sense.
 
+**Noise is removed by arithmetic, not by a neural network.** A trained model may take more out of a noisy room, but it is a download with a license of its own, and nobody can say what it takes for noise: laughter, a cough, music. The filter in `noise-remover.js` is one file of 17 KB that runs in exports and in the audio thread of the preview. Browsers load it there as it is, so it has to be plain JavaScript without imports. Its types come from comments.
+
 **Exports are deterministic.** Direct export computes the source time of each output frame and draws the last picture at or before it, like a player does. No playback is involved. Unsupported combinations are recognized before encoding starts and fall back to recording; errors after that are shown rather than hidden behind a slow second attempt.
 
 **Files are not kept in memory.** Encoders write pieces of 16 MiB into Blobs, which browsers move to the disk. Archives refer to finished videos instead of copying them. A video is encoded once and written once.
@@ -100,6 +102,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | A clip near the end of a long video                              | 8 s instead of 23 s, since reading starts near it                |
 | Even loudness                                                    | −14.1 LUFS for a target of −14                                   |
 | Changing the speed of sound                                      | 30 to 150 times as fast as it plays; at 1.5×, beeps within 11 ms |
+| Removing noise                                                   | 80 to 130 times as fast as it plays; 20 dB less at a street      |
 | Planning a crop for four hours of conversation                   | 4 s                                                              |
 
 ## Not verified
@@ -108,6 +111,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 - **Whisper with its real weights since long videos are possible.** Earlier checks with real weights are described in [speech models](SPEECH-MODELS.md); the streaming path was tested with a stand-in model.
 - **Installing on a phone, and sharing to the app.** Chromium finds nothing wrong with the manifest, and a form that sends a file like the share menu does is tested. The menus of a real system are not.
 - **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.
+- **Real voices in real rooms** for the removal of noise. It was tuned and measured with generated speech and noise.
 - **Real footage of people** for face framing. Drawings test the mechanics, not the quality.
 
 ## Ideas for next steps

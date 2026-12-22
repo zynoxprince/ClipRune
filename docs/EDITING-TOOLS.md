@@ -11,7 +11,7 @@ Most looks and sounds can apply to **All clips** or to **This clip**; the switch
 - **On this device** judges whole sentences: a strong opening, a finished thought, a good pace, something to take away. It is quick, free and works offline.
 - **With AI** sends the transcript to the model you chose in **AI settings**. It understands wishes such as "surprising takes" better.
 
-Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template, a title on the picture, highlighted key words, tight cuts, even loudness, a drafted post, and a crop that follows faces. New clips are added to the ones you have.
+Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template, a title on the picture, highlighted key words, tight cuts, even loudness, less noise, a drafted post, and a crop that follows faces. New clips are added to the ones you have.
 
 **Polish this clip** and **Polish all** do the same for clips that exist, and only add what is missing. A message says what was done, with a button to take it back.
 
@@ -82,6 +82,7 @@ A clip can have up to 100 texts.
 ## Sound
 
 - **Even out loudness** brings quiet and loud voices closer together, and the clip to about −14 LUFS, which is how loud platforms play. It never turns silence up into noise.
+- **Background noise** turns down what sounds the same all the time: a fan, hiss, hum, a street. **Reduce** (12 dB) is hardly ever wrong. **Remove** (24 dB) is for loud noise; it may take something from music in the recording. People who talk in the background stay. Once ClipRune has listened to the video, for example because you polished a clip, it says how far the noise is below the voices. From 40 dB on it is hard to hear: publishers of audiobooks [ask for about as much](https://help.acx.com/s/article/acx-audio-submission-requirements).
 - **Same sound on both sides** repairs a microphone that is only heard left or right.
 - **Music** from your own files (up to 10 minutes and 60 MB each) repeats as long as the clip lasts, and gets quieter while somebody speaks. It returns only in breaks of at least 1.6 seconds, so it does not pump. Only use music that you may publish.
 - Volume, and fades at the beginning and the end.

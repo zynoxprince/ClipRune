@@ -1,22 +1,14 @@
-import { openAudioReader, type AudioReader } from "./audio-reader";
+import type { AudioReader } from "./audio-reader";
 import {
   Mono16kResampler,
   SUPPORTED_RESAMPLER_RATES,
   MAX_RESAMPLER_INPUT_FRAMES,
 } from "./audio-resampler";
 import {
-  NativeAudioUnsupportedError,
-  openNativeAudioSource,
-} from "./native-audio-source";
-import { NoAudioError } from "./no-audio-error";
-
-/** The audio cannot be streamed here; callers may try the in-memory fallback. */
-export class SpeechStreamUnsupportedError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "SpeechStreamUnsupportedError";
-  }
-}
+  openSound,
+  SoundUnsupportedError,
+  type OpenedSound,
+} from "./open-sound";
 
 /** Receives contiguous 16 kHz mono chunks; resolve to allow more audio. */
 export type SpeechConsumer = (
@@ -30,32 +22,31 @@ type Source = {
 };
 export type SpeechStreamOptions = Source & { onChunk: SpeechConsumer };
 /** Audio that is known to be decodable, before any of it is decoded. */
-export type SpeechStream = {
-  kind: "native" | "generic";
+export type SpeechStream = Pick<OpenedSound, "kind" | "dispose"> & {
   decode: (onChunk: SpeechConsumer) => Promise<void>;
-  dispose: () => void;
 };
-
-/** Native AAC decoding keeps its own source-size safety cap. */
-const NATIVE_MAX_BYTES = 500 * 1024 * 1024;
 
 /**
  * Prepare a video's audio to be decoded into 16 kHz mono chunks without ever
- * holding the whole track in memory. AAC-in-MP4 uses the timing-corrected
- * native decoder; every other WebCodecs-decodable codec uses a generic one.
+ * holding the whole track in memory.
  */
 export async function openSpeechStream(
   source: Blob,
   options: Source,
 ): Promise<SpeechStream> {
-  options.signal.throwIfAborted();
-  if (source.size <= NATIVE_MAX_BYTES)
-    try {
-      return await openNativeStream(source, options);
-    } catch (error) {
-      if (!(error instanceof NativeAudioUnsupportedError)) throw error;
-    }
-  return openGenericStream(source, options);
+  const { kind, reader, dispose } = await openSound(source, options);
+  const { sampleRate } = reader.metadata;
+  if (!SUPPORTED_RESAMPLER_RATES.includes(sampleRate)) {
+    dispose();
+    throw new SoundUnsupportedError(
+      `This video's sound has an unusual sample rate of ${sampleRate} Hz.`,
+    );
+  }
+  return {
+    kind,
+    decode: (onChunk) => decodeSpeech(reader, options, onChunk),
+    dispose,
+  };
 }
 
 export async function streamSpeech16k(
@@ -68,73 +59,6 @@ export async function streamSpeech16k(
     return stream.kind;
   } finally {
     stream.dispose();
-  }
-}
-
-/** Throws a NativeAudioUnsupportedError where another decoder has to do. */
-async function openNativeStream(
-  source: Blob,
-  options: Source,
-): Promise<SpeechStream> {
-  const native = await openNativeAudioSource(source, {
-    ...options,
-    maxSourceBytes: NATIVE_MAX_BYTES,
-    maxDurationSeconds: 86_400,
-  });
-  return {
-    kind: "native",
-    decode: (onChunk) => decodeSpeech(native, options, onChunk),
-    dispose: native.dispose,
-  };
-}
-
-async function openGenericStream(
-  source: Blob,
-  options: Source,
-): Promise<SpeechStream> {
-  const bunny = await import("mediabunny");
-  const input = new bunny.Input({
-    source: new bunny.BlobSource(source, { maxCacheSize: 16 * 1024 * 1024 }),
-    // An uploaded file must never cause playlist URLs to be fetched.
-    formats: bunny.ALL_FORMATS.filter((format) => format !== bunny.HLS),
-  });
-  const dispose = () => {
-    if (!input.disposed) input.dispose();
-  };
-  try {
-    if (!(await input.canRead()))
-      throw new SpeechStreamUnsupportedError(
-        "This video's format could not be read.",
-      );
-    const track = await input.getPrimaryAudioTrack();
-    if (!track) throw new NoAudioError();
-    if (!(await track.canDecode()))
-      throw new SpeechStreamUnsupportedError(
-        "This browser cannot decode the video's audio format.",
-      );
-    const reader = await openAudioReader(track);
-    options.signal.throwIfAborted();
-    if (!reader) throw new NoAudioError();
-    const { sampleRate } = reader.metadata;
-    if (!SUPPORTED_RESAMPLER_RATES.includes(sampleRate))
-      throw new SpeechStreamUnsupportedError(
-        `This video's sound has an unusual sample rate of ${sampleRate} Hz.`,
-      );
-    return {
-      kind: "generic",
-      decode: (onChunk) => decodeSpeech(reader, options, onChunk),
-      dispose,
-    };
-  } catch (error) {
-    dispose();
-    options.signal.throwIfAborted();
-    throw error instanceof SpeechStreamUnsupportedError ||
-      error instanceof NoAudioError
-      ? error
-      : new SpeechStreamUnsupportedError(
-          "This video's audio could not be read.",
-          { cause: error },
-        );
   }
 }
 

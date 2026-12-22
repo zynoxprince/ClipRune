@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { projectForClip } from "@/lib/appearance";
 import { loadMusic, type DecodedMusic } from "@/lib/music-store";
+import type { Noise } from "@/lib/noise-remover";
 import { soundMix } from "@/lib/sound-mix";
 import { createSoundPlayer, type SoundPlayer } from "@/lib/sound-player";
 import type { Clip, Project } from "@/lib/types";
@@ -65,7 +66,15 @@ export function useSound({
     };
   }, [id, name, added]);
   const music = loaded?.id === id && track ? loaded?.music : undefined;
-  useEffect(() => player.set(mix && { mix, music }), [player, mix, music]);
+  const noise = useNoise(
+    mix?.noise ? media : undefined,
+    clip,
+    project?.duration,
+  );
+  useEffect(
+    () => player.set(mix && { mix, music, noise }),
+    [player, mix, music, noise],
+  );
   useEffect(() => player.mute(muted), [player, muted]);
 
   // Leveling, and music that fits the voice, need to know how loud it is. A
@@ -93,4 +102,33 @@ export function useSound({
     missing: !!id && !!library.tracks && !track,
     error: loaded?.id === id ? loaded?.error : undefined,
   };
+}
+
+/** Somebody who trims a clip is not done with every step. */
+const SETTLED_MS = 200;
+
+/** The noise at the start of a clip, for a preview that removes it at once. */
+function useNoise(media?: Blob, clip?: Clip, duration = 0): Noise | undefined {
+  const [measured, setMeasured] = useState<{ media: Blob; noise?: Noise }>();
+  useEffect(() => {
+    if (!media || !clip) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const measure = async () => {
+      const { noiseOfClip } = await import("@/lib/clip-noise");
+      const noise = await noiseOfClip(media, clip, { duration, signal });
+      setMeasured((last) =>
+        last?.media === media && last.noise === noise ? last : { media, noise },
+      );
+    };
+    const timer = setTimeout(() => {
+      // Without it, the preview finds out by itself while it plays.
+      measure().catch(() => {});
+    }, SETTLED_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [media, clip, duration]);
+  return measured?.media === media ? measured?.noise : undefined;
 }

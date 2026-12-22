@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   native: vi.fn(),
   listen: vi.fn(),
   loadMusic: vi.fn(),
+  noiseOfClip: vi.fn(),
 }));
 vi.mock("../src/lib/export-webcodecs", () => ({
   exportWithWebCodecs: state.native,
@@ -11,6 +12,7 @@ vi.mock("../src/lib/export-webcodecs", () => ({
 }));
 vi.mock("../src/lib/listen", () => ({ listen: state.listen }));
 vi.mock("../src/lib/music-store", () => ({ loadMusic: state.loadMusic }));
+vi.mock("../src/lib/clip-noise", () => ({ noiseOfClip: state.noiseOfClip }));
 vi.mock("../src/lib/render", () => ({ drawFrame: vi.fn() }));
 
 import { exportClip } from "../src/lib/export";
@@ -33,6 +35,7 @@ const quietVoice = {
 };
 const choice = { id: "song", name: "Song" };
 const song = { planes: [], from: 0, to: 1, gain: 1 };
+const noise = { sampleRate: 48_000, powers: new Float32Array(9) };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,6 +47,7 @@ beforeEach(() => {
   });
   state.listen.mockResolvedValue(quietVoice);
   state.loadMusic.mockResolvedValue(song);
+  state.noiseOfClip.mockResolvedValue(noise);
 });
 
 async function run(
@@ -133,6 +137,26 @@ describe("the sound of an export", () => {
       "“Song” is not here.",
     );
     expect(state.native).not.toHaveBeenCalled();
+  });
+
+  it("measures the noise that it removes, and only that", async () => {
+    const { sound } = await run({ noise: "remove" }, { clip: { start: 2 } });
+    expect(sound).toEqual({
+      mix: expect.objectContaining({ noise: "remove" }),
+      noise,
+    });
+    const [source, clip, { duration }] = state.noiseOfClip.mock.lastCall!;
+    expect(source).toBeInstanceOf(Blob);
+    expect(clip.start).toBe(2);
+    expect(duration).toBe(10);
+    // Noise is nothing that has to be measured in all of the video.
+    expect(state.listen).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    const own = { appearance: { noise: "keep" as const } };
+    const kept = await run({ noise: "remove", volume: 50 }, { clip: own });
+    expect(kept.sound!.mix.noise).toBeUndefined();
+    expect(state.noiseOfClip).not.toHaveBeenCalled();
   });
 
   it("follows the clip's own settings before the project's", async () => {

@@ -184,6 +184,7 @@ const visualSchema = z.object({
   volume: z.number().min(0).max(200).optional(),
   evenLoudness: z.boolean().optional(),
   mono: z.boolean().optional(),
+  noise: z.enum(["keep", "reduce", "remove"]).optional(),
   fadeIn: z.number().min(0).max(10).optional(),
   fadeOut: z.number().min(0).max(10).optional(),
   music: z

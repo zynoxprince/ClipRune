@@ -22,7 +22,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Find the good parts**
 
 - Suggests clips on the device from openings, complete thoughts and pace, or asks an AI model, with a length, a number of clips and a topic of your choice.
-- **Polish** adds what a clip still lacks: cuts for pauses and filler words, highlighted key words, even loudness, a title, a drafted post, and a crop that follows faces.
+- **Polish** adds what a clip still lacks: cuts for pauses and filler words, highlighted key words, even loudness, less noise, a title, a drafted post, and a crop that follows faces.
 - **Highlight reel** joins the best clips, or only their strongest lines, with flash, fade, zoom or slide transitions.
 - Make clips by hand from the timeline, from two captions in the transcript, or from the whole video.
 
@@ -56,6 +56,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 **Sound**
 
+- **Removes background noise**, such as a fan, hiss, hum or a street, and leaves voices as they are.
 - Evens out quiet and loud voices to the loudness that platforms play, and puts one-sided microphones on both sides.
 - Music from your own files that gets quieter while somebody speaks, volume and fades.
 

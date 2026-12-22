@@ -1,7 +1,12 @@
 import { amplitude } from "./loudness";
 import { MIX_RATE, musicFrame, type LoadedMix } from "./mix-audio";
 import type { DecodedMusic } from "./music-store";
-import { gainAt } from "./sound-mix";
+import {
+  createNoiseNode,
+  loadNoiseRemover,
+  type NoiseNode,
+} from "./noise-node";
+import { gainAt, NOISE_LEFT } from "./sound-mix";
 
 /** A mix that is ready to be played. */
 export type StagedMix = LoadedMix & { music?: DecodedMusic };
@@ -71,6 +76,31 @@ export function createSoundStage(
       }
     | undefined;
 
+  let remover: NoiseNode | undefined;
+  let closed = false;
+  /** Leads the source through the noise remover, or past it. */
+  const filter = () => {
+    if (!source || closed) return;
+    const wanted = staged?.mix.noise;
+    if (!wanted) {
+      if (!remover) return;
+      source.disconnect(remover.node);
+      remover.close();
+      remover = undefined;
+      source.connect(voice);
+      return;
+    }
+    const settings = { least: NOISE_LEFT[wanted], noise: staged?.noise };
+    if (remover) return remover.set(settings);
+    remover = createNoiseNode(context, settings);
+    if (remover) {
+      source.disconnect(voice);
+      source.connect(remover.node).connect(voice);
+      return;
+    }
+    // Until it is there, a video sounds as recorded.
+    loadNoiseRemover(context).then(filter, () => {});
+  };
   const route = () => {
     const mix = staged?.mix;
     voice.disconnect();
@@ -132,6 +162,11 @@ export function createSoundStage(
       )
         stopMusic();
       if (
+        next?.mix.noise !== before?.mix.noise ||
+        next?.noise !== before?.noise
+      )
+        filter();
+      if (
         next?.mix.limited !== before?.mix.limited ||
         next?.mix.mono !== before?.mix.mono
       )
@@ -161,7 +196,9 @@ export function createSoundStage(
     pause: stopMusic,
     close() {
       stopMusic();
-      source?.disconnect(voice);
+      closed = true;
+      source?.disconnect(remover?.node ?? voice);
+      remover?.close();
       for (const node of [voice, bed, limiter, makeup]) node.disconnect();
     },
   };

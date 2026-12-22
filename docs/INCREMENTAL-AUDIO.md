@@ -41,8 +41,26 @@ Browsers without a streaming decoder (`AudioDecoder`) fall back to Web Audio, wh
 
 1. `splice.ts` joins the kept parts. Both sides overlap for 10 ms at every joint, taken from the sound that was cut, so a hum or the noise of a room goes on without a click.
 2. `resample.ts` folds surround sound to stereo and changes the sample rate.
-3. `stretch.ts`, for a clip with a speed of its own, takes more or less time for the same sound without changing how high it is.
-4. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech, and holds peaks below −1.5 dB with a limiter that sees them coming.
+3. `clean-audio.ts`, if the clip asks for it, takes steady noise out.
+4. `stretch.ts`, for a clip with a speed of its own, takes more or less time for the same sound without changing how high it is.
+5. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech, and holds peaks below −1.5 dB with a limiter that sees them coming.
+
+**Without the noise of the room.** `noise-remover.js` divides the sound into pitches, about 23 Hz wide, and learns how loud each of them is when nobody speaks. It starts with the quietest moments in the first four seconds of the clip (`clip-noise.ts`), so that nothing has to fade away first, and goes on listening. For every pitch and moment it then asks how likely it is that somebody is heard there, looking at its neighbors in time and pitch as well. What is a voice passes as it is, everything else gets 12 dB (**Reduce**) or 24 dB (**Remove**) quieter. Silence teaches it nothing, so a muted stretch does not make it forget.
+
+Compared with FFmpeg's `afftdn`, with the settings that were best for each of the twelve files: generated speech over hiss, pink noise, a fan, hum, a street and a crowd, 10 and 20 dB quieter than the speech. The distance is between the spectrum of what is left of the speech and the speech alone; eSTOI estimates how much of it people understand, up to 1.
+
+|             | Noise in pauses | Distance from clean speech | eSTOI |
+| ----------- | --------------- | -------------------------- | ----- |
+| As recorded |                 | 8.3 dB                     | 0.787 |
+| `afftdn`    | −13.0 dB        | 12.5 dB                    | 0.788 |
+| **Reduce**  | −10.8 dB        | 6.7 dB                     | 0.810 |
+| **Remove**  | −20.5 dB        | 9.5 dB                     | 0.808 |
+
+- A crowd of voices only gets about 5 dB quieter. It is not steady, and nobody can say which of the voices matters.
+- Noise that starts later, such as a fan that somebody turns on, is recognized after one to seven seconds, the sooner the quieter it is.
+- For the same reason, music in the recording gets 3 to 4 dB quieter, and a note that is held for longer than about six seconds counts as noise.
+- Speech without noise comes out as it went in, with an error of −43 dB.
+- All of this was measured with generated sound. Real rooms will be less even.
 
 **Another speed, the same voice.** `stretch.ts` puts the sound together from pieces of 10 ms (WSOLA). It goes on as recorded for as long as the sound stays within 25 ms of its picture, and then jumps to a place nearby that continues it best, such as the next period of a vowel, found by comparing 15 ms of all channels together. Two more things decide where it jumps: it pays to get far, because then the next seam comes later, and it costs a lot to jump over a sudden sound, which would be lost, or back behind one, which would be heard twice. If there is no other way, the sound may get 45 ms away from its picture to save one.
 
@@ -63,7 +81,9 @@ The preview plays the same plan through Web Audio (`sound-player.ts`), so both s
 
 ## What the preview does differently
 
-Chromium's own player closes gaps in the sound of a file. After such a gap the preview plays the sound a little early, while an export has it in the right place. This only concerns recordings with holes, and those are rare outside of screen recorders and joined files.
+**Noise is removed 43 ms late.** The filter has to hear that much before it can answer. An export takes the delay out again. In the preview and in compatibility recordings the video does not wait, so voices come 43 ms after their picture; people notice that from about [125 ms](https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.1359-1-199811-I!!PDF-E.pdf). Both run the same file in the audio thread (`noise-node.ts`). A browser that cannot read the beginning of a clip in advance, because it has no `AudioDecoder`, learns the noise in the first two seconds of playback and leaves the sound alone until then.
+
+**Gaps are closed.** Chromium's own player closes gaps in the sound of a file. After such a gap the preview plays the sound a little early, while an export has it in the right place. This only concerns recordings with holes, and those are rare outside of screen recorders and joined files.
 
 ## Checks
 
@@ -73,12 +93,14 @@ npx vitest run \
   tests/native-audio-source.test.ts tests/mp4-presentation.test.ts \
   tests/audio-resampler.test.ts tests/resample.test.ts tests/splice.test.ts \
   tests/stretch.test.ts tests/mix-audio.test.ts tests/sound-mix.test.ts \
-  tests/loudness.test.ts \
+  tests/noise-remover.test.ts tests/clean-audio.test.ts \
+  tests/clip-noise.test.ts tests/noise-level.test.ts \
+  tests/sound-stage.test.ts tests/loudness.test.ts \
   tests/quiet.test.ts tests/listen.test.ts tests/export-audio-pump.test.ts \
   tests/aac-sound.test.ts
 ```
 
-In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. Other specs measure loudness, fades, ducking and joints. All media is generated.
+In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. `e2e/noise.spec.ts` measures what is left of a fan in both kinds of exports and in the preview. Other specs measure loudness, fades, ducking and joints. All media is generated.
 
 Two things to know when you measure:
 

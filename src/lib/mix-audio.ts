@@ -1,7 +1,9 @@
 import { MAX_CHUNK_FRAMES, type AudioReader } from "./audio-reader";
+import { cleanAudio } from "./clean-audio";
 import { createLimiter } from "./limiter";
+import type { Noise } from "./noise-remover";
 import { foldToStereo, resampleAudio } from "./resample";
-import { GAIN_STEP, type Gains, type SoundMix } from "./sound-mix";
+import { GAIN_STEP, NOISE_LEFT, type Gains, type SoundMix } from "./sound-mix";
 import { spliceAudio, type KeptParts } from "./splice";
 import { stretchAudio } from "./stretch";
 
@@ -19,8 +21,8 @@ export type LoadedMusic = {
   gain: number;
 };
 
-/** A mix together with the music it asks for. */
-export type LoadedMix = { mix: SoundMix; music?: LoadedMusic };
+/** A mix together with the music it asks for, and the noise it removes. */
+export type LoadedMix = { mix: SoundMix; music?: LoadedMusic; noise?: Noise };
 
 /**
  * The sound of the kept parts of a source as it goes into a file, or undefined
@@ -29,15 +31,19 @@ export type LoadedMix = { mix: SoundMix; music?: LoadedMusic };
 export function finishedSound(
   source: AudioReader | undefined,
   parts: KeptParts,
-  { mix, music }: Partial<LoadedMix> = {},
+  { mix, music, noise }: Partial<LoadedMix> = {},
   speed = 1,
 ): AudioReader | undefined {
-  const voice =
-    source && stretchAudio(atMixRate(spliceAudio(source, parts)), speed);
+  const recorded = source && atMixRate(spliceAudio(source, parts));
+  const clean =
+    recorded && mix?.noise
+      ? cleanAudio(recorded, { least: NOISE_LEFT[mix.noise], noise })
+      : recorded;
+  const voice = clean && stretchAudio(clean, speed);
   // Music under a faster clip keeps its own tempo.
   return mix && (voice || music) ? mixAudio(voice, mix, music) : voice;
 }
-const atMixRate = (source: AudioReader) =>
+export const atMixRate = (source: AudioReader) =>
   resampleAudio(foldToStereo(source), MIX_RATE);
 
 /** Where a track is after some frames of music, however often it repeats. */

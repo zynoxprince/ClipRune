@@ -1,9 +1,7 @@
 import type { ListenRequest, ListenResponse } from "../lib/listen";
 import { NoAudioError } from "../lib/no-audio-error";
-import {
-  SpeechStreamUnsupportedError,
-  streamSpeech16k,
-} from "../lib/speech-stream";
+import { SoundUnsupportedError } from "../lib/open-sound";
+import { streamSpeech16k } from "../lib/speech-stream";
 import { createSoundProfile } from "../lib/waveform";
 
 const RATE = 16_000;
@@ -33,7 +31,7 @@ self.onmessage = async ({ data }: MessageEvent<ListenRequest>) => {
       type: "failed",
       message:
         error instanceof Error ? error.message : "The audio could not be read.",
-      untimed: !(error instanceof SpeechStreamUnsupportedError),
+      untimed: !(error instanceof SoundUnsupportedError),
       silent: error instanceof NoAudioError,
     });
   }

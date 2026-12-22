@@ -23,5 +23,13 @@ export function decodeSound(file: string) {
       }
       return 20 * Math.log10((2 * Math.hypot(sine, cosine)) / (last - first));
     },
+    /** How loud everything is for a while, in decibels. */
+    power(from: number, to: number, side = 0) {
+      const [first, last] = [from, to].map((at) => Math.round(at * 48_000));
+      let energy = 0;
+      for (let at = first; at < last; at++)
+        energy += samples[2 * at + side] ** 2;
+      return 10 * Math.log10(energy / (last - first));
+    },
   };
 }

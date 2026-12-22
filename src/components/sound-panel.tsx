@@ -3,15 +3,17 @@ import { useRef } from "react";
 import { Music } from "lucide-react";
 import { keptRanges, outputDuration } from "@/lib/cuts";
 import { SOUND_FILES } from "@/lib/dropped-file";
+import { DISTURBING, noiseBelowVoice } from "@/lib/noise-level";
 import { knowsSpeech, loudnessGain, SOUND_DEFAULTS } from "@/lib/sound-mix";
 import { formatTime } from "@/lib/transcript";
 import {
   sourceWord,
   type Clip,
+  type NoiseChoice,
   type Project,
   type SoundSettings,
 } from "@/lib/types";
-import { Slider } from "./controls";
+import { Choice, Slider } from "./controls";
 import type { ListeningControls } from "./tighten-panel";
 import type { MusicLibrary } from "./use-music";
 import styles from "./inspector.module.css";
@@ -45,7 +47,7 @@ export function SoundPanel({
     <>
       <div className="control-heading">
         <h3>Get heard.</h3>
-        <p>Loudness, music and fades. Press play to listen.</p>
+        <p>Loudness, noise, music and fades. Press play to listen.</p>
       </div>
       <h4 className={styles.section}>Voices</h4>
       {project.demo && (
@@ -98,6 +100,22 @@ export function SoundPanel({
         step={5}
         onChange={(volume) => update({ volume })}
       />
+      {!project.demo && (
+        <>
+          <h4 className={styles.section}>Background noise</h4>
+          <Choice<NoiseChoice>
+            label="Background noise"
+            value={project.noise ?? "keep"}
+            options={[
+              { value: "keep", label: "Keep" },
+              { value: "reduce", label: "Reduce" },
+              { value: "remove", label: "Remove" },
+            ]}
+            onChange={(noise) => update({ noise })}
+          />
+          <p className="hint">{noiseNote(project, clip)}</p>
+        </>
+      )}
       <h4 className={styles.section}>Music</h4>
       <MusicControls
         project={project}
@@ -126,6 +144,20 @@ export function SoundPanel({
       />
     </>
   );
+}
+
+/** What happens to the noise, or how much there is if nothing does. */
+function noiseNote({ noise = "keep", waveform }: Project, clip?: Clip) {
+  if (noise === "reduce")
+    return "The noise gets 12 dB quieter, and voices stay natural.";
+  if (noise === "remove")
+    return "The noise gets 24 dB quieter. If music or soft words in the recording suffer, choose Reduce.";
+  const below = clip && noiseBelowVoice(waveform, clip);
+  if (below === undefined)
+    return "ClipRune can turn down what sounds the same all the time: a fan, hiss, hum, a street. People who talk stay.";
+  return below < DISTURBING
+    ? `People hear the noise in this clip. It is only ${Math.round(below)} dB quieter than the voices.`
+    : "This clip has next to no noise.";
 }
 
 /** What leveling does to this clip, or what it still waits for. */

@@ -1708,7 +1708,12 @@ export function Studio() {
       if (!heard) return;
     }
     const current = projectRef.current;
-    if (finder.finish.tighten && current && !knowsPauses(current)) {
+    const { tighten, noise } = finder.finish;
+    if (
+      current &&
+      ((tighten && !knowsPauses(current)) ||
+        (noise && !current.waveform?.loudness))
+    ) {
       const run = ++finderRun.current;
       await listening.start();
       // Closing the dialog or the project meanwhile calls the search off.
@@ -2559,6 +2564,10 @@ export function Studio() {
                   onFollowFaces: onFollowAll,
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
+                    showTool("sound");
+                  },
+                  onRemoveNoise: () => {
+                    updateAppearance({ noise: "remove" });
                     showTool("sound");
                   },
                   onSpeed:

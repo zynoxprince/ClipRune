@@ -31,8 +31,10 @@ export function usePolish({
   async function polish(ids?: readonly string[]) {
     const id = projectRef.current?.id;
     if (!projectRef.current || waiting) return;
-    // Pauses can only be cut once somebody has listened for them.
-    if (media && !blocked && !knowsPauses(projectRef.current)) {
+    // Pauses can only be cut, and noise only be noticed, once somebody listened.
+    const { waveform } = projectRef.current;
+    const heard = knowsPauses(projectRef.current) && !!waveform?.loudness;
+    if (media && !blocked && !heard) {
       setWaiting(true);
       await listening.start();
       setWaiting(false);

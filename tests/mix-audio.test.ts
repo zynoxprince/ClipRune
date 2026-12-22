@@ -7,7 +7,9 @@ import {
   MIX_RATE,
   type LoadedMusic,
 } from "@/lib/mix-audio";
+import { measureNoise } from "@/lib/noise-remover";
 import { GAIN_STEP, type SoundMix } from "@/lib/sound-mix";
+import * as noisy from "./fixtures/noisy-voice";
 
 const CEILING = 10 ** (-1.5 / 20);
 const constant = (value: number, seconds: number) =>
@@ -244,6 +246,47 @@ describe("sound for a clip at another speed", () => {
     expect(without[MIX_RATE * 0.99]).toBeCloseTo(0.5, 3);
     expect(without[MIX_RATE * 1.05]).toBeCloseTo(0, 3);
     expect(without[MIX_RATE * 1.9]).toBeCloseTo(0, 3);
+  });
+});
+
+describe("a clip without its noise", () => {
+  const clean = noisy.voice(4, { rests: [[1, 2]] });
+  const sound = noisy.mixed(clean, noisy.noise(4, 0.004));
+  const noise = measureNoise([sound], MIX_RATE);
+  const loaded = { mix: mixOf(2, { noise: "remove", limited: true }), noise };
+
+  it("keeps its voices, and their time", async () => {
+    // A cut within the pause, and one at each end.
+    const parts = [
+      [0.5, 1.3],
+      [1.6, 2.8],
+    ] as const;
+    const [heard] = await render(
+      finishedSound(reader([sound]), parts, loaded)!,
+    );
+    expect(heard).toHaveLength(2 * MIX_RATE);
+    const spoken = (from: number, to: number) => noisy.level(heard, from, to);
+    expect(Math.abs(spoken(0, 0.5) - noisy.level(clean, 0.5, 1))).toBeLessThan(
+      0.3,
+    );
+    expect(Math.abs(spoken(1.2, 2) - noisy.level(clean, 2, 2.8))).toBeLessThan(
+      0.3,
+    );
+    expect(noisy.level(sound, 1.1, 1.3) - spoken(0.6, 0.8)).toBeGreaterThan(22);
+    expect(noisy.level(sound, 1.6, 1.9) - spoken(0.8, 1.1)).toBeGreaterThan(22);
+  });
+
+  it("is quiet at another speed as well", async () => {
+    const [heard] = await render(
+      finishedSound(reader([sound]), [[0, 4]], loaded, 2)!,
+    );
+    expect(heard).toHaveLength(2 * MIX_RATE);
+    expect(
+      noisy.level(sound, 1.2, 1.8) - noisy.level(heard, 0.6, 0.9),
+    ).toBeGreaterThan(20);
+    expect(
+      Math.abs(noisy.level(heard, 1.1, 1.9) - noisy.level(clean, 2.2, 3.8)),
+    ).toBeLessThan(1);
   });
 });
 

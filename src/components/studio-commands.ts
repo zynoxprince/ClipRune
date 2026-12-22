@@ -29,7 +29,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   text: "title headline words write font emoji sticker label note",
   frame: "crop reframe zoom split screen aspect face",
   effects: "look filter color progress bar handle watermark logo",
-  sound: "volume loudness music level audio mono fade mix song",
+  sound: "volume loudness music level audio mono fade mix song noise",
   tighten:
     "cut words edit by text filler um uh pause silence dead air remove speed",
   broll: "images cutaway pictures photos screenshot slide insert overlay",
@@ -110,6 +110,7 @@ export function editorCommands({
   onSuggestFraming,
   onFollowFaces,
   onEvenLoudness,
+  onRemoveNoise,
   onSpeed,
   onClip,
   onTranscriptTab,
@@ -133,6 +134,7 @@ export function editorCommands({
   onSuggestFraming?: () => void;
   onFollowFaces?: () => void;
   onEvenLoudness: () => void;
+  onRemoveNoise: () => void;
   /** Absent without a selected clip. */
   onSpeed?: (speed: number) => void;
   onClip: (clip: Clip) => void;
@@ -293,6 +295,14 @@ export function editorCommands({
             group: "Tools",
             keywords: "volume quiet loud voice level normalize sound audio",
             run: onEvenLoudness,
+          },
+          {
+            id: "remove-noise",
+            label: "Remove background noise",
+            group: "Tools",
+            keywords:
+              "denoise clean voice fan hiss hum street room sound audio",
+            run: onRemoveNoise,
           },
         ]),
     ...(onSpeed
