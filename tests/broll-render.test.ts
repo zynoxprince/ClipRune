@@ -327,6 +327,73 @@ describe("a logo", () => {
   });
 });
 
+describe("a split screen that follows people", () => {
+  const top = { x: 0, y: 0, width: 720, height: 640 };
+  const bottom = { ...top, y: 640 };
+  /** Two people until the seventh second, and one of them from then on. */
+  const followed = {
+    frameMode: "split",
+    splitKeyframes: [
+      {
+        time: 0,
+        parts: [
+          { x: 0, y: 50, zoom: 200 },
+          { x: 100, y: 50, zoom: 150 },
+        ],
+      },
+      { time: 7, parts: [{ x: 100, y: 50 }] },
+    ],
+  } satisfies Partial<Project>;
+
+  it("shows each of them in one half, and somebody alone in all of it", () => {
+    const [first, second, ...others] = paint(followed, 1).pictures;
+    expect(others).toEqual([]);
+    expect([first.to, second.to]).toEqual([top, bottom]);
+    // Twice as close as a strip of 1215 pixels, which is as wide as it gets.
+    expect(first.from).toEqual([0, 270, 607.5, 540]);
+    expect(second.from[2]).toBeCloseTo(810);
+    expect(second.from[0]).toBeCloseTo(1920 - 810);
+    const alone = paint(followed, 8).pictures;
+    expect(alone).toHaveLength(1);
+    expect(alone[0].to).toEqual({ x: 0, y: 0, width: 720, height: 1280 });
+    expect(alone[0].from).toEqual([1312.5, 0, 607.5, 1080]);
+  });
+
+  it("puts captions between them, and back while there is only one", () => {
+    const height = (time: number, changes: Partial<Project> = {}) =>
+      paint({ ...followed, ...changes }, time).texts[0].y / 1280;
+    expect(height(1)).toBeCloseTo(0.5, 1);
+    expect(height(8)).toBeCloseTo(0.72, 1);
+    // Whoever aims both halves by hand decides about their captions, too.
+    expect(height(1, { splitKeyframes: [] })).toBeCloseTo(0.72, 1);
+    const settings = project(followed);
+    expect(captionsFixed(settings, undefined, 1)).toBe(true);
+    expect(captionsFixed(settings, undefined, 8)).toBe(false);
+    expect(
+      captionsFixed(project({ ...followed, aspect: "16:9" }), undefined, 1),
+    ).toBe(false);
+  });
+
+  it("makes room for a picture in the first half", () => {
+    setPicture("picture", wide);
+    const broll = [item({ start: 0, end: 20, fit: "half" })];
+    const at = (time: number) => paint({ ...followed, broll }, time).pictures;
+    const [both, alone] = [at(3), at(9)];
+    expect(of(wide, both)[0].to).toEqual(top);
+    expect(of(video, both).at(-1)?.to).toEqual(bottom);
+    expect(of(video, both).at(-1)?.from[2]).toBeCloseTo(810);
+    // Somebody who is alone has the other half, not a part of it.
+    expect(of(video, alone).map(({ to }) => to)).toEqual([bottom]);
+    expect(of(video, alone)[0].from[2]).toBeCloseTo(1215);
+    // Nothing is between them under a picture that covers everything.
+    const covered = { ...followed, broll: [{ ...broll[0], fit: "cover" }] };
+    expect(paint(covered as Partial<Project>, 3).texts[0].y / 1280).toBeCloseTo(
+      0.72,
+      1,
+    );
+  });
+});
+
 describe("aiming a picture in the preview", () => {
   const shown = (changes: Partial<Broll>, picture = wide) => ({
     item: item(changes),
@@ -365,10 +432,10 @@ describe("aiming a picture in the preview", () => {
 
   it("leaves captions where the two halves meet", () => {
     const half = shown({ fit: "half" });
-    expect(captionsFixed(project(), half)).toBe(true);
-    expect(captionsFixed(project(), shown({}))).toBe(false);
-    expect(captionsFixed(project(), undefined)).toBe(false);
-    expect(captionsFixed(project({ aspect: "16:9" }), half)).toBe(false);
-    expect(captionsFixed(project({ frameMode: "split" }), half)).toBe(false);
+    expect(captionsFixed(project(), half, 0)).toBe(true);
+    expect(captionsFixed(project(), shown({}), 0)).toBe(false);
+    expect(captionsFixed(project(), undefined, 0)).toBe(false);
+    expect(captionsFixed(project({ aspect: "16:9" }), half, 0)).toBe(false);
+    expect(captionsFixed(project({ frameMode: "split" }), half, 0)).toBe(false);
   });
 });

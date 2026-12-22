@@ -1,14 +1,21 @@
-import { applyAppearance, projectForClip } from "./appearance";
+import { applyAppearance, movementIn, projectForClip } from "./appearance";
 import { momentsOf } from "./cuts";
-import { planFraming, type FramingPlan } from "./face-framing";
+import {
+  planFraming,
+  planSplit,
+  type FramingPlan,
+  type SplitPlan,
+} from "./face-framing";
 import type { FaceFramingProgress } from "./face-framing-job";
+import { splitPanels } from "./framing";
 import type { People } from "./people";
 import { pictureRatio, showsAll } from "./picture-area";
 import { speechIn } from "./speaker-framing";
-import type { Clip, CropKeyframe, Project } from "./types";
+import { standingView } from "./split-view";
+import type { Clip, Project, VisualSettings } from "./types";
 
-/** Focus points that were planned here, and not changed by hand since. */
-const planned = new WeakSet<readonly CropKeyframe[]>();
+/** Movements that were planned here, and not changed by hand since. */
+const planned = new WeakSet<readonly object[]>();
 
 /** Why the crop of a clip cannot follow anybody, or nothing if it can. */
 export function cannotFollow(
@@ -26,8 +33,10 @@ export function cannotFollow(
 export function nothingToFollow(project: Project): string | undefined {
   const { audioOnly, cropZoom = 100, frameMode = "fill" } = project;
   if (audioOnly) return "A recording without video has nobody to follow.";
-  if (frameMode !== "fill" && frameMode !== "card")
-    return "Choose Fill frame for this clip to suggest a moving crop.";
+  if (frameMode === "fit")
+    return "Choose Fill frame for this clip to suggest a moving crop, or Split screen for two people.";
+  // Half of a frame always leaves something out.
+  if (frameMode === "split") return;
   if (cropZoom <= 100 && showsAll(project))
     return frameMode === "card"
       ? "This card shows the whole video. Choose another shape for it to crop it."
@@ -39,46 +48,52 @@ type Framed = { project: Project; clip: Clip };
 export function framedAlike(a: Framed, b: Framed): boolean {
   const framing = ({ project, clip }: Framed) => {
     const styled = projectForClip(project, clip);
-    const {
-      cropKeyframes = [],
-      cropX,
-      cropY = 50,
-      cropZoom = 100,
-      frameMode = "fill",
-    } = styled;
+    const { cropX, cropY = 50, cropZoom = 100, frameMode = "fill" } = styled;
     return JSON.stringify([
       [styled.id, styled.width, styled.height, styled.duration],
       [clip.id, momentsOf(clip)],
-      [pictureRatio(styled), frameMode, cropZoom, cropX, cropY, cropKeyframes],
+      [pictureRatio(styled), frameMode, cropZoom, cropX, cropY],
+      [styled[movementIn(styled)] ?? [], standingView(styled)],
     ]);
   };
   return framing(a) === framing(b);
 }
 
+/** What to change so that a clip follows its people. */
+export type Framing = (FramingPlan | SplitPlan) & {
+  changes: Partial<VisualSettings>;
+};
 /**
- * Where to point the crop of a clip whose people are known. There can be too
- * much going on for that.
+ * Where to point the crop of a clip whose people are known, or both halves of
+ * its split screen. There can be too much going on for that.
  */
 export function framingFor(
   project: Project,
   clip: Clip,
   people: Pick<People, "sights">,
-): FramingPlan | undefined {
+): Framing | undefined {
   const styled = projectForClip(project, clip);
-  const { cropZoom, cropX, cropY } = styled;
-  const plan = planFraming(
-    people.sights(momentsOf(clip)),
-    {
-      sourceWidth: project.width,
-      sourceHeight: project.height,
-      ratio: pictureRatio(styled),
-      zoom: (cropZoom ?? 100) / 100,
-      rest: { x: cropX, y: cropY ?? 50 },
-    },
-    speechIn(project, clip),
-  );
+  const { cropZoom, cropX, cropY, frameMode } = styled;
+  const ratio = pictureRatio(styled);
+  const crop = {
+    sourceWidth: project.width,
+    sourceHeight: project.height,
+    ratio,
+    zoom: (cropZoom ?? 100) / 100,
+    rest: { x: cropX, y: cropY ?? 50 },
+  };
+  const sights = people.sights(momentsOf(clip));
+  const speech = speechIn(project, clip);
+  if (frameMode === "split") {
+    const [half] = splitPanels(ratio * 1000, 1000);
+    const shape = { ...crop, half: half.width / half.height };
+    const plan = planSplit(sights, shape, speech);
+    if (plan) planned.add(plan.points);
+    return plan && { ...plan, changes: { splitKeyframes: plan.points } };
+  }
+  const plan = planFraming(sights, crop, speech);
   if (plan) planned.add(plan.points);
-  return plan;
+  return plan && { ...plan, changes: { cropKeyframes: plan.points } };
 }
 
 /**
@@ -92,20 +107,21 @@ export function followFaces(
 ): { project: Project; followed: number } {
   let followed = 0;
   const next = clips.reduce((framed, clip) => {
-    const points = framingFor(project, clip, people)?.points;
-    if (!points?.length) return framed;
+    const framing = framingFor(project, clip, people);
+    if (!framing?.points.length) return framed;
     followed++;
-    const { cropKeyframes } = projectForClip(project, clip);
-    return JSON.stringify(cropKeyframes) === JSON.stringify(points)
+    const now = projectForClip(project, clip);
+    return JSON.stringify(now[movementIn(now)]) ===
+      JSON.stringify(framing.points)
       ? framed
-      : applyAppearance(framed, { cropKeyframes: points }, clip.id);
+      : applyAppearance(framed, framing.changes, clip.id);
   }, project);
   return { project: next, followed };
 }
 
 /**
- * Keeps following faces when the shape or the zoom of a clip has changed. Other
- * people may fit into the picture then, or not anymore.
+ * Keeps following faces when the layout, shape or zoom of a clip has changed.
+ * Other people may fit into the picture then, or not anymore.
  */
 export function followAgain(
   before: Project,
@@ -117,9 +133,13 @@ export function followAgain(
   const clips = after.clips.filter((clip) => {
     const was = projectForClip(before, earlier.get(clip.id));
     const is = projectForClip(after, clip);
+    const [from, to] = [movementIn(was), movementIn(is)];
+    const [old, kept] = [was[from], from !== to && was[to]];
     return (
-      was.cropKeyframes &&
-      planned.has(was.cropKeyframes) &&
+      old &&
+      planned.has(old) &&
+      // Nobody loses what they have aimed by hand in the other layout.
+      (!kept || planned.has(kept)) &&
       (pictureRatio(was) !== pictureRatio(is) ||
         was.cropZoom !== is.cropZoom ||
         was.frameMode !== is.frameMode) &&
@@ -137,18 +157,21 @@ export const describeSearch = ({ stage, done, total }: FaceFramingProgress) =>
     : `Looking for faces… ${Math.floor((done / Math.max(1, total)) * 100)}%`;
 
 /** What a plan does, one thing at a time. */
-export function describeFraming({
-  people,
-  switches,
-  cuts,
-  seconds,
-  empty,
-}: FramingPlan): string[] {
+export function describeFraming(
+  { people, switches, cuts, seconds, empty, shared }: Omit<Framing, "changes">,
+  split = false,
+): string[] {
   const times = (count: number) => (count === 1 ? "once" : `${count} times`);
   const notes: string[] = [];
-  if (people === 1)
+  if (split && people) {
+    notes.push(describeSharing({ people, seconds, shared }));
+    if (people > 2 && shared)
+      notes.push(
+        `Up to ${people} people are there at once. Whoever seems to talk is always one of the two.`,
+      );
+  } else if (people === 1)
     notes.push("The crop stays with whoever is there, and follows along.");
-  if (people > 1)
+  else if (people > 1)
     notes.push(
       `Up to ${people} people are there at once. ${
         switches
@@ -165,4 +188,20 @@ export function describeFraming({
       `Nobody is found for ${Math.round(empty)} of ${Math.round(seconds)} seconds. The crop goes back to where it was aimed by hand.`,
     );
   return notes;
+}
+
+function describeSharing({
+  people,
+  seconds,
+  shared,
+}: Pick<Framing, "people" | "seconds" | "shared">) {
+  if (people === 1)
+    return shared
+      ? "The face has one half of the frame, and what is next to it the other."
+      : "There is never more than one person at once, who then has the whole frame.";
+  if (!shared)
+    return "These people are too close together to divide the frame between them, so whoever seems to talk has all of it.";
+  return seconds - shared < 0.5
+    ? "Two people share the frame all the time."
+    : `Two people share the frame for ${Math.round(shared)} of ${Math.round(seconds)} seconds. Whoever is there alone has all of it.`;
 }

@@ -51,7 +51,7 @@ export function frameRect(
 }
 /** Two-person default: the left and right sides of a wide shot. */
 export const SPLIT_FOCUS = { x: 20, y: 50, x2: 80, y2: 50 } as const;
-type Panel = { x: number; y: number; width: number; height: number };
+export type Panel = { x: number; y: number; width: number; height: number };
 /** Stacked panels, or side by side when the output is wider than it is tall. */
 export function splitPanels(width: number, height: number): [Panel, Panel] {
   if (width > height) {

@@ -102,7 +102,7 @@ import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
 import { peopleIn } from "@/lib/people";
-import { zoomTo } from "@/lib/reframe";
+import { isAim, swapViews, zoomTo } from "@/lib/reframe";
 import { settingsFromPreset, type StyleTemplate } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
@@ -148,8 +148,10 @@ import { ClipPanel, type ClipPanelTab } from "./clip-panel";
 import { Dashboard } from "./dashboard";
 import {
   applyAppearance,
+  movementIn,
   ownSettings,
   projectForClip,
+  styleOnly,
   type SettingsKind,
 } from "@/lib/appearance";
 import { applyStyle, changeShape, UPRIGHT } from "@/lib/text-sizes";
@@ -601,12 +603,12 @@ export function Studio() {
     people,
     onDismiss: dismissFraming,
     onNotice: notify,
-    onApply: (clipId, points) => {
+    onApply: (clipId, { changes, points }) => {
       const current = projectRef.current;
       if (!current)
         throw new Error("Open the source project before applying framing.");
       getProjectSession(current.id).assertWritable();
-      const next = applyAppearance(current, { cropKeyframes: points }, clipId);
+      const next = applyAppearance(current, changes, clipId);
       const error = mutationError(next);
       if (error) throw new Error(error);
       if (!update({ clips: next.clips }))
@@ -676,16 +678,14 @@ export function Studio() {
     setModal("framing");
     void faceFraming.start();
   }
-  function followAllFaces() {
-    const clips = projectRef.current?.clips;
-    if (!clips || facesHaveToWait()) return;
-    follower.follow(
-      clips.map(({ id }) => id),
-      { again: true },
-    );
+  function followFacesIn(clips: readonly Clip[] = []) {
+    const ids = clips.map(({ id }) => id);
+    if (ids.length && !facesHaveToWait()) follower.follow(ids, { again: true });
   }
   const onFollowAll =
-    people && project && project.clips.length > 1 ? followAllFaces : undefined;
+    people && project && project.clips.length > 1
+      ? () => followFacesIn(projectRef.current?.clips)
+      : undefined;
   /** Move through the edit history. Media and AI results are never undone. */
   function travel(target: HistoryEntry | undefined, forward: boolean) {
     if (!target || !project) return;
@@ -1142,6 +1142,11 @@ export function Studio() {
     if (cropZoom !== undefined) next = zoomTo(next, cropZoom, clipId);
     update(followAgain(current, next, people));
   }
+  /** Whether the picture of the selected clip is aimed for this clip only. */
+  function aimedAlone(current: Project) {
+    const moving = movementIn(projectForClip(current, selected));
+    return scope === "clip" || !!selected?.appearance?.[moving];
+  }
   /**
    * Aims the crop. Focus points follow one shot, so they stay on the track they
    * came from, and tracks of other clips are left alone.
@@ -1149,13 +1154,18 @@ export function Studio() {
   function updateFocus(changes: Partial<VisualSettings>) {
     const current = projectRef.current;
     if (!current) return;
-    if (scope === "clip" || selected?.appearance?.cropKeyframes)
-      return updateAppearance(changes, selected?.id);
-    const { cropKeyframes, ...others } = changes;
+    if (aimedAlone(current)) return updateAppearance(changes, selected?.id);
+    const { cropKeyframes, splitKeyframes, ...others } = changes;
     update({
       ...applyAppearance(current, others),
       ...(cropKeyframes && { cropKeyframes }),
+      ...(splitKeyframes && { splitKeyframes }),
     });
+  }
+  function swapHalves() {
+    const current = projectRef.current;
+    if (!current) return;
+    update(swapViews(current, aimedAlone(current) ? selected?.id : undefined));
   }
   /**
    * Play a file under the clips. It takes the place of a missing track, whose
@@ -1174,7 +1184,7 @@ export function Studio() {
   }
   /** Changes made by dragging the picture itself. */
   function updateFromPicture(changes: Partial<VisualSettings>) {
-    if ("cropX" in changes || "cropKeyframes" in changes) updateFocus(changes);
+    if (isAim(changes)) updateFocus(changes);
     else updateAppearance(changes);
   }
   /** A template can highlight words, so pick some where none are chosen yet. */
@@ -1203,9 +1213,8 @@ export function Studio() {
     const clip = current?.clips.find((clip) => clip.id === selectedId);
     const own = ownSettings(clip, kind);
     if (!current || !own) return;
-    // Focus points follow one shot, so they stay with the clip they belong to.
-    delete own.cropKeyframes;
-    if (update(followAgain(current, applyAppearance(current, own), people)))
+    const next = applyAppearance(current, styleOnly(own));
+    if (update(followAgain(current, next, people)))
       notify(
         `Every clip now uses this ${kind === "sound" ? "sound" : "style"}.`,
       );
@@ -2037,7 +2046,7 @@ export function Studio() {
                 ref={timelineRef}
                 project={shownProject ?? project}
                 selected={selected}
-                focusPoints={visualProject?.cropKeyframes}
+                focusPoints={visualProject?.[movementIn(visualProject)]}
                 time={time}
                 playing={playing}
                 now={playback.now}
@@ -2095,6 +2104,7 @@ export function Studio() {
                   reason: noFraming,
                   waiting: transcribing || listening.busy,
                   onSuggest: suggestFaceFraming,
+                  onShare: () => followFacesIn(selected && [selected]),
                   onFollowAll,
                   search,
                 }}
@@ -2118,6 +2128,7 @@ export function Studio() {
                 update={update}
                 updateStyle={updateAppearance}
                 updateFocus={updateFocus}
+                onSwapViews={swapHalves}
                 updateClip={updateClip}
                 onTemplate={applyTemplate}
                 onPreset={applyPreset}

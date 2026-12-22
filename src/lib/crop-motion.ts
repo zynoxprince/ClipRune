@@ -60,7 +60,7 @@ export function cropFocusAtTime(
  * not come after it either.
  */
 export function focusTime(
-  { cropKeyframes: points }: Focus,
+  points: Timed | undefined,
   time: number,
   /** When this picture begins, if that is known. */
   pictureTime = time,
@@ -77,8 +77,9 @@ export function focusTime(
   return shown;
 }
 
+type Timed = readonly { time: number }[];
 /** The index of the last point that is not after this time, or -1. */
-function pointBefore(points: readonly CropKeyframe[], time: number) {
+export function pointBefore(points: Timed, time: number): number {
   let left = -1;
   let right = points.length;
   while (right - left > 1) {

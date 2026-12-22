@@ -144,9 +144,8 @@ describe("keeping people in the picture", () => {
       silent,
     );
     expect(plan).toMatchObject({ people: 1, cuts: 1, switches: 0 });
-    const track = { cropX: 50, cropKeyframes: plan.points };
     const at = (time: number, picture: number) =>
-      middle(plan, focusTime(track, time, picture));
+      middle(plan, focusTime(plan.points, time, picture));
     const before = cut - 1 / 30;
     expect(at(before, before)).toBeCloseTo(400, 0);
     expect(at(cut, cut)).toBeCloseTo(1_400, 0);

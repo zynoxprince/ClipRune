@@ -1,4 +1,4 @@
-import { projectForClip } from "./appearance";
+import { movementIn, projectForClip } from "./appearance";
 import { cropFocusAtTime, MAX_CROP_KEYFRAMES } from "./crop-motion";
 import {
   heardIn,
@@ -10,12 +10,13 @@ import {
   removedSeconds,
 } from "./cuts";
 import { suggestClips } from "./local-suggestions";
+import { PART_ZOOM, SPLIT_KEYS, splitViewAt } from "./split-view";
 import type {
   Clip,
-  CropKeyframe,
   Cue,
   Cut,
   Project,
+  SplitKeyframe,
   Transition,
   VisualSettings,
 } from "./types";
@@ -155,9 +156,10 @@ export function makeReel(
     const source = own.find((cut) => cut.start <= start && cut.end >= end);
     return { start, end, kind: source?.kind ?? "manual" };
   });
+  const look = sharedLook(project, parts);
   const appearance: Partial<VisualSettings> = {
-    ...sharedLook(project, parts),
-    ...framingOf(project, parts, range),
+    ...look,
+    ...framingOf({ ...project, ...look }, project, parts, range),
     ...(transition !== (project.transition ?? "none") && { transition }),
   };
   const names = new Set(project.clips.map(({ title }) => title));
@@ -190,7 +192,11 @@ function sharedLook(
   const [first, ...rest] = parts.map(({ clip }) =>
     projectForClip(project, clip),
   );
-  const elsewhere: readonly string[] = [...FRAMING, "transition"];
+  const elsewhere: readonly string[] = [
+    ...FRAMING,
+    "splitKeyframes",
+    "transition",
+  ];
   const keys = Object.keys(parts[0].clip.appearance ?? {}).filter(
     (key) => !elsewhere.includes(key),
   ) as (keyof VisualSettings)[];
@@ -208,24 +214,27 @@ function sharedLook(
 
 /** Keeps every moment framed the way its clip was, where clips differ. */
 function framingOf(
+  reel: Project,
   project: Project,
   parts: readonly ReelPart[],
   range: Range,
 ): Partial<VisualSettings> | undefined {
   const framed = parts.map(({ clip }) => projectForClip(project, clip));
+  const split = canShare(framed);
+  const alike = (than: Project, keys: readonly (keyof VisualSettings)[]) =>
+    framed.every((clip) => keys.every((key) => same(clip[key], than[key])));
   if (
-    framed.every((clip) =>
-      FRAMING.every((key) => same(clip[key], project[key])),
-    )
+    split
+      ? alike(reel, ["frameMode", "cropZoom", ...SPLIT_KEYS])
+      : alike(project, FRAMING)
   )
     return;
-  const points: CropKeyframe[] = [];
-  const add = (time: number, settings: Project) => {
-    const previous = points[points.length - 1]?.time ?? -1;
+  const stops: { time: number; at: number; settings: Project }[] = [];
+  const add = (at: number, settings: Project) => {
+    const previous = stops[stops.length - 1]?.time ?? -1;
     // Points may not share a time, even where one moment follows another.
-    const at = time > previous ? time : previous + 0.001;
-    if (at <= range.end)
-      points.push({ time: at, ...cropFocusAtTime(settings, time) });
+    const time = at > previous ? at : previous + 0.001;
+    if (time <= range.end) stops.push({ time, at, settings });
   };
   for (const { start, end } of momentsOf({ ...range, cuts: gapsOf(parts) })) {
     const middle = (start + end) / 2;
@@ -234,13 +243,52 @@ function framingOf(
     );
     const settings = framed[Math.max(0, index)];
     add(start, settings);
-    for (const { time } of settings.cropKeyframes ?? [])
+    for (const { time } of settings[movementIn(settings)] ?? [])
       if (time > start && time < end) add(time, settings);
     add(end, settings);
   }
-  return points.length <= MAX_CROP_KEYFRAMES
-    ? { cropKeyframes: points }
-    : undefined;
+  if (stops.length > MAX_CROP_KEYFRAMES) return;
+  if (split)
+    return {
+      frameMode: "split",
+      splitKeyframes: stops.map(({ time, at, settings }) => ({
+        time,
+        parts: viewsAt(settings, at, reel.cropZoom),
+      })),
+    };
+  return {
+    cropKeyframes: stops.map(({ time, at, settings }) => ({
+      time,
+      ...cropFocusAtTime(settings, at),
+    })),
+  };
+}
+
+/** A split screen can also give all of the frame to one view, but no other. */
+function canShare(clips: readonly Project[]) {
+  const layouts = clips.map(({ frameMode = "fill" }) => frameMode);
+  return (
+    layouts.includes("split") &&
+    layouts.every((layout) => layout === "split" || layout === "fill")
+  );
+}
+/** What a clip shows, in a reel that may be zoomed in differently. */
+function viewsAt(
+  settings: Project,
+  time: number,
+  reelZoom = 100,
+): SplitKeyframe["parts"] {
+  const { cropZoom = 100, frameMode } = settings;
+  const views: SplitKeyframe["parts"] =
+    frameMode === "split"
+      ? splitViewAt(settings, time)
+      : [cropFocusAtTime(settings, time)];
+  const { min, max } = PART_ZOOM;
+  return views.map(({ x, y, zoom = 100 }) => ({
+    x,
+    y,
+    zoom: Math.min(max, Math.max(min, (zoom * cropZoom) / reelZoom)),
+  })) as SplitKeyframe["parts"];
 }
 const gapsOf = (parts: readonly ReelPart[]): Cut[] => {
   const shown = unionOf(parts);

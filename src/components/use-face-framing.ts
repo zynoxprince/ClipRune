@@ -1,11 +1,15 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { momentsOf } from "@/lib/cuts";
-import type { FramingPlan } from "@/lib/face-framing";
 import type { FaceFramingProgress } from "@/lib/face-framing-job";
-import { cannotFollow, framedAlike, framingFor } from "@/lib/follow-faces";
+import {
+  cannotFollow,
+  framedAlike,
+  framingFor,
+  type Framing,
+} from "@/lib/follow-faces";
 import type { People } from "@/lib/people";
-import type { Clip, CropKeyframe, Project } from "@/lib/types";
+import type { Clip, Project } from "@/lib/types";
 
 /** The clip that a framing is suggested for, as it was then. */
 type Target = { project: Project; clip: Clip; people: People };
@@ -13,7 +17,7 @@ type Session = {
   target: Target;
   busy: boolean;
   progress: FaceFramingProgress;
-  plan?: FramingPlan;
+  plan?: Framing;
   error?: string;
 };
 
@@ -33,7 +37,7 @@ export function useFaceFraming({
   people?: People;
   onDismiss: () => void;
   onNotice: (message: string) => void;
-  onApply: (clipId: string, points: CropKeyframe[]) => void;
+  onApply: (clipId: string, framing: Framing) => void;
 }) {
   const [session, setSession] = useState<Session>();
   const held = useRef<{ target: Target; controller: AbortController } | null>(
@@ -105,7 +109,7 @@ export function useFaceFraming({
   function apply() {
     if (!session || session.busy || !session.plan?.points.length) return;
     try {
-      onApply(session.target.clip.id, session.plan.points);
+      onApply(session.target.clip.id, session.plan);
       stop();
     } catch (error) {
       setSession({

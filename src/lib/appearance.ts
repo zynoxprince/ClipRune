@@ -22,9 +22,24 @@ export function ownSettings(
   );
   return own.length ? Object.fromEntries(own) : undefined;
 }
-/** Focus points follow one shot, so they are not a style of their own. */
+/** What follows one shot, and is no style that others could have. */
+const MOVEMENT = ["cropKeyframes", "splitKeyframes"] as const;
+type Movement = (typeof MOVEMENT)[number];
+const isMovement = (key: string) => MOVEMENT.some((name) => name === key);
 export const hasOwnStyle = (own: Partial<VisualSettings> = {}) =>
-  Object.keys(own).some((key) => key !== "cropKeyframes");
+  Object.keys(own).some((key) => !isMovement(key));
+/** Settings without anything that follows one shot. */
+export const styleOnly = (
+  settings: Partial<VisualSettings>,
+): Omit<Partial<VisualSettings>, Movement> =>
+  Object.fromEntries(
+    Object.entries(settings).filter(([key]) => !isMovement(key)),
+  );
+/** What moves in the layout of these settings, and what that is called. */
+export const movementIn = ({
+  frameMode,
+}: Pick<VisualSettings, "frameMode">): Movement =>
+  frameMode === "split" ? "splitKeyframes" : "cropKeyframes";
 /** Global changes clear only matching overrides; other clip customizations survive. */
 export function applyAppearance(
   project: Project,

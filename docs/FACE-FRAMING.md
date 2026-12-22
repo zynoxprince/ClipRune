@@ -1,20 +1,21 @@
 # Face framing
 
-A wide video of people becomes an upright clip by leaving most of the picture out. ClipRune can decide where to look: the crop stays with the people in the picture, and if not everybody fits, it turns to whoever talks.
+A wide video of people becomes an upright clip by leaving most of the picture out. ClipRune can decide where to look: the crop stays with the people in the picture, and if not everybody fits, it turns to whoever talks. Or it divides the frame between two of them.
 
 All of it runs in the browser. Pictures and faces never leave the device, nothing needs an account or a key, and nobody is recognized: ClipRune knows that there is a face, not whose it is.
 
 ## Use it
 
-Three ways lead there, all with **Fill frame** and a shape that leaves something out:
+Three ways lead there, with **Fill frame** and a shape that leaves something out, or with a **Split screen**:
 
 - **Find clips** and **Polish** aim the crop of the clips they work on, unless **Keep people in the picture** is off or somebody aimed that crop by hand.
 - **Layout → Follow faces in all clips** does it for every clip at once, also for those that were aimed before. You can go on editing. A line in the clip list and in Layout says how far it is, with a button to stop it.
 - **Layout → Suggest face framing** shows a suggestion for the selected clip next to its present framing, and only changes it with **Apply to this clip**.
+- **Layout → Split screen → Frame both halves** gives each half of the selected clip to one person, right away.
 
 Every way ends in ordinary focus points on the clip itself. They can be moved, added and deleted, are saved in the project and its backups, and one step of Undo takes all of them back.
 
-Clips go on following when their shape or zoom changes, and so do the other shapes of a batch export: with more room, more people are shown; with bigger faces, they stay in the middle. This ends for a clip as soon as somebody changes its focus points by hand, or the page is loaded again, because from then on the points are theirs.
+Clips go on following when their layout, shape or zoom changes, and so do the other shapes of a batch export: with more room, more people are shown; with bigger faces, they stay in the middle. This ends for a clip as soon as somebody changes its focus points by hand, or the page is loaded again, because from then on the points are theirs.
 
 What was seen is remembered until the video or the project is closed. A second clip of the same minute, a longer clip or another shape only takes a look at what is new.
 
@@ -29,12 +30,20 @@ What was seen is remembered until the video or the project is closed. A second c
 
 If nobody is found for a while, the crop goes back to where it was aimed by hand. A clip that never shows anybody keeps its framing.
 
+### Split screens
+
+- **Two people** get one half each, close enough to see their faces well and to leave the other one out. Whoever sits on the left comes first. If they are too close together for that, they have the frame together, as above.
+- **Somebody who is there alone** has all of the frame, for example when the camera cuts to them. Turning away for a moment is not leaving, and the frame is never divided for less than a second and a half.
+- **With more than two people**, it is whoever talks and whoever talked before them. Nobody changes sides while they are to be seen.
+- **A small camera picture** next to a game, slides or a screen gets one half, and what it is next to the other. That is a face lower than a sixth of the picture, close to its left or right edge, which stays where it is.
+- **Captions** sit where both halves meet, so that they cover no face, and at their usual place while somebody has all of the frame.
+
 ## Limits
 
 - Any video that the browser can decode works, of any length. A clip holds up to 2,000 focus points; very long or hectic clips get a calmer camera to stay below that, and are left alone if even this is too much.
 - Mouths tell who talks, not voices. Somebody who chews, laughs or turns away can be taken for the speaker or be missed. Voice labels in the transcript (from Scribe v2 or Gemini 3.5 Transcribe) help.
 - Faces that are smaller than about a twentieth of the picture's height are not found, and neither are people who only show the side or the back of their head. Among people who are clearly larger, small ones are not searched for.
-- Without Fill frame, or in the shape of the source without zoom, there is nothing to leave out, and so nothing to follow.
+- A clip that shows the whole video, by its layout or because it has the same shape without zoom, leaves nothing out, so there is nothing to follow.
 
 Have a look at the result before you post it.
 
@@ -67,7 +76,9 @@ A worker holds one full-size picture and a few small ones at a time. It closes t
 | `src/lib/face-framing-job.ts`                                                       | Starts, watches, checks and stops a worker                        |
 | `src/lib/people.ts`, `sights.ts`                                                    | Remembers what was seen, and divides the rest between workers     |
 | `src/lib/face-tracks.ts`, `speaker-framing.ts`, `camera-path.ts`, `face-framing.ts` | Turn faces into focus points; pure functions                      |
-| `src/lib/follow-faces.ts`                                                           | Applies them to clips, and again when shape or zoom change        |
+| `src/lib/shots.ts`, `lens.ts`, `split-people.ts`                                    | Shots and who counts in them, what a view shows, who shares it    |
+| `src/lib/split-view.ts`                                                             | What a split screen shows when, for the renderer and the editor   |
+| `src/lib/follow-faces.ts`                                                           | Applies all of it to clips, and again when their layout changes   |
 
 A framing belongs to the clip that it was made for. The dialog closes when the video, the clip's length, or its framing changes in the meantime, and late results are ignored. Edits to captions do not matter.
 
@@ -75,7 +86,7 @@ A framing belongs to the clip that it was made for. The dialog closes when the v
 
 Unit tests cover each step with described scenes: people who talk, walk, leave and come back, camera cuts, crowds, four hours of conversation, workers that fail or hang, and what is looked at again. Browser tests steer a stand-in for the worker, and `e2e/face-framing-runtime.spec.ts` runs the real worker and models on a drawn conversation: two faces made of simple shapes, of which the left one talks first and then the right one.
 
-While this was developed, drawn films of 30 to 45 seconds with known speakers measured the choices: whoever talked was in an upright picture for 94 to 100 percent of the time. Drawn heads were found when they turned up to 80 degrees to the side, with sunglasses, a mask, a beard, a hand or a microphone in front of them, out of focus and in the dark. In 16 films without anybody (test patterns, noise, windows, a game, charts, a football field from above), nobody was found; three plates with fried eggs for eyes were. Drawn people are easier than real ones, and none of the tests use pictures of real people, so take this as a check of the mechanics rather than a benchmark.
+While this was developed, drawn films of 30 to 45 seconds with known speakers measured the choices: whoever talked was in an upright picture for 94 to 100 percent of the time. In split screens of films with two and three people, both halves showed exactly their own person in all of 558 looks. Drawn heads were found when they turned up to 80 degrees to the side, with sunglasses, a mask, a beard, a hand or a microphone in front of them, out of focus and in the dark. In 16 films without anybody (test patterns, noise, windows, a game, charts, a football field from above), nobody was found; three plates with fried eggs for eyes were. Drawn people are easier than real ones, and none of the tests use pictures of real people, so take this as a check of the mechanics rather than a benchmark.
 
 To try the real worker on a video of your own:
 

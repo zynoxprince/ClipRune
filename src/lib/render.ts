@@ -1,8 +1,8 @@
 import { ASPECTS, type Clip, type Project } from "./types";
+import { movementIn } from "./appearance";
 import { artworkOf, behindArtwork } from "./artwork";
 import {
   frameRect,
-  SPLIT_FOCUS,
   splitPanels,
   zoomFrameRect,
   type FrameRect,
@@ -39,6 +39,7 @@ import {
 } from "./overlay-render";
 import { frameBackground, pictureArea, textColumn } from "./picture-area";
 import { shownSince } from "./picture-time";
+import { isShared, splitPlaces } from "./split-view";
 import { changeAt } from "./transitions";
 import { drawWave } from "./wave-render";
 export function outputSize(project: Project, height = 1280) {
@@ -116,8 +117,8 @@ const CARD_CORNERS = 0.055;
 const CARD_SHADOW = 0.09;
 type Moment = {
   time: number;
-  /** When the picture that is shown began, if the source cannot tell. */
-  pictureTime?: number;
+  /** The moment that says where the picture is aimed. */
+  aimed: number;
   range: Pick<Clip, "start" | "end" | "cuts">;
   change: ReturnType<typeof changeAt>;
 };
@@ -137,7 +138,7 @@ function drawVideo(
   video: Source,
   source: Size,
   project: Project,
-  { time, pictureTime, range, change }: Moment,
+  { time, aimed, range, change }: Moment,
   { width, height }: Size,
   {
     half,
@@ -174,43 +175,26 @@ function drawVideo(
     (mode === "fit" ? 1 : motionZoom(project, time, range)) * change.zoom;
   let drawn: OverlayBox;
   if (mode === "split") {
-    const focus = [
-      {
-        x: project.splitX ?? SPLIT_FOCUS.x,
-        y: project.splitY ?? SPLIT_FOCUS.y,
-      },
-      {
-        x: project.splitX2 ?? SPLIT_FOCUS.x2,
-        y: project.splitY2 ?? SPLIT_FOCUS.y2,
-      },
-    ];
-    splitPanels(width, height).forEach((panel, index) => {
+    for (const view of splitPlaces(project, aimed, width, height)) {
+      const { place, focus } = view;
       const r = zoomFrameRect(
         frameRect(
           source.width,
           source.height,
-          panel.width,
-          panel.height,
+          place.width,
+          place.height,
           "fill",
-          focus[index].x,
-          focus[index].y,
-          zoom,
+          focus.x,
+          focus.y,
+          view.zoom,
         ),
         motion,
       );
-      drawRect(ctx, video, { ...r, dx: panel.x + shift, dy: panel.y });
-    });
+      drawRect(ctx, video, { ...r, dx: place.x + shift, dy: place.y });
+    }
     drawn = { ...area, x: shift };
   } else {
-    const began =
-      pictureTime ??
-      (project.cropKeyframes?.length && "currentTime" in video
-        ? shownSince(video)
-        : undefined);
-    const focus = (half ? halfFocusAtTime : cropFocusAtTime)(
-      project,
-      focusTime(project, time, began),
-    );
+    const focus = (half ? halfFocusAtTime : cropFocusAtTime)(project, aimed);
     const place = card ?? area;
     const r = zoomFrameRect(
       frameRect(
@@ -328,7 +312,14 @@ export function drawFrame(
   ctx.fillRect(0, 0, width, height);
   const range = clip ?? sourceRange(project);
   const change = changeAt(project.transition, range, time);
-  const moment = { time, pictureTime, range, change };
+  const track = project[movementIn(project)];
+  const began =
+    pictureTime ??
+    (track?.length && video && "currentTime" in video
+      ? shownSince(video)
+      : undefined);
+  const aimed = focusTime(track, time, began);
+  const moment = { time, aimed, range, change };
   const frame = { x: 0, y: 0, width, height };
   const steps = lookSteps(project);
   // Filtering each picture as it is drawn is cheapest. Browsers without canvas
@@ -339,9 +330,7 @@ export function drawFrame(
   const [firstHalf, secondHalf] = splitPanels(width, height);
   // The second half of a split screen stays as it is beside a picture.
   const half =
-    sharesFrame(cutaway) && project.frameMode !== "split"
-      ? secondHalf
-      : undefined;
+    sharesFrame(cutaway) && !isShared(project, aimed) ? secondHalf : undefined;
   const area = half ?? frame;
   if (half) {
     ctx.save();
@@ -434,7 +423,7 @@ export function drawFrame(
         marks.map((mark) => ({ ...mark, x: mark.x - column.x })),
       ),
     );
-  const seam = captionSeam(project, cutaway, width, height);
+  const seam = captionSeam(project, cutaway, aimed, width, height);
   const captioned =
     seam === undefined ? project : { ...project, captionPosition: seam };
   const caption = inColumn(ctx, captioned, column, width, (words) =>

@@ -4,6 +4,7 @@ import { cropFocusAtTime, cropKeyframesError } from "@/lib/crop-motion";
 import { keptRanges, momentsOf, outputDuration } from "@/lib/cuts";
 import { isReel, makeReel, planReel, reelSeconds } from "@/lib/highlight-reel";
 import { projectSchema } from "@/lib/project-schema";
+import { splitKeyframesError, splitPlaces } from "@/lib/split-view";
 import { createProject, type Clip, type Cue, type Project } from "@/lib/types";
 
 const LINES = [
@@ -246,5 +247,94 @@ describe("the look of a reel", () => {
     );
     // Without differences, the project's own framing does.
     expect(make(talk()).appearance?.cropKeyframes).toBeUndefined();
+  });
+
+  describe("with a split screen", () => {
+    const split = { frameMode: "split" } as const;
+    /** What each view shows at some time: which part, and how close. */
+    const views = (project: Project, clip: Clip, time: number) =>
+      splitPlaces(projectForClip(project, clip), time, 720, 1280).map(
+        ({ place, focus, zoom }) => ({
+          height: place.height,
+          x: Math.round(focus.x),
+          zoom: Math.round(zoom * 100),
+        }),
+      );
+    const styled = (own: Record<string, Partial<Project>>) =>
+      Object.entries(own).reduce(
+        (project, [id, changes]) => applyAppearance(project, changes, id),
+        { ...talk(), cropX: 40 },
+      );
+
+    it("gives all of the frame to clips that had it", () => {
+      const project = styled({
+        early: { cropX: 70, cropZoom: 150 },
+        middle: {
+          ...split,
+          splitKeyframes: [
+            {
+              time: 1200,
+              parts: [
+                { x: 10, y: 50, zoom: 200 },
+                { x: 90, y: 50, zoom: 180 },
+              ],
+            },
+            { time: 1230, parts: [{ x: 60, y: 50 }] },
+          ],
+        },
+      });
+      const reel = make(project);
+      expect(reel.appearance?.frameMode).toBe("split");
+      const track = reel.appearance?.splitKeyframes;
+      expect(splitKeyframesError(track, 3600)).toBeUndefined();
+      expect(projectSchema.safeParse(project).success).toBe(true);
+      const at = (time: number) => views(project, reel, time);
+      const whole = { height: 1280, zoom: 100 };
+      expect(at(75)).toEqual([{ ...whole, x: 70, zoom: 150 }]);
+      expect(at(1210)).toEqual([
+        { height: 640, x: 10, zoom: 200 },
+        { height: 640, x: 90, zoom: 180 },
+      ]);
+      expect(at(1245)).toEqual([{ ...whole, x: 60 }]);
+      expect(at(3010)).toEqual([{ ...whole, x: 40 }]);
+    });
+
+    it("stays aimed by hand where all clips are, in the same way", () => {
+      const aimed = { ...split, splitX: 30, splitZoom: 150, splitX2: 70 };
+      const project = styled({ early: aimed, middle: aimed, late: aimed });
+      const reel = make(project);
+      expect(reel.appearance).toEqual({ ...aimed, transition: "fade" });
+      // Or like the project, if that is what they have in common.
+      expect(make({ ...talk(), ...split }).appearance).toEqual({
+        transition: "fade",
+      });
+    });
+
+    it("shows both halves of every clip, as close as they were", () => {
+      const project = styled({
+        early: { ...split, splitX: 10 },
+        middle: { ...split, cropZoom: 120, splitZoom2: 200 },
+        late: { ...split, splitX2: 60 },
+      });
+      const reel = make(project);
+      for (const [id, time] of [
+        ["early", 70],
+        ["middle", 1220],
+        ["late", 3015],
+      ] as const) {
+        const clip = project.clips.find((clip) => clip.id === id)!;
+        expect(views(project, reel, time)).toEqual(views(project, clip, time));
+      }
+    });
+
+    it("cannot divide what others show as a whole", () => {
+      const project = styled({
+        early: { frameMode: "fit" },
+        middle: { ...split, splitX: 5 },
+      });
+      const { appearance } = make(project);
+      expect(appearance?.splitKeyframes).toBeUndefined();
+      expect(appearance?.frameMode).toBeUndefined();
+    });
   });
 });

@@ -39,13 +39,7 @@ import {
   type TimelineView,
 } from "@/lib/timeline";
 import { formatTime } from "@/lib/transcript";
-import {
-  sourceWord,
-  type Broll,
-  type Clip,
-  type CropKeyframe,
-  type Project,
-} from "@/lib/types";
+import { sourceWord, type Broll, type Clip, type Project } from "@/lib/types";
 import { Thumb } from "./broll-panel";
 import { SecondsField } from "./controls";
 import { FilmStrip } from "./film-strip";
@@ -112,7 +106,7 @@ export function EditorTimeline({
   project: Project;
   selected?: Clip;
   /** Moments where the selected clip's framing changes. */
-  focusPoints?: readonly CropKeyframe[];
+  focusPoints?: readonly { time: number }[];
   time: number;
   playing: boolean;
   /** The exact playhead between updates of `time`. */

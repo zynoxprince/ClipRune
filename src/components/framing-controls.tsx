@@ -1,15 +1,12 @@
 "use client";
 import type { ReactNode } from "react";
-import { ArrowLeftRight } from "lucide-react";
 import { PLAIN_ARTWORK } from "@/lib/artwork";
 import {
   type Project,
   type Aspect,
   type CardShape,
   type VisualSettings,
-  ASPECTS,
 } from "@/lib/types";
-import { SPLIT_FOCUS } from "@/lib/framing";
 import {
   CARD_SHAPE,
   cardPosition,
@@ -24,6 +21,7 @@ import { Choice, Slider } from "./controls";
 import { FocusPoints } from "./focus-points";
 import { PictureField } from "./picture-field";
 import { PlaceByItself } from "./place-by-itself";
+import { SplitControls } from "./split-controls";
 import styles from "./framing-controls.module.css";
 
 type Artwork = Pick<Project, "artwork" | "width" | "height">;
@@ -33,6 +31,7 @@ export function FramingControls({
   update,
   onArtwork,
   focus,
+  onSwapViews,
   time,
   playing,
   seek,
@@ -48,6 +47,8 @@ export function FramingControls({
     update: (changes: Partial<VisualSettings>) => void;
     note?: string;
   };
+  /** For the two halves of a split screen. */
+  onSwapViews: () => void;
   time: number;
   playing: boolean;
   seek: (time: number) => void;
@@ -129,11 +130,12 @@ export function FramingControls({
             </>
           ) : mode === "split" ? (
             <SplitControls
-              project={project}
-              update={update}
-              sideBySide={ASPECTS[project.aspect] > 1}
+              {...focus}
+              time={time}
+              onSwap={onSwapViews}
+              zoom={zoomSlider}
             >
-              {zoomSlider}
+              {children}
             </SplitControls>
           ) : mode === "card" ? (
             <>
@@ -154,8 +156,7 @@ export function FramingControls({
           )}
         </>
       )}
-      {(project.demo || (!recording && (mode === "fit" || mode === "split"))) &&
-        children}
+      {(project.demo || (!recording && mode === "fit")) && children}
       <div className="source-info">
         <h4>Source {recording ? "recording" : "video"}</h4>
         {!recording && (
@@ -324,68 +325,6 @@ function ArtworkControls({
           accent color.
         </p>
       )}
-    </>
-  );
-}
-
-/** Two views of the same video, each with its own focus. */
-function SplitControls({
-  project,
-  update,
-  sideBySide,
-  children,
-}: {
-  project: Project;
-  update: (changes: Partial<VisualSettings>) => void;
-  sideBySide: boolean;
-  children: ReactNode;
-}) {
-  const names = sideBySide ? ["Left", "Right"] : ["Top", "Bottom"];
-  const swap = () =>
-    update({
-      splitX: project.splitX2 ?? SPLIT_FOCUS.x2,
-      splitY: project.splitY2 ?? SPLIT_FOCUS.y2,
-      splitX2: project.splitX ?? SPLIT_FOCUS.x,
-      splitY2: project.splitY ?? SPLIT_FOCUS.y,
-    });
-  return (
-    <>
-      <p className="hint">
-        Show two people, or a face and the screen, from one recording. Drag each
-        half of the picture to aim it at its subject.
-      </p>
-      <Slider
-        label={`${names[0]} left–right`}
-        value={project.splitX ?? SPLIT_FOCUS.x}
-        min={0}
-        max={100}
-        onChange={(splitX) => update({ splitX })}
-      />
-      <Slider
-        label={`${names[0]} up–down`}
-        value={project.splitY ?? SPLIT_FOCUS.y}
-        min={0}
-        max={100}
-        onChange={(splitY) => update({ splitY })}
-      />
-      <Slider
-        label={`${names[1]} left–right`}
-        value={project.splitX2 ?? SPLIT_FOCUS.x2}
-        min={0}
-        max={100}
-        onChange={(splitX2) => update({ splitX2 })}
-      />
-      <Slider
-        label={`${names[1]} up–down`}
-        value={project.splitY2 ?? SPLIT_FOCUS.y2}
-        min={0}
-        max={100}
-        onChange={(splitY2) => update({ splitY2 })}
-      />
-      {children}
-      <button className="text-link" onClick={swap}>
-        <ArrowLeftRight size={12} /> Swap the two views
-      </button>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { ScanFace, Sparkles } from "lucide-react";
+import { ScanFace, Sparkles, Users } from "lucide-react";
 import { FollowStatus, type FaceSearchStatus } from "./follow-status";
 import styles from "./face-framing-tools.module.css";
 
@@ -9,6 +9,8 @@ export type FaceFramingControls = {
   waiting: boolean;
   /** Suggests a framing for the selected clip, to look at first. */
   onSuggest: () => void;
+  /** Gives both halves of its split screen to people, right away. */
+  onShare: () => void;
   /** Lets all clips follow faces; absent when there is only one, or no video. */
   onFollowAll?: () => void;
   /** Faces are looked for in the background. */
@@ -17,28 +19,45 @@ export type FaceFramingControls = {
 
 /** Ways to keep people in the picture without aiming the crop by hand. */
 export function FaceFramingTools({
+  split,
   reason,
   waiting,
   onSuggest,
+  onShare,
   onFollowAll,
   search,
-}: FaceFramingControls) {
+}: FaceFramingControls & {
+  /** The frame has room for two of them. */
+  split: boolean;
+}) {
   return (
     <>
       <div className="divider" />
       <h4>Face framing</h4>
       <p className="hint">
-        Keeps people in the picture, and turns to whoever talks when not
-        everybody fits. Your video stays on this device.
+        {split
+          ? "Gives each half to one person, and all of the frame to whoever is there alone. A small camera picture shares it with the screen."
+          : "Keeps people in the picture, and turns to whoever talks when not everybody fits."}{" "}
+        Your video stays on this device.
       </p>
       <div className={styles.actions}>
-        <button
-          className="button secondary full"
-          disabled={!!reason || waiting}
-          onClick={onSuggest}
-        >
-          <Sparkles size={15} /> Suggest face framing
-        </button>
+        {split ? (
+          <button
+            className="button secondary full"
+            disabled={!!reason || waiting || !!search}
+            onClick={onShare}
+          >
+            <Users size={15} /> Frame both halves
+          </button>
+        ) : (
+          <button
+            className="button secondary full"
+            disabled={!!reason || waiting}
+            onClick={onSuggest}
+          >
+            <Sparkles size={15} /> Suggest face framing
+          </button>
+        )}
         {search ? (
           <FollowStatus {...search} />
         ) : (
@@ -57,7 +76,7 @@ export function FaceFramingTools({
         {reason ??
           (waiting
             ? "Wait for audio processing to finish."
-            : "Want bigger faces? Zoom in, and the crop stays with them.")}
+            : `Want bigger faces? Zoom in, and ${split ? "both halves stay" : "the crop stays"} with them.`)}
       </p>
     </>
   );

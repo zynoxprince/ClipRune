@@ -3,6 +3,7 @@ import type {
   Clip,
   CropKeyframe,
   Project,
+  SplitKeyframe,
   VisualSettings,
 } from "./types";
 
@@ -61,6 +62,8 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "saturation",
   "splitX",
   "splitX2",
+  "splitZoom",
+  "splitZoom2",
   "splitY",
   "splitY2",
   "vignette",
@@ -137,6 +140,24 @@ function focusPointEdit(
   return `focus@${edited.map(({ time }) => time).join()}`;
 }
 
+/** The same for one half of a split screen. A new point always has both. */
+function splitPointEdit(
+  before: readonly SplitKeyframe[] = [],
+  after: readonly SplitKeyframe[] = [],
+): string | null {
+  const edits = [0, 1].flatMap((view) => {
+    const [was, is] = [before, after].map((track) =>
+      track.flatMap(({ time, parts }) => {
+        const part = parts[view];
+        return part ? [{ time, x: part.x, y: part.y }] : [];
+      }),
+    );
+    const same = JSON.stringify(was) === JSON.stringify(is);
+    return same ? [] : [focusPointEdit(was, is)];
+  });
+  return new Set(edits).size === 1 ? edits[0] : null;
+}
+
 type Settings = readonly (keyof VisualSettings)[];
 /** Settings that others take along, which is no edit of its own. */
 const TAKEN_ALONG: [by: keyof VisualSettings, Settings][] = [
@@ -147,12 +168,15 @@ const TAKEN_ALONG: [by: keyof VisualSettings, Settings][] = [
       "cropKeyframes",
       "cropX",
       "cropY",
+      "splitKeyframes",
       "splitX",
       "splitX2",
       "splitY",
       "splitY2",
     ],
   ],
+  ["splitZoom", ["splitX", "splitY"]],
+  ["splitZoom2", ["splitX2", "splitY2"]],
   // The first step also keeps the size that a card has by itself.
   ["cardPosition", ["cardSize"]],
 ];
@@ -169,9 +193,11 @@ function styleSignature(
   const names = keys.map((key) =>
     key === "cropKeyframes"
       ? focusPointEdit(before.cropKeyframes, after.cropKeyframes)
-      : CONTINUOUS_STYLE.has(key)
-        ? key
-        : null,
+      : key === "splitKeyframes"
+        ? splitPointEdit(before.splitKeyframes, after.splitKeyframes)
+        : CONTINUOUS_STYLE.has(key)
+          ? key
+          : null,
   );
   return names.length && names.every((name) => name !== null)
     ? names.sort().join()

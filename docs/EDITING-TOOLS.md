@@ -62,6 +62,7 @@ Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed wh
 - Aim the crop by dragging the picture. `Ctrl` or `⌘` with the wheel, or two fingers, zoom around its middle.
 - **Focus points** move the crop over time. Pause, press **Add focus point**, go on to another moment and aim again: the crop travels between them. Points that follow each other within a hundredth of a second are a jump, as at a camera cut. Dragging the picture where the crop stands still moves all of that stretch. A clip can have up to 2,000 points. They use the time of the source, so trimming a clip does not move them.
 - **Face framing** sets such points for you, see [its own document](FACE-FRAMING.md).
+- **Frame both halves** gives each half of a split screen to one person, and all of it to whoever is there alone. A small camera picture shares it with the game or slides next to it. Captions move to where both halves meet. Drag a half that is not quite right, or **Aim them by hand**: then each half has its own place and zoom, also with the wheel.
 - **Safe zones** on the preview show roughly what vertical video apps cover.
 
 ## Sound

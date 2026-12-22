@@ -6,7 +6,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { projectForClip } from "@/lib/appearance";
+import { movementIn, projectForClip } from "@/lib/appearance";
 import { momentsOf } from "@/lib/cuts";
 import type { FaceFramingProgress } from "@/lib/face-framing-job";
 import { cannotFollow, followFaces } from "@/lib/follow-faces";
@@ -57,10 +57,11 @@ export function useFollowFaces({
   function clipsOf({ wanted }: Job, project: Project) {
     return project.clips.filter((clip) => {
       const wish = wanted.get(clip.id);
+      const styled = projectForClip(project, clip);
       return (
         wish &&
         !cannotFollow(project, clip, true) &&
-        (wish.again || !projectForClip(project, clip).cropKeyframes?.length)
+        (wish.again || !styled[movementIn(styled)]?.length)
       );
     });
   }

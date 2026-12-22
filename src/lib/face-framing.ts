@@ -1,63 +1,52 @@
-import { cameraPath, type Aim } from "./camera-path";
 import { MAX_CROP_KEYFRAMES } from "./crop-motion";
+import { greatest, type Face, type Person } from "./face-tracks";
 import {
-  followFaces,
-  greatest,
-  type Face,
-  type Look,
-  type Person,
-} from "./face-tracks";
-import { frameRect } from "./framing";
+  lensFor,
+  moveTo,
+  type Box,
+  type Crop,
+  type Lens,
+  type Size,
+  type Step,
+  type View,
+} from "./lens";
+import {
+  atOnce,
+  closest,
+  JUMP,
+  shotsOf,
+  worthShowing,
+  type Shot,
+  type Sight,
+} from "./shots";
 import { whoTalks, type Speech } from "./speaker-framing";
-import type { CropKeyframe } from "./types";
+import { shareFrame } from "./split-people";
+import type { CropKeyframe, SplitKeyframe } from "./types";
 
-/** What there is to see in one stretch of the source. */
-export type Sight = {
-  start: number;
-  end: number;
-  looks: readonly Look[];
-  /** When the camera changes: the first picture of each new shot. */
-  cuts: readonly number[];
-};
-/** The part of the source that a clip can show at once. */
-export type Crop = {
-  sourceWidth: number;
-  sourceHeight: number;
-  /** Width by height of what shows it. */
-  ratio: number;
-  /** 1 shows as much of the source as fits. */
-  zoom?: number;
-  /** Where to look when there is nobody, in percent. */
-  rest: { x: number; y: number };
-};
-export type FramingPlan = {
-  /** Where to look when; empty if there is nobody to look at. */
-  points: CropKeyframe[];
+export type { Crop, Sight };
+type Found = {
   /** The most people that were to be seen at once. */
   people: number;
   /** How often it changes from one person to another, without a camera cut. */
   switches: number;
   cuts: number;
-  /** Seconds, and how many of them show nobody. */
+  /** Seconds, how many of them show nobody, and how many show two views. */
   seconds: number;
   empty: number;
+  shared: number;
 };
+export type FramingPlan = Found & {
+  /** Where to look when; empty if there is nobody to look at. */
+  points: CropKeyframe[];
+};
+export type SplitPlan = Found & { points: SplitKeyframe[] };
 
-/** Faces are a little above the middle of a picture. */
-const FACE_HEIGHT = 0.4;
-/** Smaller faces than this share of the biggest belong to bystanders. */
-const BYSTANDER = 0.45;
-/** Somebody has to be there for this share of a shot, or this many seconds. */
-const PRESENT_SHARE = 0.2;
-const PRESENT_SECONDS = 2;
 /** People fit into one picture with this much room around, in face widths. */
 const ROOM = 0.4;
 /** Somebody else is shown just before they begin to speak. */
 const LEAD = 0.1;
 const EARLIER = 0.8;
 const LATER = 0.6;
-/** Between the last point of one shot and the first of the next, in seconds. */
-const JUMP = 0.0002;
 /** Nobody is shown for a shorter time, in seconds. */
 const SHORTEST = 0.4;
 /** Between two parts of a clip nobody sees the camera move, in seconds. */
@@ -67,169 +56,129 @@ const STILL_THERE = 5;
 /** Hardly ever turns from one person to another anymore. */
 const CALMEST = 64;
 
-type Shot = { start: number; end: number; looks: readonly Look[] };
-type Size = { width: number; height: number };
-type Box = Size & { x: number; y: number };
-
 /**
  * Keeps whoever talks in the picture, for everything that a clip shows. There
  * is no plan if that takes more points than a clip can have.
  */
-export function planFraming(
+export const planFraming = (
   sights: readonly Sight[],
   crop: Crop,
   speech: Speech,
-): FramingPlan | undefined {
-  // Hectic videos get a calmer camera until all of it can be stored.
+): FramingPlan | undefined =>
+  calmly((calm) =>
+    planned(
+      sights,
+      (people, shot) =>
+        runsOf(people, shot, speech, lensFor(crop, { calm }), calm),
+      lensFor(crop, { calm }),
+      (time, [{ x, y }]): CropKeyframe => ({ time, x, y }),
+    ),
+  );
+
+/**
+ * Gives each half of the frame to somebody while two people are there, and all
+ * of it to whoever is there alone.
+ */
+export const planSplit = (
+  sights: readonly Sight[],
+  crop: Crop & {
+    /** The shape of one half. */
+    half: number;
+  },
+  speech: Speech,
+): SplitPlan | undefined =>
+  calmly((calm) => {
+    const whole = lensFor(crop, { calm });
+    return planned(
+      sights,
+      (people, shot) =>
+        shareFrame(people, shot, {
+          crop: { ...crop, ratio: crop.half },
+          talks: whoTalks(people, shot.looks, speech, calm),
+          calm,
+          alone: (people, shot) => runsOf(people, shot, speech, whole, calm),
+        }),
+      whole,
+      (time, parts) => ({ time, parts: parts as SplitKeyframe["parts"] }),
+    );
+  });
+
+/** Hectic videos get a calmer camera until all of it can be stored. */
+function calmly<T extends { points: unknown[] }>(
+  plan: (calm: number) => T,
+): T | undefined {
   for (let calm = 1; calm <= CALMEST; calm *= 2) {
-    const plan = plannedWith(sights, crop, speech, calm);
-    if (plan.points.length <= MAX_CROP_KEYFRAMES) return plan;
+    const next = plan(calm);
+    if (next.points.length <= MAX_CROP_KEYFRAMES) return next;
   }
 }
 
-function plannedWith(
+type Focus = { x: number; y: number; zoom?: number };
+function planned<Point>(
   sights: readonly Sight[],
-  crop: Crop,
-  speech: Speech,
-  calm: number,
-): FramingPlan {
-  const { sw, sh } = cropAt(crop, crop.rest);
-  const sizes = {
-    size: { width: sw, height: sh },
-    all: { width: crop.sourceWidth, height: crop.sourceHeight },
-  };
-  const path: Aim[] = [];
-  const plan = { people: 0, switches: 0, cuts: 0, seconds: 0, empty: 0 };
-  const moveTo = (
-    [first, ...others]: readonly Aim[],
-    start: number,
-    reach = { x: 0, y: 0 },
-  ) => {
-    const last = path.at(-1);
-    if (!last) {
-      path.push(first, ...others);
-      return;
-    }
-    // Something else changed if a face stays about where it was.
-    const stays =
-      others.every(({ x, y }) => x === first.x && y === first.y) &&
-      Math.abs(last.x - first.x) <= reach.x / 2 &&
-      Math.abs(last.y - first.y) <= reach.y / 2;
-    const place = stays ? { x: last.x, y: last.y } : { x: first.x, y: first.y };
-    if (start - 2 * JUMP > last.time)
-      path.push({ ...last, time: start - 2 * JUMP });
-    path.push({ ...place, time: start - JUMP });
-    for (const aim of [first, ...others])
-      if (aim.time > start) path.push(stays ? { ...aim, ...place } : aim);
+  viewsOf: (people: readonly Person[], shot: Shot) => View[],
+  /** What is shown while there is nobody. */
+  empty: Lens,
+  toPoint: (time: number, views: Focus[]) => Point,
+): Found & { points: Point[] } {
+  const path: Step[] = [];
+  const found: Found = {
+    people: 0,
+    switches: 0,
+    cuts: 0,
+    seconds: 0,
+    empty: 0,
+    shared: 0,
   };
   let anybody = false;
   for (const [index, sight] of sights.entries()) {
-    plan.seconds += sight.end - sight.start;
+    found.seconds += sight.end - sight.start;
     for (const [number, shot] of shotsOf(sight).entries()) {
-      if (number) plan.cuts++;
+      if (number) found.cuts++;
       const start = shot.start - (index && !number ? UNSEEN : 0);
       const people = worthShowing(shot.looks);
-      plan.people = Math.max(plan.people, atOnce(people));
+      found.people = Math.max(found.people, atOnce(people));
       if (!people.length) {
-        plan.empty += shot.end - shot.start;
+        found.empty += shot.end - shot.start;
         // The last shot says nothing about where to look in this one.
-        moveTo([{ ...middle(crop, crop.rest), time: start }], start);
+        moveTo(path, { start, shown: [empty.standing(start)] }, start);
         continue;
       }
       anybody = true;
-      for (const [turn, run] of runsOf(
-        people,
-        shot,
-        speech,
-        sizes,
-        calm,
-      ).entries()) {
-        if (turn) plan.switches++;
-        const aims = cameraPath(run.aims, run.reach);
-        moveTo(aims, turn ? run.start : start, run.reach);
+      const views = viewsOf(people, shot);
+      for (const [turn, view] of views.entries()) {
+        if (turn) found.switches++;
+        if (view.shown.length > 1)
+          found.shared += (views[turn + 1]?.start ?? shot.end) - view.start;
+        moveTo(path, view, turn ? view.start : start);
       }
     }
   }
   const end = sights.at(-1)?.end;
   const last = path.at(-1);
-  if (!anybody || !last || end === undefined) return { ...plan, points: [] };
+  if (!anybody || !last || end === undefined) return { ...found, points: [] };
   if (end > last.time) path.push({ ...last, time: end });
-  return { ...plan, points: tidy(path.map((aim) => toPoint(aim, crop))) };
+  return {
+    ...found,
+    points: tidy(path).map(({ time, views }) => toPoint(time, views)),
+  };
 }
 
-const between = (low: number, value: number, high: number) =>
-  Math.max(low, Math.min(high, value));
-
-function shotsOf({ start, end, looks, cuts }: Sight): Shot[] {
-  const edges = [start, ...cuts.filter((cut) => cut > start && cut < end), end];
-  let at = 0;
-  return edges.slice(1).map((to, index) => {
-    const from = at;
-    if (to === end) at = looks.length;
-    while (at < looks.length && looks[at].time < to - JUMP) at++;
-    return { start: edges[index], end: to, looks: looks.slice(from, at) };
-  });
-}
-
-/** Leaves out bystanders, and faces that are only there for a moment. */
-function worthShowing(looks: readonly Look[]): Person[] {
-  const people = followFaces(looks);
-  const times = looks.map(({ time }) => time);
-  const each = times.length > 1 ? (times.at(-1)! - times[0]) / times.length : 1;
-  const enough = Math.min(looks.length * PRESENT_SHARE, PRESENT_SECONDS / each);
-  const there = people.filter(({ seen }) => seen.size >= enough);
-  const biggest = greatest(there.map(({ width }) => width));
-  return there.filter(({ width }) => width >= biggest * BYSTANDER);
-}
-
-/** Somebody who leaves and comes back elsewhere does not count twice. */
-function atOnce(people: readonly Person[]) {
-  const counts = new Map<number, number>();
-  for (const { seen } of people)
-    for (const look of seen.keys())
-      counts.set(look, (counts.get(look) ?? 0) + 1);
-  return Math.max(0, greatest([...counts.values()]));
-}
-
-type Run = { start: number; aims: Aim[]; reach: { x: number; y: number } };
-
-/** Who, or what group of people, is shown from when on. */
+/** Who, or what group of people, has the whole frame from when on. */
 function runsOf(
   people: readonly Person[],
   { start, end, looks }: Shot,
   speech: Speech,
-  { size, all }: { size: Size; all: Size },
+  lens: Lens,
   calm: number,
-): Run[] {
-  const aimed = (box: Box, time: number): Aim => ({
-    time,
-    // A crop ends where the picture does.
-    x: between(
-      size.width / 2,
-      box.x + box.width / 2,
-      all.width - size.width / 2,
-    ),
-    y: between(
-      size.height / 2,
-      box.y + box.height / 2 + size.height * (0.5 - FACE_HEIGHT),
-      all.height - size.height / 2,
-    ),
-  });
-  // A face stays in the picture with some room around, wherever it goes.
-  const spare = (room: number, face: number) =>
-    Math.max(room * 0.02, Math.min(room * 0.14, (room - face * 1.3) / 2));
-  const reachFor = (boxes: readonly Box[]) => {
-    const widest = greatest(boxes.map(({ width }) => width));
-    const tallest = greatest(boxes.map(({ height }) => height));
-    return {
-      x: spare(size.width, widest) * Math.min(2, calm),
-      y: spare(size.height, tallest) * Math.min(2, calm),
-    };
-  };
+): View[] {
   const groups = people.length > 1 ? groupsOf(people, looks.length) : [];
-  if (groups.length && fitTogether(groups, people, size)) {
-    const aims = groups.map((box, index) => aimed(box, looks[index].time));
-    return [{ start, aims, reach: reachFor(groups) }];
+  if (groups.length && fitTogether(groups, people, lens.size)) {
+    const boxes = groups.map((box, index) => ({
+      box,
+      time: looks[index].time,
+    }));
+    return [{ start, shown: [lens.follow(boxes)] }];
   }
   const turns: { who: number; start: number }[] = [];
   for (const [index, who] of whoTalks(people, looks, speech, calm).entries()) {
@@ -254,12 +203,10 @@ function runsOf(
         if (face) faces.push([at, face]);
       }
       // Looks without the face say nothing, unless there are no others.
-      if (!faces.length) faces.push(closest(seen, from));
-      return {
-        start,
-        aims: faces.map(([at, face]) => aimed(face, looks[at].time)),
-        reach: reachFor(faces.map(([, face]) => face)),
-      };
+      if (!faces.length)
+        faces.push([Math.min(from, looks.length - 1), closest(seen, from)[1]]);
+      const boxes = faces.map(([at, box]) => ({ box, time: looks[at].time }));
+      return { start, shown: [lens.follow(boxes)] };
     });
 }
 
@@ -269,12 +216,6 @@ function changeAt(time: number, starts: readonly number[]) {
     .filter((start) => start >= time - EARLIER && start <= time + LATER)
     .sort((a, b) => Math.abs(a - time) - Math.abs(b - time));
   return start === undefined ? time : start - LEAD;
-}
-
-function closest(seen: ReadonlyMap<number, Face>, index: number) {
-  return [...seen].reduce((best, entry) =>
-    Math.abs(entry[0] - index) < Math.abs(best[0] - index) ? entry : best,
-  );
 }
 
 /** The space that everybody takes who is there, for each look. */
@@ -323,47 +264,25 @@ function fitTogether(
   return fits.length >= groups.length * 0.95;
 }
 
-function cropAt(
-  { sourceWidth, sourceHeight, ratio, zoom }: Crop,
-  focus: { x: number; y: number },
-) {
-  return frameRect(
-    sourceWidth,
-    sourceHeight,
-    ratio * 1000,
-    1000,
-    "fill",
-    focus.x,
-    focus.y,
-    zoom,
-  );
-}
-function middle(crop: Crop, focus: { x: number; y: number }) {
-  const { sx, sy, sw, sh } = cropAt(crop, focus);
-  return { x: sx + sw / 2, y: sy + sh / 2 };
-}
-
-/** Focus points say how far a crop is on its way, from 0 to 100 percent. */
-function toPoint({ time, x, y }: Aim, crop: Crop): CropKeyframe {
-  const { sw, sh } = cropAt(crop, crop.rest);
-  const share = (at: number, part: number, all: number, rest: number) => {
-    const way = all - part;
-    if (way < 0.5) return rest;
-    const percent = ((at - part / 2) / way) * 100;
-    return Math.round(Math.max(0, Math.min(100, percent)) * 100) / 100;
-  };
-  return {
-    time: Math.round(time * 1e4) / 1e4,
-    x: share(x, sw, crop.sourceWidth, crop.rest.x),
-    y: share(y, sh, crop.sourceHeight, crop.rest.y),
-  };
-}
-
-/** Leaves out points that change nothing, and any that came out of order. */
-function tidy(points: readonly CropKeyframe[]): CropKeyframe[] {
-  const kept: CropKeyframe[] = [];
-  const same = (a: CropKeyframe, b: CropKeyframe) => a.x === b.x && a.y === b.y;
-  for (const point of points) {
+/** Leaves out steps that change nothing, and any that came out of order. */
+function tidy(path: readonly Step[]): { time: number; views: Focus[] }[] {
+  const kept: { time: number; views: Focus[] }[] = [];
+  const same = (a: { views: Focus[] }, b: { views: Focus[] }) =>
+    a.views.length === b.views.length &&
+    a.views.every((view, index) => {
+      const other = b.views[index];
+      return (
+        view.x === other.x && view.y === other.y && view.zoom === other.zoom
+      );
+    });
+  for (const { time, places } of path) {
+    const point = {
+      time: Math.round(time * 1e4) / 1e4,
+      views: places.map(({ lens, ...place }) => ({
+        ...lens.focus(place),
+        ...(lens.closer !== 1 && { zoom: Math.round(lens.closer * 100) }),
+      })),
+    };
     const last = kept.at(-1);
     if (last && point.time <= last.time) continue;
     const before = kept.at(-2);

@@ -7,8 +7,14 @@ import {
   EDIT_BURST_MS,
   selectionAfter,
 } from "../src/lib/edit-history";
-import { moveCard, zoomTo } from "../src/lib/reframe";
-import type { Clip, Cue, Project } from "../src/lib/types";
+import {
+  moveCard,
+  movePicture,
+  stopFollowing,
+  zoomPanel,
+  zoomTo,
+} from "../src/lib/reframe";
+import type { Clip, Cue, Project, SplitPart } from "../src/lib/types";
 
 const project = demoProject();
 const withClip = (changes: Partial<Clip>, from: Project = project) => ({
@@ -87,6 +93,64 @@ describe("undo grouping", () => {
     expect(editSignature(own, zoomTo(own, 120, id))).toBe(
       `clip:${id}:cropZoom`,
     );
+  });
+  it("keeps one zoom of a split screen together, for all of it or a half", () => {
+    const split: Project = {
+      ...{ ...project, demo: false, frameMode: "split", splitX: 30 },
+      splitKeyframes: [
+        {
+          time: 0,
+          parts: [
+            { x: 20, y: 50, zoom: 200 },
+            { x: 80, y: 50, zoom: 200 },
+          ],
+        },
+      ],
+    };
+    const zoomed = [120, 140].map((zoom) => zoomTo(split, zoom));
+    expect(zoomed[0].splitKeyframes).not.toEqual(split.splitKeyframes);
+    expect(editSignature(split, zoomed[0])).toBe("cropZoom");
+    expect(editSignature(zoomed[0], zoomed[1])).toBe("cropZoom");
+    const still = { ...split, splitKeyframes: [] };
+    const by = (from: Project, panel: 0 | 1, percent: number) =>
+      applyAppearance(from, zoomPanel(from, panel, percent));
+    const closer = by(still, 0, 150);
+    expect(closer.splitX).not.toBe(still.splitX);
+    expect(editSignature(still, closer)).toBe("splitZoom");
+    expect(editSignature(closer, by(closer, 0, 170))).toBe("splitZoom");
+    expect(editSignature(closer, by(closer, 1, 170))).toBe("splitZoom2");
+  });
+  it("keeps dragging one half together, wherever it follows somebody", () => {
+    const both = (time: number, x: number) => ({
+      time,
+      parts: [
+        { x, y: 50, zoom: 200 },
+        { x: 80, y: 50, zoom: 200 },
+      ] as [SplitPart, SplitPart],
+    });
+    const split: Project = {
+      ...{ ...project, demo: false, frameMode: "split" },
+      splitKeyframes: [both(0, 20), both(4, 20), both(6, 40), both(9, 40)],
+    };
+    const drag = (from: Project, time: number, panel: 0 | 1, by = 0.05) =>
+      applyAppearance(
+        from,
+        movePicture(from, { time, panel }, { x: by, y: 0 }),
+      );
+    const signed = (from: Project, time: number, panel: 0 | 1) => {
+      const once = drag(from, time, panel);
+      const twice = drag(once, time, panel);
+      const first = editSignature(from, once);
+      expect(first).not.toBeNull();
+      expect(editSignature(once, twice)).toBe(first);
+      return first;
+    };
+    // A stretch in which it stands still, all of it, and on its way.
+    expect(signed(split, 2, 0)).toBe("focus@0,4");
+    expect(signed(split, 5, 1)).toBe("focus@0,4,6,9");
+    expect(signed(split, 5, 0)).toBe("focus@5");
+    const aimed = applyAppearance(split, stopFollowing(split, 2));
+    expect(editSignature(split, aimed)).toBeNull();
   });
   it("keeps moving a card together, which has its size from then on", () => {
     const { id } = project.clips[0];

@@ -10,6 +10,7 @@ import {
   followFaces,
   framedAlike,
 } from "../src/lib/follow-faces";
+import { splitViewAt } from "../src/lib/split-view";
 import { frameRect } from "../src/lib/framing";
 import { zoomTo } from "../src/lib/reframe";
 import {
@@ -80,6 +81,11 @@ describe("whether a clip can follow somebody", () => {
       /shows the full source/,
     ],
     [
+      "that is divided, however wide it is",
+      [{ ...project, aspect: "16:9", frameMode: "split" }, one, true],
+      undefined,
+    ],
+    [
       "that is zoomed in",
       [{ ...project, aspect: "16:9", cropZoom: 120 }, one, true],
       undefined,
@@ -107,11 +113,11 @@ describe("whether a clip can follow somebody", () => {
   });
 
   it("goes by the clip's own look", () => {
-    const own: Clip = { ...one, appearance: { frameMode: "split" } };
+    const own: Clip = { ...one, appearance: { frameMode: "fit" } };
     expect(cannotFollow(project, own, true)).toMatch(/Choose Fill frame/);
-    const split: Project = { ...project, frameMode: "split" };
+    const whole: Project = { ...project, frameMode: "fit" };
     expect(
-      cannotFollow(split, { ...one, appearance: { frameMode: "fill" } }, true),
+      cannotFollow(whole, { ...one, appearance: { frameMode: "fill" } }, true),
     ).toBeUndefined();
   });
 });
@@ -252,6 +258,14 @@ describe("following faces when the picture changes", () => {
     expect(at(next, 2)).toBeCloseTo(700, 0);
     expect(at(next, 8)).toBeCloseTo(1_200, 0);
     expect(clipOf(next, "two")).toEqual(two);
+    // Close to an edge, only a smaller crop can have a face in its middle.
+    const aside = peopleWho(() => [{ x: 170 }]);
+    const { project: edge } = followFaces(project, [one], aside);
+    expect(at(edge, 5)).toBeGreaterThan(280);
+    expect(at(followAgain(edge, zoomTo(edge, 220), aside), 5)).toBeCloseTo(
+      170,
+      0,
+    );
   });
 
   it("does so in every shape of a batch", () => {
@@ -306,6 +320,74 @@ describe("following faces when the picture changes", () => {
   });
 });
 
+describe("a split screen that follows people", () => {
+  /** Far enough apart to have half of a frame each. */
+  const pair = peopleWho((time) => [
+    { x: 480, talks: time < 5 },
+    { x: 1_440, talks: time >= 5 },
+  ]);
+  const split = applyAppearance(project, { frameMode: "split" });
+  const { project: next, followed } = followFaces(split, [one], pair);
+  const shared = (project: Project, id = "one") =>
+    splitViewAt(projectForClip(project, clipOf(project, id)), 5).length;
+
+  it("gives both of them a half, and nothing else changes", () => {
+    expect(followed).toBe(1);
+    expect(clipOf(next, "one").appearance).toEqual({
+      splitKeyframes: expect.any(Array),
+    });
+    expect(shared(next)).toBe(2);
+    expect(followFaces(next, [clipOf(next, "one")], pair).project).toBe(next);
+  });
+
+  it("goes from one layout to the other, and back", () => {
+    const filled = followAgain(
+      next,
+      applyAppearance(next, { frameMode: "fill" }),
+      pair,
+    );
+    expect(middleAt(filled, clipOf(filled, "one"), 2)).toBeCloseTo(480, 0);
+    expect(middleAt(filled, clipOf(filled, "one"), 8)).toBeCloseTo(1_440, 0);
+    const again = followAgain(
+      filled,
+      applyAppearance(filled, { frameMode: "split" }),
+      pair,
+    );
+    expect(shared(again)).toBe(2);
+    expect(clipOf(again, "two")).toEqual(two);
+  });
+
+  it("does so in other shapes, but not where somebody did it by hand", () => {
+    const [, wide] = videosOf(next, clipOf(next, "one"), ["own", "16:9"], pair);
+    const track = (clip: Clip) => clip.appearance?.splitKeyframes;
+    expect(track(wide.clip)).not.toEqual(track(clipOf(next, "one")));
+    const points = structuredClone(track(clipOf(next, "one")));
+    const byHand = applyAppearance(next, { splitKeyframes: points }, "one");
+    const square = applyAppearance(byHand, { aspect: "1:1" });
+    expect(followAgain(byHand, square, pair)).toBe(square);
+    // Their own aims for this layout stay when they come back to it.
+    const { project: filled } = followFaces(
+      applyAppearance(byHand, { frameMode: "fill" }),
+      [clipOf(byHand, "one")],
+      pair,
+    );
+    const back = applyAppearance(filled, { frameMode: "split" });
+    expect(followAgain(filled, back, pair)).toBe(back);
+  });
+
+  it("knows whether two of them show the same", () => {
+    const like = (other: Project) =>
+      framedAlike(
+        { project: next, clip: clipOf(next, "one") },
+        { project: other, clip: clipOf(other, "one") },
+      );
+    expect(like(applyAppearance(next, { accent: "#ff0000" }))).toBe(true);
+    expect(like(applyAppearance(next, { cropKeyframes: [] }))).toBe(true);
+    expect(like(applyAppearance(next, { splitZoom: 150 }))).toBe(false);
+    expect(like(split)).toBe(false);
+  });
+});
+
 describe("telling people about it", () => {
   const plan = {
     points: [],
@@ -314,6 +396,7 @@ describe("telling people about it", () => {
     cuts: 0,
     seconds: 40,
     empty: 0,
+    shared: 0,
   };
 
   it("names what happens in the picture, and nothing else", () => {
@@ -334,6 +417,23 @@ describe("telling people about it", () => {
       "Nobody is found for 12 of 40 seconds. The crop goes back to where it was aimed by hand.",
     ]);
     expect(describeFraming({ ...plan, people: 2 })[0]).toMatch(/They fit/);
+  });
+
+  it("says who gets which part of a split screen", () => {
+    const notes = [
+      { people: 1, shared: 0 },
+      { people: 1, shared: 40 },
+      { people: 2, shared: 0 },
+      { people: 2, shared: 39.8 },
+      { people: 3, shared: 24 },
+    ].map((found) => describeFraming({ ...plan, ...found }, true).join(" "));
+    expect(notes).toEqual([
+      "There is never more than one person at once, who then has the whole frame.",
+      "The face has one half of the frame, and what is next to it the other.",
+      "These people are too close together to divide the frame between them, so whoever seems to talk has all of it.",
+      "Two people share the frame all the time.",
+      "Two people share the frame for 24 of 40 seconds. Whoever is there alone has all of it. Up to 3 people are there at once. Whoever seems to talk is always one of the two.",
+    ]);
   });
 
   it("says how far a search is", () => {

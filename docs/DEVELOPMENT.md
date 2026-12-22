@@ -92,7 +92,6 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 
 - A worker for encoding, so that the tab may be hidden while it exports.
 - Installing the app, and working offline.
-- One person in each half of a split screen, found automatically.
 - Chapters, and the speed of a clip.
 - Smaller parts for `studio.tsx`.
 

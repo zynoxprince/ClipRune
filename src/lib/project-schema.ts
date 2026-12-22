@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { LANGUAGES } from "./translation";
 import { PROJECT_LIMITS } from "./project-limits";
-import { cropKeyframesError } from "./crop-motion";
 import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
+import { movementError, PART_ZOOM, splitKeyframesError } from "./split-view";
 import { MAX_QUIET_RANGES } from "./quiet";
 import { LEVELS_PER_SECOND } from "./sound-levels";
 
@@ -63,6 +63,24 @@ const cropKeyframes = z
   );
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i);
 const percent = z.number().min(0).max(100);
+const partZoom = z.number().min(PART_ZOOM.min).max(PART_ZOOM.max);
+const splitPart = z.object({
+  x: percent,
+  y: percent,
+  zoom: partZoom.optional(),
+});
+const splitKeyframes = z
+  .array(
+    z.object({
+      time: seconds,
+      parts: z.tuple([splitPart]).or(z.tuple([splitPart, splitPart])),
+    }),
+  )
+  .max(PROJECT_LIMITS.cropKeyframes)
+  .refine(
+    (track) => !splitKeyframesError(track, Infinity),
+    "The changes of a split screen must be in their order",
+  );
 const auto = z.literal("auto");
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
 const PICTURE = /^(data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2})?$/;
@@ -116,6 +134,9 @@ const visualSchema = z.object({
   splitY: percent.optional(),
   splitX2: percent.optional(),
   splitY2: percent.optional(),
+  splitZoom: partZoom.optional(),
+  splitZoom2: partZoom.optional(),
+  splitKeyframes: splitKeyframes.optional(),
   cropKeyframes: cropKeyframes.optional(),
   frameMode: z.enum(["fill", "fit", "split", "card"]).optional(),
   frameBackground: z.enum(["blur", "solid"]).optional(),
@@ -317,14 +338,9 @@ export const projectSchema = z
   )
   .refine(
     (p) =>
-      !cropKeyframesError(p.cropKeyframes, p.duration) &&
-      p.clips.every(
-        (c) => !cropKeyframesError(c.appearance?.cropKeyframes, p.duration),
-      ) &&
-      (p.analyses ?? []).every((run) =>
-        run.clips.every(
-          (c) => !cropKeyframesError(c.appearance?.cropKeyframes, p.duration),
-        ),
+      !movementError(p, p.duration) &&
+      [p, ...(p.analyses ?? [])].every(({ clips }) =>
+        clips.every((c) => !movementError(c.appearance, p.duration)),
       ),
     "Focus points must be within the source video",
   );

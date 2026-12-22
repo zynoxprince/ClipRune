@@ -10,7 +10,12 @@ import {
   Trash2,
   WandSparkles,
 } from "lucide-react";
-import { hasOwnStyle, ownSettings, type SettingsKind } from "@/lib/appearance";
+import {
+  hasOwnStyle,
+  movementIn,
+  ownSettings,
+  type SettingsKind,
+} from "@/lib/appearance";
 import type { StyleTemplate } from "@/lib/style-templates";
 import {
   isDrawn,
@@ -81,6 +86,7 @@ export function Inspector({
   update,
   updateStyle,
   updateFocus,
+  onSwapViews,
   updateClip,
   onTemplate,
   onPreset,
@@ -112,6 +118,7 @@ export function Inspector({
   updateStyle: (changes: Partial<VisualSettings>) => void;
   /** The same, but clips with focus points of their own are left alone. */
   updateFocus: (changes: Partial<VisualSettings>) => void;
+  onSwapViews: () => void;
   updateClip: (changes: Partial<Clip>) => void;
   onTemplate: (template: StyleTemplate) => void;
   onPreset: (preset: BrandPreset) => void;
@@ -121,7 +128,9 @@ export function Inspector({
   onTranscribe: () => void;
 }) {
   const styling = STYLING.has(tab);
-  const aimed = !!clip?.appearance?.cropKeyframes;
+  const layout = scope === "clip" && clip ? styled : project;
+  const moving = movementIn(styled);
+  const aimed = !!clip?.appearance?.[moving];
   const kind = tab === "sound" ? "sound" : "picture";
   return (
     <section className={`inspector ${styles.inspector}`}>
@@ -232,19 +241,23 @@ export function Inspector({
         )}
         {tab === "frame" && (
           <FramingControls
-            project={scope === "clip" && clip ? styled : project}
+            project={layout}
             update={updateStyle}
             onArtwork={update}
             focus={{
               project: scope === "clip" || aimed ? styled : project,
               update: updateFocus,
-              note: focusNote(project, clip, scope),
+              note: focusNote(project, clip, scope, moving),
             }}
+            onSwapViews={onSwapViews}
             time={source.time}
             playing={source.playing}
             seek={seek}
           >
-            <FaceFramingTools {...faceFraming} />
+            <FaceFramingTools
+              {...faceFraming}
+              split={layout.frameMode === "split"}
+            />
           </FramingControls>
         )}
         {styling && clip && (
@@ -264,12 +277,13 @@ function focusNote(
   project: Project,
   clip: Clip | undefined,
   scope: StyleScope,
+  moving: ReturnType<typeof movementIn>,
 ) {
   if (scope === "clip") return;
-  if (clip?.appearance?.cropKeyframes)
+  if (clip?.appearance?.[moving])
     return "This clip has a focus of its own. Changes here are for this clip only.";
   const others = project.clips.filter(
-    ({ appearance }) => appearance?.cropKeyframes?.length,
+    ({ appearance }) => appearance?.[moving]?.length,
   ).length;
   if (others === 1)
     return "One clip has focus points of its own and stays as it is.";

@@ -4,9 +4,12 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LoaderCircle, Pause, Play } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
 import { cutAt } from "@/lib/cuts";
-import type { FramingPlan } from "@/lib/face-framing";
 import type { FaceFramingProgress } from "@/lib/face-framing-job";
-import { describeFraming, describeSearch } from "@/lib/follow-faces";
+import {
+  describeFraming,
+  describeSearch,
+  type Framing,
+} from "@/lib/follow-faces";
 import { formatTime } from "@/lib/transcript";
 import type { Clip, Project } from "@/lib/types";
 import { Dialog } from "./dialog";
@@ -30,7 +33,7 @@ export function FaceFramingDialog({
   clip: Clip;
   sourceBlob: Blob;
   progress: FaceFramingProgress;
-  plan?: FramingPlan;
+  plan?: Framing;
   error?: string;
   busy: boolean;
   onClose: () => void;
@@ -46,11 +49,13 @@ export function FaceFramingDialog({
   const [previewError, setPreviewError] = useState("");
   const [suggested, setSuggested] = useState(true);
   const points = plan?.points.length ? plan.points : undefined;
-  const showingSuggestion = !!points && suggested;
+  const changes = suggested && points ? plan?.changes : undefined;
+  const showingSuggestion = !!changes;
   const styled = useMemo(() => projectForClip(project, clip), [project, clip]);
+  const split = styled.frameMode === "split";
   const previewProject = useMemo(
-    () => (showingSuggestion ? { ...styled, cropKeyframes: points } : styled),
-    [styled, points, showingSuggestion],
+    () => ({ ...styled, ...changes }),
+    [styled, changes],
   );
 
   // A separate media element and owned URL keep scrubbing independent of the
@@ -146,14 +151,13 @@ export function FaceFramingDialog({
       <p className={styles.scope}>
         For <strong>{clip.title}</strong> · {formatTime(clip.start, true)}–
         {formatTime(clip.end, true)} in the source video. Apply replaces this
-        clip’s manual focus points.
+        clip’s {split ? "aims for both halves" : "manual focus points"}.
       </p>
       {!plan && (
         <p className={styles.explanation}>
-          The crop stays with the people in the picture. If not everybody fits,
-          it turns to whoever talks, just before they begin. Who that is can
-          only be guessed from moving mouths, so have a look before you apply
-          it.
+          {split
+            ? "Each half of the frame stays with one person. Whoever is there alone has all of it."
+            : "The crop stays with the people in the picture. If not everybody fits, it turns to whoever talks, just before they begin. Who that is can only be guessed from moving mouths, so have a look before you apply it."}
         </p>
       )}
 
@@ -181,7 +185,7 @@ export function FaceFramingDialog({
           </p>
           {points ? (
             <ul className={styles.notes} aria-label="Framing review notes">
-              {describeFraming(plan).map((note) => (
+              {describeFraming(plan, split).map((note) => (
                 <li key={note}>{note}</li>
               ))}
             </ul>

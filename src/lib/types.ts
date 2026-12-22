@@ -46,6 +46,18 @@ export type Cut = {
 };
 /** Focus percentages use the available crop travel; time is in source seconds. */
 export type CropKeyframe = { time: number; x: number; y: number };
+/** A part of the picture, aimed at like a crop. */
+export type SplitPart = {
+  x: number;
+  y: number;
+  /** Percent of the zoom that the whole clip has. */
+  zoom?: number;
+};
+/** One view in each half of the frame, or a single one in all of it. */
+export type SplitKeyframe = {
+  time: number;
+  parts: [SplitPart] | [SplitPart, SplitPart];
+};
 export type Clip = {
   id: string;
   title: string;
@@ -115,9 +127,9 @@ export type HeadlineStyle = "banner" | "accent" | "outline";
 export type WaveStyle = "auto" | "none" | "bars" | "memo" | "ribbon" | "blocks";
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
-/** "source" keeps the shape of the picture, so that all of it is there. */
 /** As somebody wants it, or "auto", as when absent, to go where there is room. */
 export type Placed = number | "auto";
+/** "source" keeps the shape of the picture, so that all of it is there. */
 export type CardShape = "source" | Aspect;
 export type AnalysisRun = {
   id: string;
@@ -193,6 +205,11 @@ export type VisualSettings = SoundSettings & {
   splitY?: number;
   splitX2?: number;
   splitY2?: number;
+  /** Zoom of each panel, in percent of the zoom that both have. */
+  splitZoom?: number;
+  splitZoom2?: number;
+  /** Panels that follow people. An empty clip track explicitly disables it. */
+  splitKeyframes?: SplitKeyframe[];
   /** undefined inherits defaults; an empty clip track explicitly disables motion. */
   cropKeyframes?: CropKeyframe[];
   /** A card is the picture with round corners, on a calm background. */

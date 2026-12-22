@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { movementIn } from "@/lib/appearance";
 import { sharesFrame, shownCutaway } from "@/lib/broll-render";
 import type { OverlayBox } from "@/lib/overlay-render";
 import {
@@ -101,12 +102,13 @@ export function PreviewHandles({
   const cutaway = shownCutaway(project, time);
   const half = sharesFrame(cutaway);
   const aimable = !!cutaway && !!cutawayAxis(project, cutaway);
-  const fixed = captionsFixed(project, cutaway);
+  const fixed = captionsFixed(project, cutaway, time);
   // Focus points belong to one moment, which a playing video does not have.
+  const moving = project[movementIn(project)];
   const movable =
     (!cutaway || half) &&
     canReframe(project, { time, clip, half }) &&
-    !(playing && project.cropKeyframes?.length);
+    !(playing && moving?.length);
   const card = !cutaway && project.frameMode === "card" && cardPlace(project);
 
   useWheel(layer, (event) => {
@@ -114,8 +116,22 @@ export function PreviewHandles({
     event.preventDefault();
     if (project.demo || project.frameMode === "fit") return;
     if (cutaway && !half) return;
-    onStyle(zoomPicture(project, wheelZoom(event)));
+    onStyle(zoomPicture(project, wheelZoom(event), panelUnder(event)));
   });
+  /** The half of the frame that is pointed at. */
+  function panelUnder({
+    clientX,
+    clientY,
+  }: {
+    clientX: number;
+    clientY: number;
+  }) {
+    const box = layer.current!.getBoundingClientRect();
+    return panelAt(project, {
+      x: (clientX - box.left) / box.width,
+      y: (clientY - box.top) / box.height,
+    });
+  }
 
   function drag(
     event: ReactPointerEvent<HTMLElement>,
@@ -182,11 +198,7 @@ export function PreviewHandles({
   }
   function grabPicture(event: ReactPointerEvent<HTMLElement>) {
     if (card) return grabCard(event, card);
-    const box = event.currentTarget.getBoundingClientRect();
-    const panel = panelAt(project, {
-      x: (event.clientX - box.left) / box.width,
-      y: (event.clientY - box.top) / box.height,
-    });
+    const panel = panelUnder(event);
     const start = project;
     drag(event, "picture", (by) => {
       if (!cutaway || (half && panel === 1))

@@ -4,14 +4,26 @@ import {
   canReframe,
   cardPlace,
   movePicture,
+  isAim,
   panelAt,
+  panelZoom,
   placeText,
   SAFE_ZONE,
+  stopFollowing,
+  swapViews,
+  zoomPanel,
   zoomPicture,
   zoomTo,
 } from "../src/lib/reframe";
+import { projectForClip } from "../src/lib/appearance";
 import { cropFocusAtTime } from "../src/lib/crop-motion";
-import { createProject, type Project } from "../src/lib/types";
+import { splitPlaces, splitViewAt } from "../src/lib/split-view";
+import {
+  createProject,
+  type Project,
+  type SplitKeyframe,
+  type SplitPart,
+} from "../src/lib/types";
 
 const wide = (changes: Partial<Project> = {}): Project => ({
   ...createProject("Talk", 60, "talk.mp4", 1920, 1080),
@@ -142,6 +154,173 @@ describe("dragging the picture", () => {
     expect(zoomPicture(wide(), 1.5)).toEqual({ cropZoom: 150 });
     expect(zoomPicture(wide(), 0.2)).toEqual({ cropZoom: 100 });
     expect(zoomPicture(wide({ cropZoom: 280 }), 2)).toEqual({ cropZoom: 300 });
+  });
+});
+
+describe("a split screen that follows two people", () => {
+  const together = (time: number, a: SplitPart, b: SplitPart) =>
+    ({ time, parts: [a, b] }) satisfies SplitKeyframe;
+  const one = { x: 20, y: 40, zoom: 200 };
+  const other = { x: 80, y: 40, zoom: 200 };
+  const alone = { time: 10, parts: [{ x: 60, y: 50 }] } satisfies SplitKeyframe;
+  const project = wide({
+    frameMode: "split",
+    splitKeyframes: [
+      together(0, one, other),
+      together(9, one, other),
+      alone,
+      together(20, other, one),
+    ],
+  });
+  /** The middle of each view, in pixels of the source. */
+  const middles = (project: Project, time: number) =>
+    splitPlaces(project, time, 562.5, 1000).map(({ place, focus, zoom }) => {
+      const { sx, sw, sy, sh } = frameRect(
+        ...([1920, 1080, place.width, place.height] as const),
+        ...(["fill", focus.x, focus.y, zoom] as const),
+      );
+      return { x: sx + sw / 2, y: sy + sh / 2, width: sw };
+    });
+
+  it("lets each half be dragged, as long as somebody has it", () => {
+    const drag = (time: number, panel: 0 | 1) =>
+      movePicture(project, { time, panel }, { x: 0.1, y: 0 });
+    expect(Object.keys(drag(5, 1))).toEqual(["splitKeyframes"]);
+    const { splitKeyframes: moved } = drag(5, 1);
+    expect(moved?.[0].parts[0]).toEqual(one);
+    expect(moved?.[1].parts[1]?.x).toBeLessThan(80);
+    expect(moved?.slice(2)).toEqual(project.splitKeyframes?.slice(2));
+    // What was grabbed stays under the pointer.
+    const [was, is] = [project, { ...project, ...drag(5, 1) }].map(
+      (settings) => middles(settings, 5)[1],
+    );
+    expect(was.x - is.x).toBeCloseTo(was.width * 0.1, 0);
+    // The lower half belongs to the same view while somebody is alone.
+    for (const panel of [0, 1] as const)
+      expect(drag(12, panel).splitKeyframes?.[2].parts).toEqual([
+        { x: expect.any(Number), y: 50 },
+      ]);
+  });
+
+  it("keeps everybody in the middle when all of it is zoomed", () => {
+    expect(zoomPicture(project, 1.2)).toEqual({ cropZoom: 120 });
+    const closer = zoomTo(project, 140);
+    for (const time of [5, 12, 30])
+      middles(closer, time).forEach(({ x, width }, index) => {
+        const before = middles(project, time)[index];
+        expect(x).toBeCloseTo(before.x, 0);
+        expect(width).toBeLessThan(before.width);
+      });
+  });
+
+  it("can be aimed by hand from there on", () => {
+    const by = (time: number) => {
+      const settings = { ...project, ...stopFollowing(project, time) };
+      expect(settings.splitKeyframes).toEqual([]);
+      return splitViewAt(settings, 0);
+    };
+    expect(by(5)).toEqual([one, other]);
+    expect(by(30)).toEqual([other, one]);
+    // The closest moment at which both have a half, if one is alone now.
+    expect(by(12)).toEqual([one, other]);
+    expect(by(18)).toEqual([other, one]);
+  });
+
+  it("changes places at every moment", () => {
+    const swapped = swapViews(project);
+    for (const time of [0, 5, 20])
+      expect(splitViewAt(swapped, time)).toEqual(
+        [...splitViewAt(project, time)].reverse(),
+      );
+    expect(splitViewAt(swapped, 12)).toEqual(alone.parts);
+    expect(swapViews(swapped).splitKeyframes).toEqual(project.splitKeyframes);
+  });
+
+  it("changes places for one clip, or for all of them", () => {
+    const clip = (id: string, appearance?: Partial<Project>) => ({
+      ...{ id, title: id, start: 0, end: 10 },
+      ...(appearance && { appearance }),
+    });
+    const both = {
+      ...project,
+      splitX: 10,
+      splitZoom: 150,
+      splitKeyframes: undefined,
+      clips: [
+        clip("plain"),
+        clip("aimed", { splitX2: 95 }),
+        clip("followed", { splitKeyframes: project.splitKeyframes }),
+      ],
+    };
+    const views = (project: Project) =>
+      project.clips.map((clip) =>
+        splitViewAt(projectForClip(project, clip), 5).map(({ x }) => x),
+      );
+    expect(views(both)).toEqual([
+      [10, 80],
+      [10, 95],
+      [20, 80],
+    ]);
+    const all = swapViews(both);
+    expect(views(all)).toEqual([
+      [80, 10],
+      [95, 10],
+      [80, 20],
+    ]);
+    expect(all.clips[0]).toBe(both.clips[0]);
+    expect(splitViewAt(all, 0)[1]).toEqual({ x: 10, y: 50, zoom: 150 });
+    const single = swapViews(both, "aimed");
+    expect(views(single)).toEqual([
+      [10, 80],
+      [95, 10],
+      [20, 80],
+    ]);
+    expect(single.splitX).toBe(10);
+  });
+});
+
+describe("the zoom of each half", () => {
+  const project = wide({ frameMode: "split", cropZoom: 120 });
+
+  it("is on top of what the whole picture has", () => {
+    expect(panelZoom(project, 0)).toBe(120);
+    const closer = { ...project, ...zoomPanel(project, 0, 240) };
+    expect(closer.splitZoom).toBe(200);
+    expect(closer.splitZoom2).toBeUndefined();
+    expect([0, 1].map((panel) => panelZoom(closer, panel as 0 | 1))).toEqual([
+      240, 120,
+    ]);
+  });
+
+  it("keeps the middle of that half, and comes back to it", () => {
+    const middle = (settings: Project) => {
+      const { place, focus, zoom } = splitPlaces(settings, 0, 562.5, 1000)[1];
+      const { sx, sw } = frameRect(
+        ...([1920, 1080, place.width, place.height] as const),
+        ...(["fill", focus.x, focus.y, zoom] as const),
+      );
+      return sx + sw / 2;
+    };
+    const start = { ...project, splitX2: 60 };
+    const closer = { ...start, ...zoomPanel(start, 1, 300) };
+    expect(middle(closer)).toBeCloseTo(middle(start), 0);
+    const back = { ...closer, ...zoomPanel(closer, 1, 120) };
+    expect(back.splitX2).toBeCloseTo(60, 0);
+  });
+
+  it("stays within its limits, with the wheel as well", () => {
+    expect(zoomPanel(wide(), 1, 900).splitZoom2).toBe(400);
+    expect(zoomPanel(wide(), 1, 20).splitZoom2).toBe(100);
+    const wheel = zoomPicture(project, 1.5, 1);
+    expect(Object.keys(wheel)).toEqual(["splitX2", "splitY2", "splitZoom2"]);
+    expect(panelZoom({ ...project, ...wheel }, 1)).toBe(180);
+  });
+
+  it("aims the picture, like everything that says where to look", () => {
+    expect(isAim(zoomPanel(project, 0, 200))).toBe(true);
+    expect(isAim({ cropX: 5 })).toBe(true);
+    expect(isAim({ splitKeyframes: [] })).toBe(true);
+    expect(isAim({ cropZoom: 120, headlinePosition: 5 })).toBe(false);
   });
 });
 

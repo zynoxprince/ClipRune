@@ -1,0 +1,105 @@
+"use client";
+import type { ReactNode } from "react";
+import { ArrowLeftRight, Hand } from "lucide-react";
+import { PANEL_ZOOM, panelZoom, stopFollowing, zoomPanel } from "@/lib/reframe";
+import { standingView } from "@/lib/split-view";
+import { isWide, type Project, type VisualSettings } from "@/lib/types";
+import { Slider } from "./controls";
+import inspector from "./inspector.module.css";
+
+const PANELS = [0, 1] as const;
+
+/** Two views of the same video, which follow people or are aimed by hand. */
+export function SplitControls({
+  project,
+  time,
+  note,
+  update,
+  onSwap,
+  zoom,
+  children,
+}: {
+  project: Project;
+  time: number;
+  /** What these views belong to, where that is not obvious. */
+  note?: string;
+  update: (changes: Partial<VisualSettings>) => void;
+  onSwap: () => void;
+  /** The zoom that both views have. */
+  zoom: ReactNode;
+  /** A way to aim them without doing it by hand. */
+  children: ReactNode;
+}) {
+  const follows = !!project.splitKeyframes?.length;
+  const names = isWide(project.aspect) ? ["Left", "Right"] : ["Top", "Bottom"];
+  const aims = [
+    ["splitX", "splitY"],
+    ["splitX2", "splitY2"],
+  ] as const;
+  const view = standingView(project);
+  return (
+    <>
+      {children}
+      <div className="divider" />
+      {follows ? (
+        <>
+          {zoom}
+          <p className="hint">
+            Both halves keep to their people. If one of them is not quite right,
+            drag it in the preview.
+          </p>
+        </>
+      ) : (
+        <>
+          <h4>Aim both halves</h4>
+          <p className="hint">
+            Drag each half of the picture to aim it at its subject, or use these
+            sliders.
+          </p>
+          {PANELS.map((panel) => {
+            const [x, y] = aims[panel];
+            return (
+              <div key={panel}>
+                <Slider
+                  label={`${names[panel]} left–right`}
+                  value={view[panel].x}
+                  min={0}
+                  max={100}
+                  onChange={(value) => update({ [x]: value })}
+                />
+                <Slider
+                  label={`${names[panel]} up–down`}
+                  value={view[panel].y}
+                  min={0}
+                  max={100}
+                  onChange={(value) => update({ [y]: value })}
+                />
+                <Slider
+                  label={`${names[panel]} zoom`}
+                  value={panelZoom(project, panel)}
+                  {...PANEL_ZOOM}
+                  step={5}
+                  onChange={(value) => update(zoomPanel(project, panel, value))}
+                />
+              </div>
+            );
+          })}
+        </>
+      )}
+      {note && <p className="hint">{note}</p>}
+      <div className={inspector.links}>
+        <button className="text-link" onClick={onSwap}>
+          <ArrowLeftRight size={12} /> Swap the two views
+        </button>
+        {follows && (
+          <button
+            className="text-link"
+            onClick={() => update(stopFollowing(project, time))}
+          >
+            <Hand size={12} /> Aim them by hand
+          </button>
+        )}
+      </div>
+    </>
+  );
+}

@@ -7,14 +7,25 @@ import {
   stillStretch,
   upsertCropKeyframe,
 } from "./crop-motion";
-import { frameRect, SPLIT_FOCUS, splitPanels, zoomFrameRect } from "./framing";
+import { frameRect, splitPanels, zoomFrameRect } from "./framing";
 import { motionZoom } from "./motion";
 import { cardSize, pictureArea } from "./picture-area";
+import {
+  aimPart,
+  closeness,
+  isShared,
+  mapParts,
+  SPLIT_KEYS,
+  splitPlaces,
+  standing,
+  standingView,
+} from "./split-view";
 import {
   ASPECTS,
   type Broll,
   type Clip,
   type Project,
+  type SplitPart,
   type VisualSettings,
 } from "./types";
 
@@ -71,25 +82,23 @@ const ROUNDING = 0.005;
 const beyond = (all: number, seen: number) =>
   all - seen < all * ROUNDING ? 0 : all - seen;
 
+/** Which view of a split screen is meant. Somebody alone has only one. */
+const viewOf = (project: Project, { time, panel = 0, half }: FrameMoment) =>
+  isShared(project, time) ? (half ? 1 : panel) : 0;
+
 /** What part of the source is visible, and how far it can still move. */
-function crop(project: Project, { time, clip, panel = 0, half }: FrameMoment) {
+function crop(project: Project, moment: FrameMoment) {
+  const { time, clip, half } = moment;
   const { width, height } = frameSize(project);
-  const split = project.frameMode === "split";
-  const area =
-    split || half
-      ? splitPanels(width, height)[half ? 1 : panel]
-      : pictureArea(project, width, height);
-  const focus = !split
-    ? (half ? halfFocusAtTime : cropFocusAtTime)(project, time)
-    : panel === 0
-      ? {
-          x: project.splitX ?? SPLIT_FOCUS.x,
-          y: project.splitY ?? SPLIT_FOCUS.y,
-        }
-      : {
-          x: project.splitX2 ?? SPLIT_FOCUS.x2,
-          y: project.splitY2 ?? SPLIT_FOCUS.y2,
-        };
+  const view =
+    project.frameMode === "split"
+      ? splitPlaces(project, time, width, height)[viewOf(project, moment)]
+      : undefined;
+  const area = half
+    ? splitPanels(width, height)[1]
+    : (view?.place ?? pictureArea(project, width, height));
+  const focus =
+    view?.focus ?? (half ? halfFocusAtTime : cropFocusAtTime)(project, time);
   const rect = frameRect(
     project.width,
     project.height,
@@ -98,7 +107,7 @@ function crop(project: Project, { time, clip, panel = 0, half }: FrameMoment) {
     "fill",
     focus.x,
     focus.y,
-    (project.cropZoom ?? MIN_ZOOM) / 100,
+    view?.zoom ?? (project.cropZoom ?? MIN_ZOOM) / 100,
   );
   const range = clip ?? { start: 0, end: project.duration };
   const moving = zoomFrameRect(rect, motionZoom(project, time, range));
@@ -136,8 +145,13 @@ export function movePicture(
   const { focus, travel, reach } = crop(project, moment);
   const x = aim(focus.x, by.x, { travel: travel.x, reach: reach.x }),
     y = aim(focus.y, by.y, { travel: travel.y, reach: reach.y });
-  if (project.frameMode === "split")
-    return moment.panel ? { splitX2: x, splitY2: y } : { splitX: x, splitY: y };
+  if (project.frameMode === "split") {
+    const view = viewOf(project, moment);
+    const track = project.splitKeyframes;
+    if (track?.length)
+      return { splitKeyframes: aimPart(track, moment.time, view, { x, y }) };
+    return view ? { splitX2: x, splitY2: y } : { splitX: x, splitY: y };
+  }
   const points = project.cropKeyframes ?? [];
   if (!points.length) return { cropX: x, cropY: y };
   const still = stillStretch(points, moment.time);
@@ -205,18 +219,105 @@ export function cutawayAxis(
   if (image.width - whole.sw >= 1) return "x";
   return image.height - whole.sh >= 1 ? "y" : undefined;
 }
-/** Whether captions have to stay between a picture and the video below it. */
-export function captionsFixed(project: Project, cutaway?: ShownCutaway) {
+/** Whether captions have to stay between the two halves of the frame. */
+export function captionsFixed(
+  project: Project,
+  cutaway: ShownCutaway | undefined,
+  time: number,
+) {
   const { width, height } = frameSize(project);
-  return captionSeam(project, cutaway, width, height) !== undefined;
+  return captionSeam(project, cutaway, time, width, height) !== undefined;
 }
 
+/** Settings after zooming the picture, or only the panel under the pointer. */
 export function zoomPicture(
   project: Project,
   factor: number,
+  panel: 0 | 1 = 0,
 ): Partial<VisualSettings> {
+  if (project.frameMode === "split" && !project.splitKeyframes?.length)
+    return zoomPanel(project, panel, panelZoom(project, panel) * factor);
   const zoom = Math.round((project.cropZoom ?? MIN_ZOOM) * factor);
   return { cropZoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom)) };
+}
+
+/** Zoom limits for one panel of a split screen, in percent. */
+export const PANEL_ZOOM = { min: MIN_ZOOM, max: 400 } as const;
+/** How big one panel shows its part of the video, in percent. */
+export const panelZoom = (project: Project, panel: 0 | 1): number =>
+  Math.round(100 * closeness(project, standingView(project)[panel]));
+/** Zooms one panel and keeps what is in its middle there. */
+export function zoomPanel(
+  project: Project,
+  panel: 0 | 1,
+  percent: number,
+): Partial<VisualSettings> {
+  const { width, height } = frameSize(project);
+  const { min, max } = PANEL_ZOOM;
+  const zoom =
+    (100 * Math.max(min, Math.min(max, percent))) /
+    (project.cropZoom ?? MIN_ZOOM);
+  const view = standingView(project);
+  const part = { ...view[panel], zoom: Math.round(zoom * 100) / 100 };
+  const { x, y } = aimedIn(project, splitPanels(width, height)[panel], [
+    closeness(project, view[panel]),
+    closeness(project, part),
+  ])(part);
+  return panel
+    ? { splitX2: x, splitY2: y, splitZoom2: part.zoom }
+    : { splitX: x, splitY: y, splitZoom: part.zoom };
+}
+
+/** Both panels stay where they are at this moment, to be aimed by hand. */
+export function stopFollowing(
+  project: Project,
+  time: number,
+): Partial<VisualSettings> {
+  const track = project.splitKeyframes ?? [];
+  const away = (point: { time: number }) => Math.abs(point.time - time);
+  const shared = track
+    .filter(({ parts }) => parts.length === 2)
+    .sort((a, b) => away(a) - away(b));
+  const at = isShared(project, time) ? time : (shared[0]?.time ?? time);
+  const [first, second] = splitPlaces(project, at, 1, 1);
+  return {
+    splitKeyframes: [],
+    ...(second && standing([first.focus, second.focus])),
+  };
+}
+
+/** Settings that aim the picture, instead of saying how it looks. */
+const AIMS: ReadonlySet<string> = new Set<keyof VisualSettings>([
+  "cropX",
+  "cropY",
+  "cropKeyframes",
+  ...SPLIT_KEYS,
+]);
+export const isAim = (changes: Partial<VisualSettings>): boolean =>
+  Object.keys(changes).some((key) => AIMS.has(key));
+
+/** Lets the views of one clip, or of all clips, change places. */
+export function swapViews(project: Project, clipId?: string): Project {
+  const swapped = (settings: Project): Partial<VisualSettings> => {
+    const [first, second] = standingView(settings);
+    const { splitKeyframes: track } = settings;
+    return {
+      ...standing([second, first]),
+      ...(track?.length && {
+        splitKeyframes: mapParts(
+          track,
+          (_, index, parts) => parts[parts.length - 1 - index]!,
+        ),
+      }),
+    };
+  };
+  const clips = project.clips.map((clip) => {
+    const own = SPLIT_KEYS.some((key) => clip.appearance?.[key] !== undefined);
+    if (clipId ? clip.id !== clipId : !own) return clip;
+    const changes = swapped(projectForClip(project, clip));
+    return { ...clip, appearance: { ...clip.appearance, ...changes } };
+  });
+  return { ...project, ...(!clipId && swapped(project)), clips };
 }
 
 /**
@@ -253,21 +354,50 @@ export function zoomTo(
 
 /** The aims that have to change with the zoom, to look at the same as before. */
 function aimAgain(project: Project, zoom: number): Partial<VisualSettings> {
-  const {
-    cropX,
-    cropY = 50,
-    cropKeyframes,
-    splitX = SPLIT_FOCUS.x,
-    splitY = SPLIT_FOCUS.y,
-    splitX2 = SPLIT_FOCUS.x2,
-    splitY2 = SPLIT_FOCUS.y2,
-  } = project;
   const { width, height } = frameSize(project);
-  const split = project.frameMode === "split";
-  const area = split
-    ? splitPanels(width, height)[0]
-    : pictureArea(project, width, height);
-  const visible = (percent = MIN_ZOOM) =>
+  if (project.frameMode === "split") {
+    const again = (part: SplitPart, _: number, all: readonly SplitPart[]) =>
+      aimedIn(
+        project,
+        all.length === 2 ? splitPanels(width, height)[0] : { width, height },
+        [closeness(project, part), closeness({ cropZoom: zoom }, part)],
+      )(part);
+    const view = standingView(project);
+    const { splitKeyframes: track } = project;
+    return {
+      ...changed(
+        standing(view),
+        standing([again(view[0], 0, view), again(view[1], 1, view)]),
+      ),
+      ...(track?.length && { splitKeyframes: mapParts(track, again) }),
+    };
+  }
+  const { cropX, cropY = 50, cropKeyframes } = project;
+  const again = aimedIn(project, pictureArea(project, width, height), [
+    (project.cropZoom ?? MIN_ZOOM) / 100,
+    zoom / 100,
+  ]);
+  const { x, y } = again({ x: cropX, y: cropY });
+  return {
+    ...changed({ cropX, cropY }, { cropX: x, cropY: y }),
+    ...(cropKeyframes?.length && { cropKeyframes: cropKeyframes.map(again) }),
+  };
+}
+/** What is different in the second one. */
+const changed = <T extends object>(before: T, after: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(after).filter(
+      ([key, value]) => value !== before[key as keyof T],
+    ),
+  ) as Partial<T>;
+
+/** Moves a focus so that a view keeps its middle when it is zoomed. */
+function aimedIn(
+  project: Project,
+  area: { width: number; height: number },
+  [before, after]: readonly [number, number],
+) {
+  const visible = (zoom: number) =>
     frameRect(
       project.width,
       project.height,
@@ -276,34 +406,16 @@ function aimAgain(project: Project, zoom: number): Partial<VisualSettings> {
       "fill",
       50,
       50,
-      percent / 100,
+      zoom,
     );
-  const [before, after] = [visible(project.cropZoom), visible(zoom)];
-  const x = aimedAlong(project.width, before.sw, after.sw);
-  const y = aimedAlong(project.height, before.sh, after.sh);
-  const aims: { [aim: string]: [now: number, next: number] } = split
-    ? {
-        splitX: [splitX, x(splitX)],
-        splitY: [splitY, y(splitY)],
-        splitX2: [splitX2, x(splitX2)],
-        splitY2: [splitY2, y(splitY2)],
-      }
-    : { cropX: [cropX, x(cropX)], cropY: [cropY, y(cropY)] };
-  return {
-    ...Object.fromEntries(
-      Object.entries(aims).flatMap(([aim, [now, next]]) =>
-        now === next ? [] : [[aim, next]],
-      ),
-    ),
-    ...(!split &&
-      cropKeyframes?.length && {
-        cropKeyframes: cropKeyframes.map((point) => ({
-          ...point,
-          x: x(point.x),
-          y: y(point.y),
-        })),
-      }),
-  };
+  const [was, is] = [visible(before), visible(after)];
+  const x = aimedAlong(project.width, was.sw, is.sw);
+  const y = aimedAlong(project.height, was.sh, is.sh);
+  return <T extends Point>(focus: T): T => ({
+    ...focus,
+    x: x(focus.x),
+    y: y(focus.y),
+  });
 }
 /** Up to here, in percent, a crop may only stand where it has to. */
 const AT_AN_EDGE = 5;

@@ -1,5 +1,6 @@
 import type { Cue, Project } from "./types";
-import { cropKeyframesError, MAX_CROP_KEYFRAMES } from "./crop-motion";
+import { MAX_CROP_KEYFRAMES } from "./crop-motion";
+import { movementError } from "./split-view";
 
 export const PROJECT_LIMITS = {
   cues: 20_000,
@@ -38,7 +39,12 @@ export function transcriptLimitError(cues: readonly Cue[]): string | undefined {
 export function projectLimitError(
   project: Pick<
     Project,
-    "cues" | "clips" | "analyses" | "duration" | "cropKeyframes"
+    | "cues"
+    | "clips"
+    | "analyses"
+    | "duration"
+    | "cropKeyframes"
+    | "splitKeyframes"
   >,
 ): string | undefined {
   const transcriptError = transcriptLimitError(project.cues);
@@ -47,24 +53,15 @@ export function projectLimitError(
     return `A project can contain up to ${PROJECT_LIMITS.clips.toLocaleString("en-US")} clips. Delete some clips before adding more.`;
   if ((project.analyses?.length ?? 0) > PROJECT_LIMITS.analysisRuns)
     return `A project can retain up to ${PROJECT_LIMITS.analysisRuns.toLocaleString("en-US")} AI analyses. Start a new project before running another analysis.`;
-  const motionError = cropKeyframesError(
-    project.cropKeyframes,
-    project.duration,
-  );
+  const motionError = movementError(project, project.duration);
   if (motionError) return `Project focus: ${motionError}`;
   for (const [index, clip] of project.clips.entries()) {
-    const error = cropKeyframesError(
-      clip.appearance?.cropKeyframes,
-      project.duration,
-    );
+    const error = movementError(clip.appearance, project.duration);
     if (error) return `Clip ${index + 1} focus: ${error}`;
   }
   for (const [runIndex, run] of (project.analyses ?? []).entries()) {
     for (const [clipIndex, clip] of run.clips.entries()) {
-      const error = cropKeyframesError(
-        clip.appearance?.cropKeyframes,
-        project.duration,
-      );
+      const error = movementError(clip.appearance, project.duration);
       if (error)
         return `Analysis ${runIndex + 1}, clip ${clipIndex + 1} focus: ${error}`;
     }

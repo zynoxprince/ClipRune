@@ -2,6 +2,7 @@ import { drawBlurredBackdrop } from "./backdrop";
 import { activeBroll, brollAlpha, brollScale } from "./broll";
 import { frameRect, splitPanels, zoomFrameRect } from "./framing";
 import { getPicture } from "./picture-registry";
+import { isShared } from "./split-view";
 import type { Broll, Project } from "./types";
 
 /** A cutaway that is on screen, with its picture. */
@@ -21,17 +22,19 @@ export const sharesFrame = (cutaway: ShownCutaway | undefined): boolean =>
   cutaway?.item.fit === "half";
 
 /**
- * Captions sit where a picture and the video below it meet, so that they cover
- * no face. Returns that height in percent, or nothing where they stay put.
+ * Captions sit where two halves of a frame meet, so that they cover no face.
+ * Returns that height in percent, or nothing where they stay put.
  */
 export function captionSeam(
-  project: Pick<Project, "frameMode">,
+  project: Pick<Project, "frameMode" | "splitKeyframes">,
   cutaway: ShownCutaway | undefined,
+  time: number,
   width: number,
   height: number,
 ): number | undefined {
-  // The halves of a split screen are there all the time.
-  if (!sharesFrame(cutaway) || project.frameMode === "split") return;
+  // Whoever aims a split screen by hand sees where its captions should be.
+  if (project.frameMode === "split" && !project.splitKeyframes?.length) return;
+  if (cutaway ? !sharesFrame(cutaway) : !isShared(project, time)) return;
   const below = splitPanels(width, height)[1].y;
   return below ? (below / height) * 100 : undefined;
 }

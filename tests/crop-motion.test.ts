@@ -114,7 +114,7 @@ describe("a crop that follows somebody", () => {
 
   it("jumps with the picture and not with the clock", () => {
     const shown = (time: number, picture?: number) =>
-      cropFocusAtTime(jump, focusTime(jump, time, picture)).x;
+      cropFocusAtTime(jump, focusTime(jump.cropKeyframes, time, picture)).x;
     expect(shown(6.01)).toBe(70);
     // The clock is ahead of the picture, or behind it.
     expect(shown(6.01, 5.967)).toBe(20);
@@ -126,12 +126,12 @@ describe("a crop that follows somebody", () => {
 
   it("does not wait for a picture that has been there for long", () => {
     // In a still picture that began at second 1, no cut can be seen.
-    const at = (time: number) => focusTime(jump, time, 1);
+    const at = (time: number) => focusTime(jump.cropKeyframes, time, 1);
     expect(at(7)).toBe(7);
     const slow = track([0, 0], [10, 100]);
-    expect(focusTime(slow, 5, 1)).toBe(5);
-    expect(focusTime(track(), 5, 1)).toBe(5);
-    expect(focusTime({ cropX: 50 }, 5, 1)).toBe(5);
+    expect(focusTime(slow.cropKeyframes, 5, 1)).toBe(5);
+    expect(focusTime(track().cropKeyframes, 5, 1)).toBe(5);
+    expect(focusTime(undefined, 5, 1)).toBe(5);
   });
 
   it("holds the picture before the first of two quick jumps", () => {
@@ -143,7 +143,7 @@ describe("a crop that follows somebody", () => {
       [6.0998, 90],
     );
     const shown = (time: number, picture: number) =>
-      cropFocusAtTime(twice, focusTime(twice, time, picture)).x;
+      cropFocusAtTime(twice, focusTime(twice.cropKeyframes, time, picture)).x;
     expect(shown(6.12, 5.967)).toBe(10);
     expect(shown(6.12, 6.067)).toBe(50);
     expect(shown(6.12, 6.1)).toBe(90);
