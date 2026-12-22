@@ -26,8 +26,10 @@ import { cutawayAxis } from "@/lib/reframe";
 import { formatTime } from "@/lib/transcript";
 import type { Broll, BrollFit, Clip, Project } from "@/lib/types";
 import { Choice, Slider } from "./controls";
+import { ItemControls } from "./item-controls";
 import type { Settings } from "./settings";
 import type { BrollTools } from "./use-broll";
+import list from "./clip-items.module.css";
 import styles from "./broll-panel.module.css";
 
 /** Seconds; longer than this, people should see a face again. */
@@ -68,7 +70,7 @@ export function BrollPanel({
   settings: Settings;
   update: (changes: Partial<Project>) => boolean;
   seek: (time: number) => void;
-  notify: (message: string, undoLabel?: string) => void;
+  notify: (message: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const all = project.broll ?? [];
@@ -86,11 +88,6 @@ export function BrollPanel({
         ),
       ),
     });
-  function remove(item: Broll) {
-    const rest = all.filter(({ id }) => id !== item.id);
-    if (update({ broll: sortCutaways(rest) }))
-      notify("Removed the picture.", "Bring it back");
-  }
   return (
     <>
       <div className="control-heading">
@@ -131,7 +128,7 @@ export function BrollPanel({
             this window, or paste a screenshot.
           </p>
           {items.length > 0 && (
-            <ul className={styles.list} aria-label="B-roll in this clip">
+            <ul className={list.list} aria-label="B-roll in this clip">
               {items.map((item) => (
                 <Cutaway
                   key={item.id}
@@ -143,7 +140,7 @@ export function BrollPanel({
                   canDraw={!!settings.key.trim()}
                   onToggle={() => toggle(item)}
                   onChange={(changes) => change(item, changes)}
-                  onRemove={() => remove(item)}
+                  onRemove={() => tools.remove(item.id)}
                   notify={notify}
                 />
               ))}
@@ -194,8 +191,8 @@ function Cutaway({
   const seconds = secondsOnScreen(clip, item);
   const fit = item.fit ?? "cover";
   return (
-    <li className={open ? styles.open : ""}>
-      <button className={styles.item} aria-expanded={open} onClick={onToggle}>
+    <li className={open ? list.open : ""}>
+      <button className={list.item} aria-expanded={open} onClick={onToggle}>
         <Thumb id={item.id} version={tools.version} />
         <span>
           <strong>{item.prompt || "Picture"}</strong>
@@ -206,7 +203,7 @@ function Cutaway({
         </span>
       </button>
       {open && (
-        <div className={styles.controls}>
+        <ItemControls>
           <Choice<BrollFit>
             label="How the picture is shown"
             value={fit}
@@ -253,7 +250,7 @@ function Cutaway({
               }}
             />
           )}
-          <div className={styles.actions}>
+          <div className={list.actions}>
             <button
               className="text-link"
               onClick={() => {
@@ -304,7 +301,7 @@ function Cutaway({
               if (file) void tools.replace(item, file);
             }}
           />
-        </div>
+        </ItemControls>
       )}
     </li>
   );

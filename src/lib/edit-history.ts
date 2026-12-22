@@ -4,6 +4,7 @@ import type {
   CropKeyframe,
   Project,
   SplitKeyframe,
+  TextOverlay,
   VisualSettings,
 } from "./types";
 
@@ -83,6 +84,16 @@ const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
 const CONTINUOUS_CUE: ReadonlySet<string> = new Set(["end", "start", "text"]);
 const CONTINUOUS_BROLL: ReadonlySet<string> = new Set<keyof Broll>([
   "end",
+  "x",
+  "y",
+]);
+
+const CONTINUOUS_TEXT: ReadonlySet<string> = new Set<keyof TextOverlay>([
+  "angle",
+  "color",
+  "end",
+  "size",
+  "text",
   "x",
   "y",
 ]);
@@ -254,9 +265,16 @@ export function editSignature(before: Project, after: Project): string | null {
     const style = styleSignature(from, to, changedKeys(from, to));
     return style && `clip:${clip.after.id}:${style}`;
   }
-  // Automatic cuts follow the clip's edges, so they are part of moving them.
+  if (fields.length === 1 && fields[0] === "texts")
+    return entrySignature(
+      "text",
+      clip.before.texts,
+      clip.after.texts,
+      CONTINUOUS_TEXT,
+    );
+  // What follows the clip's edges is a part of moving them.
   if (fields.includes("start") || fields.includes("end"))
-    fields = fields.filter((field) => field !== "cuts");
+    fields = fields.filter((field) => field !== "cuts" && field !== "texts");
   return fields.length && fields.every((field) => CONTINUOUS_CLIP.has(field))
     ? `clip:${clip.after.id}:${fields.sort()}`
     : null;

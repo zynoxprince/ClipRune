@@ -6,6 +6,7 @@ import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
 import { movementError, PART_ZOOM, splitKeyframesError } from "./split-view";
 import { MAX_QUIET_RANGES } from "./quiet";
 import { LEVELS_PER_SECOND } from "./sound-levels";
+import { TEXT_SIZE } from "./text-overlays";
 
 const seconds = z.number().finite().nonnegative();
 const cue = z
@@ -84,6 +85,18 @@ const splitKeyframes = z
   );
 const auto = z.literal("auto");
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
+const captionFont = z.enum([
+  "auto",
+  "anton",
+  "bebas",
+  "montserrat",
+  "poppins",
+  "rubik",
+  "bangers",
+  "luckiest",
+  "marker",
+  "playfair",
+]);
 const PICTURE = /^(data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2})?$/;
 const picture = (characters: number) =>
   z.string().max(characters).regex(PICTURE);
@@ -106,20 +119,7 @@ const visualSchema = z.object({
   ]),
   captionKeywords: z.boolean().optional(),
   captionEmoji: z.boolean().optional(),
-  captionFont: z
-    .enum([
-      "auto",
-      "anton",
-      "bebas",
-      "montserrat",
-      "poppins",
-      "rubik",
-      "bangers",
-      "luckiest",
-      "marker",
-      "playfair",
-    ])
-    .optional(),
+  captionFont: captionFont.optional(),
   captionCase: z.enum(["auto", "typed", "upper", "lower"]).optional(),
   captionAnimation: z.enum(["none", "pop", "fade", "rise"]).optional(),
   captionWordLimit: z.number().int().min(0).max(8).optional(),
@@ -197,6 +197,23 @@ const visualSchema = z.object({
   musicDucking: percent.optional(),
   musicStart: seconds.max(86400).optional(),
 });
+const text = z
+  .object({
+    id: z.string().max(80),
+    start: seconds,
+    end: seconds,
+    text: z.string().max(PROJECT_LIMITS.textCharacters),
+    x: percent,
+    y: percent,
+    size: z.number().min(TEXT_SIZE.min).max(TEXT_SIZE.sticker),
+    style: z.enum(["box", "outline", "shadow"]),
+    color: hexColor.or(z.literal("accent")),
+    font: captionFont.optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+    angle: z.number().min(-180).max(180).optional(),
+    animation: z.enum(["none", "pop", "fade", "rise", "type"]).optional(),
+  })
+  .refine((t) => t.end > t.start);
 const postCopy = z.object({
   title: z.string().max(PROJECT_LIMITS.postTitleCharacters),
   caption: z.string().max(PROJECT_LIMITS.postCaptionCharacters),
@@ -224,6 +241,7 @@ const clip = z
     speed: z.number().min(CLIP_SPEED.min).max(CLIP_SPEED.max).optional(),
     appearance: visualSchema.partial().optional(),
     headline: z.string().max(PROJECT_LIMITS.headlineCharacters).optional(),
+    texts: z.array(text).max(PROJECT_LIMITS.textsPerClip).optional(),
     post: postCopy.optional(),
   })
   .refine((c) => c.end > c.start);

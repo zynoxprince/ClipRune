@@ -58,6 +58,7 @@ describe("colors", () => {
     ["chip-ink", "chip"],
     ["chip-ink", "chip-hover"],
     ["cutaway-ink", "cutaway"],
+    ["words-ink", "words"],
   ];
   const visible = [
     ...surfaces.map((surface) => ["focus", surface]),
@@ -67,6 +68,7 @@ describe("colors", () => {
     ["focus-mark", "track"],
     ["wave", "track"],
     ["cutaway", "track"],
+    ["words", "track"],
   ];
 
   it("is the same around the page as on it", () => {

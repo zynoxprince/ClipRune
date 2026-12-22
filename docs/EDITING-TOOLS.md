@@ -49,11 +49,24 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 
 Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed when they are imported, unknown tags stay as text, and what is exported can be imported again without a change.
 
+## Text
+
+Everything that is written on the picture, apart from what is said.
+
+- The **title** is what people read first. It can stay for the first seconds or for the whole clip.
+- **Add text**, or `T`, puts your own words at the playhead, and a press on an emoji adds that. Drag it on the picture to move it, use its corners to size and turn it, and press it twice to write. It snaps to the middle and to the safe area.
+- Six **looks** decide on letters, color and entrance together. **Font, place and motion** has every setting by itself; **Type** writes a text letter by letter. A new text looks like the one before, so that they go together.
+- Every text has a row on the timeline, where it can be moved and stretched. **Show it in the whole clip** is for names and labels. **Add it to every clip** puts it at the same moment of all others: as long after the start, or before the end.
+- Texts belong to their clip and to a moment of the video. Those that open or close a clip, or last for all of it, follow when you trim it.
+- A highlight reel takes along what was written on its moments, but not what closes a clip: nobody should read "Follow for more" in the middle.
+
+A clip can have up to 100 texts.
+
 ## Templates and effects
 
 **Templates** change captions, color and movement in one step, and show themselves on your own video. The crop stays as it is.
 
-**Effects** has color looks with brightness, contrast, saturation and dark edges, a slow push or punch-ins as movement, a title on the picture, a progress bar, your handle, and a logo (PNG, JPG, WebP or SVG) with a corner, size and opacity. The logo is part of the project and its backups.
+**Effects** has color looks with brightness, contrast, saturation and dark edges, a slow push or punch-ins as movement, a progress bar, your handle, and a logo (PNG, JPG, WebP or SVG) with a corner, size and opacity. The logo is part of the project and its backups.
 
 ## Layout
 
@@ -106,9 +119,9 @@ An export uses the state from the moment it started, whatever you go on editing.
 
 ## Timeline and keyboard
 
-The timeline has pictures from the video, the waveform, captions, pictures and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
+The timeline has pictures from the video, the waveform, captions, your texts and pictures, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
 
-`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `[` and `]` change the clip, and `E` exports. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
+`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `[` and `]` change the clip, and `E` exports. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
 
 ## Long videos and links
 

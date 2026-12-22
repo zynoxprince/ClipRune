@@ -73,7 +73,7 @@ test("clips are found on the device, styled, and remembered for next time", asyn
   // The new clip is ready: selected, with its title on the picture.
   await page
     .getByRole("group", { name: "Clip tools" })
-    .getByRole("button", { name: "Effects" })
+    .getByRole("button", { name: "Text" })
     .click();
   await expect(page.getByLabel("On-screen title")).not.toHaveValue("");
   await page
@@ -197,7 +197,7 @@ test("AI suggestions get the same finishing touches, which can be undone", async
     .click();
   await page
     .getByRole("group", { name: "Clip tools" })
-    .getByRole("button", { name: "Effects" })
+    .getByRole("button", { name: "Text" })
     .click();
   await expect(page.getByLabel("On-screen title")).toHaveValue("A new AI clip");
   await button(page, "Undo").click();

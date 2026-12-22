@@ -11,13 +11,16 @@ import {
   speedOf,
 } from "./cuts";
 import { suggestClips } from "./local-suggestions";
+import { PROJECT_LIMITS } from "./project-limits";
 import { PART_ZOOM, SPLIT_KEYS, splitViewAt } from "./split-view";
+import { closes, sortTexts } from "./text-overlays";
 import type {
   Clip,
   Cue,
   Cut,
   Project,
   SplitKeyframe,
+  TextOverlay,
   Transition,
   VisualSettings,
 } from "./types";
@@ -173,6 +176,7 @@ export function makeReel(
     ...framingOf({ ...project, ...look }, project, parts, range),
     ...(transition !== (project.transition ?? "none") && { transition }),
   };
+  const texts = textsOf(parts);
   const names = new Set(project.clips.map(({ title }) => title));
   let title = "Highlights";
   for (let count = 2; names.has(title); count++) title = `Highlights ${count}`;
@@ -185,8 +189,25 @@ export function makeReel(
     ...range,
     cuts: normalizeCuts(cuts, range),
     ...(reelSpeed(parts) !== 1 && { speed: reelSpeed(parts) }),
+    ...(texts && { texts }),
     ...(Object.keys(appearance).length > 0 && { appearance }),
   };
+}
+
+/**
+ * The texts of all moments. What stays until a clip is over says goodbye or
+ * belongs to all of it, and would be wrong in the middle of a reel.
+ */
+function textsOf(parts: readonly ReelPart[]) {
+  const texts = new Map<string, TextOverlay>();
+  for (const { clip, ranges } of parts)
+    for (const item of clip.texts ?? [])
+      if (
+        !closes(item, clip) &&
+        ranges.some(({ start, end }) => item.end > start && item.start < end)
+      )
+        texts.set(item.id, item);
+  return sortTexts([...texts.values()].slice(0, PROJECT_LIMITS.textsPerClip));
 }
 
 const countClips = (count: number) => `${count} clip${count === 1 ? "" : "s"}`;

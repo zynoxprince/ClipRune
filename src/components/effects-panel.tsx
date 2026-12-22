@@ -3,7 +3,6 @@ import { useMemo } from "react";
 import { RotateCcw } from "lucide-react";
 import { LOGO_DEFAULTS } from "@/lib/logo";
 import { LOOKS } from "@/lib/looks";
-import { HEADLINE_DEFAULTS } from "@/lib/overlay-render";
 import { momentsOf } from "@/lib/cuts";
 import { readLogo } from "@/lib/picture-file";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
@@ -11,7 +10,6 @@ import { TRANSITIONS } from "@/lib/transitions";
 import type {
   Clip,
   Corner,
-  HeadlineStyle,
   Motion,
   Project,
   Transition,
@@ -30,12 +28,6 @@ const CORNERS: { value: Corner; label: string }[] = [
   { value: "bottom-left", label: "Bottom left" },
   { value: "bottom-right", label: "Bottom right" },
 ];
-const TITLE_SECONDS = [
-  { value: 2, label: "First 2 seconds" },
-  { value: 4, label: "First 4 seconds" },
-  { value: 7, label: "First 7 seconds" },
-  { value: 0, label: "Whole clip" },
-];
 
 export function EffectsPanel({
   project,
@@ -43,14 +35,12 @@ export function EffectsPanel({
   source,
   listening,
   update,
-  updateClip,
 }: {
   project: Project;
   clip?: Clip;
   source: FrameSource;
   listening: ListeningControls;
   update: (changes: Partial<VisualSettings>) => void;
-  updateClip: (changes: Partial<Clip>) => void;
 }) {
   const time = useRestingTime(source);
   const looks = useMemo(() => {
@@ -73,13 +63,6 @@ export function EffectsPanel({
     (project.contrast ?? 100) !== 100 ||
     (project.saturation ?? 100) !== 100 ||
     !!project.vignette;
-  const suggestions = [
-    { label: "Use hook", text: clip?.hook },
-    { label: "Use clip title", text: clip?.title },
-  ].filter(
-    (entry): entry is { label: string; text: string } =>
-      !!entry.text && entry.text !== clip?.headline,
-  );
   return (
     <>
       <div className="control-heading">
@@ -191,93 +174,6 @@ export function EffectsPanel({
       )}
 
       <WaveControls project={project} listening={listening} update={update} />
-
-      <h4 className={styles.section}>On-screen title</h4>
-      {clip ? (
-        <>
-          <label className="sr-only" htmlFor="clip-headline">
-            On-screen title
-          </label>
-          <textarea
-            id="clip-headline"
-            dir="auto"
-            rows={2}
-            maxLength={PROJECT_LIMITS.headlineCharacters}
-            placeholder="A line that stops the scroll"
-            value={clip.headline ?? ""}
-            onChange={(event) =>
-              updateClip({ headline: event.target.value || undefined })
-            }
-          />
-          {suggestions.length > 0 && (
-            <div className={styles.links}>
-              {suggestions.map((entry) => (
-                <button
-                  key={entry.label}
-                  className="text-link"
-                  onClick={() =>
-                    updateClip({
-                      headline: entry.text.slice(
-                        0,
-                        PROJECT_LIMITS.headlineCharacters,
-                      ),
-                    })
-                  }
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {clip.headline && (
-            <>
-              <Choice<HeadlineStyle>
-                label="Title style"
-                value={project.headlineStyle ?? HEADLINE_DEFAULTS.style}
-                options={[
-                  { value: "banner", label: "White" },
-                  { value: "accent", label: "Accent" },
-                  { value: "outline", label: "Outline" },
-                ]}
-                onChange={(headlineStyle) => update({ headlineStyle })}
-              />
-              <label className="field-label" htmlFor="headline-seconds">
-                Show the title for
-              </label>
-              <select
-                id="headline-seconds"
-                value={project.headlineSeconds ?? HEADLINE_DEFAULTS.seconds}
-                onChange={(event) =>
-                  update({ headlineSeconds: Number(event.target.value) })
-                }
-              >
-                {TITLE_SECONDS.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </option>
-                ))}
-              </select>
-              <Slider
-                label="Title size"
-                value={project.headlineSize ?? HEADLINE_DEFAULTS.size}
-                min={3}
-                max={12}
-                step={0.1}
-                onChange={(headlineSize) => update({ headlineSize })}
-              />
-              <Slider
-                label="Title height"
-                value={project.headlinePosition ?? HEADLINE_DEFAULTS.position}
-                min={5}
-                max={90}
-                onChange={(headlinePosition) => update({ headlinePosition })}
-              />
-            </>
-          )}
-        </>
-      ) : (
-        <p className="hint">Select a clip to give it a title.</p>
-      )}
 
       <h4 className={styles.section}>Progress bar</h4>
       <Choice<NonNullable<VisualSettings["progressBar"]>>

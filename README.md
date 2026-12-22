@@ -12,7 +12,7 @@ Your video never leaves your device. Everything you need to make a clip works wi
 
 1. **Import** a video, or a podcast without one. Drop the file anywhere on the page, up to 8 GB.
 2. **Find clips.** One button transcribes it if there are no captions yet, looks for strong openings and finished thoughts, and hands you clips with a title, highlighted key words, dead air cut out and the crop on whoever talks.
-3. **Adjust** what you don't like. Cut a clip by its text, drag captions and the crop right on the picture, or pick another template. Everything can be undone.
+3. **Adjust** what you don't like. Cut a clip by its text, drag captions and the crop right on the picture, write something on it, or pick another template. Everything can be undone.
 4. **Export** one clip or all of them, in several shapes at once, with captions and a post for each.
 
 There is a sample to explore first, which needs neither a video nor a key.
@@ -49,7 +49,8 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 - 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, as a card with room for words, or split between two people, or a face and a screen.
 - **Face framing** keeps people in the picture and turns to whoever talks, or gives each half of a split screen to one of them, for one clip or for all. Or move the crop yourself with focus points.
-- Color looks, slow push and punch-in movement, on-screen titles, a progress bar, your handle and a logo.
+- **Text and emoji** at any moment and place: press `T`, write, then drag, size and turn it right on the picture. Titles, notes, labels and "Follow for more", in six looks or your own, for one clip or for all.
+- Color looks, slow push and punch-in movement, a progress bar, your handle and a logo.
 - B-roll: your own pictures, over the whole frame or half of it, or pictures drawn by an AI model for what is being said.
 - **Safe zones** show what apps cover with their buttons.
 

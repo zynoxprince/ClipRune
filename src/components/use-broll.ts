@@ -152,6 +152,12 @@ export function useBroll({
         "This picture could not be stored, so it is only there until you close this tab. Free some space under Device storage.",
       );
   }
+  function remove(id: string) {
+    const rest = current()?.filter((item) => item.id !== id) ?? [];
+    if (!update({ broll: sortCutaways(rest) })) return;
+    setOpened(undefined);
+    notify("Removed the picture.", "Bring it back");
+  }
   async function replace(item: Broll, file: File) {
     if (reading) return;
     setReading(true);
@@ -240,6 +246,7 @@ export function useBroll({
     opened,
     open: setOpened,
     add,
+    remove,
     replace,
     plan,
     generate,

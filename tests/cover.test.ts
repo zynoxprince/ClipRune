@@ -54,6 +54,21 @@ describe("cover pictures", () => {
     ).toBe(project.cues);
   });
 
+  it("have the texts of their moment, already all there", () => {
+    const written: Clip = {
+      ...clip,
+      texts: [
+        {
+          ...{ id: "a", start: 11, end: 14, text: "Look", x: 50, y: 30 },
+          ...{ size: 6, style: "box", color: "accent", animation: "type" },
+        },
+      ],
+    };
+    const { texts } = coverOf(project, written, 11, text).clip;
+    expect(texts).toEqual([{ ...written.texts![0], animation: "none" }]);
+    expect(coverOf(project, clip, 11, text).clip.texts).toBeUndefined();
+  });
+
   it("show a cutaway at its best, wherever in it the moment is", () => {
     const broll = [
       { id: "a", start: 9, end: 12, prompt: "a" },

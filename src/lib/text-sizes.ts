@@ -11,6 +11,9 @@ type Sizes = Pick<VisualSettings, "fontSize" | "headlineSize">;
 
 /** Text sizes are shares of the width, so wide videos need smaller ones. */
 const WIDE_TEXT = 0.6;
+/** The size of letters whose setting is the same for all shapes. */
+export const letterSize = (size: number, aspect: Aspect) =>
+  isWide(aspect) ? size * WIDE_TEXT : size;
 /** The shape that templates are made for. */
 export const UPRIGHT: Aspect = "9:16";
 

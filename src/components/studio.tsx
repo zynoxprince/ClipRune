@@ -21,6 +21,7 @@ import {
   type Clip,
   type Cue,
   type PostCopy,
+  type TextOverlay,
   type Transition,
   type VisualSettings,
   type Word,
@@ -121,6 +122,7 @@ import { workTitle } from "@/lib/tab-title";
 import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
 import { momentOf, sortCutaways } from "@/lib/cutaways";
+import { momentOfText } from "@/lib/text-overlays";
 import { loadLogo } from "@/lib/logo";
 import { loadArtwork } from "@/lib/artwork";
 import { projectFrom, readSourceFile } from "@/lib/source-file";
@@ -139,6 +141,7 @@ import { useSound, useSoundPlayer } from "./use-sound";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useScrollPlaces } from "./use-scroll-places";
+import { TITLE, useTexts } from "./use-texts";
 import { useBroll } from "./use-broll";
 import { useOffline } from "./use-device";
 import { useFileDrop, usePicturePaste } from "./use-file-drop";
@@ -152,6 +155,7 @@ import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
 import { cannotFollow, describeSearch, followAgain } from "@/lib/follow-faces";
 import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
 import { EditorHeader } from "./editor-header";
+import type { TextId, WrittenTexts } from "./preview-handles";
 import { PreviewPanel } from "./preview-panel";
 import { Sidebar } from "./sidebar";
 import { useTheme } from "./use-theme";
@@ -184,6 +188,13 @@ import { ReelDialog } from "./reel-dialog";
 import type { SpeechChoice } from "./speech-options";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
+/** The tools for what somebody clicks on the picture. */
+const TOOL_OF: Record<TextId, InspectorTab> = {
+  headline: "text",
+  caption: "captions",
+  wave: "effects",
+};
+
 export function Studio() {
   const theme = useTheme();
   const offline = useOffline();
@@ -302,6 +313,13 @@ export function Studio() {
   const visualProject = shownProject
     ? projectForClip(shownProject, selected)
     : null;
+  // The same for a text.
+  const [movedTexts, setMovedTexts] = useState<TextOverlay[] | null>(null);
+  const shownClip = useMemo(
+    () =>
+      selected && movedTexts ? { ...selected, texts: movedTexts } : selected,
+    [selected, movedTexts],
+  );
   const notify = useCallback(
     (message: string, undo?: string) => setToast({ message, undo }),
     [],
@@ -555,6 +573,11 @@ export function Studio() {
     },
     [commit, notify, mutationError, selectedId],
   );
+  /** Phones show the tools in place of the picture. */
+  function showTool(tool: InspectorTab) {
+    setInspector(tool);
+    setMobilePane("style");
+  }
   function changeScope(next: StyleScope) {
     setStyleScope(next);
     setStandIn(false);
@@ -665,13 +688,39 @@ export function Studio() {
     update,
     notify,
     onAdded: (item) => {
-      setInspector("broll");
-      setMobilePane("style");
+      showTool("broll");
       stopPlayback();
       seek(momentOf(item, item.start));
     },
   });
   const pictureFrame = mediaFrame + pictures.version;
+  const texts = useTexts({
+    projectRef,
+    clipId: selected?.id,
+    now: playback.now,
+    update,
+    notify,
+    onAdded: (item, clip) => {
+      showTool("text");
+      stopPlayback();
+      seek(momentOfText(item, playback.now(), clip));
+    },
+  });
+  /** Shows a text with its settings, at a moment when it is there. */
+  function openText(id: string, open: (id: string) => void = texts.open) {
+    const item = selected?.texts?.find((text) => text.id === id);
+    if (!item || !selected) return;
+    open(id);
+    showTool("text");
+    seek(momentOfText(item, playback.now(), selected));
+  }
+  const written: WrittenTexts = {
+    opened: inspector === "text" ? texts.opened : undefined,
+    onOpen: (id) => openText(id),
+    onWrite: (id) => openText(id, texts.write),
+    // Two drags are two steps back, however soon one follows the other.
+    onChange: (items) => void texts.put(items, updateAlone),
+  };
   const listeningBlocked = transcribing || !!faceFraming.session?.busy;
   const sound = useSound({
     player,
@@ -1277,6 +1326,15 @@ export function Studio() {
     setStandIn(true);
     notify("Clip deleted.", "Bring it back");
   }
+  /** What somebody works on: a text, a picture, or else the whole clip. */
+  function deleteWhatIsOpen(clip: Clip) {
+    const { opened } = inspector === "broll" ? pictures : texts;
+    const isOpen = ({ id }: { id: string }) => id === opened;
+    if (inspector === "text" && clip.texts?.some(isOpen)) texts.remove(opened!);
+    else if (inspector === "broll" && project?.broll?.some(isOpen))
+      pictures.remove(opened!);
+    else deleteSelectedClip();
+  }
   /** Captions in the selected clip, or every caption with no clip. */
   const emphasisScope: (cue: Cue) => boolean = selected
     ? heardIn(selected)
@@ -1332,7 +1390,7 @@ export function Studio() {
         c.id !== selected.id
           ? c
           : moved && !("cuts" in changes)
-            ? resizeClip({ ...c, ...changes }, {}, current)
+            ? resizeClip(c, changes, current)
             : { ...c, ...changes },
       ),
     });
@@ -1495,7 +1553,9 @@ export function Studio() {
       case "duplicate":
         return selected ? duplicateSelectedClip() : false;
       case "delete":
-        return selected ? deleteSelectedClip() : false;
+        return selected ? deleteWhatIsOpen(selected) : false;
+      case "add-text":
+        return texts.add();
       case "previous-clip":
         return stepClip(-1);
       case "next-clip":
@@ -1530,8 +1590,7 @@ export function Studio() {
       setDroppedCaptions(file);
       setModal("transcript");
     } else if (kind === "music" && project) {
-      setInspector("sound");
-      setMobilePane("style");
+      showTool("sound");
       const clips = scope === "clip" && selected ? "this clip" : "every clip";
       addMusic(file).then(
         (name) =>
@@ -2084,7 +2143,7 @@ export function Studio() {
               />
               <PreviewPanel
                 project={visualProject ?? project}
-                clip={selected}
+                clip={shownClip}
                 playback={playback}
                 videoRef={videoRef}
                 screenRef={screenRef}
@@ -2096,11 +2155,12 @@ export function Studio() {
                     `The source ${project.audioOnly ? "recording" : "video"} could not be decoded by this browser.`,
                   )
                 }
+                written={written}
                 onStyle={updateFromPicture}
                 onCutaways={(broll) => update({ broll })}
                 onText={(text) => {
-                  setInspector(text === "caption" ? "captions" : "effects");
-                  setMobilePane("style");
+                  if (text === "headline") texts.open(TITLE);
+                  showTool(TOOL_OF[text]);
                 }}
                 onProblem={notify}
                 onFullScreen={toggleFullScreen}
@@ -2109,7 +2169,7 @@ export function Studio() {
                 key={`${project.id}:${sourceUrl ?? "demo"}`}
                 ref={timelineRef}
                 project={shownProject ?? project}
-                selected={selected}
+                selected={shownClip}
                 focusPoints={visualProject?.[movementIn(visualProject)]}
                 time={time}
                 playing={playing}
@@ -2125,21 +2185,26 @@ export function Studio() {
                 cutaways={{
                   version: pictures.version,
                   opened: inspector === "broll" ? pictures.opened : undefined,
-                  onOpen: (item) => {
-                    pictures.open(item.id);
-                    setInspector("broll");
-                    setMobilePane("style");
-                    seek(momentOf(item, time, selected));
+                  onOpen: (id) => {
+                    const item = project.broll?.find((item) => item.id === id);
+                    pictures.open(id);
+                    showTool("broll");
+                    if (item) seek(momentOf(item, time, selected));
                   },
                   onDraft: setMovedBroll,
                   onChange: (items) => update({ broll: sortCutaways(items) }),
                 }}
+                texts={{ ...written, onDraft: setMovedTexts }}
                 listening={listening}
                 blocked={listeningBlocked}
               />
               <Inspector
                 tab={inspector}
-                onTab={setInspector}
+                onTab={(tool) => {
+                  // Nobody asked for the title here: start at the top.
+                  if (texts.opened === TITLE) texts.open();
+                  setInspector(tool);
+                }}
                 project={project}
                 styled={visualProject ?? project}
                 clip={selected}
@@ -2184,6 +2249,8 @@ export function Studio() {
                   onAddMusic: (file, missing) =>
                     void addMusic(file, missing).catch(() => {}),
                 }}
+                texts={texts}
+                onShowText={openText}
                 pictures={pictures}
                 posts={posts}
                 notify={notify}
@@ -2420,8 +2487,7 @@ export function Studio() {
           }
           onEditPost={(post) => {
             setModal(null);
-            setInspector("post");
-            setMobilePane("style");
+            showTool("post");
             if (!selected.post) savePosts(new Map([[selected.id, post]]));
           }}
           onMoreShapes={() => openBatchExport(selected.id)}
@@ -2482,8 +2548,7 @@ export function Studio() {
                   run: runShortcut,
                   open: openDialog,
                   onTab: (tab) => {
-                    setInspector(tab);
-                    setMobilePane("style");
+                    showTool(tab);
                   },
                   onUseAll: allFits ? clipOfEverything : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
@@ -2494,15 +2559,13 @@ export function Studio() {
                   onFollowFaces: onFollowAll,
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
-                    setInspector("sound");
-                    setMobilePane("style");
+                    showTool("sound");
                   },
                   onSpeed:
                     selected &&
                     ((speed) => {
                       updateClip({ speed: withSpeed(selected, speed).speed });
-                      setInspector("tighten");
-                      setMobilePane("style");
+                      showTool("tighten");
                     }),
                   onClip: selectClip,
                   onTranscriptTab: () => {

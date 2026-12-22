@@ -1,17 +1,19 @@
 import { normalizeCuts, retighten, type Sound } from "./cuts";
 import { PROJECT_LIMITS } from "./project-limits";
+import { followEdges, sortTexts } from "./text-overlays";
 import { MIN_CLIP_SECONDS } from "./timeline";
 import type { Clip } from "./types";
 
 /** Change a clip's edges and bring everything that depends on them along. */
 export function resizeClip(
   clip: Clip,
-  range: Partial<Pick<Clip, "start" | "end">>,
+  changes: Partial<Clip>,
   sound: Sound,
 ): Clip {
-  const next = { ...clip, ...range };
+  const next = { ...clip, ...changes };
   // Automatic cuts are found again; a person's own cuts are kept as they are.
   if (next.tighten) next.cuts = retighten(next, sound);
+  if (next.texts) next.texts = followEdges(next.texts, clip, next);
   return next;
 }
 
@@ -27,7 +29,8 @@ export function splitClip(
   newId: string,
 ): [Clip, Clip] | null {
   if (!canSplit(clip, time)) return null;
-  const half = (part: Clip): Clip => {
+  const half = (whole: Clip): Clip => {
+    const part = whole.texts ? { ...whole, texts: textsOf(whole) } : whole;
     if (part.tighten) return { ...part, cuts: retighten(part, sound) };
     if (!part.cuts?.length) return part;
     const cuts = normalizeCuts(part.cuts, part);
@@ -49,6 +52,10 @@ export function splitClip(
     }),
   ];
 }
+
+/** The texts that begin or go on in this part of a clip. */
+const textsOf = ({ texts = [], start, end }: Clip) =>
+  sortTexts(texts.filter((item) => item.end > start && item.start < end));
 
 export function duplicateClip(clip: Clip, newId: string): Clip {
   return { ...clip, id: newId, title: titled(clip.title, " copy") };

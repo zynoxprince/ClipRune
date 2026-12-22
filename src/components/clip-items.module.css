@@ -1,0 +1,114 @@
+/* What a clip has on its picture: one of them is open for changes. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.list li,
+.item {
+  scroll-margin: 12px 0;
+}
+
+.list .open {
+  background: var(--raised);
+  box-shadow: 0 0 0 2px var(--tint-line);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 7px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.item:hover {
+  background: var(--hover);
+}
+
+.item canvas,
+.item > i {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 7px;
+  background: var(--sunken);
+}
+
+.item > i {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: var(--muted);
+  font-size: 20px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.item span {
+  min-width: 0;
+}
+
+.item strong {
+  display: block;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item small {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.item em {
+  color: var(--danger);
+  font-style: normal;
+}
+
+.controls {
+  padding: 6px 11px 14px;
+}
+
+.controls textarea {
+  margin-top: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 14px;
+}
+
+/* Below what stays at the top there: the name of the project, or the picture. */
+@media (max-width: 1000px) {
+  .list li,
+  .item {
+    scroll-margin-top: 80px;
+  }
+}
+
+@media (max-width: 760px) {
+  .list li,
+  .item {
+    scroll-margin-top: calc(27dvh + 33px);
+  }
+}

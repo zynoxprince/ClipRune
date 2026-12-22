@@ -1,12 +1,11 @@
 "use client";
-import { CAPTION_FONTS } from "@/lib/caption-fonts";
 import type {
   CaptionAnimation,
   CaptionCase,
   Project,
   VisualSettings,
 } from "@/lib/types";
-import { Choice, Slider } from "./controls";
+import { Choice, FontChoice, Slider } from "./controls";
 import styles from "./inspector.module.css";
 
 /** Typeface, casing, motion and outline: useful, but not needed every time. */
@@ -18,39 +17,15 @@ export function CaptionDetails({
   update: (changes: Partial<VisualSettings>) => void;
 }) {
   const style = project.captionStyle;
-  const font = project.captionFont ?? "auto";
   const limit = project.captionWordLimit ?? 0;
   return (
     <details className={styles.details}>
       <summary>Font, animation and more</summary>
-      <span className="field-label" id="caption-font-label">
-        Font
-      </span>
-      <div
-        className={styles.fonts}
-        role="group"
-        aria-labelledby="caption-font-label"
-      >
-        <button
-          aria-pressed={font === "auto"}
-          onClick={() => update({ captionFont: "auto" })}
-        >
-          Style default
-        </button>
-        {CAPTION_FONTS.map((face) => (
-          <button
-            key={face.id}
-            aria-pressed={font === face.id}
-            style={{
-              fontFamily: `"${face.family}", sans-serif`,
-              fontWeight: face.weight,
-            }}
-            onClick={() => update({ captionFont: face.id })}
-          >
-            {face.name}
-          </button>
-        ))}
-      </div>
+      <FontChoice
+        value={project.captionFont ?? "auto"}
+        other={{ value: "auto", label: "Style default" }}
+        onChange={(captionFont) => update({ captionFont })}
+      />
       <span className="field-label">Letter case</span>
       <Choice<CaptionCase>
         label="Letter case"

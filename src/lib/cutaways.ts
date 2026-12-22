@@ -10,6 +10,8 @@ import {
 import type { Broll } from "./types";
 
 type Range = { start: number; end: number };
+/** Something that is on screen for a while: a picture, or a text. */
+type Timed = Range & { id: string };
 
 /** How long a new picture stays. */
 const NEW_SECONDS = 3;
@@ -126,7 +128,7 @@ export function placeCutaways(
 }
 
 /** The gap around a cutaway: from the one before it to the one after it. */
-function roomFor(items: readonly Broll[], id: string, duration: number): Range {
+function roomFor(items: readonly Timed[], id: string, duration: number): Range {
   const own = items.find((item) => item.id === id);
   let start = 0;
   let end = duration;
@@ -142,7 +144,7 @@ function roomFor(items: readonly Broll[], id: string, duration: number): Range {
 }
 /** A dragged cutaway as a whole or by one edge, stopped by its neighbours. */
 export function dragCutaway(
-  items: readonly Broll[],
+  items: readonly Timed[],
   id: string,
   part: "start" | "end" | "whole",
   to: number,
@@ -164,7 +166,7 @@ export function dragCutaway(
 /** A cutaway that begins at the playhead, or nothing where another one is. */
 export function startAt(
   clip: ClipRange,
-  items: readonly Broll[],
+  items: readonly Timed[],
   id: string,
   time: number,
 ): Range | undefined {
@@ -185,7 +187,7 @@ export function startAt(
 /** The longest that a cutaway can stay where it begins. */
 export function longestStay(
   clip: ClipRange,
-  items: readonly Broll[],
+  items: readonly Timed[],
   id: string,
   most: number,
 ): number {

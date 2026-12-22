@@ -5,7 +5,13 @@ import { keptRanges, momentsOf, outputDuration } from "@/lib/cuts";
 import { isReel, makeReel, planReel, reelSeconds } from "@/lib/highlight-reel";
 import { projectSchema } from "@/lib/project-schema";
 import { splitKeyframesError, splitPlaces } from "@/lib/split-view";
-import { createProject, type Clip, type Cue, type Project } from "@/lib/types";
+import {
+  createProject,
+  type Clip,
+  type Cue,
+  type Project,
+  type TextOverlay,
+} from "@/lib/types";
 
 const LINES = [
   "Here is the biggest mistake people make with money.",
@@ -46,6 +52,46 @@ const make = (project: Project, seconds?: number, clips = project.clips) =>
     transition: "fade",
   })!;
 const pairs = (clip: Clip) => keptRanges(clip).map(([a, b]) => [a, b]);
+
+describe("the texts of a reel", () => {
+  const text = (id: string, start: number, end: number): TextOverlay => ({
+    ...{ id, start, end, text: id, x: 50, y: 30, size: 6 },
+    ...{ style: "box", color: "accent" },
+  });
+  const written = (): Project => {
+    const project = talk();
+    const [late, early, middle] = project.clips;
+    return {
+      ...project,
+      clips: [
+        { ...late, texts: [text("goodbye", 3026, 3030)] },
+        {
+          ...early,
+          texts: [text("note", 65, 70), text("badge", 60, 90)],
+        },
+        { ...middle, texts: [text("fact", 1250, 1254)] },
+      ],
+    };
+  };
+  const names = (reel: Clip) => reel.texts?.map(({ id }) => id);
+
+  it("are those of its moments, but nothing that says goodbye", () => {
+    const reel = make(written());
+    expect(names(reel)).toEqual(["note", "fact"]);
+    expect(reel.texts![0]).toEqual(text("note", 65, 70));
+    expect(names(make(talk()))).toBeUndefined();
+  });
+  it("are left out with what they were written on", () => {
+    const project = written();
+    const strongest = make(project, 30);
+    const shown = pairs(strongest);
+    for (const { start, end } of strongest.texts ?? [])
+      expect(shown.some(([from, to]) => end > from && start < to)).toBe(true);
+    // None of the strongest lines of this one is at the end of the clip.
+    const late = shown.some(([from, to]) => to > 1250 && from < 1254);
+    expect(!!names(strongest)?.includes("fact")).toBe(late);
+  });
+});
 
 describe("a reel of whole clips", () => {
   it("shows every clip once, in the order of the video", () => {

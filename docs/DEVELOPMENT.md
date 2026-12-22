@@ -20,7 +20,7 @@ Good places to start in `src/lib`:
 - **What a project is:** `types.ts`, `project-schema.ts` (the only door for files and stored data), `appearance.ts` (settings for all clips or for one).
 - **Time:** `cuts.ts` (what is left out of a clip, how fast it plays, and what time that makes it in the finished clip), `splice.ts` (the same for frames and samples), `timeline.ts`.
 - **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly; `artwork.ts` is for the cover of a recording.
-- **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape.
+- **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `text-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape. `text-overlays.ts` and `cutaways.ts` move texts and pictures in time.
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
 - **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
 - **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `record-clip.ts` records in real time, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
@@ -32,6 +32,8 @@ Good places to start in `src/lib`:
 **One renderer.** `drawFrame()` draws the preview, thumbnails, covers and every exported frame, and gets nothing but a project, a clip and a time. What people see is what they get, and a new effect only has to be written once.
 
 **Times belong to the source.** Captions, cuts, focus points and pictures are stored in the time of the original video. Trimming, tightening or copying a clip never has to move them. Only the last step, `outputClock()` and `splicedFrameTimes()`, turns source time into the time of the finished video. What is measured in seconds for a viewer (fades, entrances, transitions, breaks in the music) is multiplied or divided by the speed of the clip, so that it looks and sounds the same at any speed.
+
+**A text belongs to its clip.** Pictures cover a moment of the video and are shared by all clips that show it. Words are different: they are written for one clip. They have times of the source all the same. When a clip gets another edge, only those move along that began or ended with it (`followEdges()`). Pictures that stand still, such as previews at rest, covers and thumbnails, show texts complete, without their entrance.
 
 **A reel is a clip.** Cuts of two seconds or more divide a clip into moments. So a reel can be edited, tightened, styled and exported like any other clip, and transitions know where to appear.
 

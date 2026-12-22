@@ -66,12 +66,69 @@
   opacity: 1;
 }
 
+/* What somebody has written can go anywhere, be turned and change its size. */
+.written {
+  min-height: 0;
+  cursor: move;
+}
+
+.opened::before {
+  border-color: #ffffffd9;
+  box-shadow: 0 0 0 1px #0006;
+}
+
+.written > i {
+  position: absolute;
+  right: -16px;
+  width: 15px;
+  height: 15px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #4c7215;
+  box-shadow: 0 0 0 1px #0006;
+  opacity: 0;
+  touch-action: none;
+}
+
+/* Fingers need more than they see. */
+.written > i::after {
+  position: absolute;
+  inset: -9px;
+  content: "";
+}
+
+.written:hover > i,
+.opened > i,
+.grabbed > i {
+  opacity: 1;
+}
+
+.written > .size {
+  bottom: -14px;
+  border-radius: 4px;
+  cursor: nwse-resize;
+}
+
+.written > .turn {
+  top: -14px;
+  cursor: grab;
+}
+
 .guide {
   position: absolute;
   right: 0;
   left: 0;
   height: 0;
   border-top: 1.5px solid #d4f77d;
+  box-shadow: 0 0 0 0.5px #0006;
+}
+
+.upright {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px solid #d4f77d;
   box-shadow: 0 0 0 0.5px #0006;
 }
 

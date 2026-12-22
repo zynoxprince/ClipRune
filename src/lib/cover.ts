@@ -1,10 +1,11 @@
 import { loadArtwork } from "./artwork";
 import { followBrollImages } from "./broll-store";
-import { captionFontText, loadCaptionFont } from "./caption-fonts";
+import { loadFonts, neededFonts } from "./caption-fonts";
 import { exportSize } from "./export-settings";
 import { loadLogo } from "./logo";
 import { waitForMediaEvent } from "./media-wait";
 import { drawFrame } from "./render";
+import { standing } from "./text-render";
 import type { Clip, Project } from "./types";
 
 /** What to write on a cover. */
@@ -40,6 +41,7 @@ export function coverOf(
       start: Math.min(clip.start, time),
       end: Math.max(clip.end, time),
       cuts: undefined,
+      texts: standing(clip.texts),
     },
   };
 }
@@ -54,7 +56,7 @@ export async function saveCover(
   text: CoverText,
 ): Promise<Blob> {
   const { project: styled, clip: titled } = coverOf(project, clip, time, text);
-  await loadCaptionFont(project.captionFont, captionFontText(styled, titled));
+  await loadFonts(neededFonts(styled, titled));
   await Promise.all([loadLogo(project.logo), loadArtwork(project)]);
   const canvas = document.createElement("canvas");
   const { width, height } = exportSize(project.aspect, 1080);

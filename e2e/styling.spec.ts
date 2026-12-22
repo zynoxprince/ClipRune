@@ -155,14 +155,15 @@ test("the exported file matches the preview with color, title, movement and prog
   await tool(page, "Effects").click();
   await page.getByRole("button", { name: "Mono", exact: true }).click();
   await page.getByRole("button", { name: "Slow push", exact: true }).click();
-  await page.getByLabel("On-screen title", { exact: true }).fill("Look here");
-  await page.getByRole("button", { name: "Accent", exact: true }).click();
   await page
     .getByRole("group", { name: "Progress bar" })
     .getByRole("button", { name: "Bottom" })
     .click();
   await page.getByLabel("Your name or @handle").fill("@tester");
   await page.getByLabel("Handle position").selectOption("bottom-right");
+  await tool(page, "Text").click();
+  await page.getByLabel("On-screen title", { exact: true }).fill("Look here");
+  await page.getByRole("button", { name: "Accent", exact: true }).click();
 
   await page.getByLabel("Video playhead").fill("1.5");
   const size = [90, 160] as const;

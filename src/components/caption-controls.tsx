@@ -9,6 +9,7 @@ import type {
 import { BrandPresets } from "./brand-presets";
 import { CaptionDetails } from "./caption-details";
 import { CaptionSample } from "./caption-sample";
+import { ColorRow } from "./controls";
 const STYLES: { id: CaptionStyle; name: string; sample: string }[] = [
   { id: "pop", name: "Spotlight", sample: "MAKE IT HAPPEN" },
   { id: "clean", name: "Clean", sample: "Keep it simple." },
@@ -22,6 +23,9 @@ const STYLES: { id: CaptionStyle; name: string; sample: string }[] = [
   { id: "typewriter", name: "Typewriter", sample: "Word by word" },
   { id: "none", name: "No captions", sample: "Just the moment" },
 ];
+const ACCENTS = ["#d4f77d", "#ffffff", "#ffd166", "#f9a8d4", "#93c5fd"].map(
+  (value) => ({ value, name: `Use ${value} accent` }),
+);
 export type EmphasisControls = {
   /** Captions in scope (selected clip, else all) that have keywords or emoji. */
   keywordCount: number;
@@ -83,32 +87,12 @@ export function CaptionControls({
       <label className="field-label" htmlFor="caption-color">
         Accent color
       </label>
-      <div className="color-row">
-        {["#d4f77d", "#ffffff", "#ffd166", "#f9a8d4", "#93c5fd"].map(
-          (color) => (
-            <button
-              key={color}
-              className={
-                project.accent === color
-                  ? "color-swatch selected"
-                  : "color-swatch"
-              }
-              style={{ background: color }}
-              aria-label={`Use ${color} accent`}
-              aria-pressed={project.accent === color}
-              onClick={() => update({ accent: color })}
-            >
-              {project.accent === color && <Check size={14} />}
-            </button>
-          ),
-        )}
-        <input
-          id="caption-color"
-          type="color"
-          value={project.accent}
-          onChange={(e) => update({ accent: e.target.value })}
-        />
-      </div>
+      <ColorRow
+        id="caption-color"
+        colors={ACCENTS}
+        value={project.accent}
+        onChange={(accent) => update({ accent })}
+      />
       <div className="range-heading">
         <label htmlFor="caption-size">Text size</label>
         <span>{project.fontSize}%</span>

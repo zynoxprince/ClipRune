@@ -25,6 +25,7 @@ export type ShortcutId =
   | "new-clip"
   | "duplicate"
   | "delete"
+  | "add-text"
   | "previous-clip"
   | "next-clip"
   | "zoom-in"
@@ -76,6 +77,7 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
       { id: "set-in", label: "Start clip here", keys: [["I"]] },
       { id: "set-out", label: "End clip here", keys: [["O"]] },
       { id: "split", label: "Split clip here", keys: [["S"]] },
+      { id: "add-text", label: "Add text here", keys: [["T"]] },
       { id: "new-clip", label: "New clip", keys: [["N"]] },
       { id: "duplicate", label: "Duplicate clip", keys: [["D"]] },
       { id: "delete", label: "Delete clip", keys: [["Delete"]] },
@@ -107,7 +109,7 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
 
 /** What a mouse or trackpad does on the picture and the timeline. */
 export const POINTER_TIPS: { label: string; keys: string[] }[] = [
-  { label: "Move captions or the title", keys: ["Drag them"] },
+  { label: "Move captions, the title or text", keys: ["Drag them"] },
   { label: "Aim the crop", keys: ["Drag the picture"] },
   { label: "Zoom the picture or timeline", keys: ["Mod", "Scroll"] },
   { label: "Move along the timeline", keys: ["Shift", "Scroll"] },
@@ -131,6 +133,7 @@ const PLAIN: Record<string, ShortcutId> = {
   i: "set-in",
   o: "set-out",
   s: "split",
+  t: "add-text",
   n: "new-clip",
   d: "duplicate",
   delete: "delete",

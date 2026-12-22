@@ -22,6 +22,7 @@ import {
 } from "./split-view";
 import {
   ASPECTS,
+  type Aspect,
   type Broll,
   type Clip,
   type Project,
@@ -443,6 +444,21 @@ function aimedAlong(all: number, before: number, after: number) {
 export const SAFE_ZONE = { top: 12, right: 13, bottom: 20, left: 5.5 } as const;
 /** How near text jumps to a line, in percent of the frame's height. */
 const TEXT_SNAP = 1.4;
+/** Where something can go, with the line to show once it is there. */
+type SnapLine = { position: number; guide: number };
+function snapTo(
+  lines: readonly SnapLine[],
+  center: number,
+  { near, min, max }: { near: number; min: number; max: number },
+): { position: number; guide?: number } {
+  const line = lines.find(
+    ({ position }) =>
+      Math.abs(position - center) < near && position >= min && position <= max,
+  );
+  return line
+    ? { position: share(line.position), guide: line.guide }
+    : { position: share(Math.max(min, Math.min(max, center))) };
+}
 
 /**
  * Where dragged text lands: on the middle of the frame or just inside the safe
@@ -453,7 +469,7 @@ export function placeText(
   height: number,
   { vertical, min, max }: { vertical: boolean; min: number; max: number },
 ): { position: number; guide?: number } {
-  const lines = [{ position: 50, guide: 50 }];
+  const lines: SnapLine[] = [{ position: 50, guide: 50 }];
   if (vertical)
     lines.push(
       { position: SAFE_ZONE.top + height / 2, guide: SAFE_ZONE.top },
@@ -462,13 +478,40 @@ export function placeText(
         guide: 100 - SAFE_ZONE.bottom,
       },
     );
-  const near = lines.find(
-    (line) =>
-      Math.abs(line.position - center) < TEXT_SNAP &&
-      line.position >= min &&
-      line.position <= max,
-  );
-  return near
-    ? { position: share(near.position), guide: near.guide }
-    : { position: share(Math.max(min, Math.min(max, center))) };
+  return snapTo(lines, center, { near: TEXT_SNAP, min, max });
+}
+
+/** The lines on which something that can go anywhere has landed, in percent. */
+export type Guides = { x?: number; y?: number };
+/**
+ * The same for a text that can go anywhere. Everything is in percent: where its
+ * middle is, and how much of the frame it covers.
+ */
+export function placeAnywhere(
+  { x, y }: Point,
+  { width, height }: { width: number; height: number },
+  aspect: Aspect,
+): Point & { guides: Guides } {
+  const vertical = aspect === "9:16";
+  const lines: SnapLine[] = [{ position: 50, guide: 50 }];
+  if (vertical)
+    lines.push(
+      { position: SAFE_ZONE.left + width / 2, guide: SAFE_ZONE.left },
+      {
+        position: 100 - SAFE_ZONE.right - width / 2,
+        guide: 100 - SAFE_ZONE.right,
+      },
+    );
+  const limits = { min: 0, max: 100 };
+  const across = snapTo(lines, x, {
+    // As near as up and down, on the screen.
+    near: TEXT_SNAP / ASPECTS[aspect],
+    ...limits,
+  });
+  const down = placeText(y, height, { vertical, ...limits });
+  return {
+    x: across.position,
+    y: down.position,
+    guides: { x: across.guide, y: down.guide },
+  };
 }

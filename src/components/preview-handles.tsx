@@ -18,19 +18,29 @@ import {
   moveCutaway,
   movePicture,
   panelAt,
+  placeAnywhere,
   placeText,
   SAFE_ZONE,
   zoomPicture,
+  type Guides,
 } from "@/lib/reframe";
-import type { Clip, Project, VisualSettings } from "@/lib/types";
+import { largestSize, TEXT_SIZE } from "@/lib/text-overlays";
+import { turned, type DrawnText } from "@/lib/text-render";
+import {
+  ASPECTS,
+  type Clip,
+  type Project,
+  type TextOverlay,
+  type VisualSettings,
+} from "@/lib/types";
 import { followPointer } from "./follow-pointer";
 import type { TextPlacement } from "./preview";
 import { useWheel, wheelZoom } from "./use-wheel";
 import styles from "./preview-handles.module.css";
 
 type Style = Partial<VisualSettings>;
-/** Something else on the picture may have moved: a cutaway. */
-export type PictureDraft = Style & Pick<Project, "broll">;
+/** Something else on the picture may have moved: a cutaway, or a text. */
+export type PictureDraft = Style & Pick<Project, "broll"> & Pick<Clip, "texts">;
 /** What can be grabbed, with the limits of its setting. */
 const TEXTS = [
   {
@@ -55,13 +65,32 @@ const TEXTS = [
     max: 90,
   },
 ] as const;
-type TextId = (typeof TEXTS)[number]["id"];
+export type TextId = (typeof TEXTS)[number]["id"];
+/** What the texts that somebody has written can do. */
+export type WrittenTexts = {
+  /** The one with its settings open. */
+  opened?: string;
+  onOpen: (id: string) => void;
+  /** Opens it to write something else. */
+  onWrite: (id: string) => void;
+  /** Called once, when a drag is finished. */
+  onChange: (texts: TextOverlay[]) => void;
+};
+
+type Point = { x: number; y: number };
+/** Turned by hand, a text is easily almost straight. */
+const STRAIGHT = 3;
+function steady(angle: number) {
+  const turn = ((((angle + 180) % 360) + 360) % 360) - 180;
+  const near = Math.round(turn / 45) * 45;
+  return Math.abs(turn - near) < STRAIGHT ? near : Math.round(turn);
+}
 
 /**
  * Lets people grab what they see: drag captions, the title and a sound wave up
- * or down, and the picture to aim the crop or to move its card. Everything here
- * is also a slider in the inspector, so this layer stays hidden from assistive
- * technology.
+ * or down, their own texts to anywhere, and the picture to aim the crop or to
+ * move its card. Everything here is also a setting in the inspector, so this
+ * layer stays hidden from assistive technology.
  */
 export function PreviewHandles({
   project,
@@ -69,6 +98,7 @@ export function PreviewHandles({
   time,
   playing,
   text,
+  written,
   safeZones,
   onDraft,
   onStyle,
@@ -77,12 +107,13 @@ export function PreviewHandles({
   onText,
   onClick,
 }: {
-  /** The project as it is shown, including a drag in progress. */
+  /** The project and clip as they are shown, including a drag in progress. */
   project: Project;
   clip?: Clip;
   time: number;
   playing: boolean;
   text: TextPlacement;
+  written: WrittenTexts;
   safeZones: boolean;
   /** Shows a change while it is being made; null returns to what is saved. */
   onDraft: (changes: PictureDraft | null) => void;
@@ -96,8 +127,9 @@ export function PreviewHandles({
   const layer = useRef<HTMLDivElement>(null);
   /** Releasing a drag also counts as a click for the browser. */
   const dragged = useRef(false);
-  const [grabbed, setGrabbed] = useState<TextId | "picture" | null>(null);
-  const [guide, setGuide] = useState<number>();
+  /** A kind of text, the id of one that somebody wrote, or the picture. */
+  const [grabbed, setGrabbed] = useState<string | null>(null);
+  const [guides, setGuides] = useState<Guides>({});
   const vertical = project.aspect === "9:16";
   const cutaway = shownCutaway(project, time);
   const half = sharesFrame(cutaway);
@@ -135,8 +167,8 @@ export function PreviewHandles({
 
   function drag(
     event: ReactPointerEvent<HTMLElement>,
-    what: TextId | "picture",
-    change: (by: { x: number; y: number }) => PictureDraft,
+    what: string,
+    change: (by: Point, pointer: PointerEvent) => PictureDraft,
   ) {
     dragged.current = false;
     if (event.button !== 0 || !layer.current) return;
@@ -146,17 +178,20 @@ export function PreviewHandles({
     let changes: PictureDraft | null = null;
     const stop = () => {
       setGrabbed(null);
-      setGuide(undefined);
+      setGuides({});
       onDraft(null);
     };
     followPointer(event, {
       move: (pointer) => {
         dragged.current = true;
         try {
-          changes = change({
-            x: (pointer.clientX - from.x) / box.width,
-            y: (pointer.clientY - from.y) / box.height,
-          });
+          changes = change(
+            {
+              x: (pointer.clientX - from.x) / box.width,
+              y: (pointer.clientY - from.y) / box.height,
+            },
+            pointer,
+          );
         } catch (error) {
           // Only a full list of focus points can refuse another one.
           changes = null;
@@ -169,6 +204,7 @@ export function PreviewHandles({
       done: () => {
         stop();
         if (changes?.broll) onCutaways(changes.broll);
+        else if (changes?.texts) written.onChange(changes.texts);
         else if (changes) onStyle(changes);
       },
       cancel: stop,
@@ -192,7 +228,7 @@ export function PreviewHandles({
         min,
         max,
       });
-      setGuide(placed.guide);
+      setGuides({ y: placed.guide });
       return moveCard(start, placed.position);
     });
   }
@@ -226,8 +262,71 @@ export function PreviewHandles({
         min,
         max,
       });
-      setGuide(placed.guide);
+      setGuides({ y: placed.guide });
       return { [setting]: placed.position };
+    });
+  }
+  /** Drags one of the texts that somebody wrote, by itself or by a corner. */
+  function grabWritten(
+    event: ReactPointerEvent<HTMLElement>,
+    { id, box, angle }: DrawnText,
+    part: "whole" | "size" | "turn",
+  ) {
+    const texts = clip?.texts ?? [];
+    const item = texts.find((other) => other.id === id);
+    const area = layer.current?.getBoundingClientRect();
+    if (!item || !area) return;
+    const changed = (changes: Partial<TextOverlay>): PictureDraft => ({
+      texts: texts.map((other) =>
+        other.id === id ? { ...other, ...changes } : other,
+      ),
+    });
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const fromMiddle = ({
+      clientX,
+      clientY,
+    }: ReactPointerEvent | PointerEvent) =>
+      ({
+        x: clientX - area.left - middle.x * area.width,
+        y: clientY - area.top - middle.y * area.height,
+      }) satisfies Point;
+    const away = (pointer: ReactPointerEvent | PointerEvent) => {
+      const { x, y } = fromMiddle(pointer);
+      return Math.hypot(x, y);
+    };
+    const direction = (pointer: ReactPointerEvent | PointerEvent) => {
+      const { x, y } = fromMiddle(pointer);
+      return (Math.atan2(y, x) * 180) / Math.PI;
+    };
+    if (part === "size") {
+      const first = Math.max(1, away(event));
+      const most = largestSize(item.text);
+      return drag(event, id, (by, pointer) => {
+        const size = (item.size * away(pointer)) / first;
+        const fitting = Math.max(TEXT_SIZE.min, Math.min(most, size));
+        return changed({ size: Math.round(fitting * 10) / 10 });
+      });
+    }
+    if (part === "turn") {
+      const first = direction(event);
+      return drag(event, id, (by, pointer) =>
+        changed({ angle: steady(angle + direction(pointer) - first) }),
+      );
+    }
+    const ratio = ASPECTS[project.aspect];
+    const covered = turned(
+      { width: box.width * ratio, height: box.height },
+      angle,
+    );
+    const size = {
+      width: (covered.width / ratio) * 100,
+      height: covered.height * 100,
+    };
+    drag(event, id, (by) => {
+      const to = { x: (middle.x + by.x) * 100, y: (middle.y + by.y) * 100 };
+      const { guides, ...place } = placeAnywhere(to, size, project.aspect);
+      setGuides(guides);
+      return changed(place);
     });
   }
   // Acting on release would move a tap's click to whatever opens underneath.
@@ -255,8 +354,11 @@ export function PreviewHandles({
           {safeZones && <small>Apps cover the shaded area</small>}
         </div>
       )}
-      {guide !== undefined && (
-        <i className={styles.guide} style={{ top: `${guide}%` }} />
+      {guides.y !== undefined && (
+        <i className={styles.guide} style={{ top: `${guides.y}%` }} />
+      )}
+      {guides.x !== undefined && (
+        <i className={styles.upright} style={{ left: `${guides.x}%` }} />
       )}
       {TEXTS.map((part) => {
         const box = text[part.id];
@@ -282,6 +384,31 @@ export function PreviewHandles({
           )
         );
       })}
+      {text.texts?.map((drawn) => (
+        <div
+          key={drawn.id}
+          className={`${styles.text} ${styles.written} ${grabbed === drawn.id ? styles.grabbed : ""} ${written.opened === drawn.id ? styles.opened : ""}`}
+          style={{
+            ...boxStyle(drawn.box),
+            transform: drawn.angle ? `rotate(${drawn.angle}deg)` : undefined,
+          }}
+          title="Text: drag to move, click to change"
+          onPointerDown={(event) => grabWritten(event, drawn, "whole")}
+          onClick={(event) => click(event, () => written.onOpen(drawn.id))}
+          onDoubleClick={() => written.onWrite(drawn.id)}
+        >
+          <i
+            className={styles.size}
+            title="Drag to change the size"
+            onPointerDown={(event) => grabWritten(event, drawn, "size")}
+          />
+          <i
+            className={styles.turn}
+            title="Drag to turn"
+            onPointerDown={(event) => grabWritten(event, drawn, "turn")}
+          />
+        </div>
+      ))}
     </div>
   );
 }

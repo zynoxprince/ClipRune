@@ -7,6 +7,7 @@ import {
   isAim,
   panelAt,
   panelZoom,
+  placeAnywhere,
   placeText,
   SAFE_ZONE,
   stopFollowing,
@@ -20,6 +21,7 @@ import { cropFocusAtTime } from "../src/lib/crop-motion";
 import { splitPlaces, splitViewAt } from "../src/lib/split-view";
 import {
   createProject,
+  type Aspect,
   type Project,
   type SplitKeyframe,
   type SplitPart,
@@ -485,5 +487,25 @@ describe("dragging text", () => {
     expect(placeText(75.2, 10, { ...caption, vertical: false })).toEqual({
       position: 75.2,
     });
+  });
+  it("can go anywhere, and lands on lines in both directions", () => {
+    const size = { width: 30, height: 10 };
+    const place = (x: number, y: number, aspect: Aspect = "9:16") =>
+      placeAnywhere({ x, y }, size, aspect);
+    expect(place(51, 49.2)).toEqual({
+      ...{ x: 50, y: 50 },
+      guides: { x: 50, y: 50 },
+    });
+    // Its left edge on one side of the safe area, its right one on the other.
+    expect(place(SAFE_ZONE.left + 15.5, 33)).toEqual({
+      ...{ x: SAFE_ZONE.left + 15, y: 33 },
+      guides: { x: SAFE_ZONE.left },
+    });
+    expect(place(100 - SAFE_ZONE.right - 14.2, 33).guides).toEqual({
+      x: 100 - SAFE_ZONE.right,
+    });
+    expect(place(SAFE_ZONE.left + 15.5, 33, "1:1").guides).toEqual({});
+    expect(place(27.77, 66.66).guides).toEqual({});
+    expect(place(-10, 130)).toMatchObject({ x: 0, y: 100 });
   });
 });

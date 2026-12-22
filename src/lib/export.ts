@@ -1,6 +1,6 @@
 import { projectForClip } from "./appearance";
 import { followBrollImages } from "./broll-store";
-import { captionFontText, loadCaptionFont } from "./caption-fonts";
+import { loadFonts, neededFonts } from "./caption-fonts";
 import { cutawaysIn } from "./cutaways";
 import type { Clip, Project } from "./types";
 import { drawFrame } from "./render";
@@ -149,7 +149,7 @@ async function renderClip(
     );
   const { width, height } = exportSize(styled.aspect, resolution);
   // A canvas never waits, so have the caption face and pictures ready first.
-  await loadCaptionFont(styled.captionFont, captionFontText(styled, clip));
+  await loadFonts(neededFonts(styled, clip));
   await Promise.all([loadLogo(styled.logo), loadArtwork(styled)]);
   signal.throwIfAborted();
   const project = await hearSound(styled, sourceBlob, signal, onStage);

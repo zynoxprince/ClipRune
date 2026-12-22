@@ -14,7 +14,13 @@ import {
   zoomPanel,
   zoomTo,
 } from "../src/lib/reframe";
-import type { Clip, Cue, Project, SplitPart } from "../src/lib/types";
+import type {
+  Clip,
+  Cue,
+  Project,
+  SplitPart,
+  TextOverlay,
+} from "../src/lib/types";
 
 const project = demoProject();
 const withClip = (changes: Partial<Clip>, from: Project = project) => ({
@@ -221,6 +227,42 @@ describe("undo grouping", () => {
     expect(after({ ...a, end: 2 }, { ...b, end: 9 })).toBeNull();
     expect(after(a)).toBeNull();
     expect(editSignature(project, before)).toBeNull();
+  });
+  it("keeps writing, dragging and turning one text together", () => {
+    const text = (id: string, start: number): TextOverlay => ({
+      ...{ id, start, end: start + 3, text: id, x: 50, y: 30, size: 6 },
+      ...{ style: "box", color: "accent" },
+    });
+    const [a, b] = [text("a", 0), text("b", 1)];
+    const before = withClip({ texts: [a, b] });
+    const after = (...texts: TextOverlay[]) =>
+      editSignature(before, withClip({ texts }, before));
+    expect(after({ ...a, text: "ab" }, b)).toBe("text:a:text");
+    expect(after(a, { ...b, x: 20, y: 60 })).toBe("text:b:x,y");
+    expect(after({ ...a, angle: 5 }, b)).toBe("text:a:angle");
+    expect(after({ ...a, size: 9 }, b)).toBe("text:a:size");
+    expect(after({ ...a, end: 2 }, b)).toBe("text:a:end");
+    // Choices, moves on the timeline and anything about two of them.
+    expect(after({ ...a, style: "outline" }, b)).toBeNull();
+    expect(after({ ...a, start: 1, end: 4 }, b)).toBeNull();
+    expect(after({ ...a, text: "x" }, { ...b, text: "y" })).toBeNull();
+    expect(after(a)).toBeNull();
+    expect(editSignature(project, before)).toBeNull();
+  });
+  it("treats the texts that follow an edge as part of moving it", () => {
+    const [clip] = project.clips;
+    const texts: TextOverlay[] = [
+      {
+        ...{ id: "a", start: clip.start, end: clip.start + 2, text: "a" },
+        ...{ x: 50, y: 30, size: 6, style: "box", color: "accent" },
+      },
+    ];
+    const before = withClip({ texts });
+    const start = clip.start + 1;
+    const moved = texts.map((item) => ({ ...item, start, end: start + 2 }));
+    expect(
+      editSignature(before, withClip({ start, texts: moved }, before)),
+    ).toBe(`clip:${clip.id}:start`);
   });
   it("never groups choices, additions, removals or mixed edits", () => {
     const changes: Project[] = [

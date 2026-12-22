@@ -83,16 +83,17 @@ test("one click polishes a clip, and another takes it back", async ({
   await expect(page.getByLabel("Post title")).toHaveValue(
     "The biggest mistake was free",
   );
-  await openTool(page, "Effects");
+  await openTool(page, "Text");
   await expect(page.getByLabel("On-screen title", { exact: true })).toHaveValue(
     "The biggest mistake was free",
   );
 
   await toast(page).getByRole("button", { name: "Take it back" }).click();
-  await expect(page.getByLabel("Clip title")).toHaveValue("Clip 1");
   await expect(page.getByLabel("On-screen title", { exact: true })).toHaveValue(
     "",
   );
+  await openTool(page, "Effects");
+  await expect(page.getByLabel("Clip title")).toHaveValue("Clip 1");
 
   await button(page, "Polish all").click();
   await expect(toast(page)).toContainText(/^Polished 2 clips: cut 2\.\d s/);

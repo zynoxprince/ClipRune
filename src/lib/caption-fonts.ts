@@ -101,6 +101,28 @@ export function captionFontText(
   return text + text.toUpperCase() + text.toLowerCase();
 }
 
+/** A font that a clip is drawn with, and the letters that are drawn in it. */
+export type NeededFont = [font: CaptionFont, letters: string];
+/** Every font of a clip that has to be loaded before it can be drawn. */
+export function neededFonts(
+  project: Pick<Project, "captionFont" | "cues" | "handle">,
+  clip?: Pick<Clip, "start" | "end" | "headline" | "texts">,
+): NeededFont[] {
+  const { captionFont = "auto" } = project;
+  const needed = new Map<CaptionFont, string>();
+  if (captionFontFace(captionFont))
+    needed.set(captionFont, captionFontText(project, clip));
+  for (const { font = captionFont, text } of clip?.texts ?? [])
+    if (captionFontFace(font))
+      needed.set(font, (needed.get(font) ?? "") + text);
+  return [...needed];
+}
+export const loadFonts = async (fonts: readonly NeededFont[]) => {
+  await Promise.all(
+    fonts.map(([font, letters]) => loadCaptionFont(font, letters)),
+  );
+};
+
 /**
  * Load a caption face before drawing with it: a canvas never waits for fonts
  * and would silently paint a fallback. Resolves at once for system fonts.

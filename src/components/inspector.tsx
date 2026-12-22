@@ -8,6 +8,7 @@ import {
   MessageSquareText,
   Scissors,
   Trash2,
+  Type,
   WandSparkles,
 } from "lucide-react";
 import {
@@ -38,14 +39,17 @@ import { PostPanel } from "./post-panel";
 import type { Settings } from "./settings";
 import { SoundPanel, type SoundTools } from "./sound-panel";
 import { TemplatesPanel } from "./templates-panel";
+import { TextPanel } from "./text-panel";
 import { TightenPanel, type ListeningControls } from "./tighten-panel";
 import type { BrollTools } from "./use-broll";
 import type { PostTools } from "./use-posts";
+import type { TextTools } from "./use-texts";
 import styles from "./inspector.module.css";
 
 export const INSPECTOR_TABS = [
   { id: "templates", label: "Templates", Icon: LayoutTemplate },
   { id: "captions", label: "Captions", Icon: Captions },
+  { id: "text", label: "Text", Icon: Type },
   { id: "frame", label: "Layout", Icon: Crop },
   { id: "effects", label: "Effects", Icon: WandSparkles },
   { id: "sound", label: "Sound", Icon: AudioLines },
@@ -78,6 +82,8 @@ export function Inspector({
   faceFraming,
   listening,
   sound,
+  texts,
+  onShowText,
   pictures,
   posts,
   notify,
@@ -109,6 +115,9 @@ export function Inspector({
   faceFraming: FaceFramingControls;
   listening: ListeningControls;
   sound: SoundTools;
+  texts: TextTools;
+  /** Opens a text and goes to where it is seen. */
+  onShowText: (id: string) => void;
   pictures: BrollTools;
   posts: PostTools;
   notify: (message: string, undoLabel?: string) => void;
@@ -134,6 +143,20 @@ export function Inspector({
   const moving = movementIn(styled);
   const aimed = !!clip?.appearance?.[moving];
   const kind = tab === "sound" ? "sound" : "picture";
+  const scopePicker = (
+    <ScopePicker
+      clip={clip}
+      kind={kind}
+      scope={scope}
+      onScope={onScope}
+      onReset={() =>
+        updateClip({
+          appearance: ownSettings(clip, kind === "sound" ? "picture" : "sound"),
+        })
+      }
+      onStyleToAll={() => onStyleToAll(kind)}
+    />
+  );
   return (
     <section className={`inspector ${styles.inspector}`}>
       <div className={styles.rail} role="group" aria-label="Clip tools">
@@ -144,7 +167,8 @@ export function Inspector({
           </button>
         ))}
       </div>
-      <div className={`inspector-body ${styles.body}`}>
+      {/* Every tool starts at its top. */}
+      <div key={tab} className={`inspector-body ${styles.body}`}>
         {tab === "tighten" && (
           <TightenPanel
             project={project}
@@ -189,23 +213,20 @@ export function Inspector({
             notify={notify}
           />
         )}
-        {styling && (
-          <ScopePicker
+        {tab === "text" && (
+          <TextPanel
+            project={styled}
             clip={clip}
-            kind={kind}
-            scope={scope}
-            onScope={onScope}
-            onReset={() =>
-              updateClip({
-                appearance: ownSettings(
-                  clip,
-                  kind === "sound" ? "picture" : "sound",
-                ),
-              })
-            }
-            onStyleToAll={() => onStyleToAll(kind)}
+            time={source.time}
+            tools={texts}
+            update={updateStyle}
+            updateClip={updateClip}
+            onShow={onShowText}
+            notify={notify}
+            scope={scopePicker}
           />
         )}
+        {styling && scopePicker}
         {tab === "templates" && (
           <TemplatesPanel
             project={styled}
@@ -230,7 +251,6 @@ export function Inspector({
             source={source}
             listening={listening}
             update={updateStyle}
-            updateClip={updateClip}
           />
         )}
         {tab === "sound" && (

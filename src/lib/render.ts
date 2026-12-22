@@ -41,6 +41,7 @@ import {
 import { frameBackground, pictureArea, textColumn } from "./picture-area";
 import { shownSince } from "./picture-time";
 import { isShared, splitPlaces } from "./split-view";
+import { drawTexts, type DrawnText } from "./text-render";
 import { changeAt } from "./transitions";
 import { drawWave } from "./wave-render";
 export function outputSize(project: Project, height = 1280) {
@@ -289,13 +290,15 @@ export type FrameTexts = {
   headline?: OverlayBox;
   caption?: OverlayBox;
   wave?: OverlayBox;
+  /** What somebody has written on the picture, the topmost last. */
+  texts?: DrawnText[];
 };
 
 /**
  * Paint one finished frame. Preview, direct export, compatibility recording and
  * cover images all call this, so what you see is what is written to the file.
- * Pass the clip for anything tied to it: its title, progress bar and cuts.
- * Returns where text and the wave landed, so that people can drag them.
+ * Pass the clip for anything tied to it: its title, texts, progress bar and
+ * cuts. Returns where text and the wave landed, so that people can drag them.
  */
 export function drawFrame(
   ctx: CanvasRenderingContext2D,
@@ -430,7 +433,16 @@ export function drawFrame(
   const caption = inColumn(ctx, captioned, column, width, (words) =>
     drawCaption(ctx, words, time, column.width, height, clip),
   );
-  return { headline, caption, wave };
+  const texts = drawTexts(
+    ctx,
+    project,
+    clip?.texts,
+    range,
+    time,
+    width,
+    height,
+  );
+  return { headline, caption, wave, texts };
 }
 
 /** Words in a part of the frame, with letters as big as in all of it. */

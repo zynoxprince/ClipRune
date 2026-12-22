@@ -1,17 +1,18 @@
 "use client";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type RefObject,
 } from "react";
-import { captionFontText, loadCaptionFont } from "@/lib/caption-fonts";
+import { loadFonts, neededFonts, type NeededFont } from "@/lib/caption-fonts";
 import { heuristicEmphasis } from "@/lib/emphasis";
 import { getPicture, onPictureChange } from "@/lib/picture-registry";
 import { drawFrame, outputSize } from "@/lib/render";
 import { activeCue } from "@/lib/transcript";
-import type { CaptionFont, Clip, Project } from "@/lib/types";
+import type { Clip, Project } from "@/lib/types";
 
 export type FrameSource = {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -57,29 +58,44 @@ export function sampleMoment(
       motion: "none",
       cues: [{ ...picked, ...cue, ...around }],
     },
-    clip: clip?.headline ? { ...clip, ...around, cuts: undefined } : undefined,
+    clip: clip?.headline
+      ? { ...clip, ...around, cuts: undefined, texts: undefined }
+      : undefined,
     time,
   };
 }
 
-/** Changes once the letters of a text can be drawn in a caption font. */
-export function useCaptionFont(font: CaptionFont | undefined, text: string) {
+/** Changes once a canvas can draw these letters in their fonts. */
+export function useFonts(needed: readonly NeededFont[]) {
   const [revision, setRevision] = useState(0);
-  const wanted = hasFace(font) ? text : "";
+  const wanted = JSON.stringify(needed);
   useEffect(() => {
-    if (!wanted) return;
+    const fonts = JSON.parse(wanted) as NeededFont[];
+    if (!fonts.length) return;
     let current = true;
-    loadCaptionFont(font, wanted).then(
+    loadFonts(fonts).then(
       () => current && setRevision((before) => before + 1),
+      // A readable fallback is there meanwhile; exporting reports the problem.
       () => undefined,
     );
     return () => {
       current = false;
     };
-  }, [font, wanted]);
+  }, [wanted]);
   return revision;
 }
-const hasFace = (font?: CaptionFont) => !!font && font !== "auto";
+/** The same for everything that is written on a clip. */
+export function useClipFonts(
+  { captionFont, cues, handle }: Project,
+  clip?: Clip,
+) {
+  return useFonts(
+    useMemo(
+      () => neededFonts({ captionFont, cues, handle }, clip),
+      [captionFont, cues, handle, clip],
+    ),
+  );
+}
 
 /** Changes once the pictures that every frame of a project has can be drawn. */
 export function useFixedPictures({ logo, artwork }: Project) {
@@ -110,11 +126,7 @@ export function FrameThumb({
   className?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const { captionFont } = project;
-  const fontRevision = useCaptionFont(
-    captionFont,
-    hasFace(captionFont) ? captionFontText(project, clip) : "",
-  );
+  const fontRevision = useClipFonts(project, clip);
   const pictures = useFixedPictures(project);
   const videoRef = source?.videoRef;
   const mediaFrame = source?.mediaFrame;

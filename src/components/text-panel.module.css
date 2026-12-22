@@ -1,0 +1,53 @@
+.stickers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.stickers button {
+  height: 34px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--sunken);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.stickers button:hover {
+  background: var(--hover);
+}
+
+/* Drawn like in a video, so they need something behind them like one. */
+.looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.looks button {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #4d6354;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.looks button:hover {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.looks button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2.5px var(--tint-line);
+}
+
+.looks canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2;
+}
+
+.whole {
+  margin-top: 14px;
+}

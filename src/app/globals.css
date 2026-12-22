@@ -59,6 +59,8 @@
   --chip-ink: #2f3f26;
   --cutaway: #6a58a3;
   --cutaway-ink: #ffffff;
+  --words: #97581a;
+  --words-ink: #ffffff;
   --handle: #6b942f;
   --handle-hover: #4c7215;
   --focus-mark: #27506b;
@@ -114,6 +116,8 @@
   --chip-ink: #dce8cc;
   --cutaway: #c1b2f0;
   --cutaway-ink: #221a3d;
+  --words: #f0c27a;
+  --words-ink: #33220a;
   --handle: #8fbf47;
   --handle-hover: #abd866;
   --focus-mark: #8fc6ea;

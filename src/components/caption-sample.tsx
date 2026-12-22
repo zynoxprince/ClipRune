@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import { drawCaption } from "@/lib/caption-render";
 import { createProject, type CaptionStyle, type Project } from "@/lib/types";
-import { useCaptionFont } from "./frame-thumb";
+import { useFonts } from "./frame-thumb";
 
 const SIZE = { width: 124, height: 50 };
 const DENSITY = 2;
@@ -20,7 +20,9 @@ export function CaptionSample({
   const canvas = useRef<HTMLCanvasElement>(null);
   const { accent, captionColor, captionFont, captionCase, captionOutline } =
     project;
-  const fontRevision = useCaptionFont(captionFont, text);
+  const fontRevision = useFonts(
+    captionFont && captionFont !== "auto" ? [[captionFont, text]] : [],
+  );
   useEffect(() => {
     const context = canvas.current?.getContext("2d");
     if (!context) return;

@@ -17,7 +17,7 @@ import {
 import { activeCue } from "./transcript";
 import { ASPECTS, type Clip, type Cue, type Project } from "./types";
 
-const EMOJI_FONT =
+export const EMOJI_FONT =
   '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const IMPACT_FONT =
   'Impact, "Arial Black", Haettenschweiler, Arial, sans-serif';

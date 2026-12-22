@@ -34,7 +34,12 @@ import {
   type VisualSettings,
 } from "@/lib/types";
 import { Preview, type TextPlacement } from "./preview";
-import { PreviewHandles, type PictureDraft } from "./preview-handles";
+import {
+  PreviewHandles,
+  type PictureDraft,
+  type TextId,
+  type WrittenTexts,
+} from "./preview-handles";
 import { useShortcutHint } from "./shortcut-keys";
 import { PLAYBACK_SPEEDS, type Playback } from "./use-playback";
 import styles from "./preview-panel.module.css";
@@ -57,6 +62,7 @@ export function PreviewPanel({
   mediaFrame,
   onFrame,
   onError,
+  written,
   onStyle,
   onCutaways,
   onText,
@@ -75,10 +81,11 @@ export function PreviewPanel({
   /** The video has a newly decoded picture. */
   onFrame: () => void;
   onError: () => void;
+  written: WrittenTexts;
   onStyle: (changes: Partial<VisualSettings>) => void;
   onCutaways: (broll: Project["broll"]) => void;
   /** Somebody clicked the captions or the title to change how they look. */
-  onText: (text: keyof TextPlacement) => void;
+  onText: (text: TextId) => void;
   onProblem: (message: string) => void;
   onFullScreen: () => void;
 }) {
@@ -86,10 +93,13 @@ export function PreviewPanel({
   const [safeZones, setSafeZones] = useState(false);
   // Dragging on the picture only touches the project once it is finished.
   const [draft, setDraft] = useState<PictureDraft | null>(null);
-  const shown = useMemo(
-    () => (draft ? { ...project, ...draft } : project),
-    [project, draft],
-  );
+  const shown = useMemo(() => {
+    const { texts, ...changes } = draft ?? {};
+    return {
+      project: draft ? { ...project, ...changes } : project,
+      clip: clip && texts ? { ...clip, texts } : clip,
+    };
+  }, [project, clip, draft]);
   const [text, setText] = useState<TextPlacement>({});
   const placeHandles = useCallback(
     (next: TextPlacement) =>
@@ -131,8 +141,8 @@ export function PreviewPanel({
             style={{ "--ratio": ASPECTS[project.aspect] } as CSSProperties}
           >
             <Preview
-              project={shown}
-              clip={clip}
+              project={shown.project}
+              clip={shown.clip}
               time={time}
               videoRef={videoRef}
               playing={playing}
@@ -147,11 +157,12 @@ export function PreviewPanel({
             )}
             {(sourceUrl || isDrawn(project)) && (
               <PreviewHandles
-                project={shown}
-                clip={clip}
+                project={shown.project}
+                clip={shown.clip}
                 time={time}
                 playing={playing}
                 text={text}
+                written={written}
                 safeZones={safeZones}
                 onDraft={setDraft}
                 onStyle={onStyle}
@@ -196,19 +207,7 @@ export function PreviewPanel({
 }
 
 const samePlaces = (a: TextPlacement, b: TextPlacement) =>
-  (["headline", "caption", "wave"] as const).every((key) => {
-    const before = a[key],
-      after = b[key];
-    return (
-      before === after ||
-      (!!before &&
-        !!after &&
-        before.x === after.x &&
-        before.y === after.y &&
-        before.width === after.width &&
-        before.height === after.height)
-    );
-  });
+  JSON.stringify(a) === JSON.stringify(b);
 
 function Transport({
   project,

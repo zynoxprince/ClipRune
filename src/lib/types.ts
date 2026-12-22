@@ -75,6 +75,8 @@ export type Clip = {
   appearance?: Partial<VisualSettings>;
   /** On-screen title burned into this clip; empty means no title. */
   headline?: string;
+  /** Words and emoji on the picture, by source time like everything else. */
+  texts?: TextOverlay[];
   /** Text for posting this clip, written by the user, on device, or by AI. */
   post?: PostCopy;
 };
@@ -110,6 +112,28 @@ export type CaptionFont =
 /** "auto" keeps each style's own casing. */
 export type CaptionCase = "auto" | "typed" | "upper" | "lower";
 export type CaptionAnimation = "none" | "pop" | "fade" | "rise";
+/** Something written on the picture for a while. An emoji is a sticker. */
+export type TextOverlay = {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  /** Where its middle is, in percent of the frame. */
+  x: number;
+  y: number;
+  /** Of its letters, in percent of the width of an upright frame. */
+  size: number;
+  style: "box" | "outline" | "shadow";
+  /** Of the box or else the letters; "accent" is the one that captions have. */
+  color: string;
+  /** Absent for the font of the captions. */
+  font?: CaptionFont;
+  align?: "left" | "center" | "right";
+  /** Degrees by which it is turned clockwise. */
+  angle?: number;
+  /** "type" writes it letter by letter. */
+  animation?: CaptionAnimation | "type";
+};
 export type LookId =
   | "none"
   | "vivid"

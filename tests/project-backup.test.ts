@@ -7,7 +7,11 @@ import {
   projectBackupError,
   serializeProjectBackup,
 } from "../src/lib/project-backup";
-import { createProject, type Project } from "../src/lib/types";
+import {
+  createProject,
+  type Project,
+  type TextOverlay,
+} from "../src/lib/types";
 
 const actualBytes = (project: Project) =>
   new TextEncoder().encode(JSON.stringify(project)).byteLength;
@@ -143,6 +147,53 @@ describe("portable project backups", () => {
     };
     const backup = new Blob([serializeProjectBackup(project)]);
     expect(await parseProjectBackup(backup)).toEqual(project);
+  });
+
+  it("keeps the texts on a clip, and takes none that cannot be drawn", async () => {
+    const [clip, ...others] = demoProject().clips;
+    const text: TextOverlay = {
+      ...{ id: "a", start: 1, end: 3.5, text: "Zeile 1\nالسطر ٢ 🔥" },
+      ...{ x: 50, y: 12.5, size: 7.5, style: "outline", color: "accent" },
+      ...{ font: "marker", align: "left", angle: -12, animation: "type" },
+    };
+    const sticker: TextOverlay = {
+      ...{ id: "b", start: 0, end: 90, text: "🔥", x: 0, y: 100, size: 70 },
+      ...{ style: "shadow", color: "#ffffff" },
+    };
+    const project: Project = {
+      ...demoProject(),
+      clips: [{ ...clip, texts: [text, sticker] }, ...others],
+    };
+    const back = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    expect(await back(project)).toEqual(project);
+    expect("texts" in (await back(demoProject())).clips[0]).toBe(false);
+    const wrong: Record<string, unknown>[] = [
+      { end: 1 },
+      { start: -1 },
+      { x: 101 },
+      { size: 0 },
+      { size: 71 },
+      { color: "url(#a)" },
+      { style: "fire" },
+      { font: "comic-sans" },
+      { angle: 200 },
+      { animation: "explode" },
+      { text: "x".repeat(301) },
+      { text: undefined },
+    ];
+    for (const changes of wrong)
+      await expect(
+        back({
+          ...project,
+          clips: [{ ...clip, texts: [{ ...text, ...changes }] }],
+        }),
+        JSON.stringify(changes),
+      ).rejects.toThrow();
+    const many = Array.from({ length: 101 }, () => text);
+    await expect(
+      back({ ...project, clips: [{ ...clip, texts: many }] }),
+    ).rejects.toThrow();
   });
 
   it("keeps the speed of a clip, and none where there was none", async () => {

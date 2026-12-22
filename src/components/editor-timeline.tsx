@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type Ref,
@@ -21,6 +22,13 @@ import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { dragCutaway } from "@/lib/cutaways";
 import { FRAME_STEP } from "@/lib/shortcuts";
+import {
+  dragText,
+  followEdges,
+  rowsOf,
+  seenIn,
+  visibleTexts,
+} from "@/lib/text-overlays";
 import {
   clampView,
   clipEdge,
@@ -39,11 +47,18 @@ import {
   type TimelineView,
 } from "@/lib/timeline";
 import { formatTime } from "@/lib/transcript";
-import { sourceWord, type Broll, type Clip, type Project } from "@/lib/types";
+import {
+  sourceWord,
+  type Broll,
+  type Clip,
+  type Project,
+  type TextOverlay,
+} from "@/lib/types";
 import { Thumb } from "./broll-panel";
 import { SecondsField } from "./controls";
 import { FilmStrip } from "./film-strip";
 import { followPointer } from "./follow-pointer";
+import type { WrittenTexts } from "./preview-handles";
 import { useShortcutHint } from "./shortcut-keys";
 import type { Listening } from "./use-listening";
 import { useWheel, wheelZoom } from "./use-wheel";
@@ -67,17 +82,19 @@ const ZOOM_STEP = 1.6;
 const SNAP_PIXELS = 8;
 /** More labels than this are too small to read and slow to draw. */
 const MAX_LABELS = 160;
-/** Narrower pictures can only be moved: their edges would cover them. */
+/** Narrower blocks can only be moved: their edges would cover them. */
 const MIN_EDGES_WIDTH = 28;
+/** Texts at the same time have rows of their own, but not without an end. */
+const MAX_TEXT_ROWS = 3;
 
+/** Shows what is dragged where it will be; null returns to what is saved. */
+type Draft<T> = { onDraft: (items: T[] | null) => void };
 /** What the timeline does with the pictures over the video. */
-export type CutawayTools = {
+export type CutawayTools = Draft<Broll> & {
   /** Changes with every picture that has come or gone. */
   version: number;
   opened?: string;
-  onOpen: (item: Broll) => void;
-  /** Shows cutaways while one is dragged; null returns to what is saved. */
-  onDraft: (items: Broll[] | null) => void;
+  onOpen: (id: string) => void;
   /** Called once per finished drag. */
   onChange: (items: Broll[]) => void;
 };
@@ -99,6 +116,7 @@ export function EditorTimeline({
   onEdgeHere,
   onSplit,
   cutaways,
+  texts,
   listening,
   blocked = false,
 }: {
@@ -122,6 +140,7 @@ export function EditorTimeline({
   onEdgeHere: (edge: Edge) => void;
   onSplit: () => void;
   cutaways: CutawayTools;
+  texts: WrittenTexts & Draft<TextOverlay>;
   listening: Listening;
   blocked?: boolean;
 }) {
@@ -271,34 +290,53 @@ export function EditorTimeline({
       },
     });
   }
-  function dragPicture(
+  /** Drags something that is on the picture for a while, or one of its edges. */
+  function dragBlock<T extends ClipRange & { id: string }>(
     event: ReactPointerEvent<HTMLElement>,
-    item: Broll,
+    item: T,
     part: Edge | "whole",
+    {
+      items,
+      tools,
+      seen = item,
+      targets = [],
+      place,
+    }: {
+      /** All that are there, with this one. */
+      items: readonly T[];
+      tools: Draft<T> & {
+        onOpen: (id: string) => void;
+        onChange: (items: T[]) => void;
+      };
+      /** The part of it that can be grabbed. */
+      seen?: ClipRange;
+      /** Moments to land on, besides those of the project. */
+      targets?: number[];
+      place: (to: number) => ClipRange;
+    },
   ) {
     event.stopPropagation();
     if (event.button !== 0) return;
-    const items = project.broll ?? [];
-    const size = item.end - item.start;
+    const size = seen.end - seen.start;
     const grabbed =
-      timeAt(event.clientX) - (part === "end" ? item.end : item.start);
-    const targets = snapTargets(project, "", time);
+      timeAt(event.clientX) - (part === "end" ? seen.end : seen.start);
+    const moments = [...snapTargets(project, "", time), ...targets];
     const reach = (SNAP_PIXELS / Math.max(1, width)) * length;
-    let moved = items;
+    let moved: T[] = [];
     followPointer(event, {
       move: (pointer) => {
         const at = timeAt(pointer.clientX) - grabbed;
         const to = pointer.altKey
           ? at
           : part === "whole"
-            ? snapStart(at, size, targets, reach)
-            : snapTime(at, targets, reach);
-        const range = dragCutaway(items, item.id, part, to, duration);
+            ? snapStart(at, size, moments, reach)
+            : snapTime(at, moments, reach);
+        const range = place(to);
         moved = items.map((other) =>
           other.id === item.id ? { ...other, ...range } : other,
         );
-        cutaways.onDraft(moved);
-        // Show the picture, and what is said when it comes or goes.
+        tools.onDraft(moved);
+        // Show it, and what is said when it comes or goes.
         seek(
           part === "end"
             ? range.end - FRAME_STEP
@@ -306,14 +344,43 @@ export function EditorTimeline({
         );
       },
       done: (dragged) => {
-        cutaways.onDraft(null);
-        if (dragged) cutaways.onChange(moved);
-        else cutaways.onOpen(item);
+        tools.onDraft(null);
+        if (dragged) tools.onChange(moved);
+        else tools.onOpen(item.id);
       },
       cancel: () => {
-        cutaways.onDraft(null);
+        tools.onDraft(null);
         seek(time);
       },
+    });
+  }
+  function dragPicture(
+    event: ReactPointerEvent<HTMLElement>,
+    item: Broll,
+    part: Edge | "whole",
+  ) {
+    const items = project.broll ?? [];
+    dragBlock(event, item, part, {
+      items,
+      tools: cutaways,
+      place: (to) => dragCutaway(items, item.id, part, to, duration),
+    });
+  }
+  function dragWords(
+    event: ReactPointerEvent<HTMLElement>,
+    item: TextOverlay,
+    part: Edge | "whole",
+    clip: Clip,
+  ) {
+    const items = clip.texts ?? [];
+    dragBlock(event, item, part, {
+      items,
+      tools: texts,
+      seen: seenIn(item, clip),
+      targets: items
+        .filter(({ id }) => id !== item.id)
+        .flatMap(({ start, end }) => [start, end]),
+      place: (to) => dragText(item, part, to, clip),
     });
   }
   function nudge(event: ReactKeyboardEvent, clip: Clip, edge: Edge) {
@@ -370,7 +437,22 @@ export function EditorTimeline({
   }, [cues, view.start, view.end, length, width]);
   const ticks = useMemo(() => rulerTicks(view, width), [view, width]);
   const filmed = project.demo || (!!sourceUrl && !project.audioOnly);
-  const shown = selected && { ...selected, ...drag };
+  // The rows of what is saved, so none of them jumps while one is dragged. As
+  // many as any clip needs, so choosing another one never moves the preview.
+  const rows = useMemo(() => {
+    const clips = new Map(
+      project.clips.map((clip) => [clip.id, rowsOf(visibleTexts(clip))]),
+    );
+    const most = Math.max(0, ...[...clips.values()].map(({ count }) => count));
+    return { clips, count: Math.min(most, MAX_TEXT_ROWS) };
+  }, [project.clips]);
+  const shown = selected && {
+    ...selected,
+    ...drag,
+    ...(drag && {
+      texts: followEdges(selected.texts, selected, { ...selected, ...drag }),
+    }),
+  };
   const inView = ({ start, end }: ClipRange) =>
     end > view.start && start < view.end;
   /** Position of a time range, cut off at the edges of the view. */
@@ -382,10 +464,14 @@ export function EditorTimeline({
     };
   };
 
+  const isNarrow = ({ start, end }: ClipRange) =>
+    ((end - start) / length) * width < MIN_EDGES_WIDTH;
+
   return (
     <section
       ref={root}
       className={`${styles.timeline} ${filmed ? styles.filmed : ""}`}
+      style={{ "--rows": rows.count } as CSSProperties}
       aria-label="Timeline"
     >
       <div className={styles.toolbar}>
@@ -541,7 +627,7 @@ export function EditorTimeline({
           {project.broll?.filter(inView).map((item) => (
             <div
               key={item.id}
-              className={`${styles.cutaway} ${cutaways.opened === item.id ? styles.opened : ""} ${((item.end - item.start) / length) * width < MIN_EDGES_WIDTH ? styles.narrow : ""}`}
+              className={`${styles.block} ${styles.cutaway} ${cutaways.opened === item.id ? styles.opened : ""} ${isNarrow(item) ? styles.narrow : ""}`}
               style={place(item)}
               title={`${item.prompt || "Picture"}: drag to move, click to change`}
               onPointerDown={(event) => dragPicture(event, item, "whole")}
@@ -586,6 +672,44 @@ export function EditorTimeline({
                   />
                 ),
             )}
+          </div>
+        )}
+        {selected && shown && rows.count > 0 && (
+          <div className={styles.texts} aria-hidden="true">
+            {visibleTexts(shown)
+              .map((item) => ({ item, seen: seenIn(item, shown) }))
+              .filter(({ seen }) => inView(seen))
+              .map(({ item, seen }) => (
+                <div
+                  key={item.id}
+                  className={`${styles.block} ${styles.words} ${texts.opened === item.id ? styles.opened : ""} ${isNarrow(seen) ? styles.narrow : ""}`}
+                  style={
+                    {
+                      ...place(seen),
+                      "--row": Math.min(
+                        rows.clips.get(selected.id)?.rows.get(item.id) ?? 0,
+                        MAX_TEXT_ROWS - 1,
+                      ),
+                    } as CSSProperties
+                  }
+                  title={`${item.text}: drag to move, click to change`}
+                  onPointerDown={(event) =>
+                    dragWords(event, item, "whole", selected)
+                  }
+                  onDoubleClick={() => texts.onWrite(item.id)}
+                >
+                  <span dir="auto">{item.text}</span>
+                  {(["start", "end"] as const).map((edge) => (
+                    <i
+                      key={edge}
+                      data-edge={edge}
+                      onPointerDown={(event) =>
+                        dragWords(event, item, edge, selected)
+                      }
+                    />
+                  ))}
+                </div>
+              ))}
           </div>
         )}
         <input

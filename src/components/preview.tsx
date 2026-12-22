@@ -1,24 +1,24 @@
 "use client";
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { captionFontText, loadCaptionFont } from "@/lib/caption-fonts";
+import { useEffect, useRef, type RefObject } from "react";
 import { drawFrame, outputSize, type FrameTexts } from "@/lib/render";
 import type { OverlayBox } from "@/lib/overlay-render";
+import { standing } from "@/lib/text-render";
 import type { Clip, Project } from "@/lib/types";
+import { useClipFonts } from "./frame-thumb";
 
 /** Where the parts of a resting frame are, as shares of it. */
 export type TextPlacement = FrameTexts;
 const NO_TEXT: TextPlacement = {};
 /** Canvas pixels to shares of the frame, whatever size it is shown at. */
 const asShares = (
-  box: OverlayBox | undefined,
+  box: OverlayBox,
   { width, height }: { width: number; height: number },
-): OverlayBox | undefined =>
-  box && {
-    x: box.x / width,
-    y: box.y / height,
-    width: box.width / width,
-    height: box.height / height,
-  };
+): OverlayBox => ({
+  x: box.x / width,
+  y: box.y / height,
+  width: box.width / width,
+  height: box.height / height,
+});
 
 export function Preview({
   project,
@@ -31,7 +31,7 @@ export function Preview({
   onText,
 }: {
   project: Project;
-  /** Adds what belongs to one clip: its title, progress bar and cut words. */
+  /** Adds what belongs to one clip, such as its title, texts and cut words. */
   clip?: Clip;
   time: number;
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -42,23 +42,7 @@ export function Preview({
   onText?: (text: TextPlacement) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [fontRevision, setFontRevision] = useState(0);
-  const { captionFont, cues, handle } = project;
-  useEffect(() => {
-    if (!captionFont || captionFont === "auto") return;
-    let current = true;
-    void loadCaptionFont(
-      captionFont,
-      captionFontText({ cues, handle }, clip),
-    ).then(
-      () => current && setFontRevision((revision) => revision + 1),
-      // The preview keeps a readable fallback; exporting reports the problem.
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [captionFont, cues, handle, clip]);
+  const fontRevision = useClipFonts(project, clip);
   const report = useRef(onText);
   useEffect(() => {
     report.current = onText;
@@ -72,8 +56,11 @@ export function Preview({
     if (element.width !== size.width) element.width = size.width;
     if (element.height !== size.height) element.height = size.height;
     const started = performance.now();
-    // A resting picture in the middle of a change would be dark or half gone.
+    // A resting picture in the middle of a change would be dark or half gone,
+    // and so would a text that is only just coming.
     const shown = playing ? project : { ...project, transition: undefined };
+    const written =
+      playing || !clip?.texts ? clip : { ...clip, texts: standing(clip.texts) };
     let frame = 0;
     const paint = (now: number) => {
       const frameTime = playing
@@ -87,14 +74,19 @@ export function Preview({
         frameTime,
         size.width,
         size.height,
-        clip,
+        written,
       );
+      const place = (box?: OverlayBox) => box && asShares(box, size);
       if (playing) frame = requestAnimationFrame(paint);
       else
         report.current?.({
-          headline: asShares(text.headline, size),
-          caption: asShares(text.caption, size),
-          wave: asShares(text.wave, size),
+          headline: place(text.headline),
+          caption: place(text.caption),
+          wave: place(text.wave),
+          texts: text.texts?.map((drawn) => ({
+            ...drawn,
+            box: asShares(drawn.box, size),
+          })),
         });
     };
     if (playing) report.current?.(NO_TEXT);

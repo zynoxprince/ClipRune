@@ -12,6 +12,7 @@ import type { ThemeSwitch } from "./use-theme";
 const SYNONYMS: Partial<Record<ShortcutId, string>> = {
   play: "stop start",
   split: "cut divide",
+  "add-text": "write note sticker emoji words title label callout overlay",
   "new-clip": "create add",
   duplicate: "copy",
   delete: "remove",
@@ -25,8 +26,9 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
 const TAB_WORDS: Record<InspectorTab, string> = {
   templates: "style preset look brand",
   captions: "subtitles font text color emoji keywords",
+  text: "title headline words write font emoji sticker label note",
   frame: "crop reframe zoom split screen aspect face",
-  effects: "look filter color title progress bar handle watermark logo",
+  effects: "look filter color progress bar handle watermark logo",
   sound: "volume loudness music level audio mono fade mix song",
   tighten:
     "cut words edit by text filler um uh pause silence dead air remove speed",

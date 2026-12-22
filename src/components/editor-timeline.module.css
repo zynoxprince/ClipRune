@@ -1,5 +1,6 @@
 .timeline {
   --lane: 25px;
+  --text-row: 21px;
   --film: 0px;
   --picture: 51px;
   grid-area: timeline;
@@ -118,10 +119,12 @@
   white-space: nowrap;
 }
 
+/* From top to bottom: the clips, what is written on them, the film, the sound. */
 .track {
-  --below: calc(var(--lane) + var(--film));
+  --above: calc(var(--lane) + var(--rows) * var(--text-row));
+  --below: calc(var(--above) + var(--film));
   position: relative;
-  height: calc(var(--lane) + var(--film) + var(--picture));
+  height: calc(var(--below) + var(--picture));
   touch-action: pan-y;
   cursor: text;
 }
@@ -144,7 +147,7 @@
 
 .film {
   position: absolute;
-  top: var(--lane);
+  top: var(--above);
   left: 0;
   width: 100%;
   height: var(--film);
@@ -159,7 +162,8 @@
   border-radius: 7px;
   background: linear-gradient(
     var(--track-top) 0 var(--lane),
-    transparent var(--lane) var(--below),
+    var(--track) var(--lane) var(--above),
+    transparent var(--above) var(--below),
     var(--track) var(--below) 100%
   );
 }
@@ -220,19 +224,17 @@
   background: var(--chip-hover);
 }
 
-/* Pictures over the video cover its film. */
-.cutaway {
+/* What is on the picture for a while. */
+.block {
   position: absolute;
-  top: calc(var(--lane) + 4px);
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
   min-width: 5px;
   overflow: hidden;
   border-radius: 5px;
-  background: var(--cutaway);
-  color: var(--cutaway-ink);
+  background: var(--fill);
+  color: var(--fill-ink);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -240,12 +242,25 @@
   touch-action: none;
 }
 
-.cutaway:active {
+.block:active {
   cursor: grabbing;
 }
 
+.block span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .opened {
-  box-shadow: inset 0 0 0 2px var(--cutaway-ink);
+  box-shadow: inset 0 0 0 2px var(--fill-ink);
+}
+
+/* Pictures over the video cover its film. */
+.cutaway {
+  --fill: var(--cutaway);
+  --fill-ink: var(--cutaway-ink);
+  top: calc(var(--above) + 4px);
+  height: 22px;
 }
 
 .cutaway canvas {
@@ -254,16 +269,35 @@
   height: 22px;
 }
 
-.cutaway span {
+/* Above the clip's handles, or a text that opens it could not be trimmed. */
+.texts {
+  position: absolute;
+  top: var(--lane);
+  right: 0;
+  left: 0;
+  height: calc(var(--above) - var(--lane));
   overflow: hidden;
-  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.words {
+  --fill: var(--words);
+  --fill-ink: var(--words-ink);
+  top: calc(var(--row) * var(--text-row) + 2px);
+  height: calc(var(--text-row) - 3px);
+  padding: 0 9px;
+  pointer-events: auto;
+}
+
+.words.narrow {
+  padding: 0 4px;
 }
 
 .narrow i {
   display: none;
 }
 
-.cutaway i {
+.block i {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -272,31 +306,31 @@
   touch-action: none;
 }
 
-.cutaway i::before {
+.block i::before {
   content: "";
   position: absolute;
   inset: 5px 3.5px;
   border-radius: 2px;
-  background: var(--cutaway-ink);
+  background: var(--fill-ink);
   opacity: 0;
 }
 
-.cutaway:hover i::before,
+.block:hover i::before,
 .opened i::before {
   opacity: 0.85;
 }
 
-.cutaway [data-edge="start"] {
+.block [data-edge="start"] {
   left: 0;
 }
 
-.cutaway [data-edge="end"] {
+.block [data-edge="end"] {
   right: 0;
 }
 
 .cut {
   position: absolute;
-  top: var(--lane);
+  top: var(--above);
   pointer-events: none;
   height: calc(var(--film) + var(--picture) - 18px);
   background: repeating-linear-gradient(
@@ -533,6 +567,7 @@
 /* Phones: the track comes first, right below the playback buttons. */
 @media (max-width: 760px) {
   .timeline {
+    --text-row: 29px;
     flex-direction: column;
     padding: 4px 20px 16px;
     border-top: 0;

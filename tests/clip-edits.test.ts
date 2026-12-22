@@ -6,7 +6,7 @@ import {
   splitClip,
 } from "../src/lib/clip-edits";
 import { outputDuration } from "../src/lib/cuts";
-import type { Clip, Word } from "../src/lib/types";
+import type { Clip, TextOverlay, Word } from "../src/lib/types";
 
 const words: Word[] = [
   { text: "Um,", start: 1, end: 1.4 },
@@ -30,6 +30,11 @@ const cuts = [
   { start: 1, end: 2, kind: "manual" as const },
   { start: 3.5, end: 5, kind: "manual" as const },
 ];
+
+const text = (id: string, start: number, end: number): TextOverlay => ({
+  ...{ id, start, end, text: id, x: 50, y: 30, size: 6 },
+  ...{ style: "box", color: "accent" },
+});
 
 describe("splitClip", () => {
   it("makes two clips that meet at the playhead", () => {
@@ -65,6 +70,27 @@ describe("splitClip", () => {
     expect(second.cuts![0].start).toBeGreaterThan(4);
     expect(second.tighten).toEqual(tighten);
   });
+  it("gives each half the texts that are seen in it", () => {
+    const texts = [
+      text("opening", 0, 2),
+      text("whole", 0, 8),
+      text("across", 3, 5),
+      text("closing", 6, 8),
+    ];
+    const names = (part: Clip) => part.texts?.map(({ id }) => id);
+    const [first, second] = splitClip({ ...clip, texts }, 4, { words }, "b")!;
+    expect(names(first)).toEqual(["opening", "whole", "across"]);
+    expect(names(second)).toEqual(["whole", "across", "closing"]);
+    // They stay where they were, and none is there twice at the same time.
+    expect(second.texts).toEqual(texts.slice(1));
+    const [, bare] = splitClip(
+      { ...clip, texts: texts.slice(0, 1) },
+      4,
+      { words },
+      "b",
+    )!;
+    expect(bare.texts).toBeUndefined();
+  });
   it("refuses to leave a sliver behind", () => {
     expect(canSplit(clip, 0.1)).toBe(false);
     expect(splitClip(clip, 0.1, { words }, "b")).toBeNull();
@@ -84,6 +110,23 @@ describe("resizeClip", () => {
       { words },
     );
     expect(tight.cuts).toHaveLength(1);
+  });
+  it("takes the texts along that open or close the clip", () => {
+    const texts = [
+      text("opening", 0, 2),
+      text("middle", 3, 4),
+      text("closing", 6, 8),
+    ];
+    const next = resizeClip(
+      { ...clip, texts },
+      { start: 1, end: 7 },
+      { words },
+    );
+    expect(next.texts!.map(({ start, end }) => [start, end])).toEqual([
+      [1, 3],
+      [3, 4],
+      [5, 7],
+    ]);
   });
 });
 

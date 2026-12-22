@@ -1,5 +1,10 @@
 "use client";
 import { useId, useState } from "react";
+import { Check } from "lucide-react";
+import { CAPTION_FONTS } from "@/lib/caption-fonts";
+import { contrastInk } from "@/lib/overlay-render";
+import type { CaptionFont } from "@/lib/types";
+import styles from "./inspector.module.css";
 
 /** A labelled range with its current value. */
 export function Slider({
@@ -71,6 +76,92 @@ export function Choice<T extends string>({
           {option.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Every font, each written in itself, after one that needs no choice. */
+export function FontChoice<T extends string>({
+  value,
+  other,
+  onChange,
+}: {
+  value: CaptionFont | T;
+  other: { value: T; label: string };
+  onChange: (value: CaptionFont | T) => void;
+}) {
+  const id = useId();
+  return (
+    <>
+      <span className="field-label" id={id}>
+        Font
+      </span>
+      <div className={styles.fonts} role="group" aria-labelledby={id}>
+        <button
+          aria-pressed={value === other.value}
+          onClick={() => onChange(other.value)}
+        >
+          {other.label}
+        </button>
+        {CAPTION_FONTS.map((face) => (
+          <button
+            key={face.id}
+            aria-pressed={value === face.id}
+            style={{
+              fontFamily: `"${face.family}", sans-serif`,
+              fontWeight: face.weight,
+            }}
+            onClick={() => onChange(face.id)}
+          >
+            {face.name}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Colors to pick with one click, and a field for every other one. */
+export function ColorRow({
+  id,
+  colors,
+  value,
+  shown,
+  onChange,
+}: {
+  /** Of the field, so that a label can name it. */
+  id: string;
+  /** A swatch can stand for something else than its color. */
+  colors: { value: string; color?: string; name: string }[];
+  value: string;
+  /** The color that this means, where it is a name. */
+  shown?: string;
+  onChange: (color: string) => void;
+}) {
+  return (
+    <div className="color-row">
+      {colors.map((swatch) => {
+        const color = swatch.color ?? swatch.value;
+        const chosen = value === swatch.value;
+        return (
+          <button
+            key={swatch.value}
+            className={chosen ? "color-swatch selected" : "color-swatch"}
+            style={{ background: color, color: contrastInk(color) }}
+            aria-label={swatch.name}
+            aria-pressed={chosen}
+            onClick={() => onChange(swatch.value)}
+          >
+            {chosen && <Check size={14} />}
+          </button>
+        );
+      })}
+      <input
+        id={id}
+        type="color"
+        value={shown ?? value}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </div>
   );
 }
