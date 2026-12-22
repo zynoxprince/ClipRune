@@ -23,9 +23,15 @@ export const toMp4 = (
   onProgress: Follow,
   signal: AbortSignal,
   {
+    seconds,
     maxBitrate = 10_000_000,
     maxOutputBytes,
-  }: { maxBitrate?: number; maxOutputBytes?: number } = {},
+  }: {
+    /** A recorder stops a little late. What is after this is left out. */
+    seconds?: number;
+    maxBitrate?: number;
+    maxOutputBytes?: number;
+  } = {},
 ) =>
   convert(
     {
@@ -50,6 +56,7 @@ export const toMp4 = (
         // output rate, FFmpeg can duplicate frames to its inferred 1000fps.
         "-r",
         "30",
+        ...(seconds ? ["-t", seconds.toFixed(3)] : []),
         ...AAC,
       ],
       maxOutputBytes,

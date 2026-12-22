@@ -328,6 +328,8 @@ async function renderClip(
     signal.addEventListener("abort", abort, { once: true });
     onStage?.("Rendering your clip");
     recorder.start(1000);
+    // Playback takes a moment to begin, in which the picture would stand still.
+    if (video) recorder.pause();
     const started = performance.now();
     /** Seconds of the animated sample that its cuts leave out. */
     let left = 0;
@@ -377,6 +379,8 @@ async function renderClip(
         video.currentTime = skipped.end;
         return;
       }
+      // It runs now, so this is where the clip begins.
+      if (recorder?.state === "paused" && time > clip.start) recorder.resume();
       if (time > lastMediaTime) {
         lastMediaTime = time;
         lastMovement = performance.now();
@@ -419,6 +423,7 @@ async function renderClip(
       onStage?.("Converting to MP4 on your device");
       const { toMp4 } = await import("./transcode");
       blob = await toMp4(blob, (n) => onProgress(0.75 + n * 0.25), signal, {
+        seconds: outDuration,
         maxBitrate: bitrate,
         maxOutputBytes: captureLimit,
       });

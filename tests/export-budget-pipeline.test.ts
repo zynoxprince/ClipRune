@@ -6,6 +6,10 @@ const state = vi.hoisted(() => ({
   fixDuration: vi.fn(),
   recorderBytes: 4,
   recorderStarts: 0,
+  /** What the recorder was told, and how far the video was then. */
+  recorderSteps: [] as string[],
+  /** Pictures that are shown before the video really moves. */
+  stillFrames: 0,
   recorderOptions: {} as MediaRecorderOptions,
   recordedMime: "video/mp4",
   stoppedTracks: vi.fn(),
@@ -22,13 +26,18 @@ import { exportClip } from "../src/lib/export";
 import { createProject } from "../src/lib/types";
 
 class Video extends EventTarget {
+  static last: Video | undefined;
+  constructor() {
+    super();
+    Video.last = this;
+  }
   currentTime = 0;
   ended = false;
   set src(_value: string) {
     queueMicrotask(() => this.dispatchEvent(new Event("loadeddata")));
   }
   play = async () => {
-    this.currentTime = 1;
+    if (!state.stillFrames) this.currentTime = 1;
   };
   pause() {}
   removeAttribute() {}
@@ -47,6 +56,8 @@ beforeEach(() => {
   state.fixDuration.mockImplementation(async (blob: Blob) => blob);
   state.recorderBytes = 4;
   state.recorderStarts = 0;
+  state.recorderSteps = [];
+  state.stillFrames = 0;
   state.recordedMime = "video/mp4";
   const stream = {
     getTracks: () => [{ stop: state.stoppedTracks }],
@@ -91,9 +102,19 @@ beforeEach(() => {
       ondataavailable?: (event: { data: Blob }) => void;
       onstop?: () => void;
       onerror?: () => void;
+      step(name: string, next: string) {
+        state.recorderSteps.push(`${name} at ${Video.last?.currentTime}`);
+        this.state = next;
+      }
+      pause() {
+        this.step("pause", "paused");
+      }
+      resume() {
+        this.step("resume", "recording");
+      }
       start() {
         state.recorderStarts++;
-        this.state = "recording";
+        this.step("start", "recording");
         queueMicrotask(() =>
           this.ondataavailable?.({
             data: new Blob([new Uint8Array(state.recorderBytes)]),
@@ -101,12 +122,13 @@ beforeEach(() => {
         );
       }
       stop() {
-        this.state = "inactive";
+        this.step("stop", "inactive");
         queueMicrotask(() => this.onstop?.());
       }
     },
   );
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+    if (state.stillFrames && !--state.stillFrames) Video.last!.currentTime = 1;
     queueMicrotask(callback);
     return 1;
   });
@@ -175,7 +197,7 @@ describe("batch size limits through export pipelines", () => {
       expect.any(Blob),
       expect.any(Function),
       expect.any(AbortSignal),
-      { maxBitrate: 1_000_000, maxOutputBytes: 17 },
+      { seconds: 1, maxBitrate: 1_000_000, maxOutputBytes: 17 },
     );
   });
   it("retains the300MiB Compatibility conversion ceiling for standalone exports", async () => {
@@ -201,6 +223,19 @@ describe("batch size limits through export pipelines", () => {
       "recorded while it plays, which works up to 10 minutes",
     );
     expect(state.recorderStarts).toBe(0);
+  });
+  it("records nothing before the video moves or after the clip ends", async () => {
+    state.recordedMime = "video/webm";
+    state.stillFrames = 5;
+    await run(undefined, "capture");
+    expect(state.recorderSteps).toEqual([
+      "start at 0",
+      "pause at 0",
+      "resume at 1",
+      "stop at 1",
+    ]);
+    // What the recorder still caught until it stopped is left out.
+    expect(state.convert.mock.calls[0][3].seconds).toBe(1);
   });
   it("gives a recording the bit rate that fits into its limit", async () => {
     await run(undefined, "capture");

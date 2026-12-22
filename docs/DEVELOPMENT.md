@@ -19,7 +19,8 @@ Good places to start in `src/lib`:
 
 - **What a project is:** `types.ts`, `project-schema.ts` (the only door for files and stored data), `appearance.ts` (settings for all clips or for one).
 - **Time:** `cuts.ts` (what is left out of a clip, and what time it is after the cuts), `splice.ts` (the same for frames and samples), `timeline.ts`.
-- **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `broll-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`.
+- **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly; `artwork.ts` is for the cover of a recording.
+- **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape.
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
 - **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
 - **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
@@ -34,6 +35,10 @@ Good places to start in `src/lib`:
 **A reel is a clip.** Cuts of two seconds or more divide a clip into moments. So a reel can be edited, tightened, styled and exported like any other clip, and transitions know where to appear.
 
 **Settings are inherited.** A clip only stores what differs from the project. New settings are optional and have no default in the schema, so that an old backup comes back byte for byte.
+
+**Automatic is a value of its own.** Where a card or a sound wave is, and how big a card is, can be `"auto"`. Then it follows from everything else in the frame each time it is drawn, so it is right in every shape and after every change. A number means that somebody decided, and is left alone. Text sizes are the exception: they are percent of the width, and are converted when a shape changes.
+
+**A recording is a video with a picture that never changes.** It has a duration, a width and a height, so nothing needs to know about it that does not care. `audioOnly` only leaves out what makes no sense.
 
 **Exports are deterministic.** Direct export computes the source time of each output frame and draws the last picture at or before it, like a player does. No playback is involved. Unsupported combinations are recognized before encoding starts and fall back to recording; errors after that are shown rather than hidden behind a slow second attempt.
 
@@ -87,7 +92,6 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 
 - A worker for encoding, so that the tab may be hidden while it exports.
 - Installing the app, and working offline.
-- Videos from audio-only podcasts, with a moving waveform.
 - One person in each half of a split screen, found automatically.
 - Chapters, and the speed of a clip.
 - Smaller parts for `studio.tsx`.

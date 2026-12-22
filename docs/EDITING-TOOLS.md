@@ -19,6 +19,16 @@ Both take a length, a number of clips and what you are looking for. **Ready to p
 
 **Clips by hand:** press `N` at the playhead, or choose **Start** and **End** beside two captions of the transcript and then **Create clip**. **Or use all of it as one clip** takes the whole video.
 
+## Podcasts without video
+
+Import a sound file like a video: MP3, M4A, AAC, WAV, FLAC, OGG, Opus or WebM. ClipRune takes the title and the cover art from the file, and starts with a layout made for it. What is different from a video:
+
+- **Cover art** (in **Layout**) is the picture. **Use another picture** changes it. Without one, ClipRune draws a cover with the name of the project in your accent color. It is part of the project and its backups.
+- The **sound wave** (in **Effects**) follows the finished sound of the clip. **Bars** jump with every syllable, **Memo** passes by like a voice message, **Ribbon** swells softly, and **Blocks** stack up as on an old stereo. Size and color can be changed. The color is the accent color until you choose another one. Videos can have a sound wave as well.
+- Tools that look for faces are not there, since a picture that stands still has nothing to follow. Slow push and punch-ins do bring some movement into it.
+
+Files that don't say where each moment is, such as most MP3 files, are written anew when they are imported, without encoding the sound again. Otherwise a long recording would play something else than its captions say.
+
 ## Tighten
 
 - **Edit by text** shows what is said. Press a word to cut it from the video, press it again to bring it back. Drag, hold Shift or use the arrow keys for longer passages. Without the timing of single words (on-device transcripts and imported captions), it cuts by sentence.
@@ -46,7 +56,9 @@ Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed wh
 
 ## Layout
 
-- 9:16, 4:5, 1:1 and 16:9. **Fill frame** crops, **Fit whole video** puts it on a color or on a blurred copy of itself, and **Split screen** shows two parts of the picture on top of each other.
+- 9:16, 4:5, 1:1 and 16:9. **Fill frame** crops, **Fit whole video** puts it on a color or on a blurred copy of itself, **Card** shows it smaller, with round corners and room for words, and **Split screen** shows two parts of the picture on top of each other.
+- When a video becomes wide or upright, texts change their size so that they look as big as before.
+- **A card finds its place by itself.** It takes the room that the title, the captions and the sound wave leave free, and in a wide video the words stand next to it. Drag the card or the wave on the picture to put them somewhere else; **Place it automatically** takes that back.
 - Aim the crop by dragging the picture. `Ctrl` or `⌘` with the wheel, or two fingers, zoom around its middle.
 - **Focus points** move the crop over time. Pause, press **Add focus point**, go on to another moment and aim again: the crop travels between them. Points that follow each other within a hundredth of a second are a jump, as at a camera cut. Dragging the picture where the crop stands still moves all of that stretch. A clip can have up to 2,000 points. They use the time of the source, so trimming a clip does not move them.
 - **Face framing** sets such points for you, see [its own document](FACE-FRAMING.md).
@@ -82,7 +94,7 @@ The title, caption and hashtags to publish a clip with. **Draft it** uses the wo
 ## Export
 
 - **One clip:** MP4 (H.264 and AAC) or WebM, in 720p or 1080p. Your post is ready to copy next to the result, and phones can hand the video to another app.
-- **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more. A shape changes only what would look wrong: text gets smaller in wide frames, titles make room for a logo, and a crop that follows faces is aimed again.
+- **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
 - **Save into a folder** writes each video to the disk as soon as it is ready. It needs Chrome or Edge on a computer. No file is ever replaced, and a batch that was cancelled goes on where it stopped.
 - **Download as ZIP** has the videos, captions, posts and a manifest, up to 2 GB.
 - **Export method:** Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. Keep the tab visible.

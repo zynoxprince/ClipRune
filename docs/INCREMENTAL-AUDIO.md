@@ -1,6 +1,6 @@
 # How sound works
 
-Everything that needs the sound of a video (transcribing, the waveform, finding pauses, measuring loudness, exporting) streams it from the file in small pieces. Hours of audio need no more memory than a minute, and nothing here depends on playback.
+Everything that needs the sound of a video or a recording (transcribing, the waveform, finding pauses, measuring loudness, exporting) streams it from the file in small pieces. Hours of audio need no more memory than a minute, and nothing here depends on playback.
 
 The rule behind all of it: **sound belongs where the timestamps of the file say.** Decoders number the sound they return as if a recording had no gaps. Whoever trusts them loses a little time at every hole, and the voice runs away from the lips.
 
@@ -19,12 +19,15 @@ There are two readers with the same interface (`AudioReader` in `src/lib/audio-r
 
 **MP4 edit lists.** One continuous edit at normal speed is supported, with an empty edit in front of it or without. Files whose sound is presented in several parts, in another order or at another speed are refused rather than exported out of sync. The metadata reader looks only at the index of the file, with a limit on its size.
 
+**Files without an index.** An MP3 or raw AAC file does not say where a moment is. Browsers estimate it, and in a long recording they can be wrong by minutes: in a file of 20 minutes with a variable bit rate, Chromium played what comes after 8 minutes when asked for minute 19. So `source-file.ts` moves the packets of such files into an MP4 when they are imported. Nothing is decoded for that, the sound stays exactly the same, and an hour takes a second or two. The same helps recordings from browsers that do not know how long they are.
+
 ## For speech
 
 `speech-stream.ts` mixes a reader's channels to mono and `audio-resampler.ts` brings them to 16 kHz: one continuous windowed-sinc filter over all chunks, with exact positions, so nothing drifts over hours. The result feeds
 
 - overlapping 30-second windows for Whisper, or windows of about two minutes for the cloud, cut at quiet moments,
 - the waveform (at most 4,096 peaks),
+- how loud the voice is twenty times a second (`sound-levels.ts`), one character each, for the sound wave in the picture,
 - the pause detector (`quiet.ts`), which judges silence against the recording itself, so the noise of a room counts as silence and constant music does not,
 - the loudness meter (`loudness.ts`, following ITU-R BS.1770).
 

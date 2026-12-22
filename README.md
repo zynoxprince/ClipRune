@@ -10,8 +10,8 @@ Your video never leaves your device. Everything you need to make a clip works wi
 
 ## From an episode to a post
 
-1. **Import** a video. Drop the file anywhere on the page, up to 8 GB.
-2. **Find clips.** One button transcribes the video if it has no captions yet, looks for strong openings and finished thoughts, and hands you clips with a title, highlighted key words, dead air cut out and the crop on whoever talks.
+1. **Import** a video, or a podcast without one. Drop the file anywhere on the page, up to 8 GB.
+2. **Find clips.** One button transcribes it if there are no captions yet, looks for strong openings and finished thoughts, and hands you clips with a title, highlighted key words, dead air cut out and the crop on whoever talks.
 3. **Adjust** what you don't like. Cut a clip by its text, drag captions and the crop right on the picture, or pick another template. Everything can be undone.
 4. **Export** one clip or all of them, in several shapes at once, with captions and a post for each.
 
@@ -38,9 +38,15 @@ There is a sample to explore first, which needs neither a video nor a key.
 - A timeline with pictures from the video, waveform, zoom, trim handles and snapping to words.
 - Shortcuts for everything (press `?`), and a command menu that finds tools, clips and captions (`Ctrl` or `⌘` `K`).
 
+**Podcasts without video**
+
+- An MP3, M4A or WAV file becomes a video: its cover art on a calm background, captions, and a **sound wave** that moves with the voice.
+- Everything finds its place by itself in every shape. In wide videos the words stand next to the cover.
+- All other tools work as well, from finding clips to batch exports.
+
 **Picture**
 
-- 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, or split between two people.
+- 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, as a card with room for words, or split between two people.
 - **Face framing** keeps people in the picture and turns to whoever talks, for one clip or for all. Or move the crop yourself with focus points.
 - Color looks, slow push and punch-in movement, on-screen titles, a progress bar, your handle and a logo.
 - B-roll: your own pictures, over the whole frame or half of it, or pictures drawn by an AI model for what is being said.
@@ -101,7 +107,7 @@ Installing copies the video converter and the face framing runtime into `public/
 
 |               |                                                                                                    |
 | ------------- | -------------------------------------------------------------------------------------------------- |
-| Source video  | 8 GB; 2 GB from a link                                                                             |
+| Source file   | 8 GB; 2 GB from a link                                                                             |
 | Transcription | 4 hours and 8 GB. Browsers without a streaming audio decoder: 20 minutes and 100 MiB on the device |
 | One export    | 30 minutes in 720p, 20 minutes in 1080p. Compatibility recording: 10 and 5 minutes                 |
 | Batch         | 50 clips; a ZIP up to 2 GB; folders have no size limit, and need Chrome or Edge on a computer      |

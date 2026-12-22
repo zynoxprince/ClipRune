@@ -130,11 +130,15 @@ describe("local MP4 conversion", () => {
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
-  it("keeps a recording that is converted within its bit rate", async () => {
+  it("keeps a recording that is converted within its length and bit rate", async () => {
     await toMp4(new Blob(["webm"]), vi.fn(), new AbortController().signal, {
+      seconds: 12.34567,
       maxBitrate: 3_500_000,
     });
     const args = worker.exec.mock.calls[0][0] as string[];
+    expect(args[args.indexOf("-t") + 1]).toBe("12.346");
+    // Before the name of the output, or it would mean the input.
+    expect(args.indexOf("-t")).toBeGreaterThan(args.indexOf("-i"));
     expect(args[args.indexOf("-maxrate") + 1]).toBe("3500000");
     expect(args[args.indexOf("-bufsize") + 1]).toBe("7000000");
   });
