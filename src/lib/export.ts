@@ -9,8 +9,10 @@ import { loadLogo } from "./logo";
 import { soundMix } from "./sound-mix";
 import type { SoundStage, StagedMix } from "./sound-stage";
 import {
+  AUDIO_BITRATE,
   exportSize,
   maxExportSeconds,
+  videoBitrate,
   type ExportResolution,
   type ExportEngine,
 } from "./export-settings";
@@ -169,7 +171,7 @@ async function renderClip(
       width,
       height,
       format,
-      videoBitrate: resolution === 1080 ? 10_000_000 : 6_000_000,
+      videoBitrate: videoBitrate(resolution),
       signal,
       maxOutputBytes: options.maxOutputBytes,
       // Keep room for audio conversion until the actual encoder choice is known.
@@ -283,8 +285,8 @@ async function renderClip(
     }
     recorder = new MediaRecorder(stream, {
       mimeType: mime,
-      videoBitsPerSecond: resolution === 1080 ? 10000000 : 6000000,
-      audioBitsPerSecond: 192000,
+      videoBitsPerSecond: videoBitrate(resolution),
+      audioBitsPerSecond: AUDIO_BITRATE,
     });
     const chunks: Blob[] = [];
     let recordedBytes = 0;

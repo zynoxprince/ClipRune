@@ -183,6 +183,7 @@ export function Studio() {
       imageModel: DEFAULT_IMAGE_MODEL,
       imageQuality: DEFAULT_IMAGE_QUALITY,
     });
+  const [batchClip, setBatchClip] = useState<string>();
   const [toast, setToast] = useState<{
       message: string;
       /** Offers to take back what was just removed. */
@@ -1284,8 +1285,10 @@ export function Studio() {
     if (dialog === "batch") openBatchExport();
     else setModal(dialog);
   }
-  function openBatchExport() {
+  /** Offers all clips, or just the one that somebody was about to export. */
+  function openBatchExport(only?: string) {
     stopPlayback();
+    setBatchClip(only);
     setModal("batch");
   }
   function changeSpeed(step: 1 | -1) {
@@ -1816,7 +1819,7 @@ export function Studio() {
               onRedo={redo}
               onHistory={() => setModal("history")}
               onBackup={backupProject}
-              onBatch={openBatchExport}
+              onBatch={() => openBatchExport()}
               onExport={openExport}
             />
             {transcribing && modal !== "transcript" && (
@@ -2207,6 +2210,7 @@ export function Studio() {
           project={project}
           sourceUrl={sourceUrl}
           sourceBlob={media}
+          only={batchClip}
           onClose={() => setModal(null)}
         />
       )}
@@ -2229,6 +2233,7 @@ export function Studio() {
             setMobilePane("style");
             if (!selected.post) savePosts(new Map([[selected.id, post]]));
           }}
+          onMoreShapes={() => openBatchExport(selected.id)}
           onClose={() => setModal(null)}
         />
       )}

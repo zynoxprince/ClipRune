@@ -45,6 +45,48 @@ describe("batch export packaging", () => {
     const manifest = JSON.parse(await entries[0].blob.text());
     expect(manifest.clips[0].appearance).toEqual({ logoSize: 20 });
   });
+  it("keeps the shapes of a clip together, with one set of captions", async () => {
+    const project = demoProject();
+    const [first, second] = project.clips;
+    const post = { title: "Read this", caption: "", hashtags: [] };
+    const results = (["9:16", "1:1"] as const).flatMap((shape) => [
+      { clip: { ...first, title: "One", post }, shape, extension: "mp4" },
+      { clip: { ...second, title: "Two" }, shape, extension: "mp4" },
+    ]);
+    const { entries } = prepareExportBundle(project, results);
+    expect(entries.map(({ name }) => name).sort()).toEqual([
+      "01 - One 1x1.mp4",
+      "01 - One 9x16.mp4",
+      "01 - One.srt",
+      "01 - One.txt",
+      "02 - Two 1x1.mp4",
+      "02 - Two 9x16.mp4",
+      "02 - Two.srt",
+      "manifest.json",
+    ]);
+    const manifest = JSON.parse(await entries[0].blob.text());
+    expect(manifest.clips[2]).toMatchObject({
+      id: first.id,
+      file: "01 - One 1x1.mp4",
+    });
+    // Clips are counted, not their videos.
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      ...first,
+      id: `clip-${i}`,
+    }));
+    const videos = (clips: typeof many) =>
+      clips.flatMap((clip) =>
+        (["9:16", "4:5", "1:1", "16:9"] as const).map((shape) => ({
+          clip,
+          shape,
+          extension: "webm",
+        })),
+      );
+    expect(prepareExportBundle(project, videos(many)).entries).toHaveLength(51);
+    expect(() =>
+      prepareExportBundle(project, videos([...many, { ...first, id: "11" }])),
+    ).toThrow("10 clips");
+  });
   it("refuses an empty bundle and honors cancellation before packing", async () => {
     const project = demoProject();
     await expect(bundleExports(project, [])).rejects.toThrow("No completed");
@@ -106,7 +148,10 @@ describe("batch export packaging", () => {
     expect(() =>
       prepareExportBundle(
         project,
-        Array.from({ length: 11 }, () => item),
+        Array.from({ length: 11 }, (_, i) => ({
+          ...item,
+          clip: { ...item.clip, id: `clip-${i}` },
+        })),
       ),
     ).toThrow("10 clips");
     expect(() =>

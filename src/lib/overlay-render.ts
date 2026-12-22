@@ -65,6 +65,42 @@ export function headlineAlpha(
   return Math.max(0, Math.min(1, remaining / HEADLINE_FADE));
 }
 
+/**
+ * Where a title goes that would cover a name or a logo: just past them. They
+ * are in the corners, and which lines reach into those depends on the frame.
+ */
+export function clearOfMarks(
+  top: number,
+  /** Half the width of each line, from top to bottom. */
+  lines: number[],
+  lineHeight: number,
+  marks: readonly OverlayBox[],
+  width: number,
+  height: number,
+): number {
+  const gap = lineHeight * 0.15;
+  const covered = (from: number, mark: OverlayBox) =>
+    lines.findIndex(
+      (reach, i) =>
+        width / 2 - reach - gap < mark.x + mark.width &&
+        width / 2 + reach + gap > mark.x &&
+        from + lineHeight * i - gap < mark.y + mark.height &&
+        from + lineHeight * (i + 1) + gap > mark.y,
+    );
+  let place = top;
+  // Every step passes one line over one mark, so it ends.
+  for (let step = 0; step < lines.length * marks.length; step++) {
+    const mark = marks.find((entry) => covered(place, entry) >= 0);
+    if (!mark) return place;
+    const line = covered(place, mark);
+    place =
+      mark.y + mark.height / 2 < height / 2
+        ? mark.y + mark.height + gap - lineHeight * line
+        : mark.y - gap - lineHeight * (line + 1);
+  }
+  return place;
+}
+
 export function drawHeadline(
   ctx: CanvasRenderingContext2D,
   project: Project,
@@ -72,6 +108,8 @@ export function drawHeadline(
   time: number,
   width: number,
   height: number,
+  /** What is in the corners, and must not be covered. */
+  marks: readonly OverlayBox[] = [],
 ): OverlayBox | undefined {
   const text = clip.headline?.trim();
   if (!text) return;
@@ -104,9 +142,19 @@ export function drawHeadline(
   const block = lines.length * lineHeight;
   const center =
     (height * (project.headlinePosition ?? HEADLINE_DEFAULTS.position)) / 100;
-  const top = Math.max(
-    height * 0.03,
-    Math.min(center - block / 2, height * 0.97 - block),
+  const reaches = lines.map(
+    (line) => ctx.measureText(line.text).width / 2 + size * 0.42,
+  );
+  const top = clearOfMarks(
+    Math.max(
+      height * 0.03,
+      Math.min(center - block / 2, height * 0.97 - block),
+    ),
+    reaches,
+    lineHeight,
+    marks,
+    width,
+    height,
   );
   const background = style === "accent" ? project.accent : "#ffffff";
   const middle = (index: number) => top + lineHeight * (index + 0.5);
@@ -114,21 +162,18 @@ export function drawHeadline(
     // Paint every box first so a tall glyph is never covered by the next line.
     ctx.fillStyle = background;
     for (let i = 0; i < lines.length; i++) {
-      const measured = ctx.measureText(lines[i].text).width;
       roundedRect(
         ctx,
-        (width - measured) / 2 - size * 0.42,
+        width / 2 - reaches[i],
         middle(i) - lineHeight / 2 - 0.5,
-        measured + size * 0.84,
+        reaches[i] * 2,
         lineHeight + 1,
         size * 0.26,
       );
       ctx.fill();
     }
   }
-  let widest = 0;
   for (let i = 0; i < lines.length; i++) {
-    widest = Math.max(widest, ctx.measureText(lines[i].text).width);
     if (style === "outline") {
       ctx.lineJoin = "round";
       ctx.strokeStyle = "#000000d9";
@@ -139,7 +184,7 @@ export function drawHeadline(
     ctx.fillText(lines[i].text, width / 2, middle(i));
   }
   ctx.restore();
-  const boxWidth = widest + size * 0.84;
+  const boxWidth = Math.max(...reaches) * 2;
   return {
     x: (width - boxWidth) / 2,
     y: top,
@@ -173,7 +218,7 @@ export function drawHandle(
   height: number,
   /** A logo that has the outermost place in its corner. */
   logo?: { corner: Corner; height: number },
-) {
+): OverlayBox | undefined {
   const text = project.handle?.trim();
   if (!text) return;
   const position: Corner = project.handlePosition ?? "top-left";
@@ -197,7 +242,14 @@ export function drawHandle(
   ctx.strokeText(text, x, y, limit);
   ctx.fillStyle = "#ffffff";
   ctx.fillText(text, x, y, limit);
+  const length = Math.min(limit, ctx.measureText(text).width);
   ctx.restore();
+  return {
+    x: horizontal === "left" ? x : x - length,
+    y: vertical === "top" ? y : y - size,
+    width: length,
+    height: size,
+  };
 }
 
 /** How much of the finished clip has played, 0 to 1. */

@@ -28,3 +28,17 @@ export function createTimeEstimate(total: number) {
     },
   };
 }
+
+/** Before this, an estimate says more about starting up than about the rest. */
+const FIRST_SECONDS = 3;
+const FIRST_SHARE = 0.03;
+
+/** Estimates what is left of a job, starting now, from how much is done. */
+export function followShare(now = () => performance.now()) {
+  const started = now();
+  return (share: number): string | undefined => {
+    const spent = (now() - started) / 1000;
+    if (spent < FIRST_SECONDS || !(share >= FIRST_SHARE && share < 1)) return;
+    return describeTimeLeft(spent / share - spent);
+  };
+}

@@ -1,0 +1,153 @@
+.shapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 8px;
+}
+
+.shapes button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.shapes button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--tint-ink);
+}
+
+.shapes button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.shapes strong {
+  display: block;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.shapes i {
+  flex: none;
+  height: 22px;
+  max-width: 30px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 14px;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 20px 0 9px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* The dialog scrolls already, and its buttons stay in sight. */
+.list {
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  list-style: none;
+}
+
+.clip {
+  flex-wrap: wrap;
+  /* What follows the batch must not stop behind the buttons. */
+  scroll-margin: 12px 0 150px;
+}
+
+.left {
+  color: var(--muted);
+}
+
+.left .picture {
+  opacity: 0.55;
+}
+
+.picture {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  height: 56px;
+  border-radius: 5px;
+  background: var(--sunken);
+}
+
+.picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.videos {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 12px;
+  margin: 0;
+  padding: 2px 0 0 35px;
+  list-style: none;
+}
+
+.videos li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 84px;
+}
+
+.videos .picture {
+  height: 84px;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.actions {
+  flex-wrap: wrap;
+}
+
+.leave {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+@media (max-width: 560px) {
+  .settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .videos {
+    padding-left: 0;
+  }
+}

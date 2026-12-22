@@ -323,10 +323,11 @@ export function drawFrame(
     ctx.restore();
   }
   const logo = drawLogo(ctx, project, width, height);
-  drawHandle(ctx, project, width, height, logo);
+  const handle = drawHandle(ctx, project, width, height, logo);
+  const marks = [logo, handle].filter((mark) => mark !== undefined);
   drawProgressBar(ctx, project, range, time, width, height);
   const headline =
-    clip && drawHeadline(ctx, project, clip, time, width, height);
+    clip && drawHeadline(ctx, project, clip, time, width, height, marks);
   const seam = captionSeam(project, cutaway, width, height);
   const captioned =
     seam === undefined ? project : { ...project, captionPosition: seam };

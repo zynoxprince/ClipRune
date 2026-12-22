@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fitsInMemory, speechSizeProblem } from "@/lib/speech-limits";
-import { createTimeEstimate, describeTimeLeft } from "@/lib/time-left";
+import {
+  createTimeEstimate,
+  describeTimeLeft,
+  followShare,
+} from "@/lib/time-left";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -40,6 +44,20 @@ describe("time left", () => {
     expect(describeTimeLeft(89 * 60)).toBe("about 89 min left");
     expect(describeTimeLeft(104 * 60)).toBe("about 1 h 45 min left");
     expect(describeTimeLeft(121 * 60)).toBe("about 2 h left");
+  });
+
+  it("follows how much is done once that says something", () => {
+    let now = 5000;
+    const left = followShare(() => now);
+    now += 2000;
+    expect(left(0.5)).toBeUndefined();
+    now += 18_000;
+    expect(left(0)).toBeUndefined();
+    expect(left(0.02)).toBeUndefined();
+    expect(left(Number.NaN)).toBeUndefined();
+    expect(left(0.1)).toBe("about 3 min left");
+    expect(left(0.5)).toBe("less than a minute left");
+    expect(left(1)).toBeUndefined();
   });
 
   it("waits for a steady pace and follows a changing one", () => {

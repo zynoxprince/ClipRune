@@ -1,45 +1,56 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
-  Download,
   FileArchive,
+  FolderDown,
   LoaderCircle,
   Play,
-  Share2,
   X,
 } from "lucide-react";
-import { projectForClip } from "@/lib/appearance";
 import { outputDuration } from "@/lib/cuts";
-import { Dialog } from "./dialog";
-import { MissingPictures } from "./missing-pictures";
-import type { Clip, Project } from "@/lib/types";
-import { formatTime } from "@/lib/transcript";
-import { download, safeName } from "@/lib/media";
+import { BATCH_ARCHIVE_MAX_BYTES } from "@/lib/export-budget";
+import { canPickFolder, pickFolder } from "@/lib/export-folder";
 import {
-  exportSize,
+  largestBytes,
   maxExportSeconds,
-  type ExportResolution,
   type ExportEngine,
+  type ExportResolution,
 } from "@/lib/export-settings";
-import type { ExportedClip } from "@/lib/export-bundle";
 import {
-  BATCH_SIZE_MESSAGE,
-  consumeExportBudget,
-  ExportSizeLimitError,
-} from "@/lib/export-budget";
+  videoName,
+  videosOf,
+  type BatchVideo,
+  type ShapeChoice,
+} from "@/lib/export-shapes";
+import { download } from "@/lib/media";
 import { canShare, shareVideo } from "@/lib/share";
 import { captionText } from "@/lib/social-post";
-import { useWakeLock } from "./use-wake-lock";
+import { formatTime } from "@/lib/transcript";
+import type { Project } from "@/lib/types";
+import { BatchClip, ShapePicker, type VideoState } from "./batch-videos";
+import { Dialog } from "./dialog";
+import { MissingPictures } from "./missing-pictures";
+import { useBatchExport } from "./use-batch-export";
+import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
+import styles from "./batch-export-dialog.module.css";
+
+/** How many clips fit into one ZIP. A folder has room for all of them. */
+const MAX_CLIPS = 10;
+const MIB = 1024 * 1024;
+
 export function BatchExportDialog({
   project: currentProject,
   sourceUrl: currentSourceUrl,
   sourceBlob: currentSourceBlob,
+  only,
   onClose,
 }: {
   project: Project;
   sourceUrl?: string;
   sourceBlob?: Blob;
+  /** Starts with this clip instead of the first ten. */
+  only?: string;
   onClose: () => void;
 }) {
   // A batch owns its render inputs until this dialog closes. Background speech
@@ -51,188 +62,154 @@ export function BatchExportDialog({
     sourceUrl: currentSourceUrl,
     sourceBlob: currentSourceBlob,
   }));
-  const { project, sourceBlob } = snapshot;
-  const [selection, setSelection] = useState<string[]>(
-      project.clips.slice(0, 10).map((c) => c.id),
-    ),
-    [format, setFormat] = useState<"mp4" | "webm">("mp4");
+  const { project, sourceUrl, sourceBlob } = snapshot;
+  const [selection, setSelection] = useState<string[]>(() =>
+    only ? [only] : project.clips.slice(0, MAX_CLIPS).map(({ id }) => id),
+  );
+  const [shapes, setShapes] = useState<ShapeChoice[]>(["own"]);
+  const [format, setFormat] = useState<"mp4" | "webm">("mp4");
   const [resolution, setResolution] = useState<ExportResolution>(720);
   const [engine, setEngine] = useState<ExportEngine>("auto");
-  const [results, setResults] = useState<ExportedClip[]>([]),
-    [running, setRunning] = useState(false),
-    [packing, setPacking] = useState(false),
-    [active, setActive] = useState(""),
-    [progress, setProgress] = useState(0),
-    [stage, setStage] = useState(""),
-    [error, setError] = useState("");
-  useWakeLock(running);
-  const controller = useRef<AbortController | null>(null),
-    alive = useRef(true);
-  const ownedSourceUrl = useRef<string | undefined>(undefined);
-  const zipCache = useRef<{ results: ExportedClip[]; blob: Blob } | null>(null);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      controller.current?.abort();
-      if (ownedSourceUrl.current) URL.revokeObjectURL(ownedSourceUrl.current);
-      ownedSourceUrl.current = undefined;
-      zipCache.current = null;
-    };
-  }, []);
-  const clips = project.clips.filter((c) => selection.includes(c.id));
-  const duration = clips.reduce(
-    (total, clip) => total + outputDuration(clip),
-    0,
+  const [folders] = useState(canPickFolder);
+  const [folder, setFolder] = useState<FileSystemDirectoryHandle>();
+  const [warned, setWarned] = useState("");
+  const batch = useBatchExport({ project, sourceUrl, sourceBlob });
+  const { finished, kept, unsaved, work, turn, error, setError } = batch;
+  const busy = !!work;
+  const started = finished.size > 0;
+  const several = shapes.length > 1;
+
+  /** What each clip becomes, whether it is chosen or not. */
+  const made = useMemo(
+    () =>
+      new Map(
+        project.clips.map((clip) => [clip.id, videosOf(project, clip, shapes)]),
+      ),
+    [project, shapes],
   );
-  const readyIds = new Set(results.map((r) => r.clip.id));
+  const clips = project.clips.filter(({ id }) => selection.includes(id));
+  const videos = clips.flatMap(({ id }) => made.get(id) ?? []);
+  const seconds = (list: BatchVideo[]) =>
+    list.reduce((total, { clip }) => total + outputDuration(clip), 0);
+  const waiting = videos.filter(({ key }) => !finished.has(key));
+  const limit = maxExportSeconds(resolution);
+  const tooLong = clips.find((clip) => outputDuration(clip) > limit);
+  // What is in a folder already takes no room in the ZIP.
+  const zipped = videos.filter(
+    ({ key }) => !finished.has(key) || finished.get(key)?.blob,
+  );
+  const tooMuch =
+    new Set(zipped.map(({ clip }) => clip.id)).size > MAX_CLIPS ||
+    seconds(zipped) > limit;
+  const largest = largestBytes(seconds(waiting), resolution);
+  const possible =
+    waiting.length > 0 &&
+    !busy &&
+    !tooLong &&
+    (sourceBlob || sourceUrl || project.demo);
+
+  const moments = useMemo(
+    () => project.clips.slice(0, MAX_STILLS).map(stillTime),
+    [project],
+  );
+  const stills = useSourceStills(sourceUrl, moments, busy);
+  const nameOf = ({ clip, aspect }: BatchVideo, extension: string) =>
+    `${videoName(clip, several ? aspect : undefined)}.${extension}`;
   // Phones hand a video straight to the app it is meant for.
   const files = useMemo(
     () =>
       new Map(
-        results.flatMap(({ clip, blob, extension }) => {
-          const name = `${safeName(clip.title)}.${extension}`;
-          const file = new File([blob], name, { type: blob.type });
-          return canShare(file) ? [[clip.id, file] as const] : [];
+        kept.flatMap(({ key, clip, blob, extension }) => {
+          const name = `${videoName(clip)}.${extension}`;
+          const file = new File([blob!], name, { type: blob!.type });
+          return canShare(file) ? [[key, file] as const] : [];
         }),
       ),
-    [results],
+    [kept],
   );
-  async function share(clip: Clip, file: File) {
+  async function share({ key, clip }: BatchVideo, file: File) {
     const text = clip.post ? captionText(clip.post) : "";
     const title = clip.post?.title || clip.title;
-    setError((await shareVideo(file, { title, text })) ?? "");
+    const outcome = await shareVideo(file, { title, text });
+    if (outcome === "shared") batch.markSaved([key]);
+    setError(
+      outcome === "failed"
+        ? "Sharing did not work here. Download the video instead."
+        : "",
+    );
   }
-  async function run() {
-    if (controller.current) return;
+  function stateOf(video: BatchVideo): VideoState {
+    const { key } = video;
+    if (turn?.key === key) return { progress: turn.progress };
+    const result = finished.get(key);
+    if (!result) return {};
+    const { blob, extension } = result;
+    if (!blob) return { saved: true };
+    const file = files.get(key);
+    return {
+      onDownload: () => {
+        download(blob, nameOf(video, extension));
+        batch.markSaved([key]);
+      },
+      onShare: file && (() => void share(video, file)),
+    };
+  }
+  /** Whether a finished video would have no place without this shape. */
+  function needed(shape: ShapeChoice) {
+    const others = shapes.filter((other) => other !== shape);
+    const rest = new Set(
+      clips.flatMap((clip) =>
+        videosOf(project, clip, others).map(({ key }) => key),
+      ),
+    );
+    return [...finished.keys()].some((key) => !rest.has(key));
+  }
+  const places = [
+    ...new Set(
+      [...finished.values()].flatMap(({ folder: name }) => name ?? []),
+    ),
+  ];
+  const settings = { format, resolution, engine };
+  async function runIntoFolder() {
     setError("");
-    setRunning(true);
-    const operation = new AbortController();
-    controller.current = operation;
-    const signal = operation.signal;
-    let remainingBytes = 0;
     try {
-      if (
-        !clips.length ||
-        clips.length > 10 ||
-        duration > maxExportSeconds(resolution)
-      )
-        throw new Error(
-          "Choose up to 10 clips within the batch duration limit.",
-        );
-      const { prepareExportBundle } = await import("@/lib/export-bundle");
-      signal.throwIfAborted();
-      // Reserve every selected caption file and manifest entry, including
-      // unfinished clips. Existing result sizes also constrain resumed runs.
-      // Keep only the count while rendering; regenerate Blob parts for ZIP.
-      remainingBytes = prepareExportBundle(
-        project,
-        clips.map(
-          (clip) =>
-            results.find((result) => result.clip.id === clip.id) ?? {
-              clip,
-              extension: format,
-              ...exportSize(projectForClip(project, clip).aspect, resolution),
-            },
-        ),
-      ).remainingVideoBytes;
-      // A previous download URL may still retain this archive, but do not keep
-      // an additional dialog reference while a changed batch is encoding.
-      zipCache.current = null;
-      // Do not borrow the editor's URL: it may be revoked when a pending source
-      // replacement commits while this batch is running.
-      if (sourceBlob && !ownedSourceUrl.current)
-        ownedSourceUrl.current = URL.createObjectURL(sourceBlob);
-      const sourceUrl = ownedSourceUrl.current ?? snapshot.sourceUrl;
-      const { exportClip } = await import("@/lib/export");
-      for (const clip of clips) {
-        if (readyIds.has(clip.id)) continue;
-        if (signal.aborted) break;
-        if (!remainingBytes)
-          throw new ExportSizeLimitError(remainingBytes, BATCH_SIZE_MESSAGE);
-        setActive(clip.id);
-        setProgress(0);
-        setStage("Preparing clip");
-        const result = await exportClip(
-          project,
-          clip,
-          sourceUrl,
-          setProgress,
-          signal,
-          format,
-          setStage,
-          resolution,
-          sourceBlob,
-          engine,
-          { maxOutputBytes: remainingBytes },
-        );
-        if (signal.aborted) break;
-        remainingBytes = consumeExportBudget(remainingBytes, result.blob.size);
-        if (alive.current)
-          setResults((previous) => [...previous, { clip, ...result }]);
-      }
-    } catch (e) {
-      if (!signal.aborted && alive.current)
-        setError(
-          e instanceof ExportSizeLimitError && e.limitBytes === remainingBytes
-            ? BATCH_SIZE_MESSAGE
-            : e instanceof Error
-              ? e.message
-              : "Export failed. Finished clips are still available below.",
-        );
-    } finally {
-      if (controller.current === operation) controller.current = null;
-      if (alive.current) {
-        setRunning(false);
-        setActive("");
-      }
+      const picked = await pickFolder();
+      if (!picked) return;
+      setFolder(picked);
+      await batch.run(videos, settings, several, picked);
+    } catch (reason) {
+      setError((reason as Error).message);
     }
   }
-  async function bundle() {
-    if (controller.current) return;
-    setPacking(true);
-    setError("");
-    const operation = new AbortController();
-    controller.current = operation;
-    try {
-      const { bundleExports } = await import("@/lib/export-bundle");
-      const blob =
-        zipCache.current?.results === results
-          ? zipCache.current.blob
-          : await bundleExports(project, results, operation.signal);
-      operation.signal.throwIfAborted();
-      if (alive.current) {
-        // Repeated downloads reuse one archive while completed results are
-        // unchanged instead of allocating another complete ZIP each time.
-        zipCache.current = { results, blob };
-        download(blob, `${safeName(project.name)}-clips.zip`);
-      }
-    } catch (e) {
-      if (alive.current && !operation.signal.aborted)
-        setError(
-          e instanceof Error && e.message
-            ? e.message
-            : "The ZIP could not be packed. Download the finished clips one by one.",
-        );
-    } finally {
-      if (controller.current === operation) controller.current = null;
-      if (alive.current) setPacking(false);
-    }
+
+  const risk =
+    work === "making"
+      ? "This batch is not finished."
+      : unsaved
+        ? `${unsaved === 1 ? "A finished video is" : `${unsaved} finished videos are`} not downloaded yet.`
+        : "";
+  function leave() {
+    batch.cancel();
+    onClose();
   }
-  const busy = running || packing;
+  useEffect(() => {
+    if (!risk) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [risk]);
+
+  const choosable = folders ? project.clips : project.clips.slice(0, MAX_CLIPS);
   return (
     <Dialog
       title="A whole batch of good ideas"
-      onClose={() => {
-        controller.current?.abort();
-        onClose();
-      }}
+      // Asks once: a stray click beside the dialog must not cost the videos.
+      onClose={() => (risk && warned !== risk ? setWarned(risk) : leave())}
       wide
     >
       <p className="muted">
-        Export clips one at a time, then download one ZIP with videos, captions,
-        their posts, and a clip manifest. Finished clips stay available if you
-        cancel.
+        Every clip you choose becomes a finished video. Download them one by
+        one, or all together with their captions and posts.
       </p>
       {currentProject !== snapshot.originalProject && (
         <p className="hint" role="status">
@@ -241,147 +218,137 @@ export function BatchExportDialog({
         </p>
       )}
       <MissingPictures project={project} clips={clips} />
-      <div className="batch-options">
-        <label className="field-label" htmlFor="batch-format">
-          Format
-        </label>
-        <select
-          id="batch-format"
-          disabled={busy || results.length > 0}
-          value={format}
-          onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
-        >
-          <option value="mp4">MP4 · social-ready</option>
-          <option value="webm">WebM · faster export</option>
-        </select>
-        <span>
-          {selection.length} selected · {formatTime(duration)}
-        </span>
-      </div>
-      <label className="field-label" htmlFor="batch-engine">
-        Export method
-      </label>
-      <select
-        id="batch-engine"
-        value={engine}
-        disabled={busy || results.length > 0}
-        onChange={(event) => setEngine(event.target.value as ExportEngine)}
-      >
-        <option value="auto">Automatic</option>
-        <option value="capture">Compatibility recording</option>
-      </select>
-      <label className="field-label" htmlFor="batch-resolution">
-        Resolution
-      </label>
-      <select
-        id="batch-resolution"
-        value={resolution}
-        disabled={busy || results.length > 0}
-        onChange={(e) =>
-          setResolution(Number(e.target.value) as ExportResolution)
-        }
-      >
-        <option value="720">720p · smaller files</option>
-        <option value="1080">1080p · full HD</option>
-      </select>
-      <p className="hint">
-        Each clip uses its saved aspect ratio and caption style. Full HD uses
-        more memory and takes longer to process.
-      </p>
-      <p className="hint">
-        Batches are limited to 200 MiB including videos, captions, and the ZIP.
-        Larger batches stop with finished clips available to download.
-      </p>
-      <div className="batch-list">
-        {project.clips.map((clip) => (
-          <div
-            key={clip.id}
-            className={`batch-item ${active === clip.id ? "batch-active" : ""}`}
+      <span className="field-label">Shapes</span>
+      <ShapePicker
+        project={project}
+        shapes={shapes}
+        disabled={busy}
+        needed={needed}
+        onChange={setShapes}
+      />
+      <div className={styles.settings}>
+        <div>
+          <label className="field-label" htmlFor="batch-format">
+            Format
+          </label>
+          <select
+            id="batch-format"
+            disabled={busy || started}
+            value={format}
+            onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
           >
-            <label>
-              <input
-                type="checkbox"
-                checked={selection.includes(clip.id)}
-                disabled={busy || readyIds.has(clip.id)}
-                onChange={(e) => {
-                  setSelection(
-                    e.target.checked
-                      ? [...selection, clip.id]
-                      : selection.filter((id) => id !== clip.id),
-                  );
-                }}
-              />
-              <span>
-                <strong>{clip.title}</strong>
-                <small>
-                  {formatTime(clip.start)} – {formatTime(clip.end)} ·{" "}
-                  {
-                    exportSize(projectForClip(project, clip).aspect, resolution)
-                      .width
-                  }{" "}
-                  ×{" "}
-                  {
-                    exportSize(projectForClip(project, clip).aspect, resolution)
-                      .height
-                  }
-                </small>
-              </span>
-            </label>
-            {readyIds.has(clip.id) ? (
-              <>
-                <Check size={16} />
-                {files.has(clip.id) && (
-                  <button
-                    className="icon-button"
-                    aria-label={`Share ${clip.title}`}
-                    onClick={() => void share(clip, files.get(clip.id)!)}
-                  >
-                    <Share2 size={16} />
-                  </button>
-                )}
-                <button
-                  className="icon-button"
-                  aria-label={`Download ${clip.title}`}
-                  onClick={() => {
-                    const result = results.find((r) => r.clip.id === clip.id)!;
-                    download(
-                      result.blob,
-                      `${safeName(clip.title)}.${result.extension}`,
-                    );
-                  }}
-                >
-                  <Download size={16} />
-                </button>
-              </>
-            ) : active === clip.id ? (
-              <span className="batch-status">
-                <LoaderCircle size={14} className="spin" />
-                {Math.round(progress * 100)}%
-              </span>
-            ) : (
-              <span className="batch-status">
-                {formatTime(outputDuration(clip))}
-              </span>
-            )}
-          </div>
-        ))}
+            <option value="mp4">MP4 · to share</option>
+            <option value="webm">WebM · faster</option>
+          </select>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="batch-resolution">
+            Resolution
+          </label>
+          <select
+            id="batch-resolution"
+            value={resolution}
+            disabled={busy || started}
+            onChange={(e) =>
+              setResolution(Number(e.target.value) as ExportResolution)
+            }
+          >
+            <option value="720">720p · faster</option>
+            <option value="1080">1080p · full HD</option>
+          </select>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="batch-engine">
+            Export method
+          </label>
+          <select
+            id="batch-engine"
+            value={engine}
+            disabled={busy || started}
+            onChange={(event) => setEngine(event.target.value as ExportEngine)}
+          >
+            <option value="auto">Automatic</option>
+            <option value="capture">Compatibility recording</option>
+          </select>
+        </div>
       </div>
-      <p className="hint">
-        Keep this tab visible while rendering, and download finished clips
-        before closing this dialog.
-      </p>
+      <div className={styles.heading}>
+        <span>
+          {[
+            `${clips.length} selected`,
+            videos.length > clips.length && `${videos.length} videos`,
+            formatTime(seconds(videos)),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        {project.clips.length > 1 && !started && (
+          <button
+            className="text-link"
+            disabled={busy}
+            onClick={() =>
+              setSelection(clips.length ? [] : choosable.map(({ id }) => id))
+            }
+          >
+            {clips.length
+              ? "Choose none"
+              : choosable.length < project.clips.length
+                ? `Choose the first ${MAX_CLIPS}`
+                : "Choose all"}
+          </button>
+        )}
+      </div>
+      <ul className={`batch-list ${styles.list}`} aria-label="Clips to export">
+        {project.clips.map((clip) => {
+          const own = made.get(clip.id) ?? [];
+          return (
+            <BatchClip
+              key={clip.id}
+              project={project}
+              clip={clip}
+              videos={own}
+              resolution={resolution}
+              checked={selection.includes(clip.id)}
+              disabled={busy || own.some(({ key }) => finished.has(key))}
+              several={several}
+              still={stills.get(stillTime(clip))}
+              stateOf={stateOf}
+              onToggle={(checked) =>
+                setSelection(
+                  checked
+                    ? [...selection, clip.id]
+                    : selection.filter((id) => id !== clip.id),
+                )
+              }
+            />
+          );
+        })}
+      </ul>
       <div className="dialog-footer">
         {busy && (
           <div className="export-progress" role="status">
             <div className="progress-track">
-              <div style={{ width: `${packing ? 100 : progress * 100}%` }} />
+              <div
+                style={{
+                  width: `${work === "packing" ? 100 : (turn?.share ?? 0) * 100}%`,
+                }}
+              />
             </div>
             <div>
-              <span>{packing ? "Packing your downloads…" : stage}</span>
-              <button
-                className="text-link"
-                onClick={() => controller.current?.abort()}
-              >
+              <span>
+                {work === "packing"
+                  ? "Packing your downloads…"
+                  : [
+                      turn &&
+                        turn.of > 1 &&
+                        `Video ${turn.number} of ${turn.of}`,
+                      batch.stage,
+                      turn?.left,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+              </span>
+              <button className="text-link" onClick={batch.cancel}>
                 <X size={12} />
                 Cancel
               </button>
@@ -393,42 +360,127 @@ export function BatchExportDialog({
             {error}
           </p>
         )}
-        {(selection.length > 10 || duration > maxExportSeconds(resolution)) && (
-          <p className="error-text">
-            Choose up to 10 clips and {maxExportSeconds(resolution) / 60}{" "}
-            minutes total per batch to keep memory use manageable.
+        {risk && warned === risk && (
+          <p className={`error-text ${styles.leave}`} role="alert">
+            {risk}
+            <button className="text-link" onClick={leave}>
+              Close anyway
+            </button>
           </p>
         )}
-        <div className="dialog-actions">
-          <button
-            className="button secondary"
-            disabled={!results.length || busy}
-            onClick={bundle}
-          >
-            {packing ? (
-              <LoaderCircle size={16} className="spin" />
-            ) : (
-              <FileArchive size={16} />
+        {work === "making" ? (
+          <p className="hint">Keep this tab visible until it is done.</p>
+        ) : (
+          <Advice
+            shapes={shapes.length}
+            tooLong={tooLong?.title}
+            minutes={limit / 60}
+            tooMuch={tooMuch && !folder}
+            mayStop={!folder && largest > BATCH_ARCHIVE_MAX_BYTES}
+            folders={folders}
+          />
+        )}
+        {folder && !busy && !error && !waiting.length && (
+          <p className="success-text" role="status">
+            Everything is in your folder{places.length > 1 && "s"}{" "}
+            {places.map((name) => `“${name}”`).join(" and ")}.
+          </p>
+        )}
+        {work !== "making" && (
+          <div className={`dialog-actions ${styles.actions}`}>
+            {folders && waiting.length > 0 && (
+              <button
+                className={`button ${tooMuch && !folder ? "primary" : "secondary"}`}
+                title="Writes each video to your disk as soon as it is ready"
+                disabled={!possible}
+                onClick={() => void runIntoFolder()}
+              >
+                <FolderDown size={16} /> Save into a folder…
+              </button>
             )}
-            Download {results.length || ""} completed as ZIP
-          </button>
-          <button
-            className="button primary"
-            disabled={
-              busy ||
-              !selection.length ||
-              selection.length > 10 ||
-              duration > maxExportSeconds(resolution) ||
-              clips.every((c) => readyIds.has(c.id)) ||
-              (!sourceBlob && !snapshot.sourceUrl && !project.demo)
-            }
-            onClick={run}
-          >
-            <Play size={15} />
-            {results.length ? "Continue batch" : "Export selected"}
-          </button>
-        </div>
+            {kept.length > 0 && (
+              <button
+                className={`button ${waiting.length || !unsaved ? "secondary" : "primary"}`}
+                disabled={busy}
+                onClick={() => void batch.bundle(several)}
+              >
+                {busy ? (
+                  <LoaderCircle size={16} className="spin" />
+                ) : (
+                  <FileArchive size={16} />
+                )}
+                Download {kept.length} completed as ZIP
+              </button>
+            )}
+            {waiting.length > 0 || !started ? (
+              <button
+                className={`button ${tooMuch && !folder ? "secondary" : "primary"}`}
+                disabled={!possible || (tooMuch && !folder)}
+                onClick={() =>
+                  void batch.run(videos, settings, several, folder)
+                }
+              >
+                <Play size={15} />
+                {started ? "Continue batch" : "Export selected"}
+              </button>
+            ) : (
+              !unsaved &&
+              !busy && (
+                <button className="button primary" onClick={leave}>
+                  <Check size={16} /> Done
+                </button>
+              )
+            )}
+          </div>
+        )}
       </div>
     </Dialog>
   );
+}
+
+/** What is in the way of a batch, or might get there. */
+function Advice({
+  shapes,
+  tooLong,
+  minutes,
+  tooMuch,
+  mayStop,
+  folders,
+}: {
+  shapes: number;
+  tooLong?: string;
+  minutes: number;
+  tooMuch: boolean;
+  mayStop: boolean;
+  folders: boolean;
+}) {
+  if (!shapes) return <p className="error-text">Choose at least one shape.</p>;
+  if (tooLong)
+    return (
+      <p className="error-text">
+        “{tooLong}” is longer than {minutes} minutes. Shorten it or leave it
+        out, so that it fits into memory.
+      </p>
+    );
+  if (tooMuch)
+    return folders ? (
+      <p className="hint">
+        One ZIP has room for {MAX_CLIPS} clips and {minutes} minutes of video.
+        Save into a folder to make all of this at once.
+      </p>
+    ) : (
+      <p className="error-text">
+        Choose up to {MAX_CLIPS} clips and {minutes} minutes of video per batch
+        to keep memory use manageable. {shapes > 1 && "Every shape counts."}
+      </p>
+    );
+  if (mayStop)
+    return (
+      <p className="hint">
+        This can get larger than the {BATCH_ARCHIVE_MAX_BYTES / MIB} MiB that
+        fit into one ZIP. It would stop there, and what is finished can be
+        downloaded.{folders && " A folder has no such limit."}
+      </p>
+    );
+  return null;
 }

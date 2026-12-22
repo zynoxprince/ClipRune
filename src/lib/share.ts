@@ -11,15 +11,17 @@ export function canShare(file: File): boolean {
   }
 }
 
-/** Resolves to what went wrong, if anything did. Changing one's mind is fine. */
+/** Hands a video to another app. Changing one's mind is not a failure. */
 export async function shareVideo(
   file: File,
   { title, text }: { title: string; text: string },
-): Promise<string | undefined> {
+): Promise<"shared" | "cancelled" | "failed"> {
   try {
     await navigator.share({ files: [file], title, text });
+    return "shared";
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
-    return "Sharing did not work here. The video is in your downloads.";
+    return error instanceof DOMException && error.name === "AbortError"
+      ? "cancelled"
+      : "failed";
   }
 }

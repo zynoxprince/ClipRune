@@ -66,8 +66,8 @@ export function cropFocusAtTime(
   };
 }
 
-/** Faces are above the middle of a tall video. */
-const HEAD_HEIGHT = 30;
+/** Faces are above the middle of a tall video, in percent of its height. */
+export const HEAD_HEIGHT = 30;
 /**
  * The same for the wide half that a video keeps beside a picture. It crops the
  * height of tall videos, which nobody had a reason to aim at in a full frame.

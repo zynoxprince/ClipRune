@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearOfMarks,
   clipProgress,
   contrastInk,
   headlineAlpha,
@@ -53,6 +54,41 @@ describe("clip title timing", () => {
       cuts: [{ start: 11, end: 16, kind: "manual" as const }],
     };
     expect(headlineAlpha({}, cut, 17)).toBe(1);
+  });
+});
+
+describe("a title near a name or a logo", () => {
+  const name = { x: 30, y: 30, width: 150, height: 30 };
+  // Two lines, 60 pixels high each.
+  const place = (top: number, marks = [name], lines = [200, 340]) =>
+    clearOfMarks(top, lines, 60, marks, 720, 720);
+
+  it("stays where it is if it covers nothing", () => {
+    expect(place(100)).toBe(100);
+    expect(place(10, [])).toBe(10);
+    // Short lines pass between what is in two corners.
+    const opposite = { ...name, x: 540 };
+    expect(place(20, [name, opposite], [150, 150])).toBe(20);
+  });
+
+  it("goes just past them, from the side it is on", () => {
+    expect(place(40, [name], [340, 340])).toBe(30 + 30 + 9);
+    const below = { ...name, y: 660 };
+    const top = place(600, [below], [340, 340]);
+    expect(top + 120).toBeLessThan(below.y);
+    expect(top + 120).toBeGreaterThan(below.y - 20);
+  });
+
+  it("only moves as far as the lines that are in the way", () => {
+    // The short first line fits beside the name, the long second one does not.
+    expect(place(5, [name], [150, 340])).toBe(30 + 30 + 9 - 60);
+  });
+
+  it("passes a name below a logo as well", () => {
+    const logo = { x: 30, y: 30, width: 100, height: 100 };
+    const under = { ...name, y: 140 };
+    expect(place(40, [logo, under], [340, 340])).toBe(140 + 30 + 9);
+    expect(place(40, [under, logo], [340, 340])).toBe(140 + 30 + 9);
   });
 });
 

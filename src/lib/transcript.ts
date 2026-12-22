@@ -12,12 +12,15 @@ export class SubtitleLimitError extends Error {
 }
 export function formatTime(seconds: number, precise = false): string {
   const value = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-  const hours = Math.floor(value / 3600);
+  // Whole milliseconds: 35.24 - 30.24 is a little less than 5 to a computer.
+  const tenths = Math.floor(Math.round(value * 1000) / 100);
+  const [total, tenth] = [Math.floor(tenths / 10), tenths % 10];
+  const hours = Math.floor(total / 3600);
+  const two = (part: number) => String(part).padStart(2, "0");
   return (
-    `${hours ? `${hours}:` : ""}${String(Math.floor(value / 60) % 60).padStart(2, "0")}` +
-    `:${Math.floor(value % 60)
-      .toString()
-      .padStart(2, "0")}${precise ? "." + Math.floor((value % 1) * 10) : ""}`
+    (hours ? `${hours}:` : "") +
+    `${two(Math.floor(total / 60) % 60)}:${two(total % 60)}` +
+    (precise ? `.${tenth}` : "")
   );
 }
 export function parseTime(value: string): number {

@@ -1400,6 +1400,10 @@ h1 span {
   margin: 0 0 5px;
   font-size: 14.5px;
 }
+.export-summary .text-link {
+  display: flex;
+  margin-top: 8px;
+}
 .export-summary .muted {
   font-size: 12.5px;
 }
@@ -1417,6 +1421,9 @@ h1 span {
   height: 100%;
   background: var(--tint-line);
   transition: width 0.2s;
+}
+.dialog-footer > .export-progress {
+  margin-bottom: 12px;
 }
 .export-progress > div:last-child {
   display: flex;
@@ -1517,27 +1524,6 @@ h1 span {
   color: var(--text);
   font-size: 12.5px;
   line-height: 1.7;
-}
-.batch-options {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 20px 0;
-}
-.batch-options .field-label {
-  margin: 0;
-}
-.batch-options select {
-  width: 180px;
-  font-size: 12.5px;
-}
-.batch-options > span {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
-}
-.batch-options + div + .export-progress {
-  margin-top: 18px;
 }
 .batch-list {
   display: flex;
@@ -1995,13 +1981,6 @@ h1 span {
   }
   .import-footer {
     align-items: flex-start;
-  }
-  .batch-options {
-    flex-wrap: wrap;
-  }
-  .batch-options > span {
-    width: 100%;
-    margin: 0;
   }
   .dialog-wide .dialog-actions {
     flex-wrap: wrap;

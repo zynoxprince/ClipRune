@@ -98,6 +98,12 @@ describe("subtitle imports", () => {
   it("formats hours and parses fractional seconds", () => {
     expect(formatTime(3661)).toBe("1:01:01");
     expect(formatTime(61)).toBe("01:01");
+    expect(formatTime(3661.5, true)).toBe("1:01:01.5");
+    expect(formatTime(59.99, true)).toBe("00:59.9");
+    // What computers make of 5, 2.3 and 0.6 after a little arithmetic.
+    expect(formatTime(35.24 - 30.24)).toBe("00:05");
+    expect(formatTime(2.3, true)).toBe("00:02.3");
+    expect(formatTime(0.2 * 3, true)).toBe("00:00.6");
     expect(parseTime("01:02:03,250")).toBe(3723.25);
     expect(parseTime("-1")).toBeNaN();
   });

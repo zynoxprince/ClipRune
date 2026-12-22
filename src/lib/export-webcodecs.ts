@@ -9,6 +9,7 @@ import { openAudioReader, type AudioReader } from "./audio-reader";
 import type { NativeAudioSource } from "./native-audio-source";
 import { createWindowedAudioPump } from "./export-audio-pump";
 import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
+import { AUDIO_BITRATE } from "./export-settings";
 import { finishedSound, type LoadedMix } from "./mix-audio";
 import { untaggedColorSpace } from "./source-color";
 import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
@@ -186,7 +187,7 @@ export async function exportWithWebCodecs(
     checkRunning();
     onStage?.("Checking browser encoders");
     const videoQuality = new bunny.Quality({ bitrate: videoBitrate });
-    const audioQuality = new bunny.Quality({ bitrate: 192_000 });
+    const audioQuality = new bunny.Quality({ bitrate: AUDIO_BITRATE });
     const candidates: VideoCodec[] =
       format === "mp4" ? ["avc"] : ["vp9", "vp8"];
     let videoCodec: VideoCodec | undefined;

@@ -1,7 +1,14 @@
 "use client";
 import { outputDuration } from "@/lib/cuts";
 import { useMemo, useRef, useState, useEffect, type ReactNode } from "react";
-import { Download, FileText, Film, Check, LoaderCircle } from "lucide-react";
+import {
+  Check,
+  Download,
+  FileText,
+  Film,
+  LoaderCircle,
+  Shapes,
+} from "lucide-react";
 import { Dialog } from "./dialog";
 import type { Clip, PostCopy, Project } from "@/lib/types";
 import {
@@ -15,6 +22,7 @@ import { clipTranscript } from "@/lib/plain-transcript";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
+import { followShare } from "@/lib/time-left";
 import { MissingPictures } from "./missing-pictures";
 import { SharePost } from "./share-post";
 import styles from "./export-dialog.module.css";
@@ -25,6 +33,7 @@ export function ExportDialog({
   sourceUrl: currentSourceUrl,
   sourceBlob: currentSourceBlob,
   onEditPost,
+  onMoreShapes,
   onClose,
 }: {
   project: Project;
@@ -33,6 +42,8 @@ export function ExportDialog({
   sourceBlob?: Blob;
   /** Opens the post, which may be a draft that is not saved yet. */
   onEditPost: (post: PostCopy) => void;
+  /** Exports this clip in several shapes at once instead. */
+  onMoreShapes: () => void;
   onClose: () => void;
 }) {
   // Video, companion subtitles, and retries must share one caption/timing
@@ -55,6 +66,7 @@ export function ExportDialog({
   const dimensions = exportSize(project.aspect, resolution);
   const tooLong = outputDuration(clip) > maxExportSeconds(resolution);
   const [stage, setStage] = useState("Preparing your clip");
+  const [left, setLeft] = useState<string>();
   useWakeLock(progress !== null);
   const controller = useRef<AbortController | null>(null);
   const ownedSourceUrl = useRef<string | undefined>(undefined);
@@ -80,6 +92,8 @@ export function ExportDialog({
     setError("");
     setDone(undefined);
     setProgress(0);
+    setLeft(undefined);
+    const timeLeft = followShare();
     const abort = new AbortController();
     controller.current = abort;
     try {
@@ -91,7 +105,10 @@ export function ExportDialog({
         project,
         clip,
         sourceUrl,
-        setProgress,
+        (share) => {
+          setProgress(share);
+          setLeft(timeLeft(share));
+        },
         abort.signal,
         format,
         setStage,
@@ -133,6 +150,11 @@ export function ExportDialog({
           <span className="muted">
             {formatTime(outputDuration(clip))} · {project.aspect} · No watermark
           </span>
+          {progress === null && (
+            <button className="text-link" onClick={onMoreShapes}>
+              <Shapes size={13} aria-hidden="true" /> Get it in other shapes too
+            </button>
+          )}
         </div>
       </div>
       {newerEdits && (
@@ -254,7 +276,7 @@ export function ExportDialog({
             <div>
               <span>
                 <LoaderCircle size={15} className="spin" /> {stage}{" "}
-                {Math.round(progress * 100)}%
+                {Math.round(progress * 100)}%{left && ` · ${left}`}
               </span>
               <button
                 className="text-link"

@@ -17,7 +17,7 @@ export function SharePost({
   file?: File;
   onEdit?: () => void;
 }) {
-  const [problem, setProblem] = useState<string>();
+  const [failed, setFailed] = useState(false);
   const section = useRef<HTMLElement>(null);
   // It turns up when a video is ready, wherever the dialog is scrolled to.
   useEffect(() => {
@@ -43,7 +43,10 @@ export function SharePost({
           <button
             className="button primary"
             onClick={async () =>
-              setProblem(await shareVideo(file, { title: post.title, text }))
+              setFailed(
+                (await shareVideo(file, { title: post.title, text })) ===
+                  "failed",
+              )
             }
           >
             <Share2 size={15} /> Share video
@@ -52,7 +55,11 @@ export function SharePost({
         {post.title && <CopyButton text={post.title} label="Copy title" />}
         {text && <CopyButton text={text} label="Copy caption" />}
       </div>
-      {problem && <p className="error-text">{problem}</p>}
+      {failed && (
+        <p className="error-text">
+          Sharing did not work here. The video is in your downloads.
+        </p>
+      )}
       {onEdit && (
         <button className="text-link" onClick={onEdit}>
           <PencilLine size={13} /> Edit this post

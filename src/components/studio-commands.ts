@@ -199,8 +199,8 @@ export function editorCommands({
           dialogCommand(
             open,
             "batch",
-            "Export several clips",
-            "batch zip all",
+            "Export several clips or shapes",
+            "batch zip folder all formats sizes",
             "Project",
           ),
         ]

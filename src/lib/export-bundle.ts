@@ -1,5 +1,5 @@
-import type { Clip, Project } from "./types";
-import { safeName } from "./media";
+import type { Aspect, Clip, Project } from "./types";
+import { numberedName } from "./export-shapes";
 import { postText } from "./social-post";
 import { serializeClipSubtitles } from "./clip-subtitles";
 import {
@@ -15,16 +15,39 @@ import {
 
 export type ExportedClip = {
   clip: Clip;
+  /** Tells several videos of one clip apart, and names them. */
+  shape?: Aspect;
   blob: Blob;
   extension: string;
   width?: number;
   height?: number;
 };
 export type PlannedExport = Omit<ExportedClip, "blob"> & { blob?: Blob };
+const MAX_CLIPS = 10;
 
 /** A logo is a whole file in itself, and is seen in the videos anyway. */
 const withoutPictures = (key: string, value: unknown) =>
   key === "logo" ? undefined : value;
+
+/** What goes with a clip: every shape has the same words at the same time. */
+export function companions(
+  project: Project,
+  clip: Clip,
+  name: string,
+): ZipBlobEntry[] {
+  const captions = serializeClipSubtitles(project, clip);
+  return [
+    { name: `${name}.srt`, blob: new Blob([captions]) },
+    ...(clip.post
+      ? [
+          {
+            name: `${name}.txt`,
+            blob: new Blob([`${postText(clip.post)}\n`]),
+          },
+        ]
+      : []),
+  ];
+}
 
 /** Reserve all selected sidecars/metadata before rendering unfinished videos. */
 export function prepareExportBundle(
@@ -32,7 +55,13 @@ export function prepareExportBundle(
   results: PlannedExport[],
 ) {
   if (!results.length) throw new Error("No completed clips to download.");
-  if (results.length > 10) throw new Error("Choose up to 10 clips per batch.");
+  const numbers = new Map<string, number>();
+  for (const { clip } of results)
+    if (!numbers.has(clip.id)) numbers.set(clip.id, numbers.size + 1);
+  if (numbers.size > MAX_CLIPS)
+    throw new Error("Choose up to 10 clips per batch.");
+  const nameOf = ({ clip, shape, extension }: PlannedExport) =>
+    `${numberedName(numbers.get(clip.id)!, clip, shape)}.${extension}`;
   // Refuse an oversized existing aggregate before serializing more metadata.
   const videoBytes = results.reduce(
     (sum, result) => sum + (result.blob?.size ?? 0),
@@ -49,6 +78,7 @@ export function prepareExportBundle(
     captionStyle: project.captionStyle,
     clips: results.map((r) => ({
       ...r.clip,
+      file: nameOf(r),
       width: r.width,
       height: r.height,
       format: r.extension,
@@ -61,21 +91,17 @@ export function prepareExportBundle(
     },
   ];
   let bytes = storedZipSize(entries, BATCH_ARCHIVE_MAX_BYTES);
-  for (let i = 0; i < results.length; i++) {
-    const { clip, blob, extension } = results[i];
+  const described = new Set<string>();
+  for (const result of results) {
+    const { clip, blob, extension } = result;
     if (extension !== "mp4" && extension !== "webm")
       throw new Error("Unsupported batch video format.");
-    const name = `${String(i + 1).padStart(2, "0")} - ${safeName(clip.title)}`;
-    entries.push({ name: `${name}.${extension}`, blob: blob ?? new Blob() });
-    entries.push({
-      name: `${name}.srt`,
-      blob: new Blob([serializeClipSubtitles(project, clip)]),
-    });
-    if (clip.post)
-      entries.push({
-        name: `${name}.txt`,
-        blob: new Blob([`${postText(clip.post)}\n`]),
-      });
+    entries.push({ name: nameOf(result), blob: blob ?? new Blob() });
+    if (!described.has(clip.id)) {
+      described.add(clip.id);
+      const name = numberedName(numbers.get(clip.id)!, clip);
+      entries.push(...companions(project, clip, name));
+    }
     // Stop before serializing later sidecars when their predecessors exhaust
     // the cap. Every payload, UTF-8 name, header and descriptor is counted.
     bytes = storedZipSize(entries, BATCH_ARCHIVE_MAX_BYTES);

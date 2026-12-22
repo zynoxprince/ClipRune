@@ -1,5 +1,5 @@
 import { dataUrlToBlob } from "./broll";
-import { cornerPlace } from "./overlay-render";
+import { cornerPlace, type OverlayBox } from "./overlay-render";
 import { getPicture, setPicture } from "./picture-registry";
 import type { Corner, Project } from "./types";
 
@@ -51,13 +51,13 @@ export function logoSize(
   return { width: side * ratio * limit, height: (side / ratio) * limit };
 }
 
-/** Draws the logo and returns its corner and the height it takes there. */
+/** Draws the logo and returns its corner and the place it takes there. */
 export function drawLogo(
   ctx: CanvasRenderingContext2D,
   project: LogoSettings,
   width: number,
   height: number,
-): { corner: Corner; height: number } | undefined {
+): (OverlayBox & { corner: Corner }) | undefined {
   const image = project.logo ? getPicture(project.logo) : undefined;
   if (!image) return;
   const corner = project.logoPosition ?? LOGO_DEFAULTS.corner;
@@ -69,5 +69,5 @@ export function drawLogo(
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(image, place.x, place.y, place.width, place.height);
   ctx.restore();
-  return { corner, height: place.height };
+  return { ...place, corner };
 }
