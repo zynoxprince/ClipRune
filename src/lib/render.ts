@@ -25,6 +25,7 @@ import {
   drawVignette,
   type OverlayBox,
 } from "./overlay-render";
+import { changeAt } from "./transitions";
 export function outputSize(project: Project, height = 1280) {
   const ratio = ASPECTS[project.aspect];
   return { width: Math.round((height * ratio) / 2) * 2, height };
@@ -148,8 +149,11 @@ function gradeRegion(
 ) {
   const x = Math.max(0, Math.floor(region.x)),
     y = Math.max(0, Math.floor(region.y));
-  const width = Math.min(ctx.canvas.width - x, Math.ceil(region.width)),
-    height = Math.min(ctx.canvas.height - y, Math.ceil(region.height));
+  // A picture that slides in is partly outside.
+  const width =
+      Math.min(ctx.canvas.width, Math.ceil(region.x + region.width)) - x,
+    height =
+      Math.min(ctx.canvas.height, Math.ceil(region.y + region.height)) - y;
   if (width <= 0 || height <= 0) return;
   const pixels = ctx.getImageData(x, y, width, height);
   applyLookToPixels(pixels.data, steps);
@@ -183,6 +187,8 @@ export function drawFrame(
   ctx.fillStyle = project.backgroundColor ?? "#111817";
   ctx.fillRect(0, 0, width, height);
   const range = clip ?? sourceRange(project);
+  const change = changeAt(project.transition, range, time);
+  const shift = change.shift * width;
   const steps = lookSteps(project);
   const filter = lookFilter(steps);
   const graded = steps.length > 0;
@@ -210,7 +216,8 @@ export function drawFrame(
       ctx.filter = filter;
     }
     const zoom = (project.cropZoom ?? 100) / 100;
-    const motion = mode === "fit" ? 1 : motionZoom(project, time, range);
+    const motion =
+      (mode === "fit" ? 1 : motionZoom(project, time, range)) * change.zoom;
     if (mode === "split") {
       const focus = [
         {
@@ -236,9 +243,9 @@ export function drawFrame(
           ),
           motion,
         );
-        drawRect(ctx, video, { ...r, dx: panel.x, dy: panel.y });
+        drawRect(ctx, video, { ...r, dx: panel.x + shift, dy: panel.y });
       });
-      picture = ungraded = frame;
+      picture = ungraded = { ...frame, x: shift };
     } else {
       const focus = cropFocusAtTime(project, time);
       const r = zoomFrameRect(
@@ -254,21 +261,22 @@ export function drawFrame(
         ),
         motion,
       );
+      r.dx += shift;
       drawRect(ctx, video, r);
       ungraded = { x: r.dx, y: r.dy, width: r.dw, height: r.dh };
       picture ??= ungraded;
     }
     if (native) ctx.restore();
   } else if (project.demo) {
-    const motion = motionZoom(project, time, range);
-    if (motion > 1) {
+    const motion = motionZoom(project, time, range) * change.zoom;
+    if (motion > 1 || shift) {
       ctx.save();
-      ctx.translate(width / 2, height / 2);
+      ctx.translate(width / 2 + shift, height / 2);
       ctx.scale(motion, motion);
       ctx.translate(-width / 2, -height / 2);
     }
     drawDemoArt(ctx, time, width, height);
-    if (motion > 1) ctx.restore();
+    if (motion > 1 || shift) ctx.restore();
     picture = ungraded = frame;
     if (native) {
       ctx.save();
@@ -290,6 +298,13 @@ export function drawFrame(
       ctx.restore();
     }
     drawVignette(ctx, project.vignette, width, height);
+  }
+  if (change.veil) {
+    ctx.save();
+    ctx.globalAlpha = change.veil.opacity;
+    ctx.fillStyle = change.veil.color;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
   }
   drawHandle(ctx, project, width, height);
   drawProgressBar(ctx, project, range, time, width, height);

@@ -141,6 +141,38 @@ export function removedPieces(
   });
 }
 
+/** Longer runs of cut pieces are folded, except for a few at both ends. */
+const FOLDS = {
+  words: { least: 60, ends: 12 },
+  sentences: { least: 10, ends: 2 },
+};
+/**
+ * Which pieces to show when a clip leaves out a lot, like a reel does. Folded
+ * ones are counted under the piece that comes after them.
+ */
+export function foldRemoved(
+  removed: readonly boolean[],
+  exact: boolean,
+  /** One piece of every run that somebody unfolded. */
+  opened: readonly number[] = [],
+) {
+  const { least, ends } = exact ? FOLDS.words : FOLDS.sentences;
+  const visible: number[] = [];
+  const folded = new Map<number, number>();
+  for (let index = 0; index < removed.length;) {
+    let end = index + 1;
+    while (end < removed.length && removed[end] === removed[index]) end++;
+    const open = opened.some((piece) => piece >= index && piece < end);
+    const from = index + ends;
+    const to = end - ends;
+    const folds = removed[index] && end - index >= least && !open;
+    for (; index < end; index++)
+      if (!folds || index < from || index >= to) visible.push(index);
+    if (folds) folded.set(to, to - from);
+  }
+  return { visible, folded };
+}
+
 /**
  * The clip's cuts once some neighbouring pieces are left out as well, or null
  * when next to nothing of the clip would remain.

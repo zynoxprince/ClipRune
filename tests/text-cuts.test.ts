@@ -9,6 +9,7 @@ import {
 import {
   clipText,
   cutPieces,
+  foldRemoved,
   removedPieces,
   restorePieces,
   wordsInCut,
@@ -155,6 +156,54 @@ describe("bringing words back", () => {
     expect(changes.cuts).toEqual(
       tightenedCuts({ ...clip, cuts: undefined }, spoken, tighten),
     );
+  });
+});
+
+describe("long stretches that are left out", () => {
+  /** Kept and removed pieces in turn, starting with kept ones. */
+  const pieces = (...counts: number[]) =>
+    counts.flatMap((count, run) => Array<boolean>(count).fill(run % 2 === 1));
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, index) => from + index);
+
+  it("shows everything while little is cut", () => {
+    const removed = pieces(20, 59, 20);
+    const { visible, folded } = foldRemoved(removed, true);
+    expect(visible).toEqual(range(0, removed.length));
+    expect(folded.size).toBe(0);
+    // Kept text is never hidden, however long it is.
+    expect(foldRemoved(pieces(5000), true).visible).toHaveLength(5000);
+  });
+
+  it("folds the middle of a long cut, and can show it again", () => {
+    const removed = pieces(10, 500, 10, 80, 10);
+    const { visible, folded } = foldRemoved(removed, true);
+    expect(visible).toEqual([
+      ...range(0, 22),
+      ...range(498, 532),
+      ...range(588, 610),
+    ]);
+    expect([...folded]).toEqual([
+      [498, 476],
+      [588, 56],
+    ]);
+    const opened = foldRemoved(removed, true, [497]);
+    expect(opened.visible.slice(0, 532)).toEqual(range(0, 532));
+    expect([...opened.folded.keys()]).toEqual([588]);
+  });
+
+  it("folds sentences earlier than words", () => {
+    const { visible, folded } = foldRemoved(pieces(1, 10, 1), false);
+    expect(visible).toEqual([0, 1, 2, 9, 10, 11]);
+    expect([...folded]).toEqual([[9, 6]]);
+    expect(foldRemoved(pieces(1, 9, 1), false).folded.size).toBe(0);
+  });
+
+  it("stays quick for hours of text", () => {
+    const removed = pieces(200, 90_000, 200);
+    const started = performance.now();
+    expect(foldRemoved(removed, true).visible).toHaveLength(424);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });
 

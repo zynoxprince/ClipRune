@@ -116,6 +116,36 @@ describe("spliceAudio", () => {
     expect(whole[total - 1]).toBe(Math.round(2.3333 * 44_100) - 1);
   });
 
+  it("sounds the same when a reader jumps over what is far apart", async () => {
+    const parts: KeptParts = [
+      [1, 1.5],
+      [2.5, 3],
+      [40, 40.75],
+      [55, 56],
+    ];
+    const whole = source((frame) => frame);
+    const read: number[] = [];
+    const jumping: AudioReader = {
+      ...whole,
+      decode: (consume, options = {}) =>
+        whole.decode(async (chunk) => {
+          const from = chunk.startFrame / 48_000;
+          const to = from + chunk.numberOfFrames / 48_000;
+          if (options.skip?.some(([start, end]) => from >= start && to <= end))
+            return;
+          read.push(from);
+          await consume(chunk);
+        }, options),
+    };
+    expect(await heard(spliceAudio(jumping, parts))).toEqual(
+      await heard(spliceAudio(whole, parts)),
+    );
+    // Stopping for the second between the first two would take longer.
+    expect(read.some((at) => at > 1.6 && at < 2.4)).toBe(true);
+    expect(read.some((at) => at > 3.1 && at < 39.9)).toBe(false);
+    expect(read.some((at) => at > 40.8 && at < 54.9)).toBe(false);
+  });
+
   it("fades one side into the other, so a joint neither clicks nor drops out", async () => {
     // Two different steady levels stand for the two sides of a cut.
     const joined = await heard(

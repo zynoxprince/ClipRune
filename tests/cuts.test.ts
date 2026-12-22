@@ -4,10 +4,15 @@ import {
   cutAt,
   detectCuts,
   findCuts,
+  heardIn,
   isFiller,
+  JUMP_SECONDS,
   keptRanges,
+  momentsOf,
   normalizeCuts,
+  outputClock,
   outputDuration,
+  outputTimeAt,
   quietCuts,
   removedSeconds,
   retighten,
@@ -170,6 +175,66 @@ describe("cut ranges", () => {
     expect(cutAt(clip, 12.5)).toMatchObject({ end: 13 });
     expect(cutAt(clip, 13)).toBeUndefined();
     expect(keptRanges({ start: 0, end: 5 })).toEqual([[0, 5]]);
+  });
+});
+
+describe("moments of a clip", () => {
+  const manual = (start: number, end: number) => ({
+    kind: "manual" as const,
+    start,
+    end,
+  });
+  const clip = {
+    start: 10,
+    end: 100,
+    cuts: [manual(20, 21), manual(30, 30 + JUMP_SECONDS), manual(40, 90)],
+  };
+
+  it("tells jumps to another moment from cuts that only tighten", () => {
+    expect(momentsOf(clip)).toEqual([
+      { start: 10, end: 30 },
+      { start: 32, end: 40 },
+      { start: 90, end: 100 },
+    ]);
+    expect(momentsOf({ start: 1, end: 5 })).toEqual([{ start: 1, end: 5 }]);
+  });
+
+  it("knows what is heard, and what lies in between", () => {
+    const heard = heardIn(clip);
+    expect(heard({ start: 5, end: 11 })).toBe(true);
+    // Inside a short cut, but still a part of the moment around it.
+    expect(heard({ start: 20.2, end: 20.8 })).toBe(true);
+    expect(heard({ start: 45, end: 80 })).toBe(false);
+    expect(heard({ start: 40, end: 90 })).toBe(false);
+    expect(heard({ start: 39.9, end: 80 })).toBe(true);
+    expect(heard({ start: 100, end: 110 })).toBe(false);
+  });
+
+  it("translates many times with one clock", () => {
+    const clock = outputClock(clip);
+    for (const time of [0, 10, 20.5, 25, 31, 32, 60, 90, 95, 100, 120])
+      expect(clock(time)).toBe(outputTimeAt(clip, time));
+    expect(clock(95)).toBeCloseTo(outputDuration(clip) - 5, 9);
+  });
+
+  it("does not count pauses that nobody hears", () => {
+    const words = [
+      { text: "one", start: 10, end: 14 },
+      { text: "two", start: 16, end: 39 },
+      // All of this is left out, together with its long silences.
+      { text: "three", start: 50, end: 51 },
+      { text: "four", start: 60, end: 61 },
+      { text: "five", start: 91, end: 99.9 },
+    ];
+    const cuts = tightenedCuts(
+      { start: 10, end: 100, cuts: [manual(40, 90)] },
+      { words },
+      { fillers: true, pauses: true },
+    );
+    expect(cuts).toEqual([
+      { kind: "pause", start: 14.1, end: 15.9 },
+      { kind: "manual", start: 39.1, end: 90.9 },
+    ]);
   });
 });
 

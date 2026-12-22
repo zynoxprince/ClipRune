@@ -19,6 +19,7 @@ import {
   type Clip,
   type Cue,
   type PostCopy,
+  type Transition,
   type VisualSettings,
   type Word,
   createProject,
@@ -70,7 +71,7 @@ import {
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
-import { knowsPauses } from "@/lib/cuts";
+import { heardIn, knowsPauses, momentsOf, outputDuration } from "@/lib/cuts";
 import {
   continuesEdit,
   editSignature,
@@ -95,8 +96,10 @@ import {
   type FinderPlace,
 } from "@/lib/clip-finder";
 import { finishClips } from "@/lib/finish-clips";
+import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
 import type { StyleTemplate } from "@/lib/style-templates";
+import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages, loadBrollImages } from "@/lib/broll-store";
 import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
@@ -106,6 +109,7 @@ import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
+import { usePolish } from "./use-polish";
 import { useSound, useSoundPlayer } from "./use-sound";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
@@ -143,6 +147,7 @@ import {
 } from "@/lib/project-limits";
 import { BatchExportDialog } from "./batch-export-dialog";
 import { FindClipsDialog } from "./find-clips-dialog";
+import { ReelDialog } from "./reel-dialog";
 import type { SpeechChoice } from "./speech-options";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
@@ -162,6 +167,7 @@ export function Studio() {
       | "palette"
       | "history"
       | "batch"
+      | "reel"
       | "translate"
       | "storage"
       | "framing"
@@ -586,6 +592,14 @@ export function Studio() {
     listening,
     blocked: listeningBlocked,
     library,
+  });
+  const { waiting: polishing, polish } = usePolish({
+    projectRef,
+    media,
+    listening,
+    blocked: listeningBlocked,
+    update,
+    notify,
   });
   function suggestFaceFraming() {
     const current = projectRef.current;
@@ -1066,7 +1080,7 @@ export function Studio() {
     if (template.style.captionKeywords || template.style.captionEmoji)
       next.cues = fillEmphasis(
         current.cues,
-        (cue) => !target || (cue.end > target.start && cue.start < target.end),
+        target ? heardIn(target) : () => true,
       );
     if (update(next)) notify(`${template.name} applied. Undo to go back.`);
   }
@@ -1094,9 +1108,10 @@ export function Studio() {
     setStandIn(true);
     notify("Clip deleted.", "Bring it back");
   }
-  /** Captions that overlap the selected clip, or every caption with no clip. */
-  const emphasisScope = (cue: Cue) =>
-    !selected || (cue.end > selected.start && cue.start < selected.end);
+  /** Captions in the selected clip, or every caption with no clip. */
+  const emphasisScope: (cue: Cue) => boolean = selected
+    ? heardIn(selected)
+    : () => true;
   async function pickEmphasis(mode: "quick" | "ai") {
     const current = projectRef.current;
     if (!current || emphasisBusy) return;
@@ -1200,6 +1215,24 @@ export function Studio() {
     pickClip(copy.id);
     setTab("clips");
     notify("Clip duplicated. Try another cut or style on the copy.");
+  }
+  /** Resolves what stands in the way, if anything, for the dialog to show. */
+  function addReel(parts: ReelPart[], transition: Transition) {
+    const current = projectRef.current;
+    const reel = current && makeReel(current, parts, { id: uid(), transition });
+    if (!reel) return "There is nothing to put together. Choose other clips.";
+    const next = { ...current, clips: [...current.clips, reel] };
+    const problem = mutationError(next);
+    if (problem) return problem;
+    update(next);
+    setModal(null);
+    setTab("clips");
+    setMobilePane("preview");
+    selectClip(reel);
+    notify(
+      `Your reel runs ${formatTime(outputDuration(reel))}. Press play to watch it.`,
+      "Remove it",
+    );
   }
   function stepClip(step: 1 | -1) {
     const clips = projectRef.current?.clips ?? [];
@@ -1444,7 +1477,7 @@ export function Studio() {
     if (!current) return;
     const clips: Clip[] = suggestClips(current, {
       ...finder,
-      taken: current.clips,
+      taken: current.clips.flatMap(momentsOf),
     }).map((clip) => ({ ...clip, id: uid() }));
     const ids = clips.map(({ id }) => id);
     const next = finishClips(
@@ -1817,6 +1850,7 @@ export function Studio() {
                 playing={playing}
                 busy={modal !== null}
                 canFind={canFind}
+                polishing={polishing}
                 clipActions={{
                   onSelect: (clip) => {
                     selectClip(clip);
@@ -1826,6 +1860,8 @@ export function Studio() {
                   onDuplicate: duplicateSelectedClip,
                   onSplit: splitSelectedClip,
                   onDelete: deleteSelectedClip,
+                  onPolish: (ids) => void polish(ids),
+                  onReel: () => setModal("reel"),
                   onAnalyze: () => setModal("analyze"),
                   onTranscript: () => setModal("transcript"),
                 }}
@@ -2122,6 +2158,13 @@ export function Studio() {
           onClose={() => setModal(null)}
         />
       )}
+      {modal === "reel" && project && (
+        <ReelDialog
+          project={project}
+          onMake={addReel}
+          onClose={() => setModal(null)}
+        />
+      )}
       {modal === "export" && project && selected && (
         <ExportDialog
           project={projectForClip(project, selected)}
@@ -2196,6 +2239,8 @@ export function Studio() {
                   },
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   onTemplate: applyTemplate,
+                  onPolish: selected && (() => void polish([selected.id])),
+                  onPolishAll: () => void polish(),
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
                     setInspector("sound");

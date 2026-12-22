@@ -1,7 +1,8 @@
 import type { AudioReader } from "./audio-reader";
+import { WORTH_A_JUMP_SECONDS, type Stretches } from "./audio-stretches";
 
-/** Kept parts of a source in seconds, in order and apart from each other. */
-export type KeptParts = readonly (readonly [start: number, end: number])[];
+/** The parts of a source that are left to see and hear. */
+export type KeptParts = Stretches;
 
 export const splicedDuration = (parts: KeptParts) =>
   parts.reduce((total, [start, end]) => total + (end - start), 0);
@@ -65,6 +66,14 @@ function framesOf(parts: KeptParts, sampleRate: number): Part[] {
   }
   return result;
 }
+
+/** Where so much lies between two parts that readers better jump over it. */
+const farApart = (frames: readonly Part[], sampleRate: number): Stretches =>
+  frames.slice(1).flatMap((next, index) => {
+    const from = (frames[index].to + frames[index].trail) / sampleRate;
+    const to = (next.from - next.lead) / sampleRate;
+    return to - from > WORTH_A_JUMP_SECONDS ? [[from, to] as const] : [];
+  });
 
 /**
  * The sound of the kept parts as one run of frames that starts at zero. Around
@@ -140,6 +149,7 @@ export function spliceAudio(
         {
           startTime: parts[0][0],
           endTime: parts[parts.length - 1][1],
+          skip: farApart(frames, sampleRate),
           onProgress,
         },
       );

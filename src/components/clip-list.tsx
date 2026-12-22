@@ -1,6 +1,15 @@
 "use client";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
+import {
+  Copy,
+  Film,
+  LoaderCircle,
+  Plus,
+  Scissors,
+  Sparkles,
+  Trash2,
+  WandSparkles,
+} from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration } from "@/lib/cuts";
@@ -34,6 +43,9 @@ export type ClipActions = {
   onDuplicate: () => void;
   onSplit: () => void;
   onDelete: () => void;
+  /** Without ids, all clips are meant. */
+  onPolish: (ids?: string[]) => void;
+  onReel: () => void;
   onAnalyze: () => void;
   onTranscript: () => void;
 };
@@ -44,6 +56,7 @@ export function ClipList({
   time,
   stills,
   canFind,
+  polishing,
   actions,
 }: {
   project: Project;
@@ -52,6 +65,8 @@ export function ClipList({
   stills: SourceStills;
   /** There are captions to search, or a video to get them from. */
   canFind: boolean;
+  /** What has to happen before clips can be polished, while it does. */
+  polishing?: string;
   actions: ClipActions;
 }) {
   const [order, setOrder] = useState<Order>("made");
@@ -104,9 +119,19 @@ export function ClipList({
             picture={stills.get(stillTime(clip))}
             selected={clip.id === selectedId}
             time={time}
+            polishing={polishing}
             actions={actions}
           />
         ))}
+        {clips.length > 1 && (
+          <button className={styles.reel} onClick={actions.onReel}>
+            <Film size={18} aria-hidden="true" />
+            <span>
+              <strong>Make a highlight reel</strong>
+              The best of your clips in one video
+            </span>
+          </button>
+        )}
         {!clips.length && (
           <div className="panel-empty">
             <Scissors size={29} />
@@ -152,6 +177,7 @@ function ClipCard({
   picture,
   selected,
   time,
+  polishing,
   actions,
 }: {
   project: Project;
@@ -160,6 +186,7 @@ function ClipCard({
   picture?: HTMLCanvasElement | null;
   selected: boolean;
   time: number;
+  polishing?: string;
   actions: ClipActions;
 }) {
   const hint = useShortcutHint();
@@ -213,6 +240,31 @@ function ClipCard({
         </span>
       </button>
       {about && <p>{about}</p>}
+      {selected && (
+        <div className={styles.actions}>
+          <button
+            className={`${styles.action} ${styles.polish}`}
+            title="Cuts pauses, highlights words, evens out the sound, adds a title and drafts the post"
+            disabled={!!polishing}
+            onClick={() => actions.onPolish([clip.id])}
+          >
+            {polishing ? (
+              <LoaderCircle size={13} className="spin" aria-hidden="true" />
+            ) : (
+              <WandSparkles size={13} aria-hidden="true" />
+            )}{" "}
+            {polishing ?? "Polish this clip"}
+          </button>
+          {project.clips.length > 1 && !polishing && (
+            <button
+              className={`${styles.action} ${styles.polish}`}
+              onClick={() => actions.onPolish()}
+            >
+              Polish all
+            </button>
+          )}
+        </div>
+      )}
       {selected && (
         <div className={styles.actions}>
           <button

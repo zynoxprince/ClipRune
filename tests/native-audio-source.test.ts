@@ -21,6 +21,7 @@ const mock = vi.hoisted(() => ({
   samples: vi.fn(),
   packetSink: vi.fn(),
   firstPacket: vi.fn(),
+  keyPacket: vi.fn(),
   nextPacket: vi.fn(),
   presentation: vi.fn(),
 }));
@@ -52,6 +53,7 @@ vi.mock("mediabunny", () => ({
       mock.packetSink(track);
     }
     getFirstPacket = mock.firstPacket;
+    getKeyPacket = mock.keyPacket;
     getNextPacket = mock.nextPacket;
   },
 }));
@@ -415,6 +417,73 @@ describe("native AAC source timeline", () => {
       insertedSilenceFrames: 1024,
     });
     expectClosed(f);
+  });
+
+  it("starts decoding shortly before what is heard, and again after a skipped stretch", async () => {
+    // Eight seconds and a bit, with a second of silence before the last one.
+    const seam = 7168;
+    const starts = Array.from({ length: 64 }, (_, index) =>
+      index < 56 ? index * PACKET_FRAMES : index * PACKET_FRAMES + seam,
+    );
+    const f = fixture({ starts, durationFrames: 64 * PACKET_FRAMES + seam });
+    const near = (time: number) =>
+      f.packets.findLast(({ timestamp }) => timestamp <= time)!;
+    mock.keyPacket.mockImplementation(async (time: number) => near(time));
+    const closed: number[] = [];
+    mock.samples.mockImplementation((from = 0) => {
+      const { index: first, timestamp } = near(from);
+      let next = first;
+      return {
+        next: async () => {
+          if (next === f.samples.length) return { done: true };
+          // Decoders count on from the first packet they were given.
+          f.samples[next].timestamp =
+            timestamp + ((next - first) * PACKET_FRAMES) / RATE;
+          return { value: f.samples[next++], done: false };
+        },
+        return: async () => {
+          closed.push(first);
+          return { done: true };
+        },
+        [Symbol.asyncIterator]() {
+          return this;
+        },
+      };
+    });
+    const source = await openNativeAudioSource(sourceBlob, {
+      duration: f.duration,
+    });
+    const chunks: NativeAudioChunk[] = [];
+    const end = 64 * PACKET_FRAMES + seam;
+    const stats = await source.decode((chunk) => void chunks.push(chunk), {
+      startTime: 3,
+      endTime: end / RATE,
+      skip: [[3.5, 6.5]],
+    });
+    const heard = new Map(
+      chunks.flatMap(({ startFrame, planes }) =>
+        Array.from(planes[0], (value, index) => [startFrame + index, value]),
+      ),
+    );
+    // Every value names its packet and its place in there.
+    const expected = (frame: number) => {
+      const index = starts.findLastIndex((start) => start <= frame);
+      const place = frame - starts[index];
+      return place < PACKET_FRAMES ? 1 + index * 10000 + place : 0;
+    };
+    const wanted = [
+      ...Array.from({ length: 0.5 * RATE }, (_, index) => 3 * RATE + index),
+      ...Array.from({ length: end - 6.5 * RATE }, (_, at) => 6.5 * RATE + at),
+    ];
+    expect([...heard.keys()]).toEqual(wanted);
+    expect([...heard.values()]).toEqual(wanted.map(expected));
+    // Packets last 128 ms here, and a tenth of a second is there to warm up.
+    expect(closed).toEqual([22, 50]);
+    expect(stats.outputFrames).toBe(wanted.length);
+    expect(stats.packetClock.gapFrames).toBe(seam);
+    expect(stats.decodedSamples).toBeLessThan(25);
+    expect(stats.closedSamples).toBe(stats.decodedSamples);
+    expect(mock.dispose).toHaveBeenCalledOnce();
   });
 
   it("emits only silence without opening a decoder when the range precedes the media edit", async () => {

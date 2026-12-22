@@ -1,4 +1,9 @@
-import { normalizeCuts, outputDuration, outputTimeAt } from "./cuts";
+import {
+  normalizeCuts,
+  outputClock,
+  outputDuration,
+  outputTimeAt,
+} from "./cuts";
 import type { Clip, Cue, Project } from "./types";
 
 const PUSH_ZOOM = 0.12;
@@ -30,9 +35,10 @@ export function shotStarts(cues: readonly Cue[], clip: ClipRange): number[] {
   const jumps = normalizeCuts(clip.cuts ?? [], clip).map((cut) => cut.end);
   const gap = punctuated ? MIN_SHOT_SECONDS : UNPUNCTUATED_SHOT_SECONDS;
   const starts = [clip.start];
+  const timeOf = outputClock(clip);
   let last = 0;
   for (const time of [...sentences, ...jumps].sort((a, b) => a - b)) {
-    const at = outputTimeAt(clip, time);
+    const at = timeOf(time);
     if (at - last < gap) continue;
     starts.push(time);
     last = at;

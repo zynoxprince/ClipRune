@@ -14,9 +14,11 @@ import type { Clip, Project } from "@/lib/types";
 export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 /** Closer than this to the end counts as having finished. */
 const END_SLACK = 0.05;
+/** A video's clock is this much coarser than the times it is asked for. */
+const ROUNDING = 0.001;
 /** The time of a finished clip, or undefined outside of it. */
 const clipTime = (clip: Clip | undefined, time: number) =>
-  clip && time >= clip.start && time < clip.end
+  clip && time >= clip.start - ROUNDING && time < clip.end
     ? outputTimeAt(clip, time)
     : undefined;
 
@@ -59,6 +61,13 @@ export function usePlayback({
     live.current.time = value;
     setTime(value);
   }, []);
+  /** The video has arrived, unless it is where the playhead was put anyway. */
+  const arrive = useCallback(
+    (value: number) => {
+      if (Math.abs(value - live.current.time) > ROUNDING) show(value);
+    },
+    [show],
+  );
   /** The exact playhead: the displayed time only updates ten times a second. */
   const now = useCallback(() => {
     const { playing, time, duration } = live.current;
@@ -185,6 +194,7 @@ export function usePlayback({
     ),
     /** Move the playhead without touching the video, for one still loading. */
     show,
+    arrive,
     setSpeed,
     setLoop,
     setMuted,

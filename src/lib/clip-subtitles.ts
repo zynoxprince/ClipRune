@@ -1,5 +1,5 @@
 import { captionWords } from "./caption-words";
-import { normalizeCuts, outputTimeAt } from "./cuts";
+import { normalizeCuts, outputClock } from "./cuts";
 import { serializeSubtitles } from "./transcript";
 import type { Clip, Cue, Project } from "./types";
 
@@ -16,10 +16,11 @@ export function clipCues(
   clip: ClipRange,
 ): Cue[] {
   const cuts = normalizeCuts(clip.cuts ?? [], clip);
+  const at = outputClock(clip);
   return project.cues.flatMap((cue) => {
     if (cue.end <= clip.start || cue.start >= clip.end) return [];
-    const start = outputTimeAt(clip, Math.max(cue.start, clip.start));
-    const end = outputTimeAt(clip, Math.min(cue.end, clip.end));
+    const start = at(Math.max(cue.start, clip.start));
+    const end = at(Math.min(cue.end, clip.end));
     if (end - start < MIN_VISIBLE_SECONDS) return [];
     const { tokens, trimmed } = captionWords(project, cue, cuts);
     if (!tokens.length) return [];

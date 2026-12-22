@@ -71,6 +71,8 @@ export function Preview({
     if (element.width !== size.width) element.width = size.width;
     if (element.height !== size.height) element.height = size.height;
     const started = performance.now();
+    // A resting picture in the middle of a change would be dark or half gone.
+    const shown = playing ? project : { ...project, transition: undefined };
     let frame = 0;
     const paint = (now: number) => {
       const frameTime = playing
@@ -80,7 +82,7 @@ export function Preview({
       const text = drawFrame(
         context,
         videoRef.current,
-        project,
+        shown,
         frameTime,
         size.width,
         size.height,

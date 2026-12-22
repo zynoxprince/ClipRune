@@ -30,6 +30,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   broll: "images cutaway pictures",
   post: "write title caption hashtags description social copy publish cover thumbnail image picture",
 };
+const POLISH_WORDS = "finish improve auto automatic ready magic clean enhance";
 const SHAPES: [Aspect, string][] = [
   ["9:16", "vertical tiktok reels shorts"],
   ["4:5", "portrait instagram feed"],
@@ -45,6 +46,7 @@ export type StudioDialog =
   | "help"
   | "history"
   | "batch"
+  | "reel"
   | "translate"
   | "storage";
 
@@ -88,6 +90,8 @@ export function editorCommands({
   onTab,
   onAspect,
   onTemplate,
+  onPolish,
+  onPolishAll,
   onEvenLoudness,
   onClip,
   onTranscriptTab,
@@ -102,6 +106,9 @@ export function editorCommands({
   onTab: (tab: InspectorTab) => void;
   onAspect: (aspect: Aspect) => void;
   onTemplate: (template: StyleTemplate) => void;
+  /** Absent without a selected clip. */
+  onPolish?: () => void;
+  onPolishAll: () => void;
   onEvenLoudness: () => void;
   onClip: (clip: Clip) => void;
   onTranscriptTab: () => void;
@@ -122,6 +129,35 @@ export function editorCommands({
           run: () => run(item.id),
         })),
     ),
+    ...(onPolish
+      ? [
+          {
+            id: "polish",
+            label: "Polish this clip",
+            group: "Project",
+            keywords: `${POLISH_WORDS} selected`,
+            run: onPolish,
+          },
+        ]
+      : []),
+    ...(project.clips.length > 1
+      ? [
+          {
+            id: "polish-all",
+            label: "Polish all clips",
+            group: "Project",
+            keywords: `${POLISH_WORDS} every`,
+            run: onPolishAll,
+          },
+          dialogCommand(
+            open,
+            "reel",
+            "Make a highlight reel",
+            "best of trailer teaser compilation merge join combine clips",
+            "Project",
+          ),
+        ]
+      : []),
     dialogCommand(
       open,
       "transcript",

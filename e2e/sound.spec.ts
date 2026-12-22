@@ -1,9 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Project } from "../src/lib/types";
+import { decodeSound } from "./helpers/decoded-sound";
 
 const fixture = (name: string) =>
   path.join(process.cwd(), "e2e/fixtures", name);
@@ -59,31 +60,6 @@ async function exportVideo(page: Page, options: Record<string, string> = {}) {
   return file;
 }
 
-/** What is heard in a file: two channels at 48 kHz. */
-function decode(file: string) {
-  const { buffer, byteOffset, length } = execFileSync(
-    "ffmpeg",
-    ["-v", "error", "-i", file, "-f", "f32le", "-ac", "2", "-ar", "48000", "-"],
-    { maxBuffer: 64 * 1024 * 1024 },
-  );
-  const samples = new Float32Array(
-    buffer.slice(byteOffset, byteOffset + length),
-  );
-  return {
-    seconds: samples.length / 2 / 48_000,
-    /** How loud one pitch is on one side for a while, in decibels. */
-    level(frequency: number, from: number, to: number, side = 0) {
-      let [sine, cosine] = [0, 0];
-      const [first, last] = [from * 48_000, to * 48_000];
-      for (let at = first; at < last; at++) {
-        const angle = (2 * Math.PI * frequency * at) / 48_000;
-        sine += samples[2 * at + side] * Math.sin(angle);
-        cosine += samples[2 * at + side] * Math.cos(angle);
-      }
-      return 20 * Math.log10((2 * Math.hypot(sine, cosine)) / (last - first));
-    },
-  };
-}
 /** The way people hear it: mono sound comes out of both speakers. */
 const loudness = (file: string) =>
   Number(
@@ -133,7 +109,9 @@ test("even loudness and music that makes room reach the exported video", async (
 }) => {
   test.setTimeout(120_000);
   await openProject(page);
-  const plain = decode(await exportVideo(page, { "Video format": "webm" }));
+  const plain = decodeSound(
+    await exportVideo(page, { "Video format": "webm" }),
+  );
   expect(plain.level(TUNE, 3.5, 4.4)).toBeLessThan(-60);
 
   await page.getByLabel("Even out loudness").check();
@@ -145,7 +123,7 @@ test("even loudness and music that makes room reach the exported video", async (
   await addMusic(page);
   await page.getByLabel("Fade out").fill("1");
   const file = await exportVideo(page, { "Video format": "webm" });
-  const mixed = decode(file);
+  const mixed = decodeSound(file);
   expect(mixed.seconds).toBeCloseTo(6, 1);
   // Full level in the pause, and 70% quieter while somebody speaks.
   const [pause, speech] = [
@@ -162,7 +140,7 @@ test("even loudness and music that makes room reach the exported video", async (
   );
 
   // Real-time recording takes the same decisions.
-  const recorded = decode(
+  const recorded = decodeSound(
     await exportVideo(page, {
       "Video format": "webm",
       "Export method": "capture",
@@ -268,7 +246,9 @@ test("music dropped on the sample is heard in its export", async ({ page }) => {
     "“Evening walk” plays under every clip.",
   );
   await expect(page.getByText("Animated sample · no audio")).toHaveCount(0);
-  const mixed = decode(await exportVideo(page, { "Video format": "webm" }));
+  const mixed = decodeSound(
+    await exportVideo(page, { "Video format": "webm" }),
+  );
   expect(mixed.seconds).toBeCloseTo(3, 0);
   expect(mixed.level(TUNE, 1, 2)).toBeGreaterThan(-60);
 

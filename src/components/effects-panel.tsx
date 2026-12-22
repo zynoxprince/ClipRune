@@ -3,13 +3,16 @@ import { useMemo } from "react";
 import { RotateCcw } from "lucide-react";
 import { LOOKS } from "@/lib/looks";
 import { HEADLINE_DEFAULTS } from "@/lib/overlay-render";
+import { momentsOf } from "@/lib/cuts";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
+import { TRANSITIONS } from "@/lib/transitions";
 import type {
   Clip,
   Corner,
   HeadlineStyle,
   Motion,
   Project,
+  Transition,
   VisualSettings,
 } from "@/lib/types";
 import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
@@ -157,6 +160,26 @@ export function EffectsPanel({
         {project.frameMode === "fit" &&
           " Movement needs Fill frame or Split screen in Layout."}
       </p>
+
+      {clip && momentsOf(clip).length > 1 && (
+        <>
+          <h4 className={styles.section}>Between moments</h4>
+          <Choice<Transition>
+            label="Between moments"
+            value={project.transition ?? "none"}
+            options={TRANSITIONS}
+            onChange={(transition) => update({ transition })}
+          />
+          <p className="hint">
+            {
+              TRANSITIONS.find(
+                ({ value }) => value === (project.transition ?? "none"),
+              )!.hint
+            }{" "}
+            Play the clip to see it.
+          </p>
+        </>
+      )}
 
       <h4 className={styles.section}>On-screen title</h4>
       {clip ? (

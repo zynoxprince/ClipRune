@@ -1,11 +1,12 @@
 import type { AudioSample, InputAudioTrack } from "mediabunny";
 import { TIMESTAMP_ROUNDING } from "./audio-packet-clock";
+import { framesToRead, RUN_UP_SECONDS } from "./audio-stretches";
 import type {
   NativeAudioChunk,
   NativeAudioDecodeOptions,
 } from "./native-audio-source";
 
-/** A track's sound as one gapless run of frames, silence filled in. */
+/** A track's sound, gapless except for what was skipped, silence filled in. */
 export type AudioReader = {
   metadata: { sampleRate: number; numberOfChannels: number };
   decode: (
@@ -15,8 +16,6 @@ export type AudioReader = {
 };
 
 export const MAX_CHUNK_FRAMES = 4096;
-/** Decoders need a moment of sound before the first sample is right. */
-const RUN_UP = 0.1;
 /** This many blocks of sound show how a decoder answers packets. */
 const PROBED = 8;
 
@@ -84,18 +83,25 @@ export async function openAudioReader(
 
   return {
     metadata: format,
-    decode: (
+    async decode(
       consume,
-      { startTime = 0, endTime = Infinity, onProgress } = {},
-    ) => {
-      const from = startTime - RUN_UP;
-      return readDense(
-        answersEveryPacket ? placedByPacket(from) : sounds.samples(from),
-        format,
-        { startTime, endTime },
-        consume,
-        onProgress,
-      );
+      { startTime = 0, endTime = Infinity, skip = [], onProgress } = {},
+    ) {
+      const { sampleRate } = format;
+      const range = [
+        Math.round(startTime * sampleRate),
+        Math.round(endTime * sampleRate),
+      ] as const;
+      for (const [start, end] of framesToRead(range, skip, sampleRate)) {
+        const from = start / sampleRate - RUN_UP_SECONDS;
+        await readDense(
+          answersEveryPacket ? placedByPacket(from) : sounds.samples(from),
+          format,
+          { startTime: start / sampleRate, endTime: end / sampleRate },
+          consume,
+          onProgress,
+        );
+      }
     },
   };
 }

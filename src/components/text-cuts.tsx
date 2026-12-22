@@ -1,5 +1,6 @@
 "use client";
 import {
+  Fragment,
   memo,
   useId,
   useMemo,
@@ -8,13 +9,15 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, UnfoldVertical } from "lucide-react";
 import {
   cutPieces,
+  foldRemoved,
   removedPieces,
   restorePieces,
   type ClipText,
 } from "@/lib/text-cuts";
+import { formatTime } from "@/lib/transcript";
 import type { Clip, Project } from "@/lib/types";
 import { followPointer } from "./follow-pointer";
 import styles from "./text-cuts.module.css";
@@ -61,6 +64,11 @@ export function TextCuts({
     () => removedPieces(text, { start, end, cuts }),
     [text, start, end, cuts],
   );
+  const [opened, setOpened] = useState<number[]>([]);
+  const { visible, folded } = useMemo(
+    () => foldRemoved(removed, exact, opened),
+    [removed, exact, opened],
+  );
   const [stroke, setStroke] = useState<Stroke | null>(null);
   const [tabStop, setTabStop] = useState(0);
   const [page, setPage] = useState(0);
@@ -71,16 +79,18 @@ export function TextCuts({
   const last = useRef<{ index: number; cut: boolean } | null>(null);
   const hint = useId();
 
-  const pages = Math.max(1, Math.ceil(pieces.length / PAGE));
+  const pages = Math.max(1, Math.ceil(visible.length / PAGE));
   const spoken = pieces.findIndex(
     (piece) => time >= piece.start && time < piece.end,
   );
   // Playback turns the pages along with the speaker.
-  const follow = playing && spoken >= 0 ? Math.floor(spoken / PAGE) : page;
+  const heard = playing ? visible.indexOf(spoken) : -1;
+  const follow = heard >= 0 ? Math.floor(heard / PAGE) : page;
   const shown = Math.min(follow, pages - 1);
   if (shown !== page) setPage(shown);
   const from = shown * PAGE;
-  const to = Math.min(pieces.length, from + PAGE);
+  const to = Math.min(visible.length, from + PAGE);
+  const here = visible.slice(from, to);
 
   function apply({ from, to, cut }: Stroke) {
     const first = Math.min(from, to);
@@ -156,16 +166,17 @@ export function TextCuts({
     const index = pieceOf(event.target);
     if (index === undefined || event.ctrlKey || event.metaKey || event.altKey)
       return;
+    const place = here.indexOf(index);
     let next: number | undefined;
-    if (event.key === "ArrowRight") next = index + 1;
-    else if (event.key === "ArrowLeft") next = index - 1;
+    if (event.key === "ArrowRight") next = here[place + 1];
+    else if (event.key === "ArrowLeft") next = here[place - 1];
     else if (event.key === "ArrowDown" || event.key === "ArrowUp")
       next = acrossLines(
         event.target as HTMLElement,
         event.key === "ArrowDown",
       );
-    else if (event.key === "Home") next = from;
-    else if (event.key === "End") next = to - 1;
+    else if (event.key === "Home") next = here[0];
+    else if (event.key === "End") next = here[here.length - 1];
     else if (event.key !== "Delete" && event.key !== "Backspace") return;
     // These keys mean something else to the rest of the editor.
     event.preventDefault();
@@ -174,7 +185,7 @@ export function TextCuts({
       apply({ from: index, to: index, cut: true });
       return;
     }
-    if (next === undefined || next < from || next >= to) return;
+    if (next === undefined) return;
     if (event.shiftKey) apply({ from: index, to: next, cut: removed[index] });
     focus(next);
   }
@@ -185,11 +196,12 @@ export function TextCuts({
     as: stroke.cut ? "cut" : "kept",
   };
   const paragraphs: number[][] = [];
-  for (let index = from; index < to; index++) {
-    const before = index > from ? pieces[index - 1] : undefined;
+  for (const [place, index] of here.entries()) {
+    const before = place > 0 ? pieces[index - 1] : undefined;
     if (
       !before ||
       !exact ||
+      folded.has(index) ||
       before.speaker !== pieces[index].speaker ||
       pieces[index].start - before.end > NEW_PARAGRAPH
     )
@@ -197,7 +209,7 @@ export function TextCuts({
     paragraphs[paragraphs.length - 1].push(index);
   }
   const speakers = new Set(pieces.map((piece) => piece.speaker)).size > 1;
-  const stop = tabStop >= from && tabStop < to ? tabStop : from;
+  const stop = here.includes(tabStop) ? tabStop : here[0];
   return (
     <>
       <p id={hint} className="hint">
@@ -221,33 +233,53 @@ export function TextCuts({
         }}
       >
         {paragraphs.map((paragraph) => {
-          const { speaker } = pieces[paragraph[0]];
+          const [first] = paragraph;
+          const { speaker } = pieces[first];
+          const hidden = folded.get(first);
           return (
-            <p key={paragraph[0]}>
-              {speakers && speaker !== undefined && (
-                <span
-                  className={styles.speaker}
-                  title={`Speaker ${speaker + 1}`}
+            <Fragment key={first}>
+              {hidden && (
+                <button
+                  type="button"
+                  className={styles.fold}
+                  onClick={() => setOpened([...opened, first - 1])}
                 >
-                  S{speaker + 1}
-                </span>
+                  <UnfoldVertical size={14} aria-hidden="true" />
+                  Show {hidden.toLocaleString("en-US")} more cut{" "}
+                  {exact ? "words" : "sentences"}
+                  <small>
+                    {formatTime(
+                      pieces[first - 1].end - pieces[first - hidden].start,
+                    )}
+                  </small>
+                </button>
               )}
-              {paragraph.map((index) => (
-                <Piece
-                  key={index}
-                  index={index}
-                  text={pieces[index].text}
-                  removed={removed[index]}
-                  mark={
-                    marked && index >= marked.first && index <= marked.final
-                      ? marked.as
-                      : undefined
-                  }
-                  spoken={index === spoken}
-                  tabbable={index === stop}
-                />
-              ))}
-            </p>
+              <p>
+                {speakers && speaker !== undefined && (
+                  <span
+                    className={styles.speaker}
+                    title={`Speaker ${speaker + 1}`}
+                  >
+                    S{speaker + 1}
+                  </span>
+                )}
+                {paragraph.map((index) => (
+                  <Piece
+                    key={index}
+                    index={index}
+                    text={pieces[index].text}
+                    removed={removed[index]}
+                    mark={
+                      marked && index >= marked.first && index <= marked.final
+                        ? marked.as
+                        : undefined
+                    }
+                    spoken={index === spoken}
+                    tabbable={index === stop}
+                  />
+                ))}
+              </p>
+            </Fragment>
           );
         })}
       </div>
@@ -267,7 +299,7 @@ export function TextCuts({
             <ChevronLeft size={16} />
           </button>
           <span>
-            {from + 1}–{to} of {pieces.length}
+            {from + 1}–{to} of {visible.length}
           </span>
           <button
             className="icon-button"

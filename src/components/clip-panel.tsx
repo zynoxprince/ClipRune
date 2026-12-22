@@ -20,6 +20,7 @@ export function ClipPanel({
   playing,
   busy,
   canFind,
+  polishing,
   clipActions,
   transcript,
 }: {
@@ -34,6 +35,8 @@ export function ClipPanel({
   busy: boolean;
   /** There are captions to search, or a video to get them from. */
   canFind: boolean;
+  /** What has to happen before clips can be polished, while it does. */
+  polishing?: string;
   clipActions: ClipActions;
   transcript: Omit<
     ComponentProps<typeof TranscriptPanel>,
@@ -77,6 +80,7 @@ export function ClipPanel({
           time={time}
           stills={stills}
           canFind={canFind}
+          polishing={polishing}
           actions={clipActions}
         />
       ) : (

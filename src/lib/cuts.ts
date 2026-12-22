@@ -207,6 +207,26 @@ export function keptRanges(clip: Pick<Clip, "start" | "end" | "cuts">) {
   if (clip.end > cursor) kept.push([cursor, clip.end]);
   return kept;
 }
+/** A cut this long leaves for another moment; shorter ones only tighten. */
+export const JUMP_SECONDS = 2;
+/** What a clip shows, as the moments a viewer would tell apart. */
+export function momentsOf(
+  clip: Pick<Clip, "start" | "end" | "cuts">,
+): { start: number; end: number }[] {
+  const moments: Range[] = [];
+  for (const [start, end] of keptRanges(clip)) {
+    const last = moments[moments.length - 1];
+    if (last && start - last.end < JUMP_SECONDS) last.end = end;
+    else moments.push({ start, end });
+  }
+  return moments;
+}
+/** Tells whether something is on screen at some point of a clip. */
+export function heardIn(clip: Pick<Clip, "start" | "end" | "cuts">) {
+  const moments = momentsOf(clip);
+  return (range: Range) =>
+    moments.some(({ start, end }) => range.end > start && range.start < end);
+}
 export function removedSeconds(clip: Pick<Clip, "start" | "end" | "cuts">) {
   return normalizeCuts(clip.cuts ?? [], clip).reduce(
     (total, cut) => total + (cut.end - cut.start),
@@ -232,7 +252,11 @@ export function tightenedCuts(
   options: CutOptions,
 ): Cut[] | undefined {
   const manual = (clip.cuts ?? []).filter((cut) => cut.kind === "manual");
-  const found = findCuts(sound, clip, options);
+  // A reel leaves out most of a video, with all the pauses in there.
+  const found = findCuts(sound, clip, options).filter(
+    (cut) =>
+      !manual.some(({ start, end }) => cut.start >= start && cut.end <= end),
+  );
   const room = Math.max(0, PROJECT_LIMITS.cutsPerClip - manual.length);
   // Hours of video can hold more pauses than a clip stores; drop the shortest.
   if (found.length > room)
@@ -251,15 +275,20 @@ export function retighten(
     : clip.cuts;
 }
 
-/** Position on the exported timeline for a source time inside the clip. */
-export function outputTimeAt(
+/** Tells where source times inside the clip are on its exported timeline. */
+export function outputClock(clip: Pick<Clip, "start" | "end" | "cuts">) {
+  const cuts = normalizeCuts(clip.cuts ?? [], clip);
+  return (time: number): number => {
+    let removed = 0;
+    for (const cut of cuts) {
+      if (time <= cut.start) break;
+      removed += Math.min(time, cut.end) - cut.start;
+    }
+    return Math.max(0, time - clip.start - removed);
+  };
+}
+/** The same for a single moment. */
+export const outputTimeAt = (
   clip: Pick<Clip, "start" | "end" | "cuts">,
   time: number,
-): number {
-  let removed = 0;
-  for (const cut of normalizeCuts(clip.cuts ?? [], clip)) {
-    if (time <= cut.start) break;
-    removed += Math.min(time, cut.end) - cut.start;
-  }
-  return Math.max(0, time - clip.start - removed);
-}
+) => outputClock(clip)(time);

@@ -1,15 +1,17 @@
-import { applyAppearance } from "./appearance";
+import { applyAppearance, projectForClip } from "./appearance";
 import {
   DEFAULT_MAX_PAUSE,
+  heardIn,
   knowsFillers,
   knowsPauses,
+  removedSeconds,
   retighten,
 } from "./cuts";
 import { fillEmphasis } from "./emphasis";
 import { shorten } from "./local-suggestions";
-import { draftPost } from "./social-post";
+import { draftPost, isUntitled } from "./social-post";
 import { STYLE_TEMPLATES } from "./style-templates";
-import type { Clip, Cue, Project, VisualSettings } from "./types";
+import type { Clip, Project, VisualSettings } from "./types";
 
 /** What to do with clips so that they are ready to post. */
 export type FinishOptions = {
@@ -19,7 +21,7 @@ export type FinishOptions = {
   keywords: boolean;
   /** Cut long pauses, and filler words where word timing is known. */
   tighten: boolean;
-  /** Show the clip's title over its first seconds. */
+  /** Show the clip's title over its first seconds, and find one if it has none. */
   title: boolean;
   /** Draft what to write when the clip is published. */
   post: boolean;
@@ -33,11 +35,16 @@ export const NO_FINISH: FinishOptions = {
   post: false,
   loudness: false,
 };
+/** Everything that makes a clip ready, in the look it has. */
+export const POLISH: FinishOptions = {
+  keywords: true,
+  tighten: true,
+  title: true,
+  post: true,
+  loudness: true,
+};
 /** Titles on the picture have to be read at a glance. */
 const HEADLINE_LENGTH = 60;
-
-const overlaps = (cue: Cue, clip: Clip) =>
-  cue.end > clip.start && cue.start < clip.end;
 
 /** Give the chosen clips a finished look. Other clips stay as they are. */
 export function finishClips(
@@ -55,28 +62,89 @@ export function finishClips(
   if (Object.keys(style).length)
     next = project.clips.every((clip) => chosen.has(clip.id))
       ? applyAppearance(project, style)
-      : ids.reduce((styled, id) => applyAppearance(styled, style, id), project);
+      : project.clips.reduce((styled, clip) => {
+          const own = chosen.has(clip.id) && missing(project, clip, style);
+          return own ? applyAppearance(styled, own, clip.id) : styled;
+        }, project);
   const clips = next.clips.map((clip) => {
     if (!chosen.has(clip.id)) return clip;
     const finished = { ...clip };
-    if (title && !clip.headline)
-      finished.headline = shorten(clip.title, HEADLINE_LENGTH);
+    if (title && isUntitled(clip))
+      finished.title = draftPost(project, clip).title;
+    if (title && !clip.headline && !isUntitled(finished))
+      finished.headline = shorten(finished.title, HEADLINE_LENGTH);
     if (tighten && knowsPauses(project)) {
       finished.tighten = {
         fillers: knowsFillers(project),
         pauses: true,
-        maxPause: DEFAULT_MAX_PAUSE,
+        // Somebody may have been stricter, or more careful, already.
+        maxPause: clip.tighten?.maxPause ?? DEFAULT_MAX_PAUSE,
       };
       finished.cuts = retighten(finished, project);
     }
     if (post && !clip.post) finished.post = draftPost(project, finished);
     return finished;
   });
+  const heard = clips
+    .filter((clip) => chosen.has(clip.id))
+    .map((clip) => heardIn(clip));
   const cues =
     style.captionKeywords || style.captionEmoji
-      ? fillEmphasis(project.cues, (cue) =>
-          clips.some((clip) => chosen.has(clip.id) && overlaps(cue, clip)),
-        )
+      ? fillEmphasis(project.cues, (cue) => heard.some((within) => within(cue)))
       : project.cues;
   return { ...next, clips, cues };
+}
+
+/** The settings a clip does not have yet; others would only mark it as special. */
+function missing(
+  project: Project,
+  clip: Clip,
+  style: Partial<VisualSettings>,
+): Partial<VisualSettings> | undefined {
+  const current = projectForClip(project, clip);
+  const changes = Object.entries(style).filter(
+    ([key, value]) => current[key as keyof VisualSettings] !== value,
+  );
+  return changes.length ? Object.fromEntries(changes) : undefined;
+}
+
+/** What finishing did to some clips, or nothing if they were finished already. */
+export function describeFinish(
+  before: Project,
+  after: Project,
+  ids: readonly string[],
+): string {
+  const chosen = new Set(ids);
+  const pairs = before.clips.flatMap((was) => {
+    const is =
+      chosen.has(was.id) && after.clips.find(({ id }) => id === was.id);
+    return is ? [{ was, is }] : [];
+  });
+  const some = (test: (clip: Clip, project: Project) => unknown) =>
+    pairs.some(({ was, is }) => !test(was, before) && test(is, after));
+  const shorter = pairs.reduce(
+    (sum, { was, is }) => sum + removedSeconds(is) - removedSeconds(was),
+    0,
+  );
+  const highlighted = after.cues.some(
+    ({ keywords }, index) =>
+      keywords && keywords !== before.cues[index].keywords,
+  );
+  return inWords([
+    shorter >= 0.1 &&
+      `cut ${shorter < 10 ? shorter.toFixed(1) : Math.round(shorter)} s of ${knowsFillers(before) ? "fillers and silence" : "silence"}`,
+    (highlighted ||
+      some((clip, project) => projectForClip(project, clip).captionKeywords)) &&
+      "highlighted key words",
+    some((clip, project) => projectForClip(project, clip).evenLoudness) &&
+      "evened out the loudness",
+    some((clip) => clip.headline) && "put a title on the picture",
+    some((clip) => clip.post) && "drafted a post",
+  ]);
+}
+function inWords(parts: (string | false)[]) {
+  const said = parts.filter((part) => part !== false);
+  return said.length < 2
+    ? said.join("")
+    : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`;
 }

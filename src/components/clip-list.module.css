@@ -191,6 +191,49 @@
   background: var(--surface);
 }
 
+.polish {
+  flex: 1 1 auto;
+  margin: 0 3px 3px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.polish:hover:not(:disabled) {
+  box-shadow: 0 0 0 1px var(--tint-line);
+}
+
+.reel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 14px 0 4px;
+  padding: 13px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 11px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.reel:hover {
+  border-color: var(--tint-line);
+  background: var(--surface);
+}
+
+.reel svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.reel strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 @media (max-width: 760px) {
   .toolbar {
     padding: 12px 14px;

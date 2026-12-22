@@ -69,6 +69,21 @@
   text-decoration: none;
 }
 
+.words .fold,
+.sentences .fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin: 2px 0 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 .speaker {
   display: inline-block;
   margin-inline-end: 6px;

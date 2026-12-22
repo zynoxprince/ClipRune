@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { projectForClip } from "@/lib/appearance";
 import { outputDuration } from "@/lib/cuts";
-import { finishClips, NO_FINISH } from "@/lib/finish-clips";
+import {
+  describeFinish,
+  finishClips,
+  NO_FINISH,
+  POLISH,
+} from "@/lib/finish-clips";
 import { projectSchema } from "@/lib/project-schema";
 import { createProject, type Project } from "@/lib/types";
 
@@ -117,5 +122,108 @@ describe("finishing clips", () => {
     }).clips;
     expect(fresh.headline!.length).toBeLessThanOrEqual(60);
     expect(fresh.title).toHaveLength(82);
+  });
+});
+
+describe("polishing clips", () => {
+  const polish = (project: Project, ids: string[]) => {
+    const next = finishClips(project, ids, POLISH);
+    return { next, done: describeFinish(project, next, ids) };
+  };
+
+  it("does all of it at once, and says what", () => {
+    const project = podcast();
+    project.clips[1].title = "Clip 2";
+    const { next, done } = polish(project, ["new"]);
+    expect(done).toBe(
+      "cut 3.3 s of fillers and silence, highlighted key words, evened out the loudness, put a title on the picture and drafted a post",
+    );
+    const [old, fresh] = next.clips;
+    expect(old).toEqual(project.clips[0]);
+    expect(fresh).toMatchObject({
+      title: "The biggest mistake was free",
+      headline: "The biggest mistake was free",
+      post: { title: "The biggest mistake was free" },
+      appearance: { captionKeywords: true, evenLoudness: true },
+    });
+    // The look is somebody's own choice.
+    expect(projectForClip(next, fresh).captionStyle).toBe("pop");
+    expect(projectSchema.safeParse(next).success).toBe(true);
+  });
+
+  it("has nothing to do a second time", () => {
+    for (const ids of [["new"], ["old", "new"]]) {
+      const { next } = polish(podcast(), ids);
+      const again = polish(next, ids);
+      expect(again.done).toBe("");
+      expect(again.next).toEqual(next);
+    }
+  });
+
+  it("names only what was missing", () => {
+    const { next } = polish(podcast(), ["new"]);
+    next.clips[1] = { ...next.clips[1], post: undefined, headline: undefined };
+    expect(polish(next, ["new"]).done).toBe(
+      "put a title on the picture and drafted a post",
+    );
+    next.clips[1] = { ...next.clips[1], headline: "Mine" };
+    expect(polish(next, ["new"]).done).toBe("drafted a post");
+  });
+
+  it("does not mark a clip as special for settings it has anyway", () => {
+    const project = podcast();
+    project.captionKeywords = project.evenLoudness = true;
+    const { next } = polish(project, ["new"]);
+    expect(next.clips[1].appearance).toBeUndefined();
+    project.evenLoudness = undefined;
+    expect(polish(project, ["new"]).next.clips[1].appearance).toEqual({
+      evenLoudness: true,
+    });
+  });
+
+  it("leaves stricter or gentler pauses the way they were set", () => {
+    const project = podcast();
+    project.clips[1].tighten = { fillers: true, pauses: true, maxPause: 2.6 };
+    const { next } = polish(project, ["new"]);
+    expect(next.clips[1].tighten?.maxPause).toBe(2.6);
+    // The pause before "mistake" is shorter than that.
+    expect(next.clips[1].cuts?.some(({ kind }) => kind === "pause")).toBe(true);
+    expect(outputDuration(next.clips[1])).toBeGreaterThan(3);
+  });
+
+  it("keeps a clip without a name when nothing is said in it", () => {
+    const project = podcast();
+    project.clips = [{ id: "quiet", title: "Clip 1", start: 40, end: 50 }];
+    const { next } = polish(project, ["quiet"]);
+    expect(next.clips[0].title).toBe("Clip 1");
+    expect(next.clips[0].headline).toBeUndefined();
+  });
+
+  it("highlights nothing in between the moments of a reel", () => {
+    const project = podcast();
+    project.cues.push({
+      id: "c",
+      start: 50,
+      end: 54,
+      text: "Never regret the biggest mistake.",
+    });
+    project.words!.push(spoken("Never", 50.1), spoken("mistake.", 53.4));
+    project.clips = [
+      {
+        id: "reel",
+        title: "Highlights",
+        start: 0,
+        end: 54,
+        cuts: [{ start: 4, end: 50, kind: "manual" }],
+      },
+    ];
+    const { next } = polish(project, ["reel"]);
+    expect(next.cues.map(({ keywords }) => !!keywords?.length)).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect(next.clips[0].title).not.toMatch(/highlights/i);
+    expect(next.clips[0].cuts?.some(({ end }) => end >= 50)).toBe(true);
   });
 });

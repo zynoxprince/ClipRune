@@ -35,7 +35,13 @@ export function clipSentences(project: Spoken, clip: Clip): string[] {
 }
 
 /** Titles that ClipRune gave, which say nothing about the clip. */
-const PLACEHOLDER = /^(?:clip \d+|untitled moment)$|\(part 2\)$/iu;
+const PLACEHOLDER =
+  /^(?:clip \d+|highlights(?: \d+)?|untitled moment)$|\(part 2\)$/iu;
+const withoutCopies = (title: string) =>
+  title.replace(/(?: copy)+$/u, "").trim();
+/** Whether a clip still has the name that ClipRune gave it. */
+export const isUntitled = ({ title }: Pick<Clip, "title">) =>
+  PLACEHOLDER.test(withoutCopies(title));
 const plain = (text: string) =>
   wordsOf(text).map(normalizeToken).filter(Boolean).join(" ");
 
@@ -45,9 +51,9 @@ const plain = (text: string) =>
  */
 export function draftPost(project: Spoken, clip: Clip): PostCopy {
   const sentences = clipSentences(project, clip);
-  const given = clip.title.replace(/(?: copy)+$/u, "").trim();
+  const given = withoutCopies(clip.title);
   const title = shorten(
-    given && !PLACEHOLDER.test(given)
+    given && !isUntitled(clip)
       ? given
       : titleFrom(sentences.slice(0, 4)) || given,
     TITLE_LENGTH,

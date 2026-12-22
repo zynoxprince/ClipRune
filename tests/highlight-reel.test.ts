@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+import { applyAppearance, projectForClip } from "@/lib/appearance";
+import { cropFocusAtTime, cropKeyframesError } from "@/lib/crop-motion";
+import { keptRanges, momentsOf, outputDuration } from "@/lib/cuts";
+import { isReel, makeReel, planReel, reelSeconds } from "@/lib/highlight-reel";
+import { projectSchema } from "@/lib/project-schema";
+import { createProject, type Clip, type Cue, type Project } from "@/lib/types";
+
+const LINES = [
+  "Here is the biggest mistake people make with money.",
+  "They wait for the perfect moment.",
+  "I lost ten thousand dollars that way.",
+  "And then we had some lunch, which was nice.",
+  "Never let a good idea sleep for a year.",
+  "That is why you should start today.",
+];
+/** An hour in which somebody says one line every five seconds. */
+function talk(): Project {
+  const cues = Array.from({ length: 720 }, (_, index): Cue => ({
+    id: `cue${index}`,
+    start: index * 5 + 0.5,
+    end: index * 5 + 4.5,
+    text: LINES[index % LINES.length],
+  }));
+  const clip = (id: string, start: number, end: number, score?: number) => ({
+    id,
+    title: `About ${id}`,
+    start,
+    end,
+    score,
+  });
+  return {
+    ...createProject("Talk", 3600, "talk.mp4", 1920, 1080),
+    cues,
+    clips: [
+      clip("late", 3000, 3030, 60),
+      clip("early", 60, 90, 90),
+      clip("middle", 1200, 1260, 80),
+    ],
+  };
+}
+const make = (project: Project, seconds?: number, clips = project.clips) =>
+  makeReel(project, planReel(project, clips, seconds), {
+    id: "reel",
+    transition: "fade",
+  })!;
+const pairs = (clip: Clip) => keptRanges(clip).map(([a, b]) => [a, b]);
+
+describe("a reel of whole clips", () => {
+  it("shows every clip once, in the order of the video", () => {
+    const project = talk();
+    const reel = make(project);
+    expect(pairs(reel)).toEqual([
+      [60, 90],
+      [1200, 1260],
+      [3000, 3030],
+    ]);
+    expect(outputDuration(reel)).toBe(120);
+    expect(reel).toMatchObject({
+      title: "Highlights",
+      reason: "3 clips in one video.",
+      appearance: { transition: "fade" },
+    });
+    expect(isReel(reel)).toBe(true);
+    expect(isReel(project.clips[0])).toBe(false);
+    // Somebody only took a few sentences out of this one.
+    const shortened: Clip = {
+      ...project.clips[2],
+      cuts: [{ start: 1210, end: 1220, kind: "manual" }],
+    };
+    expect(momentsOf(shortened)).toHaveLength(2);
+    expect(isReel(shortened)).toBe(false);
+    const next = { ...project, clips: [...project.clips, reel] };
+    expect(projectSchema.safeParse(next).success).toBe(true);
+    expect(make(next, undefined, project.clips).title).toBe("Highlights 2");
+  });
+
+  it("plays what several clips share only once", () => {
+    const project = talk();
+    project.clips = [
+      { id: "a", title: "A", start: 10, end: 40 },
+      { id: "b", title: "B", start: 30, end: 60 },
+      { id: "c", title: "C", start: 60, end: 80 },
+    ];
+    const reel = make(project);
+    expect(pairs(reel)).toEqual([[10, 80]]);
+    expect(reel.cuts).toEqual([]);
+    expect(reelSeconds(planReel(project, project.clips))).toBe(70);
+  });
+
+  it("leaves out what the clips leave out, and remembers why", () => {
+    const project = talk();
+    project.clips[1].cuts = [{ start: 70, end: 71, kind: "pause" }];
+    const reel = make(project);
+    expect(reel.cuts).toEqual([
+      { start: 70, end: 71, kind: "pause" },
+      { start: 90, end: 1200, kind: "manual" },
+      { start: 1260, end: 3000, kind: "manual" },
+    ]);
+    // A shortened pause is no other moment.
+    expect(momentsOf(reel)).toHaveLength(3);
+  });
+
+  it("does not repeat the project's own transition", () => {
+    const project = { ...talk(), transition: "fade" as const };
+    expect(make(project).appearance).toBeUndefined();
+    const { appearance } = makeReel(project, planReel(project, project.clips), {
+      id: "reel",
+      transition: "none",
+    })!;
+    expect(appearance).toEqual({ transition: "none" });
+  });
+});
+
+describe("a reel of strong lines", () => {
+  it("stays within its length and inside of the clips", () => {
+    const project = talk();
+    for (const seconds of [30, 60, 90]) {
+      const parts = planReel(project, project.clips, seconds);
+      const reel = make(project, seconds);
+      expect(outputDuration(reel)).toBeLessThanOrEqual(seconds);
+      expect(outputDuration(reel)).toBeGreaterThan(seconds * 0.6);
+      expect(parts.map(({ clip }) => clip.id)).toEqual([
+        "early",
+        "middle",
+        "late",
+      ]);
+      for (const { clip, ranges, line } of parts) {
+        expect(line).toBeTruthy();
+        for (const { start, end } of ranges) {
+          expect(start).toBeGreaterThanOrEqual(clip.start);
+          expect(end).toBeLessThanOrEqual(clip.end);
+        }
+      }
+      expect(reel.reason).toBe("The strongest lines of 3 clips.");
+    }
+  });
+
+  it("uses its time even where sentences do not divide it evenly", () => {
+    const project = talk();
+    // Two of these take a little more than a third of half a minute.
+    project.cues = project.cues.map((cue, index) => ({
+      ...cue,
+      start: index * 5 + 0.2,
+      end: index * 5 + 4.8,
+    }));
+    const seconds = reelSeconds(planReel(project, project.clips, 30));
+    expect(seconds).toBeGreaterThan(24);
+    expect(seconds).toBeLessThanOrEqual(30);
+  });
+
+  it("prefers the best clips when there is no time for all", () => {
+    const project = talk();
+    project.clips = Array.from({ length: 12 }, (_, index) => ({
+      id: `c${index}`,
+      title: `Clip ${index + 1}`,
+      start: index * 60,
+      end: index * 60 + 30,
+      score: index === 7 ? undefined : 40 + index * 3,
+    }));
+    const parts = planReel(project, project.clips, 30);
+    expect(parts.length).toBeGreaterThan(2);
+    expect(parts.length).toBeLessThanOrEqual(6);
+    for (const { clip } of parts) expect(clip.score).toBeGreaterThan(50);
+  });
+
+  it("takes the opening of a clip in which nothing short is said", () => {
+    const project = talk();
+    project.cues = [
+      { id: "long", start: 60, end: 89, text: "word ".repeat(80).trim() },
+    ];
+    const [part] = planReel(project, [project.clips[1]], 30);
+    expect(part.ranges).toEqual([{ start: 60, end: 85 }]);
+    expect(part.line).toBeUndefined();
+  });
+
+  it("skips what is cut from the clip already", () => {
+    const project = talk();
+    const clip: Clip = {
+      ...project.clips[1],
+      cuts: [{ start: 60, end: 80, kind: "manual" }],
+    };
+    const [part] = planReel(project, [clip], 30);
+    expect(part.ranges[0].start).toBeGreaterThanOrEqual(80);
+  });
+});
+
+describe("the look of a reel", () => {
+  it("keeps what all clips have in common, and nothing else", () => {
+    let project = talk();
+    for (const { id } of project.clips)
+      project = applyAppearance(
+        project,
+        { captionStyle: "impact", look: id === "late" ? "mono" : "vivid" },
+        id,
+      );
+    const styled = projectForClip(project, make(project));
+    expect(styled.captionStyle).toBe("impact");
+    expect(styled.look).toBe(project.look);
+  });
+
+  it("changes between moments the way that was asked for", () => {
+    let project = talk();
+    for (const { id } of project.clips)
+      project = applyAppearance(project, { transition: "slide" }, id);
+    const change = (transition: "none" | "zoom") =>
+      projectForClip(
+        project,
+        makeReel(project, planReel(project, project.clips), {
+          id: "reel",
+          transition,
+        })!,
+      ).transition ?? "none";
+    expect(change("zoom")).toBe("zoom");
+    expect(change("none")).toBe("none");
+  });
+
+  it("frames every moment like its clip", () => {
+    let project = { ...talk(), cropX: 50 };
+    project = applyAppearance(project, { cropX: 20 }, "early");
+    project = applyAppearance(
+      project,
+      {
+        cropKeyframes: [
+          { time: 1200, x: 0, y: 50 },
+          { time: 1260, x: 100, y: 50 },
+        ],
+      },
+      "middle",
+    );
+    const reel = make(project);
+    const styled = projectForClip(project, reel);
+    expect(cropKeyframesError(styled.cropKeyframes, 3600)).toBeUndefined();
+    const at = (time: number) => Math.round(cropFocusAtTime(styled, time).x);
+    expect([60, 75, 90].map(at)).toEqual([20, 20, 20]);
+    expect([1200, 1230, 1260].map(at)).toEqual([0, 50, 100]);
+    expect([3000, 3030].map(at)).toEqual([50, 50]);
+    // Without differences, the project's own framing does.
+    expect(make(talk()).appearance?.cropKeyframes).toBeUndefined();
+  });
+});

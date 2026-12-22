@@ -174,17 +174,28 @@ describe("openAudioReader", () => {
       }
     };
   }
-  async function hear(startTime: number, endTime: number) {
+  async function hear(
+    startTime: number,
+    endTime: number,
+    skip: [number, number][] = [],
+  ) {
     const reader = await openAudioReader({
       getCodec: async () => file.codec,
     } as unknown as InputAudioTrack);
     expect(reader!.metadata).toEqual({ sampleRate: RATE, numberOfChannels: 1 });
     const values: number[] = [];
-    await reader!.decode((chunk) => void values.push(...chunk.planes[0]), {
-      startTime,
-      endTime,
-    });
+    let heard = 0;
+    await reader!.decode(
+      ({ planes, startFrame, numberOfFrames }) => {
+        values.length = Math.round(startFrame - startTime * RATE);
+        values.push(...planes[0]);
+        heard += numberOfFrames;
+      },
+      { startTime, endTime, skip },
+    );
     expect(values).toHaveLength(Math.round((endTime - startTime) * RATE));
+    const left = skip.reduce((sum, [from, to]) => sum + (to - from), 0);
+    expect(heard).toBe(Math.round((endTime - startTime - left) * RATE));
     // The packet heard at every tenth of a block, or none.
     return (block: number) => {
       const value =
@@ -208,6 +219,32 @@ describe("openAudioReader", () => {
     const at = await hear(3, 4.5);
     expect([150, 169].map(at)).toEqual([undefined, undefined]);
     expect([170, 224].map(at)).toEqual([20, 74]);
+  });
+
+  it("jumps over what nobody will hear", async () => {
+    record([...run(0, 500), ...run(600, 900)]);
+    const decoded: number[] = [];
+    const { decode } = file;
+    file.decode = async function* (from) {
+      for await (const block of decode(from)) {
+        decoded.push(from);
+        yield block;
+      }
+    };
+    const at = await hear(2, 25, [
+      [3, 11],
+      [13, 24],
+    ]);
+    expect([100, 149].map(at)).toEqual([100, 149]);
+    expect([550, 599, 600, 649].map(at)).toEqual([
+      undefined,
+      undefined,
+      500,
+      549,
+    ]);
+    expect([1200, 1249].map(at)).toEqual([1100, 1149]);
+    // Eight blocks tell the format; the rest is what was asked for.
+    expect(decoded.length).toBeLessThan(8 + 50 + 100 + 50 + 30);
   });
 
   it("does not drift with every seam of a joined recording", async () => {

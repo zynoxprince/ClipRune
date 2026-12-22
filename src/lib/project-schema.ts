@@ -128,6 +128,7 @@ const visualSchema = z.object({
   saturation: z.number().min(0).max(200).optional(),
   vignette: percent.optional(),
   motion: z.enum(["none", "push", "punch"]).optional(),
+  transition: z.enum(["none", "flash", "fade", "zoom", "slide"]).optional(),
   progressBar: z.enum(["none", "top", "bottom"]).optional(),
   headlineStyle: z.enum(["banner", "accent", "outline"]).optional(),
   headlinePosition: z.number().min(5).max(90).optional(),

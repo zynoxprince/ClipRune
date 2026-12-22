@@ -1,0 +1,256 @@
+import { projectForClip } from "./appearance";
+import { cropFocusAtTime, MAX_CROP_KEYFRAMES } from "./crop-motion";
+import {
+  heardIn,
+  keptRanges,
+  MIN_CUT_SECONDS,
+  momentsOf,
+  normalizeCuts,
+  outputDuration,
+  removedSeconds,
+} from "./cuts";
+import { suggestClips } from "./local-suggestions";
+import type {
+  Clip,
+  CropKeyframe,
+  Cue,
+  Cut,
+  Project,
+  Transition,
+  VisualSettings,
+} from "./types";
+
+type Range = { start: number; end: number };
+/** What one clip brings to a reel. */
+export type ReelPart = {
+  clip: Clip;
+  /** Source times, in order and without what the clip leaves out. */
+  ranges: Range[];
+  seconds: number;
+  /** What is said first, where only a part of the clip was picked. */
+  line?: string;
+};
+/** Less than this is too short to understand a thought. */
+const SHORTEST_LINE = 5;
+/** Longer lines from one clip leave too little time for the others. */
+const LONGEST_LINE = 25;
+
+const lengthOf = (ranges: readonly Range[]) =>
+  ranges.reduce((sum, { start, end }) => sum + (end - start), 0);
+const partOf = (clip: Clip, within: Range, line?: string): ReelPart => {
+  const ranges = keptRanges(clip)
+    .map(([start, end]) => ({
+      start: Math.max(start, within.start),
+      end: Math.min(end, within.end),
+    }))
+    .filter(({ start, end }) => end - start >= MIN_CUT_SECONDS);
+  return { clip, ranges, seconds: lengthOf(ranges), line };
+};
+const inOrder = (parts: ReelPart[]) =>
+  parts
+    .filter(({ ranges }) => ranges.length)
+    .sort((a, b) => a.ranges[0].start - b.ranges[0].start);
+
+/**
+ * Whether a clip is put together from moments far apart already. A clip that
+ * only leaves out a sentence or two is still an ordinary one.
+ */
+export const isReel = (clip: Clip) =>
+  momentsOf(clip).length > 1 && removedSeconds(clip) > outputDuration(clip);
+
+/** What a clip would be remembered for, in at most this many seconds. */
+function strongestPart(
+  project: Pick<Project, "cues">,
+  clip: Clip,
+  seconds: number,
+): ReelPart {
+  const heard = heardIn(clip);
+  const middle = (cue: Cue) => {
+    const at = (cue.start + cue.end) / 2;
+    return { start: at, end: at + 1e-6 };
+  };
+  const cues = project.cues.filter((cue) => heard(middle(cue)));
+  const find = (minDuration: number) =>
+    suggestClips(
+      { cues, duration: clip.end },
+      { minDuration, maxDuration: seconds, count: 1 },
+    ).at(0);
+  // A single sentence rarely explains itself, so a second one may join it.
+  const best = find(seconds / 2) ?? find(Math.min(3, seconds / 2));
+  if (best) return partOf(clip, best, best.hook);
+  // No sentence is short enough, so take as much of the opening as fits.
+  const latest = Math.min(clip.end, clip.start + seconds);
+  const ends = cues
+    .map(({ end }) => end)
+    .filter((end) => end > clip.start + seconds / 2 && end <= latest);
+  return partOf(clip, {
+    start: clip.start,
+    end: ends.length ? Math.max(...ends) : latest,
+  });
+}
+
+/**
+ * What goes into a reel, in the order it happened: all of every clip, or only
+ * its strongest lines when there is a limit of so many seconds.
+ */
+export function planReel(
+  project: Pick<Project, "cues">,
+  clips: readonly Clip[],
+  seconds?: number,
+): ReelPart[] {
+  if (!seconds) return inOrder(clips.map((clip) => partOf(clip, clip)));
+  // The best clips come first when there is not enough time for all of them.
+  const ranked = [...clips]
+    .sort((a, b) => (b.score ?? 50) - (a.score ?? 50))
+    .slice(0, Math.max(1, Math.floor(seconds / SHORTEST_LINE)));
+  const share = Math.min(LONGEST_LINE, seconds / ranked.length);
+  const parts = ranked.map((clip) => strongestPart(project, clip, share));
+  let left = parts.reduce((rest, part) => rest - part.seconds, seconds);
+  // Short lines leave time, in which others may say a sentence more.
+  for (let round = 0; round < 3; round++)
+    for (const [index, part] of parts.entries()) {
+      const more = left / (parts.length - index);
+      if (more < 1) break;
+      const longer = strongestPart(
+        project,
+        part.clip,
+        Math.min(LONGEST_LINE, part.seconds + more),
+      );
+      if (longer.seconds <= part.seconds) continue;
+      left -= longer.seconds - part.seconds;
+      parts[index] = longer;
+    }
+  return inOrder(parts);
+}
+
+/** Everything that is in at least one part, merged where parts overlap. */
+function unionOf(parts: readonly ReelPart[]): Range[] {
+  const merged: Range[] = [];
+  const all = parts
+    .flatMap(({ ranges }) => ranges)
+    .sort((a, b) => a.start - b.start);
+  for (const range of all) {
+    const last = merged[merged.length - 1];
+    if (last && range.start - last.end < MIN_CUT_SECONDS)
+      last.end = Math.max(last.end, range.end);
+    else merged.push({ ...range });
+  }
+  return merged;
+}
+
+/** One clip that shows the parts one after another, with cuts in between. */
+export function makeReel(
+  project: Project,
+  parts: readonly ReelPart[],
+  { id, transition }: { id: string; transition: Transition },
+): Clip | undefined {
+  const shown = unionOf(parts);
+  if (!shown.length) return;
+  const range = { start: shown[0].start, end: shown[shown.length - 1].end };
+  const own = parts.flatMap(({ clip }) => clip.cuts ?? []);
+  const cuts = shown.slice(1).map((next, index): Cut => {
+    const start = shown[index].end;
+    const end = next.start;
+    // Pauses that a clip leaves out are still pauses in the reel.
+    const source = own.find((cut) => cut.start <= start && cut.end >= end);
+    return { start, end, kind: source?.kind ?? "manual" };
+  });
+  const appearance: Partial<VisualSettings> = {
+    ...sharedLook(project, parts),
+    ...framingOf(project, parts, range),
+    ...(transition !== (project.transition ?? "none") && { transition }),
+  };
+  const names = new Set(project.clips.map(({ title }) => title));
+  let title = "Highlights";
+  for (let count = 2; names.has(title); count++) title = `Highlights ${count}`;
+  return {
+    id,
+    title,
+    reason: parts.some(({ line }) => line)
+      ? `The strongest lines of ${countClips(parts.length)}.`
+      : `${countClips(parts.length)} in one video.`,
+    ...range,
+    cuts: normalizeCuts(cuts, range),
+    ...(Object.keys(appearance).length > 0 && { appearance }),
+  };
+}
+
+const countClips = (count: number) => `${count} clip${count === 1 ? "" : "s"}`;
+
+/** The keys that place the picture, which differ from shot to shot. */
+const FRAMING = ["cropX", "cropY", "cropKeyframes"] as const;
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** Where all clips agree to look or sound different from the project. */
+function sharedLook(
+  project: Project,
+  parts: readonly ReelPart[],
+): Partial<VisualSettings> {
+  const [first, ...rest] = parts.map(({ clip }) =>
+    projectForClip(project, clip),
+  );
+  const elsewhere: readonly string[] = [...FRAMING, "transition"];
+  const keys = Object.keys(parts[0].clip.appearance ?? {}).filter(
+    (key) => !elsewhere.includes(key),
+  ) as (keyof VisualSettings)[];
+  return Object.fromEntries(
+    keys
+      .filter(
+        (key) =>
+          first[key] !== undefined &&
+          !same(first[key], project[key]) &&
+          rest.every((other) => same(other[key], first[key])),
+      )
+      .map((key) => [key, first[key]]),
+  );
+}
+
+/** Keeps every moment framed the way its clip was, where clips differ. */
+function framingOf(
+  project: Project,
+  parts: readonly ReelPart[],
+  range: Range,
+): Partial<VisualSettings> | undefined {
+  const framed = parts.map(({ clip }) => projectForClip(project, clip));
+  if (
+    framed.every((clip) =>
+      FRAMING.every((key) => same(clip[key], project[key])),
+    )
+  )
+    return;
+  const points: CropKeyframe[] = [];
+  const add = (time: number, settings: Project) => {
+    const previous = points[points.length - 1]?.time ?? -1;
+    // Points may not share a time, even where one moment follows another.
+    const at = Math.max(time, previous + 0.001);
+    if (at <= range.end)
+      points.push({ time: at, ...cropFocusAtTime(settings, time) });
+  };
+  for (const { start, end } of momentsOf({ ...range, cuts: gapsOf(parts) })) {
+    const middle = (start + end) / 2;
+    const index = parts.findIndex(({ clip }) =>
+      heardIn(clip)({ start: middle, end: middle + 1e-6 }),
+    );
+    const settings = framed[Math.max(0, index)];
+    add(start, settings);
+    for (const { time } of settings.cropKeyframes ?? [])
+      if (time > start && time < end) add(time, settings);
+    add(end, settings);
+  }
+  return points.length <= MAX_CROP_KEYFRAMES
+    ? { cropKeyframes: points }
+    : undefined;
+}
+const gapsOf = (parts: readonly ReelPart[]): Cut[] => {
+  const shown = unionOf(parts);
+  return shown.slice(1).map((next, index) => ({
+    start: shown[index].end,
+    end: next.start,
+    kind: "manual",
+  }));
+};
+
+/** How long a reel of these parts plays. */
+export const reelSeconds = (parts: readonly ReelPart[]) =>
+  lengthOf(unionOf(parts));

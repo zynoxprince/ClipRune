@@ -179,7 +179,7 @@ export function PreviewPanel({
             onFrame();
           }}
           onSeeked={() => {
-            playback.show(videoRef.current?.currentTime ?? 0);
+            playback.arrive(videoRef.current?.currentTime ?? 0);
             onFrame();
           }}
           onEnded={playback.onEnded}

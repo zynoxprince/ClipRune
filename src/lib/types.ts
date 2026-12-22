@@ -97,6 +97,8 @@ export type LookId =
   | "noir";
 /** "push" zooms in slowly; "punch" changes zoom at sentences and cuts. */
 export type Motion = "none" | "push" | "punch";
+/** How a clip changes to a moment from another part of the video. */
+export type Transition = "none" | "flash" | "fade" | "zoom" | "slide";
 export type HeadlineStyle = "banner" | "accent" | "outline";
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
@@ -187,6 +189,7 @@ export type VisualSettings = SoundSettings & {
   /** Darkened edges, 0 to 100. */
   vignette?: number;
   motion?: Motion;
+  transition?: Transition;
   progressBar?: "none" | "top" | "bottom";
   headlineStyle?: HeadlineStyle;
   headlinePosition?: number;

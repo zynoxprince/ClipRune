@@ -8,6 +8,12 @@ import {
   type EncodedPacket,
 } from "mediabunny";
 import { PacketClock, packetShape, packetFrames } from "./audio-packet-clock";
+import {
+  framesToRead,
+  RUN_UP_SECONDS,
+  WORTH_A_JUMP_SECONDS,
+  type Stretches,
+} from "./audio-stretches";
 import { readMp4AudioPresentation } from "./mp4-presentation";
 import { awaitWithSignal } from "./speech-channel";
 import type { Mp4AudioPresentation } from "./mp4-presentation";
@@ -43,6 +49,8 @@ export type NativeAudioMetadata = {
 export type NativeAudioDecodeOptions = {
   startTime?: number;
   endTime?: number;
+  /** What nobody will hear. Readers may leave it out. */
+  skip?: Stretches;
   onProgress?: (progress: {
     sourceFrame: number;
     sampleRate: number;
@@ -87,8 +95,9 @@ function unsupported(code: string, message: string): never {
  * Preflight distinguishes ordinary unsupported codecs from unsafe MP4 timing.
  * Unsupported presentation is an error, not permission to discard edit semantics.
  * decode emits owned planar chunks on a dense integer SOURCE timeline; callbacks
- * must finish consuming a chunk before resolving. Requested ranges currently
- * decode from source beginning for correct priming/packet correspondence.
+ * must finish consuming a chunk before resolving. Where nobody listens, before
+ * the requested range or in skipped stretches, decoding starts again shortly
+ * before the next sound that is needed.
  */
 export async function openNativeAudioSource(
   source: Blob,
@@ -292,7 +301,7 @@ export async function openNativeAudioSource(
       throw new Error("This source has no encoded audio packets.");
     packetFrames(firstPacket, shape);
     // Clock setup is also preflight; unsupported timing grids must not load a model.
-    const clock = new PacketClock(config, timeResolution);
+    void new PacketClock(config, timeResolution);
     const metadata = {
       codec: "aac-lc",
       sampleRate,
@@ -308,7 +317,7 @@ export async function openNativeAudioSource(
       dispose,
       async decode(
         onChunk,
-        { startTime = 0, endTime = duration, onProgress } = {},
+        { startTime = 0, endTime = duration, skip = [], onProgress } = {},
       ) {
         check();
         if (state !== "ready")
@@ -334,18 +343,11 @@ export async function openNativeAudioSource(
             "The requested audio range contains no source frames.",
           );
         }
-        const playStart = Math.max(
-          startFrame,
-          Math.round(presentation.presentationStart * sampleRate),
-        );
-        const playEnd = Math.min(
-          endFrame,
-          Math.round(presentationEnd * sampleRate),
-        );
         let cursor = startFrame;
-        let packet: typeof firstPacket | null = firstPacket;
-        let iterator: AsyncIterator<AudioSample> | null = null;
-        const held: { sample: AudioSample | null } = { sample: null };
+        const held: {
+          samples: AsyncIterator<AudioSample> | null;
+          sample: AudioSample | null;
+        } = { samples: null, sample: null };
         const stats = {
           startFrame,
           endFrame,
@@ -357,6 +359,7 @@ export async function openNativeAudioSource(
           maxChunkFrames: 0,
           stoppedAtPresentationEnd: false,
         };
+        const packetClock = { count: 0, gapFrames: 0, maxResidualFrames: 0 };
         async function deliver(planes: Float32Array[], count: number) {
           check();
           const chunk = {
@@ -383,13 +386,36 @@ export async function openNativeAudioSource(
             stats.insertedSilenceFrames += count;
           }
         }
-        try {
+        /** The packet to start decoding from, if not from the very first. */
+        async function packetNear(frame: number) {
+          const from = frame / sampleRate - RUN_UP_SECONDS;
+          return from - firstPacket!.timestamp > WORTH_A_JUMP_SECONDS
+            ? guarded(packetSink.getKeyPacket(from, { verifyKeyPackets: true }))
+            : null;
+        }
+        async function read(from: number, to: number) {
+          const playStart = Math.max(
+            from,
+            Math.round(presentation.presentationStart * sampleRate),
+          );
+          const playEnd = Math.min(
+            to,
+            Math.round(presentationEnd * sampleRate),
+          );
+          cursor = from;
+          stats.stoppedAtPresentationEnd = false;
           if (playStart < playEnd) {
-            iterator = new AudioSampleSink(track)
-              .samples()
+            const near = await packetNear(playStart);
+            const clock = new PacketClock(config!, timeResolution);
+            const decodedBefore = stats.decodedSamples;
+            let packet: EncodedPacket | null = near ?? firstPacket;
+            await held.samples?.return?.();
+            const samples = new AudioSampleSink(track!)
+              .samples(near?.timestamp)
               [Symbol.asyncIterator]();
+            held.samples = samples;
             while (true) {
-              const pending = iterator.next().then((result) => {
+              const pending = samples.next().then((result) => {
                 if (!result.done) {
                   stats.decodedSamples++;
                   if (ownedSignal.aborted) {
@@ -480,23 +506,30 @@ export async function openNativeAudioSource(
               throw new Error(
                 "Decoder produced fewer samples than encoded packets.",
               );
-            if (!stats.decodedSamples)
+            if (stats.decodedSamples === decodedBefore)
               throw new Error("This source has no decoded audio samples.");
+            packetClock.count += clock.count;
+            packetClock.gapFrames += clock.gapFrames;
+            packetClock.maxResidualFrames = Math.max(
+              packetClock.maxResidualFrames,
+              clock.maxResidualFrames,
+            );
           }
-          await silence(endFrame);
+          await silence(to);
           check();
-          if (cursor !== endFrame)
+          if (cursor !== to)
             throw new Error(
               "Native audio did not reach the requested endpoint.",
             );
-          return {
-            ...stats,
-            packetClock: {
-              count: clock.count,
-              gapFrames: clock.gapFrames,
-              maxResidualFrames: clock.maxResidualFrames,
-            },
-          };
+        }
+        try {
+          for (const [from, to] of framesToRead(
+            [startFrame, endFrame],
+            skip,
+            sampleRate,
+          ))
+            await read(from, to);
+          return { ...stats, packetClock };
         } catch (error) {
           throw ownedSignal.aborted
             ? ownedSignal.reason
@@ -510,7 +543,7 @@ export async function openNativeAudioSource(
           }
           // Dispose first to interrupt decoder prefetch, then explicitly close iterator.
           closeInput();
-          await iterator?.return?.().catch(() => {});
+          await held.samples?.return?.().catch(() => {});
         }
       },
     };
