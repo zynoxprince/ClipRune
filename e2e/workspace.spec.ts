@@ -142,3 +142,65 @@ test("phones keep the picture in sight while styling", async ({ page }) => {
   await sections.getByRole("button", { name: "Preview" }).click();
   expect((await canvas.boundingBox())!.height).toBeGreaterThan(844 * 0.4);
 });
+
+test("each section keeps its own place on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore a sample" }).click();
+  const sections = page.getByRole("navigation", { name: "Editor sections" });
+  const show = (name: string) =>
+    sections.getByRole("button", { name, exact: true }).click();
+  const place = () => page.evaluate(() => Math.round(scrollY));
+  const scroll = async (to: number) => {
+    await page.evaluate((to) => scrollTo(0, to), to);
+    await expect.poll(place).toBe(to);
+  };
+  await show("Style");
+  await scroll(300);
+  await show("Clips");
+  expect(await place()).toBe(0);
+  await scroll(120);
+  await show("Style");
+  expect(await place()).toBe(300);
+  await show("Clips");
+  expect(await place()).toBe(120);
+  await page.getByRole("button", { name: "Back to projects" }).click();
+  await expect(sections).toHaveCount(0);
+  expect(await place()).toBe(0);
+});
+
+test("an offer to take something back waits for whoever wants it", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore a sample" }).click();
+  const duplicate = page.getByRole("button", { name: /^Duplicate/ }).first();
+  const clips = page.locator(".toast");
+  const remove = async () => {
+    await duplicate.click();
+    await page.keyboard.press("Delete");
+    await expect(clips).toContainText("Bring it back");
+  };
+  // Nobody wants it.
+  await remove();
+  await page.clock.runFor(8_000);
+  await expect(clips).toBeVisible();
+  await page.clock.runFor(5_000);
+  await expect(clips).toHaveCount(0);
+  // A dialog lies on top of it, and then somebody points at it.
+  await remove();
+  await page.keyboard.press("?");
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(help).toBeVisible();
+  await page.clock.runFor(60_000);
+  await page.keyboard.press("Escape");
+  await expect(help).toHaveCount(0);
+  await expect(clips).toBeVisible();
+  await clips.hover();
+  await page.clock.runFor(60_000);
+  await expect(clips).toBeVisible();
+  await page.mouse.move(5, 400);
+  await page.clock.runFor(13_000);
+  await expect(clips).toHaveCount(0);
+});

@@ -7,6 +7,7 @@ import {
   placeText,
   SAFE_ZONE,
   zoomPicture,
+  zoomTo,
 } from "../src/lib/reframe";
 import { cropFocusAtTime } from "../src/lib/crop-motion";
 import { createProject, type Project } from "../src/lib/types";
@@ -140,6 +141,100 @@ describe("dragging the picture", () => {
     expect(zoomPicture(wide(), 1.5)).toEqual({ cropZoom: 150 });
     expect(zoomPicture(wide(), 0.2)).toEqual({ cropZoom: 100 });
     expect(zoomPicture(wide({ cropZoom: 280 }), 2)).toEqual({ cropZoom: 300 });
+  });
+});
+
+describe("zooming around the middle of the picture", () => {
+  const middleAt = (project: Project, time = 0) => {
+    const at = (x: number) => seenAt(project, x, time);
+    return (0.5 - at(0)) / (at(1) - at(0));
+  };
+  it("keeps what is there, and comes back to it", () => {
+    for (const cropX of [12, 30, 50, 88]) {
+      const project = wide({ cropX });
+      const closer = zoomTo(project, 180);
+      expect(closer.cropZoom).toBe(180);
+      expect(middleAt(closer)).toBeCloseTo(middleAt(project), 0);
+      const back = zoomTo(closer, 100);
+      expect(back.cropX).toBeCloseTo(cropX, 1);
+    }
+  });
+  it("stays at an edge, where the subject may be", () => {
+    const left = zoomTo(wide({ cropX: 0 }), 200);
+    expect(left.cropX).toBe(0);
+    expect(zoomTo(wide({ cropX: 100 }), 200).cropX).toBe(100);
+    // Close to an edge it goes a part of the way, without any leap.
+    const all = Array.from(
+      { length: 101 },
+      (_, cropX) => zoomTo(wide({ cropX }), 200).cropX,
+    );
+    all.slice(1).forEach((cropX, index) => {
+      expect(cropX).toBeGreaterThan(all[index]);
+      expect(cropX - all[index]).toBeLessThan(4);
+    });
+  });
+  it("leaves positions alone that say nothing", () => {
+    // All of the height is visible before, so nobody chose a part of it.
+    expect(zoomTo(wide({ cropY: 20 }), 150).cropY).toBe(20);
+    const half = wide({ aspect: "16:9", cropZoom: 150, cropX: 40, cropY: 60 });
+    expect(zoomTo(half, 100)).toMatchObject({ cropX: 40, cropY: 60 });
+    const project = wide();
+    expect(zoomTo(project, 150)).toEqual({ ...project, cropZoom: 150 });
+  });
+  it("takes a moving crop along", () => {
+    const project = wide({
+      cropKeyframes: [
+        { time: 1, x: 20, y: 50 },
+        { time: 3, x: 20, y: 50 },
+        { time: 3.0002, x: 70, y: 50 },
+      ],
+    });
+    const closer = zoomTo(project, 200);
+    expect(closer.cropX).toBe(50);
+    expect(closer.cropKeyframes?.map(({ time }) => time)).toEqual([
+      1, 3, 3.0002,
+    ]);
+    for (const time of [2, 5])
+      expect(middleAt(closer, time)).toBeCloseTo(middleAt(project, time), 0);
+    expect(closer.cropKeyframes?.[0].x).toBe(closer.cropKeyframes?.[1].x);
+  });
+  it("aims both halves of a split screen again", () => {
+    const project = wide({ frameMode: "split", splitX: 30 });
+    const closer = zoomTo(project, 150);
+    expect(closer.cropX).toBe(50);
+    expect(closer.splitX).not.toBe(30);
+    expect(closer.splitX2).toBeDefined();
+    expect(zoomTo(closer, 100).splitX).toBeCloseTo(30, 1);
+  });
+  it("knows what each clip decides for itself", () => {
+    const clip = (id: string, appearance?: Partial<Project>) => ({
+      ...{ id, title: id, start: 0, end: 10 },
+      ...(appearance && { appearance }),
+    });
+    const points = [{ time: 2, x: 30, y: 50 }];
+    const project = wide({
+      cropX: 20,
+      clips: [
+        clip("plain"),
+        clip("aimed", { cropX: 80, cropZoom: 120 }),
+        clip("moving", { cropKeyframes: points, fontSize: 7 }),
+      ],
+    });
+    const all = zoomTo(project, 160);
+    expect(all.clips[0]).toEqual(project.clips[0]);
+    expect(all.clips[1].appearance).toEqual({ cropX: expect.any(Number) });
+    expect(all.clips[1].appearance?.cropX).toBeGreaterThan(80 - 5);
+    expect(all.clips[2].appearance).toEqual({
+      fontSize: 7,
+      cropKeyframes: [{ time: 2, x: expect.any(Number), y: 50 }],
+    });
+    const one = zoomTo(project, 160, "plain");
+    expect(one.cropZoom).toBeUndefined();
+    expect(one.clips[0].appearance).toEqual({
+      cropZoom: 160,
+      cropX: zoomTo(wide({ cropX: 20 }), 160).cropX,
+    });
+    expect(one.clips.slice(1)).toEqual(project.clips.slice(1));
   });
 });
 

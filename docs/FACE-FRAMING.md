@@ -1,65 +1,89 @@
 # Face framing
 
-ClipRune can suggest crop motion around detected faces in one selected clip. The result is a proposal: analysis does not edit the project. The dialog plays the captured source independently of the editor and compares the original framing with the suggested framing. **Apply to this clip** replaces that clip's focus points through the normal editor history, so Undo, Redo, manual editing, project backups, and exports use the same points.
+A wide video of people becomes an upright clip by leaving most of the picture out. ClipRune can decide where to look: the crop stays with the people in the picture, and if not everybody fits, it turns to whoever talks.
+
+All of it runs in the browser. Pictures and faces never leave the device, nothing needs an account or a key, and nobody is recognized: ClipRune knows that there is a face, not whose it is.
 
 ## Use it
 
-1. Import a local video and select or create a clip.
-2. Open **Layout**, choose **Fill frame**, and choose an aspect ratio that crops the source.
-3. Select **Suggest face framing**. Loading and analysis can be cancelled by closing the dialog.
-4. Review **Original** and **Suggested** with the dialog's play and scrub controls. Read any warnings about missing or multiple faces.
-5. Select **Apply to this clip**, or discard the proposal. Apply affects only the selected clip even if the inspector was previously set to All clips.
+Three ways lead there, all with **Fill frame** and a shape that leaves something out:
 
-Changing the source, selected clip, trim, aspect ratio, or existing crop while a proposal is open invalidates it. Unrelated caption edits do not invalidate the geometry. Analysis that finds no usable faces leaves the existing framing intact.
+- **Find clips** and **Polish** aim the crop of the clips they work on, unless **Keep people in the picture** is off or somebody aimed that crop by hand.
+- **Layout → Follow faces in all clips** does it for every clip at once, also for those that were aimed before. You can go on editing. A line in the clip list and in Layout says how far it is, with a button to stop it.
+- **Layout → Suggest face framing** shows a suggestion for the selected clip next to its present framing, and only changes it with **Apply to this clip**.
 
-## Supported inputs and behavior
+Every way ends in ordinary focus points on the clip itself. They can be moved, added and deleted, are saved in the project and its backups, and one step of Undo takes all of them back.
 
-- Ordinary H.264 MP4 with browser-supported native decoding; desktop Chromium has the most verification.
-- Source file up to **500 MiB**; selected interval up to **90 seconds**.
-- Source and decoded frame area up to **4096 × 2160 pixels**, with neither side above 8192 pixels.
-- A bounded MP4 preflight checks metadata and presentation timing before native decoding or model loading. Leading/shortened video edits, ambiguous tracks, fragmented files, and unsupported structures receive an actionable error. Manual framing remains available.
-- Two samples per second plus the clip endpoint, at most **181 samples**. Detection receives an image whose longest side is at most 640 pixels.
+Clips go on following when their shape or zoom changes, and so do the other shapes of a batch export: with more room, more people are shown; with bigger faces, they stay in the middle. This ends for a clip as soon as somebody changes its focus points by hand, or the page is loaded again, because from then on the points are theirs.
 
-The first target is the face nearest the current crop center; later targets follow geometric proximity to the previously chosen face. This is not face recognition. With several people, a face may be chosen that is not the intended subject.
+What was seen is remembered until the video or the project is closed. A second clip of the same minute, a longer clip or another shape only takes a look at what is new.
 
-## Following the active speaker
+## How it decides
 
-When the clip's words carry diarized speaker labels (transcribed with Scribe v2 or Gemini 3.5 Transcribe) and at least two voices speak, analysis switches to speaker mode:
+1. **Looking.** Five times a second, one picture is read from the video. A small copy of it, and overlapping parts of that copy, are searched for faces at least once a second and after every camera cut. If nobody is there, many smaller parts are searched in full resolution, to find somebody on a stage. In between, only the surroundings of known faces are searched. With more than one face, a second model measures how far each mouth is open.
+2. **Camera cuts.** Pictures that differ a lot more from the one before than their neighbors do are examined one by one, to find the first picture of the new shot. The crop jumps exactly there. A fast movement or a fade is no cut.
+3. **People.** Faces that stay about where they were belong to one person. The second model is asked about each of them at least once a second: patterns, prints and leaves can look like a face to one model, but hardly ever to both, so a person needs its consent in every seventh look. Somebody who is only there for a moment, or much smaller than the others, is left out.
+4. **Room.** If everybody fits into the crop with some room around them, all of them are shown.
+5. **Turns.** Otherwise the crop shows whoever talks, judged by how much each mouth moves compared to the others. If the transcript tells voices apart, each voice is matched to the face whose mouth moves with it. Changing costs something, so a short "yes" from somebody else does not turn the camera; it is cheapest where somebody starts to speak, and happens just before that.
+6. **Movement.** The camera stands still as long as a face stays about where it is, and follows calmly when it leaves. Preview and export use the same points and the same movement.
 
-1. The face detector also scans overlapping zoomed tiles of each frame, because the bundled model only sees large faces and each person in a wide shot is small. Tiles are merged by non-maximum suppression.
-2. Faces are linked across samples into per-person tracks by position.
-3. For each face the worker measures pixel change in the mouth region against the previous sample. Each voice is matched to the face whose mouth moves more than the others while that voice is heard.
-4. The crop holds on the last speaker and cuts to the matched face just before each new turn. One-word interjections shorter than 0.8 s are absorbed instead of cutting away.
+If nobody is found for a while, the crop goes back to where it was aimed by hand. A clip that never shows anybody keeps its framing.
 
-A voice that cannot be matched to any face is skipped and the framing holds during its turns; close matches produce a warning. The matching uses motion in the mouth area, so a listener who nods, a camera move, or a very small face can fool it. It was verified on a synthetic two-person scene (a real photograph repeated twice, with mouth motion animated to match each voice), not on filmed footage. Always preview before applying. Missing detections hold the most recent focus; no detections produce no proposal.
+## Limits
 
-Small position changes are suppressed and the point list is simplified against the actual smoothstep interpolation used by preview and export. Simplification bounds the difference from the sampled path; it cannot guarantee coverage of motion between samples. Review fast movement, cuts, small faces, profile views, occlusions, and crowded scenes. Points remain editable after Apply.
+- Any video that the browser can decode works, of any length. A clip holds up to 2,000 focus points; very long or hectic clips get a calmer camera to stay below that, and are left alone if even this is too much.
+- Mouths tell who talks, not voices. Somebody who chews, laughs or turns away can be taken for the speaker or be missed. Voice labels in the transcript (from Scribe v2 or Gemini 3.5 Transcribe) help.
+- Faces that are smaller than about a twentieth of the picture's height are not found, and neither are people who only show the side or the back of their head. Among people who are clearly larger, small ones are not searched for.
+- Without Fill frame, or in the shape of the source without zoom, there is nothing to leave out, and so nothing to follow.
 
-## Model files and privacy
+Have a look at the result before you post it.
 
-The runtime is pinned to `@mediapipe/tasks-vision@0.10.35` and the model to MediaPipe's `blaze_face_short_range` float16 version 1. Both are Apache-2.0; attribution is in [the third-party notices](../public/licenses/NOTICE.txt).
+It takes roughly as long as this on a computer with 4 slow cores, for 1080p: a quarter of the playing time for one person or nobody, and two thirds to four fifths of it for two or three. Computers with more cores look at several parts of long videos at the same time, with up to three workers.
 
-`npm ci` runs `scripts/prepare-assets.mjs`. It copies the pinned runtime from the installed package and downloads the public model using the URL in `src/lib/face-framing-assets.json`. The preparation script verifies file sizes and SHA-256 hashes. `npm run prepare:face-framing` repairs missing generated assets. Model and runtime binaries under `public/face-framing/` are ignored by Git; a fresh installation needs network access to prepare them.
+## Models and privacy
 
-Preparation stores both classic-worker and module-worker engine variants: **23,318,123 bytes** in total. The worker loads only its matching variant: **11,842,400 bytes** for classic workers or **11,842,462 bytes** for module workers, including the unbundled Tasks Vision JavaScript and model. Both gzip estimates are about 3.6 MB; actual transferred bytes depend on hosting, caching, and the application's worker bundle. The model itself is 229,746 bytes. These figures exclude the source video and browser memory. The worker detects its actual execution mode because a framework bundler may use a classic bootstrap even when the source requests a module worker.
+The runtime is pinned to `@mediapipe/tasks-vision@0.10.35`. It runs two models from Google's MediaPipe: `blaze_face_short_range` (float16, version 1) finds faces, and `face_landmarker` (float16, version 1) finds the lips in a face. All three are Apache-2.0; [the third-party notices](../public/licenses/NOTICE.txt) name their sources and model cards.
 
-At runtime, face assets are requested from the application's own origin and the model hash is checked again before inference. Frames and detections stay in the browser worker. Only explicitly applied focus points are saved in the local project; no API key is required.
+`npm ci` runs `scripts/prepare-assets.mjs`. It copies the runtime from the installed package, downloads the models from the addresses in `src/lib/face-framing-assets.json`, and checks sizes and SHA-256 hashes. `npm run prepare:face-framing` repairs missing files. They end up in `public/face-framing/`, which Git ignores; a fresh installation needs network access for them.
 
-Decoding reuses one RGBA buffer and one resized analysis image, closes video samples, and releases the decoder and detector at completion. Cancellation settles the UI immediately and terminates the worker after a short cleanup opportunity. These resource bounds are not a bound on whole-browser memory: the source Blob, main editor player, proposal player, decoder, and model all contribute.
+|                                                       |      Bytes |
+| ----------------------------------------------------- | ---------: |
+| Everything that is prepared, for two kinds of workers | 26,939,726 |
+| What one browser loads, once                          | 15,464,065 |
+| … of which are the two models                         |  3,988,342 |
+
+A bundler may start a classic worker although a module was asked for, so the worker checks what it is before it chooses a runtime. The app serves all files itself, checks the hash of each model again before using it, and asks no other host for anything.
+
+A worker holds one full-size picture and a few small ones at a time. It closes the video, the models and itself when it is done or called off.
+
+## For developers
+
+| Module                                                                              | What it does                                                      |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `src/workers/face-framing.ts`                                                       | Runs one search and reports each stretch as soon as it is through |
+| `src/lib/frame-reader.ts`                                                           | Reads single pictures of a video (Mediabunny, WebCodecs)          |
+| `src/lib/face-search.ts`                                                            | Loads the models                                                  |
+| `src/lib/face-scan.ts`, `face-tiles.ts`                                             | Decides where to look for faces, and finds camera cuts            |
+| `src/lib/face-framing-job.ts`                                                       | Starts, watches, checks and stops a worker                        |
+| `src/lib/people.ts`, `sights.ts`                                                    | Remembers what was seen, and divides the rest between workers     |
+| `src/lib/face-tracks.ts`, `speaker-framing.ts`, `camera-path.ts`, `face-framing.ts` | Turn faces into focus points; pure functions                      |
+| `src/lib/follow-faces.ts`                                                           | Applies them to clips, and again when shape or zoom change        |
+
+A framing belongs to the clip that it was made for. The dialog closes when the video, the clip's length, or its framing changes in the meantime, and late results are ignored. Edits to captions do not matter.
 
 ## Verification
 
-Unit tests cover crop-coordinate mapping, geometric selection, missing faces, pixel rotation and resizing, continuous simplification error, worker cancellation and message validation, and stale proposal ownership. Browser tests cover explicit Apply, Undo/Redo, persistence, independent preview playback, source/crop invalidation, cancellation, and mobile accessibility using controlled worker responses.
+Unit tests cover each step with described scenes: people who talk, walk, leave and come back, camera cuts, crowds, four hours of conversation, workers that fail or hang, and what is looked at again. Browser tests steer a stand-in for the worker, and `e2e/face-framing-runtime.spec.ts` runs the real worker and models on a drawn conversation: two faces made of simple shapes, of which the left one talks first and then the right one.
 
-For the real model and worker, use a local MP4 containing a visible face:
+While this was developed, drawn films of 30 to 45 seconds with known speakers measured the choices: whoever talked was in an upright picture for 94 to 100 percent of the time. Drawn heads were found when they turned up to 80 degrees to the side, with sunglasses, a mask, a beard, a hand or a microphone in front of them, out of focus and in the dark. In 16 films without anybody (test patterns, noise, windows, a game, charts, a football field from above), nobody was found; three plates with fried eggs for eyes were. Drawn people are easier than real ones, and none of the tests use pictures of real people, so take this as a check of the mechanics rather than a benchmark.
+
+To try the real worker on a video of your own:
 
 ```sh
 node scripts/verify-face-framing.mjs \
   --source=/absolute/path/to/face-video.mp4 \
-  --start=2 --end=10 \
+  --start=2 --end=30 \
   --url=http://localhost:3000
 ```
 
-The script requires FFprobe and Playwright Chromium. It imports the source through the app, runs the actual worker, checks that no project mutation occurs before Apply, then verifies Apply and Undo/Redo against IndexedDB. It blocks and records external requests and requires the local model download. A JSON report and screenshots are saved under ignored `benchmark-results/`; the source file is never copied into the repository.
-
-This check establishes the tested flow for the supplied source. It is not a general face-detection quality benchmark, a guarantee of speaker selection, or a performance claim across devices.
+It needs FFprobe and Playwright's Chromium. It imports the video into the app, asks for a suggestion, and checks that nothing changes before Apply, that Undo and Redo work, and that no other host is contacted. A JSON report and screenshots go to `benchmark-results/`, which Git ignores; the video is not copied.

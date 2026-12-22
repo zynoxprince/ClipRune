@@ -42,7 +42,7 @@ assert(
   "Choose --aspect=9:16, 1:1, 16:9 or 4:5.",
 );
 const bytes = (await stat(source)).size;
-assert(bytes > 0 && bytes <= 100 * 1024 * 1024, "Use a source up to 100 MiB.");
+assert(bytes > 0 && bytes <= 1024 ** 3, "Use a source up to 1 GiB.");
 const metadata = JSON.parse(
   execFileSync(
     "ffprobe",
@@ -60,15 +60,14 @@ const metadata = JSON.parse(
 );
 const duration = Number(metadata.format.duration);
 const start = Number(args.start ?? 0),
-  end = Number(args.end ?? Math.min(8, duration));
+  end = Number(args.end ?? Math.min(30, duration));
 assert(
   Number.isFinite(start) &&
     Number.isFinite(end) &&
     start >= 0 &&
     end > start &&
-    end <= duration &&
-    end - start <= 90,
-  "Choose a valid interval of up to 90 seconds.",
+    end <= duration,
+  "Choose a valid interval.",
 );
 const output = path.resolve(
   args.output ??
@@ -123,8 +122,9 @@ await page.addInitScript(() => {
   const NativeWorker = window.Worker;
   window.__faceVerification = {
     requests: [],
-    messages: [],
-    dropped: 0,
+    counts: {},
+    seen: [],
+    failures: [],
     terminations: 0,
   };
   window.Worker = class extends NativeWorker {
@@ -133,17 +133,16 @@ await page.addInitScript(() => {
       if (options?.name !== "cliprune-face-framing") return;
       const state = window.__faceVerification;
       this.addEventListener("message", ({ data }) => {
-        if (state.messages.length < 256) state.messages.push(data);
-        else state.dropped++;
+        state.counts[data.type] = (state.counts[data.type] ?? 0) + 1;
+        if (data.type === "seen") state.seen.push(data.stretch);
+        if (data.type === "failed") state.failures.push(data.message);
       });
       const post = this.postMessage.bind(this);
       this.postMessage = (message, ...rest) => {
         state.requests.push({
           type: message.type,
-          jobId: message.jobId,
-          start: message.input?.start,
-          end: message.input?.end,
-          sourceBytes: message.input?.sourceBlob?.size,
+          stretches: message.input?.stretches,
+          sourceBytes: message.input?.source?.size,
         });
         return post(message, ...rest);
       };
@@ -205,46 +204,44 @@ try {
   await page
     .getByRole("button", { name: "Suggest face framing", exact: true })
     .click();
-  await page.waitForFunction(
-    () =>
-      window.__faceVerification.messages.some(
-        (message) => message.type === "complete" || message.type === "error",
-      ),
-    null,
-    { timeout: 180_000 },
-  );
-  report.worker = await page.evaluate(() => window.__faceVerification);
-  const failure = report.worker.messages.find(
-    (message) => message.type === "error",
-  );
-  const complete = report.worker.messages.filter(
-    (message) => message.type === "complete",
-  );
-  assert.equal(
-    complete.length,
-    1,
-    failure?.message ?? "Expected one framing result.",
-  );
-  assert.equal(report.worker.dropped, 0);
-  assert.equal(report.worker.terminations, 1);
-  assert.equal(report.worker.requests.length, 1);
-  assert(
-    report.worker.messages.every(
-      (message) => message.jobId === report.worker.requests[0].jobId,
-    ),
-    "Worker responses changed job IDs.",
-  );
-  const result = complete[0].result;
-  assert.equal(
-    result.status,
-    "proposal",
-    "No usable faces were detected in the supplied source.",
-  );
-  assert(result.points.length >= 2 && result.points.length <= 181);
-  assert.equal(result.points[0].time, start);
-  assert.equal(result.points.at(-1).time, end);
-  assert.equal(result.model, "blazeface-short-range-f16-v1");
-  assert.equal(result.runtime, "mediapipe-tasks-vision-0.10.35");
+  const dialog = page.getByRole("dialog");
+  const outcome = dialog
+    .getByRole("alert")
+    .or(dialog.getByRole("region", { name: "Analysis results" }));
+  const looking = performance.now();
+  // Slow computers take a few times as long as the interval lasts.
+  await outcome
+    .first()
+    .waitFor({ timeout: 90_000 + (end - start) * 10 * 1000 });
+  report.lookingSeconds = (performance.now() - looking) / 1000;
+  const worker = await page.evaluate(() => window.__faceVerification);
+  const looks = worker.seen.flatMap((stretch) => stretch.looks);
+  const facesPerLook = {};
+  for (const { faces } of looks)
+    facesPerLook[faces.length] = (facesPerLook[faces.length] ?? 0) + 1;
+  report.worker = {
+    requests: worker.requests,
+    counts: worker.counts,
+    failures: worker.failures,
+    terminations: worker.terminations,
+    looks: looks.length,
+    facesPerLook,
+    cameraCuts: worker.seen.flatMap((stretch) => stretch.cuts),
+  };
+  assert.deepEqual(worker.failures, [], "The worker reported a failure.");
+  // Long intervals are divided between several workers.
+  const searches = worker.requests.filter(({ type }) => type === "look");
+  assert.equal(worker.counts.done, searches.length, "A search did not end.");
+  assert.equal(worker.terminations, searches.length);
+  assert.equal(worker.requests.length, searches.length);
+  assert.equal(worker.counts.looked, looks.length);
+  const said = await dialog.getByRole("status").innerText();
+  const suggested = Number(/^(\d+) suggested focus points/.exec(said)?.[1]);
+  assert(suggested, "No usable faces were detected in the supplied source.");
+  report.notes = await dialog
+    .getByRole("list", { name: "Framing review notes" })
+    .getByRole("listitem")
+    .allInnerTexts();
   assert.deepEqual(
     (await savedProject()).clips,
     before.clips,
@@ -264,7 +261,11 @@ try {
     .click();
   await page.getByText("Saved on this device", { exact: true }).waitFor();
   const applied = await savedProject();
-  assert.deepEqual(applied.clips[0].appearance.cropKeyframes, result.points);
+  const points = applied.clips[0].appearance.cropKeyframes;
+  report.points = points;
+  assert.equal(points.length, suggested);
+  assert(points[0].time <= start + 0.001);
+  assert(points.at(-1).time >= end - 0.001);
   assert.deepEqual(
     applied.cropKeyframes,
     before.cropKeyframes,
@@ -282,16 +283,17 @@ try {
   await page.getByText("Saved on this device", { exact: true }).waitFor();
   assert.deepEqual(
     (await savedProject()).clips[0].appearance.cropKeyframes,
-    result.points,
+    points,
   );
   await page.screenshot({
     path: path.join(output, "applied.png"),
     fullPage: true,
   });
-  assert(
-    report.assets.some((url) => url.endsWith(".tflite")),
-    "No self-hosted face model was requested.",
-  );
+  for (const model of ["blaze_face_short_range.tflite", "face_landmarker.task"])
+    assert(
+      report.assets.some((url) => url.endsWith(`/${model}`)),
+      `The self-hosted model ${model} was not requested.`,
+    );
   assert.deepEqual(
     report.externalRequests,
     [],
@@ -301,9 +303,6 @@ try {
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? error.message : String(error);
-  report.worker ??= await page
-    .evaluate(() => window.__faceVerification)
-    .catch(() => null);
   await page
     .screenshot({ path: path.join(output, "failure.png"), fullPage: true })
     .catch(() => {});
@@ -329,6 +328,8 @@ try {
         passed: report.passed,
         error: report.error,
         elapsedSeconds: report.elapsedSeconds,
+        lookingSeconds: report.lookingSeconds,
+        notes: report.notes,
         output,
       },
       null,

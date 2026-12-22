@@ -1,61 +1,96 @@
 # Development notes
 
-The original repository was empty. This implementation starts with a local-first architecture designed to run on Vercel without a media backend.
+ClipRune is a Next.js app without a backend of its own. Two stateless routes forward text to OpenRouter; everything else happens in the browser. This document says where things are, which decisions hold them together, and what has been measured.
 
-See [incremental audio and source timing](INCREMENTAL-AUDIO.md) for the shared decoder's contracts, boundaries, and focused verification commands.
+## Where things are
 
-## Verified baseline
+| Path                                         | Holds                                                                                                           |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `src/app`                                    | The page, the two routes, and the style tokens for both themes (`globals.css`)                                  |
+| `src/components/studio.tsx`                  | The coordinator of the editor: the open project, its history, saving, and what is running                       |
+| `src/components/use-*.ts`                    | What the studio delegates: playback, listening, transcribing, polishing, following faces, posts, music, batches |
+| `src/components/*-panel.tsx`, `*-dialog.tsx` | One file for each tool and dialog                                                                               |
+| `src/lib`                                    | Everything that can be thought about without React, most of it pure functions                                   |
+| `src/workers`                                | Listening, speech recognition, faces                                                                            |
+| `src/vendor`                                 | A wrapper around FFmpeg.wasm                                                                                    |
+| `tests`, `e2e`                               | Unit tests, and tests in a real browser                                                                         |
 
-- Production build, strict TypeScript, ESLint, formatting, and all 694 unit/API/storage tests pass. Twenty-one affected browser workflows pass against the production build, including the real local face worker. The real face-model proposal → Apply → Undo/Redo script also passes in development and production with no external requests or page errors. The preceding checkpoint passed all 71 browser workflows in GitHub CI; this checkpoint expands the full suite to 81.
-- Unit/API/storage/rendering/export/translation checks include transcript range resolution, compact JSON byte accounting, and native export cancellation, stalled encoders, missing audio tracks, and output-size bounds.
-- Playwright desktop/mobile/accessibility flows include real video exports, clip-specific appearance, paused seeking, transcript clip creation across search and pagination, and backup-budget handling.
-- Batch budget checks verify exact ZIP sizes including Unicode filenames, bounded payload reads, cancellation during a pending read, output-limit propagation through native/capture/conversion paths, and exact output boundaries. A browser regression uses synthetic 190 MiB and 20 MiB size descriptors without allocating large files to verify retained partial results, changed-selection resume, ZIP cancellation/retry, repeated-download reuse, and mobile accessibility. Existing real ZIP and export snapshot flows also pass; synthetic byte accounting is not a browser memory measurement.
-- Compatibility export FFprobe inspection: H.264 + AAC MP4, 720 × 1280 and 1080 × 1920. A two-second 720p selection produced approximately 2.03 seconds of media.
-- Direct WebM export, with MediaRecorder disabled: a 4.25–6.25-second selection produced 60 VP9 frames at 30 fps, 720 × 1280, approximately two seconds of media, the expected 880 Hz Opus audio, and the selected solid fit background. Direct video-only MP4 produced 30 H.264 frames for a one-second selection with both MediaRecorder and AudioEncoder disabled. Automatic fallback was also verified with VideoEncoder disabled. All three browser checks passed; they are correctness checks, not performance benchmarks.
-- Hybrid MP4 preserves every encoded H.264 video packet while converting Opus audio to AAC. The one-second browser fixture produced 30 frames and a known audio transition at 0.50654 seconds against an expected 0.5 seconds. Cancellation and retry passed.
-- A six-second production benchmark exposed compatibility conversion inferring 1,000 fps and duplicating thousands of frames. Full video conversion now explicitly outputs 30 fps; audio-only conversion leaves video untouched. The corrected benchmark passed eight exports: native-video/audio-conversion median 2.925 seconds, compatibility median 11.913 seconds, with valid H.264/AAC and 30 fps. See [methodology and limits](EXPORT-BENCHMARK.md); these are synthetic-source measurements on one machine.
-- Manual focus motion passes real preview and trimmed-output color checks, per-clip isolation, global override clearing, undo, backup/reload, mobile width and accessibility. Additional browser checks cover exact restored timestamps at the 200-point cap and adding a point after pausing native playback. Desktop/mobile screenshots were inspected.
-- Real native speech runs verify both Tiny and Base through the app. The 55-second public-domain repeated recording produced three processing windows, one waveform, and 26 Tiny or 20 Base editor captions without browser errors or compatibility audio. The verification script also checks the selected model, immutable request revisions, and hashes supplied cache files. Recognition and model segment timing remain imperfect; readable caption groups use estimated timing within speech segments. See [model evidence and limitations](SPEECH-MODELS.md).
-- OpenRouter analysis and translation routes tested with controlled upstream responses. A live paid generation has not been tested because no user API key was supplied.
+Good places to start in `src/lib`:
 
-## Current implementation
+- **What a project is:** `types.ts`, `project-schema.ts` (the only door for files and stored data), `appearance.ts` (settings for all clips or for one).
+- **Time:** `cuts.ts` (what is left out of a clip, and what time it is after the cuts), `splice.ts` (the same for frames and samples), `timeline.ts`.
+- **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `broll-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`.
+- **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
+- **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
+- **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
+- **Storage:** `storage.ts` (projects and videos), `broll-store.ts`, `music-store.ts`, `cover-store.ts`, `project-session.ts`, `project-backup.ts`.
 
-- Export dialogs retain their opening project, clip, and media snapshot for videos, subtitle files, retries, and completed batch ZIPs. Background recognition can update the editor without changing those downloads; close and reopen export to use newer edits. Each dialog owns the source Blob URL it needs and releases it on close.
-- Batch export accepts up to 10 selected clips and shares a **200 MiB (209,715,200-byte) final archive budget**, in addition to its duration limits. `prepareExportBundle` counts existing completed video sizes and reserves every selected clip's exact UTF-8 SRT, manifest, filename, header, and descriptor bytes before starting another render. A local counter subtracts each completed output during the sequential run; it does not depend on React state updating between clips. The remaining limit is passed through native encoding, capture (including duration repair), and MP4 conversion without raising their standalone 100 MiB native or 300 MiB capture ceilings. If another clip exceeds its limit, previously completed videos remain available individually or in a partial ZIP.
-- ZIP packaging uses fflate STORE streams, reads one 1 MiB Blob slice at a time, and yields a task between chunks for cancellation. It checks the exact archive size before payload reads and avoids full-video ArrayBuffers, a contiguous full-archive Uint8Array, and its redundant copy. Successful repeated downloads reuse one ZIP while the completed-results array is unchanged. Original video Blobs and the final ZIP Blob remain retained; download URLs can also keep bytes alive after a dialog closes. The archive budget does not bound process RSS, native encoder buffers, or temporary FFmpeg/WASM allocations. In particular, FFmpeg output is size-checked after its worker read; no truncating file-size option is used to present an incomplete conversion as success.
-- Undo/redo restores editing changes while retaining the current source dimensions, filename, duration, demo status, and waveform. Source replacement clears the previous waveform in the same metadata/media transaction and in the editor; history cannot revive it. Subtitle export removes blank payload lines so paragraph spacing cannot terminate an SRT/VTT cue and drop its remaining words.
-- Transcript **Start** and **End** controls select cue IDs against the full chronological transcript. The selection survives filtering and pagination, normalizes reversed boundaries, and is invalidated when an endpoint is deleted. Clip creation uses the normal editor update path and supports undo.
-- Manual crop focus points use absolute source time, smoothstep interpolation, and held endpoints. One complete track is inherited or overridden per clip; an explicit empty array disables inherited movement. The shared renderer samples the same position for preview, native encoding, and recording. At most 200 sorted unique points are accepted per track, including historical analysis clips. Trimming does not rebase points. Existing precise timestamps remain editable, and pausing captures the actual media time.
-- Optional face framing captures one selected clip, source Blob, effective appearance, and editor epoch. A dedicated worker validates MP4 metadata before demuxing, samples at 2 fps, and runs a pinned self-hosted BlazeFace detector on reused pixel buffers. Results remain proposals until Apply; stale source/geometry/clip ownership invalidates them. Apply uses normal per-clip appearance history. The independent dialog player cannot seek the main editor. See [supported inputs and verification](FACE-FRAMING.md).
-- Subtitle imports tokenize only raw markup, remove recognized paired formatting, and decode each original text run once. Exports escape literal ampersands and angle brackets, preserving text such as `<Enter>` and literal formatting examples on reimport. Parsing stops with explicit errors at 20,000 accepted cues, 20,000 decoded characters per cue, or 20,000 markup tokens per cue. File reads retain the 2,000,000-byte cap, can retry the same filename, and cannot apply after a newer file, dialog closure, or starting speech recognition.
-- `project-backup.ts` owns compact backup serialization and the exact 20,000,000-byte UTF-8 budget. Immutable subtree byte counts avoid serializing full histories on each edit; backup downloads verify the actual serialized output. The same budget applies to accepted edits and restore. Oversized legacy projects can be reduced without losing data silently.
-- Analysis reserves result space before its request; translation reserves space before each paid batch. Reservations also constrain concurrent edits. Analysis and translation histories support JSON result archives and confirmed deletion. These archives can be read outside ClipRune; they are not project backup files.
-- Automatic video export lazily loads Mediabunny 1.61.3 and checks source decoding plus the requested encoding combination. It uses the shared Canvas renderer with source-relative caption timing, explicit 30 fps output, and transcoded trimmed audio. The required primary audio track must survive preflight. Unsupported cases use the existing recording path; runtime errors remain visible so the user can choose compatibility recording.
-- Native preflight checks the first and last video packet timestamps without decoding the whole source. Selections outside that coverage use recording so captions still update over a held final video frame when audio is longer than video. A real export regression verifies the late caption pixels.
-- Direct WebM uses VP9 or VP8 with Opus; direct MP4 prefers AVC/AAC. If native AAC is unavailable but AVC/Opus works, it encodes an intermediate MP4 and converts only audio with FFmpeg (`-c:v copy -c:a aac`). Unsupported native combinations use compatibility recording. No AAC polyfill is installed. The animated demo also uses compatibility recording.
-- The MP4 converter has a 60-second load deadline and a two-minute conversion deadline, observes cancellation throughout loading/input/output work, and terminates its worker during cleanup. Converted output is checked for binary content, emptiness, and the applicable output-size cap before creating the download.
-- Local audio preparation rejects sources over 100 MiB or 20 minutes before reading when metadata is available, then validates the decoded duration again. A shared per-tab queue holds native work until decoding, rendering, and cleanup finish even after caller cancellation, preventing overlapping allocations on restart. Transcription workers are tied to the active editor, source, and run; completed captions only replace the original cue array. Superseded captions are offered as an SRT download. Subtitle file reads also ignore stale selections and closed dialogs.
-- Whisper inference generates and disposes one 30-second feature tensor at a time using public processor/model/tokenizer interfaces. An owned Apache-2.0 adaptation of Transformers.js 4.3.0 merges overlapping segment tokens; the dependency is pinned exactly and attribution ships with the source. Differential tests compare repeated text, Japanese, Arabic and 100 generated cases to the public pipeline. Pending tokens and total generated output are bounded.
-- Leading exact-zero speech windows advance progress and source time with empty tokens before feature extraction or inference. The first nonzero sample permanently enables normal processing for all remaining windows. This avoids false captions for zero-valued recordings without a loudness threshold; it does not classify background noise or skip later silence. Model loading still happens first.
-- Speech models come from a fixed Tiny/Base allowlist with pinned repositories and revisions. The dedicated worker pins both public loader options and the remote-path template so SDK metadata discovery cannot silently use `main`. Model and language are captured once and remain identical through fallback; invalid model IDs fail before model loading. Editor-owned choices stay accurate when a running dialog is reopened. Errors remain visible across transcript tabs/dialog closure and clear on retry, dismissal, successful caption import, source replacement, or editor navigation.
-- Native speech preparation supports AAC-LC MP4, mono/stereo, at 8/16/44.1/48/96 kHz. A bounded MP4 metadata reader validates the selected track's presentation interval. Public packet timestamps repair decoded timestamp collapse across gaps without flushing and reapplying codec priming. The source emits dense planar chunks of at most 4,096 frames; a continuous Kaiser-sinc resampler emits at most 16,000 mono frames per chunk. A bounded waveform accumulator and acknowledged channel feed the speech windows. Model inference applies backpressure to decoding. Sources still have the 100 MiB / 20-minute limit, and source blobs, demuxer/native allocations, and model weights are outside the PCM chunk bound.
-- Unsupported formats and codec configurations can request capped Web Audio preparation only during preflight, before model loading. Invalid or unsupported MP4 presentation edits fail rather than dropping their timing semantics. Job IDs, one terminal transition, abortable fallback preparation, and worker termination prevent stale results after cancellation or source/editor changes. Generated captions survive unrelated edits; changed captions receive a separate SRT instead. Background recognition has a persistent editor progress/cancel control.
-- Automatic AAC export uses the same validated source clock and presentation interval. A composable video conversion and manually supplied audio advance in bounded half-second steps; the caller owns output start/finalize/cancel. Both native AAC output and the AVC/Opus-to-AAC path preserve packet gaps and leading/trailing silence. Selected-range audio currently decodes from the beginning to retain priming and packet correspondence. Explicit compatibility recording and other source codecs still need timing repairs for discontinuous packet timestamps.
-- Direct export has a 100 MiB output limit, a 20-second stall watchdog, and a source-frame size bound. Buffer allocation and finalization can use substantially more memory than the output file. Cancellation suppresses late downloads and releases available resources; immediate interruption of native finalization would require a worker that can be terminated.
-- Browser fixtures are synthetic and generated locally by FFmpeg, including a 12-second video with successive 440/880/1320 Hz segments and a silent derivative. The generated videos remain ignored by Git. No user media or paid OpenRouter call is needed for these checks.
+## Decisions
 
-## Next work
+**One renderer.** `drawFrame()` draws the preview, thumbnails, covers and every exported frame, and gets nothing but a project, a clip and a time. What people see is what they get, and a new effect only has to be written once.
 
-- Conversion-download cancellation, retry, hidden-tab recording interruption, native preflight fallback, and direct trimmed exports are covered. Extend to long sources, variable frame rates, rotated/HDR inputs, additional codecs, and browsers beyond Chromium.
-- The reproducible export benchmark is implemented. Expand to realistic high-resolution sources and captions before broader speed claims. Consider a dedicated worker and streaming output to reduce finalization cancellation and memory limits.
-- Extend native audio coverage only after validating packet timing and codec-specific end padding. Opus is deliberately excluded from native speech: current public sample metadata does not expose all discard-padding semantics. Improve efficient range seeking and compatibility recording without losing source-relative timing. Keep source limits unchanged until longer real-model runs and browser memory measurements justify increases.
-- Transcript range clipping, pagination, search across pages, jump-to-playhead navigation, and real audio peaks are implemented. Continue testing editing behavior with long transcripts and overlapping cues.
-- Dashboard and clip/transcript panel are extracted. Continue extracting the studio coordinator into smaller state/controllers and panels.
-- Caption and framing controls are extracted. Clip-specific styling and mixed-aspect batch exports share the same effective settings as preview.
-- The shared backup byte budget and generation reservations are implemented. Expand recovery checks for storage quota failures and large legacy histories.
-- Face framing now proposes editable crop motion with explicit review. Extend evaluation to real footage, cuts, small/profile faces, and additional browsers before making general tracking-quality claims.
-- Add a codec-neutral MP4 allocation preflight before existing native audio/export demuxing. Source review found those paths can expand compact timing/sample tables before the audio presentation reader's metadata check. The new face-specific validator already runs first, but its H.264 and sample-count policy cannot simply be reused for all audio sources. This is a source-confirmed follow-up, not a measured browser memory result; the scratch reproduction did not run.
-- Do not declare this a complete commercial-editor replacement or claim the requested ten-hour polish period has elapsed.
+**Times belong to the source.** Captions, cuts, focus points and pictures are stored in the time of the original video. Trimming, tightening or copying a clip never has to move them. Only the last step, `outputClock()` and `splicedFrameTimes()`, turns source time into the time of the finished video.
+
+**A reel is a clip.** Cuts of two seconds or more divide a clip into moments. So a reel can be edited, tightened, styled and exported like any other clip, and transitions know where to appear.
+
+**Settings are inherited.** A clip only stores what differs from the project. New settings are optional and have no default in the schema, so that an old backup comes back byte for byte.
+
+**Exports are deterministic.** Direct export computes the source time of each output frame and draws the last picture at or before it, like a player does. No playback is involved. Unsupported combinations are recognized before encoding starts and fall back to recording; errors after that are shown rather than hidden behind a slow second attempt.
+
+**Files are not kept in memory.** Encoders write pieces of 16 MiB into Blobs, which browsers move to the disk. Archives refer to finished videos instead of copying them. A video is encoded once and written once.
+
+**An export is a snapshot.** It uses the project as it was when it started, for the video, its subtitles, retries and the archive.
+
+**Long work can be stopped, and loses nothing.** Every task has an `AbortSignal`, one end, and ignores answers to a question that is no longer asked. Transcripts are kept up to where they got. AI results are saved as soon as they arrive, and space for them is reserved before the request is paid for.
+
+**One undo step for one intention.** `edit-history.ts` groups a drag or a burst of typing. Forty steps are kept in memory. What was measured (waveform, silences) or paid for (analyses, translations) is not undone.
+
+**A project fits into 20,000,000 bytes.** `project-backup.ts` counts the exact size of the compact JSON with every edit, incrementally. That keeps saving quick and makes sure that a backup can always be written and restored. Video, pictures and music live elsewhere.
+
+**Nothing is claimed that is not true.** Missing music stops an export, missing pictures are named, suggestions are called suggestions, and a tool that cannot work here says why.
+
+## Interface
+
+- Colors are tokens in `:root` of `globals.css`, with a matching list for the dark theme. Unit tests hold both to the contrast of WCAG AA. Never write a color into a component.
+- Up to 1000 px the page scrolls as a whole. Up to 760 px it shows one section at a time.
+- Messages (toasts) offer to take back what happened without being asked to. Results of exports stay in the footer of their dialog.
+- ESLint runs the strict rules of the React compiler: no refs while rendering, no state set directly in effects.
+
+## Browser tests
+
+`npm run test:e2e` starts the app if it is not running. Tests make their media with FFmpeg, answer AI requests themselves and never load a speech model. Files that the app exports are measured from the outside: frames and colors, the timing of sound to a few milliseconds, loudness, and the structure of MP4 files. Face framing has one test with the real models and drawn faces, all others use a stand-in for its worker.
+
+Run a file with `npx playwright test e2e/timeline.spec.ts --trace off`. Tests that depend on the clock of the machine should wait for a state, not for a time; slow machines have to pass as well.
+
+## Measured
+
+On four virtual cores of a cloud machine, in Chromium without hardware encoding, with generated footage. Take these as an order of magnitude.
+
+| What                                                             | Result                                                           |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| A 16-minute clip in 1080p with grain                             | 979 s, 1.1 GB, 28,650 frames, sound within 0.31 ms of the source |
+| A 5-minute clip in 1080p                                         | 255 s, memory of the page level throughout                       |
+| Two clips in four shapes each, 720p                              | 50 s                                                             |
+| Listening to one hour of video for pauses, waveform and loudness | 64 to 76 s                                                       |
+| A clip near the end of a long video                              | 8 s instead of 23 s, since reading starts near it                |
+| Even loudness                                                    | −14.1 LUFS for a target of −14                                   |
+| Planning a crop for four hours of conversation                   | 4 s                                                              |
+
+## Not verified
+
+- **Paid AI requests.** Routes, requests and answers are tested with controlled responses. No key was available for a live one.
+- **Whisper with its real weights since long videos are possible.** Earlier checks with real weights are described in [speech models](SPEECH-MODELS.md); the streaming path was tested with a stand-in model.
+- **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.
+- **Real footage of people** for face framing. Drawings test the mechanics, not the quality.
+
+## Ideas for next steps
+
+- A worker for encoding, so that the tab may be hidden while it exports.
+- Installing the app, and working offline.
+- Videos from audio-only podcasts, with a moving waveform.
+- One person in each half of a split screen, found automatically.
+- Chapters, and the speed of a clip.
+- Smaller parts for `studio.tsx`.
 
 ## Concurrent editing
 

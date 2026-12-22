@@ -1,47 +1,21 @@
-import type { Aspect, CropKeyframe } from "./types";
-import type { SpeakerSegment } from "./speaker-framing";
+import type { SeenStretch, Stretch } from "./face-scan";
 
+/** What to look at, in a video of this size. */
 export type FaceFramingInput = {
-  sourceBlob: Blob;
-  start: number;
-  end: number;
-  sourceDuration: number;
-  sourceWidth: number;
-  sourceHeight: number;
-  aspect: Aspect;
-  /** Crop scale; 1 or absent shows as much of the source as fits. */
-  zoom?: number;
-  currentFocus: { x: number; y: number };
-  /** Diarized talking turns; with two or more voices, framing follows them. */
-  speakers?: SpeakerSegment[];
+  source: Blob;
+  width: number;
+  height: number;
+  stretches: Stretch[];
 };
-
-export type FaceFramingProgress = {
-  stage: "preflight" | "loading" | "analyzing";
-  completed: number;
-  total: number;
-};
-
-export type FaceFramingResult = {
-  status: "proposal" | "no-faces";
-  points: CropKeyframe[];
-  sampledFrames: number;
-  detectedFrames: number;
-  multipleFaceFrames: number;
-  missingFaceFrames: number;
-  missingDecodedFrames: number;
-  maxSimplificationErrorPx: number;
-  warnings: string[];
-  model: "blazeface-short-range-f16-v1";
-  runtime: "mediapipe-tasks-vision-0.10.35";
-};
-
 export type FaceFramingRequest =
-  | { type: "analyze"; jobId: string; input: FaceFramingInput }
-  | { type: "abort"; jobId: string };
+  { type: "look"; input: FaceFramingInput } | { type: "stop" };
 
 export type FaceFramingResponse =
-  | { type: "progress"; jobId: string; progress: FaceFramingProgress }
-  | { type: "complete"; jobId: string; result: FaceFramingResult }
-  | { type: "error"; jobId: string; message: string }
-  | { type: "aborted"; jobId: string };
+  /** The video is open and the models are loaded. */
+  | { type: "ready" }
+  /** One more look is done. */
+  | { type: "looked" }
+  | { type: "seen"; stretch: SeenStretch }
+  | { type: "done" }
+  | { type: "failed"; message: string }
+  | { type: "stopped" };

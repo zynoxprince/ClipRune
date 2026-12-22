@@ -11,7 +11,6 @@ import {
   SlidersHorizontal,
   Sun,
   Upload,
-  X,
 } from "lucide-react";
 import {
   type Project,
@@ -61,6 +60,7 @@ import {
   getImageModel,
   getImageQuality,
 } from "@/lib/ai-models";
+import { Toast, type Notice } from "./toast";
 import { TranscriptDialog } from "./transcript-dialog";
 import {
   TranscriptionFailure,
@@ -100,6 +100,8 @@ import { maxExportSeconds } from "@/lib/export-settings";
 import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
+import { peopleIn } from "@/lib/people";
+import { zoomTo } from "@/lib/reframe";
 import type { StyleTemplate } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
@@ -111,12 +113,14 @@ import { StorageDialog } from "./storage-dialog";
 import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
+import { useFollowFaces } from "./use-follow-faces";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
 import { usePolish } from "./use-polish";
 import { useSound, useSoundPlayer } from "./use-sound";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
+import { useScrollPlaces } from "./use-scroll-places";
 import { useBroll } from "./use-broll";
 import { useFileDrop, usePicturePaste } from "./use-file-drop";
 import { useShortcuts } from "./use-shortcuts";
@@ -124,7 +128,7 @@ import { useTranscription } from "./use-transcription";
 import { useWakeLock } from "./use-wake-lock";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
-import { faceFramingUnavailableReason } from "@/lib/face-framing-target";
+import { cannotFollow, followAgain } from "@/lib/follow-faces";
 import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
 import { EditorHeader } from "./editor-header";
 import { PreviewPanel } from "./preview-panel";
@@ -185,11 +189,7 @@ export function Studio() {
       imageQuality: DEFAULT_IMAGE_QUALITY,
     });
   const [batchClip, setBatchClip] = useState<string>();
-  const [toast, setToast] = useState<{
-      message: string;
-      /** Offers to take back what was just removed. */
-      undo?: string;
-    } | null>(null),
+  const [toast, setToast] = useState<Notice | null>(null),
     [busy, setBusy] = useState(false),
     [sourceUrl, setSourceUrl] = useState<string>(),
     [media, setMedia] = useState<Blob>();
@@ -200,6 +200,7 @@ export function Studio() {
     [mobilePane, setMobilePane] = useState<"clips" | "preview" | "style">(
       "preview",
     );
+  useScrollPlaces(project?.id ?? "", mobilePane);
   const [styleScope, setStyleScope] = useState<StyleScope>("all");
   // Selected by the app because the chosen clip is gone. Style changes meant
   // for that clip must not land on this one, so they apply to all clips until
@@ -279,6 +280,7 @@ export function Studio() {
     (message: string, undo?: string) => setToast({ message, undo }),
     [],
   );
+  const dismissToast = useCallback(() => setToast(null), []);
   const player = useSoundPlayer();
   const playback = usePlayback({
     project,
@@ -442,11 +444,6 @@ export function Studio() {
     };
   }, [notify, replaceProject, setSourceMedia, showTime]);
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 6500);
-    return () => clearTimeout(timer);
-  }, [toast]);
-  useEffect(() => {
     if (
       !project ||
       !unsaved.current ||
@@ -524,6 +521,15 @@ export function Studio() {
   const dismissFraming = useCallback(() => {
     setModal((current) => (current === "framing" ? null : current));
   }, []);
+  // Who is to be seen when only has to be found out once for each video.
+  const { width, height, duration, demo } = project ?? {};
+  const people = useMemo(
+    () =>
+      media && width && height && duration && !demo
+        ? peopleIn({ source: media, width, height, duration })
+        : undefined,
+    [media, width, height, duration, demo],
+  );
   const listening = useListening({
     media,
     projectId: project?.id,
@@ -541,7 +547,17 @@ export function Studio() {
     onWaveform: storeWaveform,
   });
   const { busy: transcribing, problem: transcriptionProblem } = transcription;
-  useWakeLock(transcribing || listening.busy);
+  const follower = useFollowFaces({
+    projectRef,
+    people,
+    update: updateAlone,
+    notify,
+  });
+  const search = follower.search && {
+    progress: follower.search.progress,
+    onStop: follower.stop,
+  };
+  useWakeLock(transcribing || listening.busy || !!search);
   const library = useMusic();
   const posts = usePosts({
     projectRef,
@@ -558,31 +574,27 @@ export function Studio() {
       const post = written.get(clip.id);
       return post ? { ...clip, post } : clip;
     });
-    // This is one step back, apart from typing before or after it.
+    return updateAlone({ clips });
+  }
+  /** One step back, apart from typing or dragging before and after it. */
+  function updateAlone(changes: Partial<Project>) {
     lastEdit.current = null;
-    const saved = update({ clips });
+    const done = update(changes);
     lastEdit.current = null;
-    return saved;
+    return done;
   }
   const faceFraming = useFaceFraming({
     project,
-    sourceBlob: media,
-    selectedId,
-    projectRef,
-    sourceRef: mediaRef,
-    editorEpoch,
+    clip: selected,
+    people,
     onDismiss: dismissFraming,
     onNotice: notify,
-    onApply: (target, points) => {
+    onApply: (clipId, points) => {
       const current = projectRef.current;
       if (!current)
         throw new Error("Open the source project before applying framing.");
       getProjectSession(current.id).assertWritable();
-      const next = applyAppearance(
-        current,
-        { cropKeyframes: points },
-        target.clip.id,
-      );
+      const next = applyAppearance(current, { cropKeyframes: points }, clipId);
       const error = mutationError(next);
       if (error) throw new Error(error);
       if (!update({ clips: next.clips }))
@@ -628,26 +640,40 @@ export function Studio() {
     listening,
     blocked: listeningBlocked,
     update,
+    follow: (ids, before) =>
+      !transcription.isRunning() && follower.follow(ids, { before }),
     notify,
   });
-  function suggestFaceFraming() {
-    const current = projectRef.current;
-    if (!current) return;
-    const clip = current.clips.find((entry) => entry.id === selectedId);
-    const reason = faceFramingUnavailableReason(
-      current,
-      clip,
-      mediaRef.current,
-    );
-    if (reason) return notify(reason);
-    if (transcription.isRunning() || listening.busy || pendingMedia.current)
-      return notify(
+  /** Says why faces cannot be looked for right now, if that is so. */
+  function facesHaveToWait() {
+    const wait =
+      transcription.isRunning() || listening.busy || !!pendingMedia.current;
+    if (wait)
+      notify(
         "Wait for the current audio or source operation to finish before suggesting framing.",
       );
+    return wait;
+  }
+  const noFraming = project
+    ? cannotFollow(project, selected, !!people)
+    : undefined;
+  function suggestFaceFraming() {
+    if (noFraming) return notify(noFraming);
+    if (facesHaveToWait()) return;
     stopPlayback();
     setModal("framing");
     void faceFraming.start();
   }
+  function followAllFaces() {
+    const clips = projectRef.current?.clips;
+    if (!clips || facesHaveToWait()) return;
+    follower.follow(
+      clips.map(({ id }) => id),
+      { again: true },
+    );
+  }
+  const onFollowAll =
+    people && project && project.clips.length > 1 ? followAllFaces : undefined;
   /** Move through the edit history. Media and AI results are never undone. */
   function travel(target: HistoryEntry | undefined, forward: boolean) {
     if (!target || !project) return;
@@ -667,6 +693,7 @@ export function Studio() {
       return;
     }
     lastEdit.current = null;
+    if (!forward) follower.takenBack(target.project);
     const here = { project, selectedId };
     if (forward) {
       setHistory((h) => [...h, here]);
@@ -691,6 +718,7 @@ export function Studio() {
     stopPlayback();
     transcription.stop();
     faceFraming.stop();
+    follower.stop();
     analysisController.current?.abort();
     setAnalyzing(false);
   }
@@ -1087,7 +1115,28 @@ export function Studio() {
     clipId = scope === "clip" ? selected?.id : undefined,
   ) {
     const current = projectRef.current;
-    if (current) update(applyAppearance(current, changes, clipId));
+    if (!current) return;
+    const { cropZoom, ...others } = changes;
+    const next =
+      cropZoom === undefined
+        ? applyAppearance(current, changes, clipId)
+        : zoomTo(applyAppearance(current, others, clipId), cropZoom, clipId);
+    update(followAgain(current, next, people));
+  }
+  /**
+   * Aims the crop. Focus points follow one shot, so they stay on the track they
+   * came from, and tracks of other clips are left alone.
+   */
+  function updateFocus(changes: Partial<VisualSettings>) {
+    const current = projectRef.current;
+    if (!current) return;
+    if (scope === "clip" || selected?.appearance?.cropKeyframes)
+      return updateAppearance(changes, selected?.id);
+    const { cropKeyframes, ...others } = changes;
+    update({
+      ...applyAppearance(current, others),
+      ...(cropKeyframes && { cropKeyframes }),
+    });
   }
   /**
    * Play a file under the clips. It takes the place of a missing track, whose
@@ -1106,13 +1155,8 @@ export function Studio() {
   }
   /** Changes made by dragging the picture itself. */
   function updateFromPicture(changes: Partial<VisualSettings>) {
-    const { cropKeyframes } = changes;
-    if (!cropKeyframes) updateAppearance(changes);
-    // Focus points follow one shot. They stay on the track they came from, and
-    // tracks of other clips are left alone.
-    else if (scope === "clip" || selected?.appearance?.cropKeyframes)
-      updateAppearance(changes, selected?.id);
-    else update({ cropKeyframes });
+    if ("cropX" in changes || "cropKeyframes" in changes) updateFocus(changes);
+    else updateAppearance(changes);
   }
   /** A template can highlight words, so pick some where none are chosen yet. */
   function applyTemplate(template: StyleTemplate) {
@@ -1134,7 +1178,7 @@ export function Studio() {
     if (!current || !own) return;
     // Focus points follow one shot, so they stay with the clip they belong to.
     delete own.cropKeyframes;
-    if (update(applyAppearance(current, own)))
+    if (update(followAgain(current, applyAppearance(current, own), people)))
       notify(
         `Every clip now uses this ${kind === "sound" ? "sound" : "style"}.`,
       );
@@ -1546,6 +1590,7 @@ export function Studio() {
       return;
     }
     if (!update(next)) return;
+    if (finder.faces) follower.follow(ids, { before: current });
     selectClip(clips[0]);
     setTab("clips");
     setModal((open) => (open === "analyze" ? null : open));
@@ -1672,14 +1717,10 @@ export function Studio() {
       commit(updated);
       if (addedClips.length) {
         selectClip(addedClips[0]);
+        const ids = addedClips.map(({ id }) => id);
         if (Object.values(finder.finish).some(Boolean))
-          update(
-            finishClips(
-              updated,
-              addedClips.map(({ id }) => id),
-              finder.finish,
-            ),
-          );
+          update(finishClips(updated, ids, finder.finish));
+        if (finder.faces) follower.follow(ids);
       }
       setTab("clips");
       setModal((current) => (current === "analyze" ? null : current));
@@ -1887,6 +1928,8 @@ export function Studio() {
               aria-label="Reattach source video"
               onChange={(e) => {
                 const f = e.target.files?.[0];
+                // Choosing the same file again has to count as well.
+                e.target.value = "";
                 if (f) relink(f);
               }}
             />
@@ -1903,6 +1946,7 @@ export function Studio() {
                 busy={modal !== null}
                 canFind={canFind}
                 polishing={polishing}
+                search={search}
                 clipActions={{
                   onSelect: (clip) => {
                     selectClip(clip);
@@ -2011,13 +2055,11 @@ export function Studio() {
                   onAi: () => void pickEmphasis("ai"),
                 }}
                 faceFraming={{
-                  reason: faceFramingUnavailableReason(
-                    project,
-                    selected,
-                    media,
-                  ),
+                  reason: noFraming,
                   waiting: transcribing || listening.busy,
                   onSuggest: suggestFaceFraming,
+                  onFollowAll,
+                  search,
                 }}
                 listening={{
                   ...listening,
@@ -2038,6 +2080,7 @@ export function Studio() {
                 onPlayFrom={playback.playFrom}
                 update={update}
                 updateStyle={updateAppearance}
+                updateFocus={updateFocus}
                 updateClip={updateClip}
                 onTemplate={applyTemplate}
                 onStyleToAll={copyStyleToAll}
@@ -2121,13 +2164,13 @@ export function Studio() {
           }}
         />
       )}
-      {modal === "framing" && faceFraming.session && (
+      {modal === "framing" && faceFraming.session && media && (
         <FaceFramingDialog
           project={faceFraming.session.target.project}
           clip={faceFraming.session.target.clip}
-          sourceBlob={faceFraming.session.target.sourceBlob}
+          sourceBlob={media}
           progress={faceFraming.session.progress}
-          result={faceFraming.session.result}
+          plan={faceFraming.session.plan}
           error={faceFraming.session.error}
           busy={faceFraming.session.busy}
           onClose={faceFraming.stop}
@@ -2229,6 +2272,8 @@ export function Studio() {
           project={project}
           sourceUrl={sourceUrl}
           sourceBlob={media}
+          people={people}
+          search={search}
           only={batchClip}
           onClose={() => setModal(null)}
         />
@@ -2246,6 +2291,9 @@ export function Studio() {
           clip={selected}
           sourceUrl={sourceUrl}
           sourceBlob={media}
+          search={
+            follower.search?.ids.includes(selected.id) ? search : undefined
+          }
           onEditPost={(post) => {
             setModal(null);
             setInspector("post");
@@ -2318,6 +2366,8 @@ export function Studio() {
                   onTemplate: applyTemplate,
                   onPolish: selected && (() => void polish([selected.id])),
                   onPolishAll: () => void polish(),
+                  onSuggestFraming: noFraming ? undefined : suggestFaceFraming,
+                  onFollowFaces: onFollowAll,
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
                     setInspector("sound");
@@ -2412,27 +2462,15 @@ export function Studio() {
         </div>
       )}
       {toast && (
-        <div className="toast" role="status">
-          <span>{toast.message}</span>
-          {toast.undo && (
-            <button
-              className="text-link"
-              onClick={() => {
-                setToast(null);
-                undo();
-              }}
-            >
-              {toast.undo}
-            </button>
-          )}
-          <button
-            aria-label="Dismiss notification"
-            className="icon-button"
-            onClick={() => setToast(null)}
-          >
-            <X size={16} />
-          </button>
-        </div>
+        <Toast
+          notice={toast}
+          covered={modal !== null || deleteId !== null}
+          onUndo={() => {
+            setToast(null);
+            undo();
+          }}
+          onDismiss={dismissToast}
+        />
       )}
     </div>
   );

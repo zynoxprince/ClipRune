@@ -1,19 +1,38 @@
 # Speech models
 
-ClipRune's default transcription model is **ElevenLabs Scribe v2** (`elevenlabs/scribe-v2` on OpenRouter). It uses the same OpenRouter key as clip suggestions, returns word-level timestamps, and is billed by audio length. **Google Gemini 3.5 Transcribe** (`google/gemini-3.5-transcribe`) is the second cloud option and is good at many languages; it also returns word-level timestamps and diarizes up to eight speakers. Both use the same request format, windowing, retries and 4 hour / 8 GB limits. The browser decodes the video locally and sends 16 kHz mono WAV windows of about two minutes directly to OpenRouter, so the audio leaves the device. Choose on-device Whisper when audio must stay local. ClipRune also offers two multilingual Whisper models. Tiny is the default. Base can recognize some recordings better, but takes longer and uses more memory. Both run on the CPU inside a browser worker; audio stays on the device. Neither model provides reliable word-level timing in this implementation, and both can hallucinate speech over silence or non-speech audio.
+ClipRune can transcribe on the device or in the cloud. Both read the sound straight from the video, up to 4 hours and 8 GB.
 
-| Model        | Model files, approximately | Snapshot                                                                                                        |
-| ------------ | -------------------------: | --------------------------------------------------------------------------------------------------------------- |
-| Whisper Tiny |                      44 MB | [`ff417702…`](https://huggingface.co/onnx-community/whisper-tiny/tree/ff4177021cc41f7db950912b73ea4fdf7d01d8e7) |
-| Whisper Base |                      80 MB | [`1846881b…`](https://huggingface.co/onnx-community/whisper-base/tree/1846881b6b3a3024392c1eea3ad983695bc23925) |
+| Model                                                         | Runs          | Times     | Tells speakers apart | Costs                  |
+| ------------------------------------------------------------- | ------------- | --------- | -------------------- | ---------------------- |
+| Whisper Tiny                                                  | On the device | Sentences | No                   | Nothing; 44 MB once    |
+| Whisper Base                                                  | On the device | Sentences | No                   | Nothing; 80 MB once    |
+| ElevenLabs Scribe v2 (`elevenlabs/scribe-v2`)                 | OpenRouter    | Words     | Yes                  | By length of the audio |
+| Google Gemini 3.5 Transcribe (`google/gemini-3.5-transcribe`) | OpenRouter    | Words     | Yes, up to eight     | By length of the audio |
 
-Speech engine files download separately. Model file size is not a memory estimate: decoding, the inference workspace, browser caches, and the surrounding editor also use memory. Choose Tiny on slower devices. Source limits stay at 100 MiB and 20 minutes for either model.
+**Which one?** With an OpenRouter key, Scribe v2 is the default. Gemini is good when several languages are spoken. The timing of words makes word by word captions exact and lets ClipRune cut single words and "um"s. Without a key, or when the sound must not leave the device, use Whisper: Tiny is quicker, Base recognizes some recordings better and needs about twice the time and more memory.
+
+All of them make mistakes. Whisper in particular can invent words over silence, music or noise, so read captions before you publish them.
+
+## On the device
+
+Whisper runs on the processor in a worker of the browser, one 30-second window at a time. It uses up to four cores if the page is isolated from others (the headers in `next.config.ts` see to that) and one otherwise. The first time, the speech engine (14 MB) comes from jsDelivr and the models come from Hugging Face:
+
+| Model        | Snapshot                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------- |
+| Whisper Tiny | [`ff417702…`](https://huggingface.co/onnx-community/whisper-tiny/tree/ff4177021cc41f7db950912b73ea4fdf7d01d8e7) |
+| Whisper Base | [`1846881b…`](https://huggingface.co/onnx-community/whisper-base/tree/1846881b6b3a3024392c1eea3ad983695bc23925) |
+
+Browsers without a streaming audio decoder have to decode all of the sound at once. There, the limit is 20 minutes and 100 MiB, and ClipRune says so.
+
+## In the cloud
+
+The browser decodes the video, cuts the sound into windows of about two minutes at quiet moments, and sends them to OpenRouter as 16 kHz mono WAV, three at a time and with retries. Only the sound is sent, never the picture. Silent windows are left out. If a window fails for good, everything before it can still be used.
 
 ## Selection and recovery
 
 The editor keeps language and model choices in the current tab. Starting transcription captures both once. Closing and reopening the transcript dialog shows the active choices; controls are disabled while that job runs. Compatibility audio preparation retains the same selection.
 
-Progress and cancellation remain available on both transcript tabs and in the editor after closing the dialog. A failure remains visible until dismissed, retried, resolved by importing captions, or cleared by a source/editor change. A delayed error from an old worker cannot replace the current job's state. If captions change while recognition runs, completed speech is downloaded as SRT instead of overwriting the newer edits.
+Progress and cancellation remain available on both transcript tabs and in the editor after closing the dialog, with the time that is left for long videos. Stopping early keeps what is there: captions that reach at least a minute can be used as they are. A failure remains visible until dismissed, retried, resolved by importing captions, or cleared by a source/editor change. A delayed error from an old worker cannot replace the current job's state. If captions change while recognition runs, completed speech is downloaded as SRT instead of overwriting the newer edits.
 
 ## Loading and reproducibility
 

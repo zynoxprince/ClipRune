@@ -31,6 +31,8 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   post: "write title caption hashtags description social copy publish cover thumbnail image picture",
 };
 const POLISH_WORDS = "finish improve auto automatic ready magic clean enhance";
+const FACE_WORDS =
+  "auto reframe track people person speaker talking center crop smart ai";
 const SHAPES: [Aspect, string][] = [
   ["9:16", "vertical tiktok reels shorts"],
   ["4:5", "portrait instagram feed"],
@@ -93,6 +95,8 @@ export function editorCommands({
   onTemplate,
   onPolish,
   onPolishAll,
+  onSuggestFraming,
+  onFollowFaces,
   onEvenLoudness,
   onClip,
   onTranscriptTab,
@@ -112,6 +116,9 @@ export function editorCommands({
   /** Absent without a selected clip. */
   onPolish?: () => void;
   onPolishAll: () => void;
+  /** Absent without a video, or when nothing of it is left out. */
+  onSuggestFraming?: () => void;
+  onFollowFaces?: () => void;
   onEvenLoudness: () => void;
   onClip: (clip: Clip) => void;
   onTranscriptTab: () => void;
@@ -239,6 +246,28 @@ export function editorCommands({
       keywords: TAB_WORDS[tab.id],
       run: () => onTab(tab.id),
     })),
+    ...(onSuggestFraming
+      ? [
+          {
+            id: "suggest-framing",
+            label: "Suggest face framing",
+            group: "Tools",
+            keywords: `${FACE_WORDS} preview`,
+            run: onSuggestFraming,
+          },
+        ]
+      : []),
+    ...(onFollowFaces
+      ? [
+          {
+            id: "follow-faces",
+            label: "Follow faces in all clips",
+            group: "Tools",
+            keywords: `${FACE_WORDS} every`,
+            run: onFollowFaces,
+          },
+        ]
+      : []),
     // The sample has no voice.
     ...(project.demo
       ? []

@@ -168,13 +168,29 @@ test("manual focus points animate preview and trimmed export, stay clip-specific
     page.getByRole("list", { name: "Focus points" }).getByRole("listitem"),
   ).toHaveCount(2);
 
-  // All-clips controls show the project track, never the selected override.
+  // Focus points follow one shot. So with "All clips", too, a change is for the
+  // track that can be seen, and never wipes the one of another clip.
+  await page.getByRole("button", { name: "All clips", exact: true }).click();
+  await expect(
+    page.getByRole("list", { name: "Focus points" }).getByRole("listitem"),
+  ).toHaveCount(2);
+  await expect(
+    page.getByText("Changes here are for this clip only."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /CLIP 02/ }).click();
   await page.getByRole("button", { name: "All clips", exact: true }).click();
   await expect(page.getByRole("list", { name: "Focus points" })).toHaveCount(0);
+  await expect(
+    page.getByText("One clip has focus points of its own and stays as it is."),
+  ).toBeVisible();
   await page.getByLabel("Horizontal focus", { exact: true }).fill("25");
-  await page.getByRole("button", { name: "This clip", exact: true }).click();
-  await expect(page.getByRole("list", { name: "Focus points" })).toHaveCount(0);
+  const shared = await backup(page);
+  expect(shared.cropX).toBe(25);
+  expect(shared.clips[0].appearance?.cropKeyframes).toEqual(
+    saved.clips[0].appearance?.cropKeyframes,
+  );
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: /CLIP 01/ }).click();
   await expect(
     page.getByRole("list", { name: "Focus points" }).getByRole("listitem"),
   ).toHaveCount(2);

@@ -7,17 +7,20 @@ import {
   LayoutTemplate,
   MessageSquareText,
   Scissors,
-  Sparkles,
   Trash2,
   WandSparkles,
 } from "lucide-react";
-import { ownSettings, type SettingsKind } from "@/lib/appearance";
+import { hasOwnStyle, ownSettings, type SettingsKind } from "@/lib/appearance";
 import type { StyleTemplate } from "@/lib/style-templates";
 import type { Clip, Project, VisualSettings } from "@/lib/types";
 import { BrollPanel } from "./broll-panel";
 import { CaptionControls, type EmphasisControls } from "./caption-controls";
 import { CoverMaker } from "./cover-maker";
 import { EffectsPanel } from "./effects-panel";
+import {
+  FaceFramingTools,
+  type FaceFramingControls,
+} from "./face-framing-tools";
 import type { FrameSource } from "./frame-thumb";
 import { FramingControls } from "./framing-controls";
 import { PostPanel } from "./post-panel";
@@ -71,6 +74,7 @@ export function Inspector({
   onPlayFrom,
   update,
   updateStyle,
+  updateFocus,
   updateClip,
   onTemplate,
   onStyleToAll,
@@ -88,7 +92,7 @@ export function Inspector({
   source: FrameSource;
   settings: Settings;
   emphasis: EmphasisControls;
-  faceFraming: { reason?: string; waiting: boolean; onSuggest: () => void };
+  faceFraming: FaceFramingControls;
   listening: ListeningControls;
   sound: SoundTools;
   pictures: BrollTools;
@@ -99,6 +103,8 @@ export function Inspector({
   update: (changes: Partial<Project>) => boolean;
   /** Follows the "All clips / This clip" choice. */
   updateStyle: (changes: Partial<VisualSettings>) => void;
+  /** The same, but clips with focus points of their own are left alone. */
+  updateFocus: (changes: Partial<VisualSettings>) => void;
   updateClip: (changes: Partial<Clip>) => void;
   onTemplate: (template: StyleTemplate) => void;
   /** Gives every clip what this one has decided for itself. */
@@ -107,6 +113,7 @@ export function Inspector({
   onTranscribe: () => void;
 }) {
   const styling = STYLING.has(tab);
+  const aimed = !!clip?.appearance?.cropKeyframes;
   const kind = tab === "sound" ? "sound" : "picture";
   return (
     <section className={`inspector ${styles.inspector}`}>
@@ -214,34 +221,20 @@ export function Inspector({
           />
         )}
         {tab === "frame" && (
-          <>
-            <FramingControls
-              project={scope === "clip" && clip ? styled : project}
-              update={updateStyle}
-              time={source.time}
-              playing={source.playing}
-              seek={seek}
-            />
-            <div className="divider" />
-            <h4>Face framing</h4>
-            <p className="hint">
-              Preview a moving crop for the selected clip, then apply its focus
-              points. Analysis stays on this device.
-            </p>
-            <button
-              className="button secondary full"
-              disabled={!!faceFraming.reason || faceFraming.waiting}
-              onClick={faceFraming.onSuggest}
-            >
-              <Sparkles size={15} /> Suggest face framing
-            </button>
-            <p className="hint">
-              {faceFraming.reason ??
-                (faceFraming.waiting
-                  ? "Wait for audio processing to finish."
-                  : "This clip only · up to 90 seconds · MP4 sources up to 500 MB.")}
-            </p>
-          </>
+          <FramingControls
+            project={scope === "clip" && clip ? styled : project}
+            update={updateStyle}
+            focus={{
+              project: scope === "clip" || aimed ? styled : project,
+              update: updateFocus,
+              note: focusNote(project, clip, scope),
+            }}
+            time={source.time}
+            playing={source.playing}
+            seek={seek}
+          >
+            <FaceFramingTools {...faceFraming} />
+          </FramingControls>
         )}
         {styling && clip && (
           <ClipDetails
@@ -253,6 +246,24 @@ export function Inspector({
       </div>
     </section>
   );
+}
+
+/** Focus points belong to one clip more often than other settings do. */
+function focusNote(
+  project: Project,
+  clip: Clip | undefined,
+  scope: StyleScope,
+) {
+  if (scope === "clip") return;
+  if (clip?.appearance?.cropKeyframes)
+    return "This clip has a focus of its own. Changes here are for this clip only.";
+  const others = project.clips.filter(
+    ({ appearance }) => appearance?.cropKeyframes?.length,
+  ).length;
+  if (others === 1)
+    return "One clip has focus points of its own and stays as it is.";
+  if (others)
+    return `${others} clips have focus points of their own and stay as they are.`;
 }
 
 function ScopePicker({
@@ -271,6 +282,7 @@ function ScopePicker({
   onStyleToAll: () => void;
 }) {
   const everyClip = !clip || scope === "all";
+  const own = ownSettings(clip, kind);
   return (
     <div className="style-scope">
       <span className="field-label">
@@ -298,16 +310,18 @@ function ScopePicker({
           ? "Changes apply to every clip."
           : "Changes affect this clip only."}
       </p>
-      {ownSettings(clip, kind) && (
+      {own && (
         <div className={styles.links}>
           <button className="text-link" onClick={onReset}>
             {kind === "sound"
               ? "Use the project's sound for this clip"
               : "Use project defaults for this clip"}
           </button>
-          <button className="text-link" onClick={onStyleToAll}>
-            Copy its {kind === "sound" ? "sound" : "style"} to all clips
-          </button>
+          {hasOwnStyle(own) && (
+            <button className="text-link" onClick={onStyleToAll}>
+              Copy its {kind === "sound" ? "sound" : "style"} to all clips
+            </button>
+          )}
         </div>
       )}
     </div>

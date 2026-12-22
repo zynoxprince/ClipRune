@@ -79,6 +79,8 @@ export function ImportDialog({
         aria-label="Upload video"
         onChange={(e) => {
           const f = e.target.files?.[0];
+          // Choosing the same file again has to count as well.
+          e.target.value = "";
           if (f) onFile(f);
         }}
       />
@@ -163,6 +165,7 @@ export function ImportDialog({
         aria-label="Restore project file"
         onChange={(e) => {
           const f = e.target.files?.[0];
+          e.target.value = "";
           if (f) onRestore(f);
         }}
       />

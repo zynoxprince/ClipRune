@@ -2,28 +2,24 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LoaderCircle, Pause, Play } from "lucide-react";
-import type {
-  FaceFramingProgress,
-  FaceFramingResult,
-} from "@/lib/face-framing-protocol";
+import { projectForClip } from "@/lib/appearance";
+import { cutAt } from "@/lib/cuts";
+import type { FramingPlan } from "@/lib/face-framing";
+import type { FaceFramingProgress } from "@/lib/face-framing-job";
+import { describeFraming, describeSearch } from "@/lib/follow-faces";
 import { formatTime } from "@/lib/transcript";
 import type { Clip, Project } from "@/lib/types";
 import { Dialog } from "./dialog";
 import { Preview } from "./preview";
 import styles from "./face-framing-dialog.module.css";
 
-const stageLabels: Record<FaceFramingProgress["stage"], string> = {
-  preflight: "Checking the selected clip…",
-  loading: "Loading the face model on your device…",
-  analyzing: "Looking for faces in the selected clip…",
-};
-
+/** Shows a suggested framing next to the one that a clip has now. */
 export function FaceFramingDialog({
   project,
   clip,
   sourceBlob,
   progress,
-  result,
+  plan,
   error,
   busy,
   onClose,
@@ -34,7 +30,7 @@ export function FaceFramingDialog({
   clip: Clip;
   sourceBlob: Blob;
   progress: FaceFramingProgress;
-  result?: FaceFramingResult;
+  plan?: FramingPlan;
   error?: string;
   busy: boolean;
   onClose: () => void;
@@ -49,14 +45,12 @@ export function FaceFramingDialog({
   const [mediaFrame, setMediaFrame] = useState(0);
   const [previewError, setPreviewError] = useState("");
   const [suggested, setSuggested] = useState(true);
-  const proposal = result?.status === "proposal" ? result : undefined;
-  const showingSuggestion = Boolean(proposal && suggested);
+  const points = plan?.points.length ? plan.points : undefined;
+  const showingSuggestion = !!points && suggested;
+  const styled = useMemo(() => projectForClip(project, clip), [project, clip]);
   const previewProject = useMemo(
-    () =>
-      showingSuggestion && proposal
-        ? { ...project, cropKeyframes: proposal.points }
-        : project,
-    [project, proposal, showingSuggestion],
+    () => (showingSuggestion ? { ...styled, cropKeyframes: points } : styled),
+    [styled, points, showingSuggestion],
   );
 
   // A separate media element and owned URL keep scrubbing independent of the
@@ -89,6 +83,8 @@ export function FaceFramingDialog({
         setTime(clip.end);
         return;
       }
+      const cut = cutAt(clip, video.currentTime);
+      if (cut && !video.seeking) video.currentTime = cut.end;
       if (now - lastUpdate >= 100) {
         setTime(Math.max(clip.start, video.currentTime));
         lastUpdate = now;
@@ -97,7 +93,7 @@ export function FaceFramingDialog({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, clip.start, clip.end]);
+  }, [playing, clip]);
 
   function snapshotTime(video: HTMLVideoElement) {
     if (Number.isFinite(video.currentTime))
@@ -140,7 +136,7 @@ export function FaceFramingDialog({
     action();
   }
 
-  const analyzed = Math.max(0, Math.min(progress.total, progress.completed));
+  const looking = progress.stage === "looking" && progress.total > 0;
   return (
     <Dialog
       title="Suggest face framing"
@@ -152,38 +148,50 @@ export function FaceFramingDialog({
         {formatTime(clip.end, true)} in the source video. Apply replaces this
         clip’s manual focus points.
       </p>
-      <p className={styles.explanation}>
-        Suggestions follow nearby detected faces. When the transcript labels
-        several speakers, the crop cuts to the face whose mouth moves while each
-        voice talks. Otherwise it does not know who is speaking. Review the crop
-        before applying.
-      </p>
+      {!plan && (
+        <p className={styles.explanation}>
+          The crop stays with the people in the picture. If not everybody fits,
+          it turns to whoever talks, just before they begin. Who that is can
+          only be guessed from moving mouths, so have a look before you apply
+          it.
+        </p>
+      )}
 
       {busy && (
         <div className={styles.progress}>
           <div className={styles.progressHeading} role="status">
             <LoaderCircle size={18} className="spin" aria-hidden="true" />
-            <span>
-              {stageLabels[progress.stage]}
-              {progress.stage === "analyzing" && progress.total > 0 && (
-                <>
-                  {" "}
-                  {analyzed} / {progress.total} frames sampled.
-                </>
-              )}
-            </span>
+            <span>{describeSearch(progress)}</span>
           </div>
           <progress
             aria-label="Face analysis progress"
             max={Math.max(1, progress.total)}
-            value={
-              progress.stage === "analyzing" && progress.total > 0
-                ? analyzed
-                : undefined
-            }
+            value={looking ? progress.done : undefined}
           />
           <p>Closing this dialog cancels the analysis.</p>
         </div>
+      )}
+
+      {plan && !busy && (
+        <section className={styles.results} aria-label="Analysis results">
+          <p className={styles.resultTitle} role="status">
+            {points
+              ? `${points.length} suggested focus points ready to review.`
+              : "No faces detected. Your focus points are unchanged."}
+          </p>
+          {points ? (
+            <ul className={styles.notes} aria-label="Framing review notes">
+              {describeFraming(plan).map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.advice}>
+              Faces that are small, covered or turned away can be missed. Drag
+              the picture in the editor to aim the crop by hand.
+            </p>
+          )}
+        </section>
       )}
 
       {error && (
@@ -212,7 +220,7 @@ export function FaceFramingDialog({
             <button
               type="button"
               aria-pressed={showingSuggestion}
-              disabled={!proposal}
+              disabled={!points}
               onClick={() => setSuggested(true)}
             >
               Suggested
@@ -312,49 +320,8 @@ export function FaceFramingDialog({
         )}
       </section>
 
-      {result && !busy && (
-        <section className={styles.results} aria-label="Analysis results">
-          <p className={styles.resultTitle} role="status">
-            {result.status === "proposal"
-              ? `${result.points.length} suggested focus points ready to review.`
-              : "No faces detected. Your focus points are unchanged."}
-          </p>
-          <dl className={styles.stats}>
-            <div>
-              <dt>Frames sampled</dt>
-              <dd>{result.sampledFrames}</dd>
-            </div>
-            <div>
-              <dt>With a face</dt>
-              <dd>{result.detectedFrames}</dd>
-            </div>
-            <div>
-              <dt>Multiple faces</dt>
-              <dd>{result.multipleFaceFrames}</dd>
-            </div>
-            <div>
-              <dt>No face detected</dt>
-              <dd>{result.missingFaceFrames}</dd>
-            </div>
-            {result.missingDecodedFrames > 0 && (
-              <div>
-                <dt>Frames unavailable</dt>
-                <dd>{result.missingDecodedFrames}</dd>
-              </div>
-            )}
-          </dl>
-          {result.warnings.length > 0 && (
-            <ul className={styles.warnings} aria-label="Framing review notes">
-              {result.warnings.map((warning, index) => (
-                <li key={index}>{warning}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
       <p className={styles.localNote}>
-        Runs on your device. First use downloads about 12 MB of model and engine
+        Runs on your device. First use downloads about 16 MB of model and engine
         files. Your video stays on this device.
       </p>
       <div className={styles.actions}>
@@ -365,21 +332,19 @@ export function FaceFramingDialog({
         >
           {busy ? "Cancel analysis" : "Discard"}
         </button>
-        {!busy && (error || result) && (
+        {!busy && error && (
           <button
             type="button"
             className="button secondary"
             onClick={() => pauseThen(onRetry)}
           >
-            {error ? "Try again" : "Analyze again"}
+            Try again
           </button>
         )}
         <button
           type="button"
           className="button primary"
-          disabled={
-            busy || !proposal || !ready || Boolean(error || previewError)
-          }
+          disabled={busy || !points || !ready || Boolean(error || previewError)}
           onClick={() => pauseThen(onApply)}
         >
           Apply to this clip

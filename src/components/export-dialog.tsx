@@ -23,6 +23,7 @@ import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
 import { followShare } from "@/lib/time-left";
+import { FollowBeforeExport, type FaceSearchStatus } from "./follow-status";
 import { MissingPictures } from "./missing-pictures";
 import { SharePost } from "./share-post";
 import styles from "./export-dialog.module.css";
@@ -32,6 +33,7 @@ export function ExportDialog({
   clip: currentClip,
   sourceUrl: currentSourceUrl,
   sourceBlob: currentSourceBlob,
+  search,
   onEditPost,
   onMoreShapes,
   onClose,
@@ -40,6 +42,8 @@ export function ExportDialog({
   clip: Clip;
   sourceUrl?: string;
   sourceBlob?: Blob;
+  /** Faces are still looked for in this clip. */
+  search?: FaceSearchStatus;
   /** Opens the post, which may be a draft that is not saved yet. */
   onEditPost: (post: PostCopy) => void;
   /** Exports this clip in several shapes at once instead. */
@@ -48,18 +52,22 @@ export function ExportDialog({
 }) {
   // Video, companion subtitles, and retries must share one caption/timing
   // snapshot even when background transcription updates the open editor.
-  const takeSnapshot = () => ({
-    project: structuredClone(currentProject),
-    clip: structuredClone(currentClip),
-    originalProject: currentProject,
-    originalClip: currentClip,
+  const [begun, setBegun] = useState(false);
+  const now = {
+    project: currentProject,
+    clip: currentClip,
     sourceUrl: currentSourceUrl,
     sourceBlob: currentSourceBlob,
-  });
-  const [snapshot, setSnapshot] = useState(takeSnapshot);
-  // Somebody was faster than their video, which is only being attached.
-  if (!snapshot.sourceBlob && currentSourceBlob) setSnapshot(takeSnapshot());
+  };
+  const [snapshot, setSnapshot] = useState(now);
   const { project, clip, sourceBlob } = snapshot;
+  const newerEdits =
+    currentProject.updatedAt !== project.updatedAt ||
+    currentProject.cues !== project.cues ||
+    currentClip !== clip;
+  // Until then, somebody may still attach the video, or faces may be found.
+  if (!begun && (newerEdits || currentSourceBlob !== sourceBlob))
+    setSnapshot(now);
   const [progress, setProgress] = useState<number | null>(null),
     [error, setError] = useState(""),
     [done, setDone] = useState<File>();
@@ -91,12 +99,9 @@ export function ExportDialog({
     () => saved ?? draftPost(project, clip),
     [saved, project, clip],
   );
-  const newerEdits =
-    currentProject.updatedAt !== snapshot.originalProject.updatedAt ||
-    currentProject.cues !== snapshot.originalProject.cues ||
-    currentClip !== snapshot.originalClip;
   async function render() {
     if (controller.current) return;
+    setBegun(true);
     setError("");
     setDone(undefined);
     setProgress(0);
@@ -165,7 +170,8 @@ export function ExportDialog({
           )}
         </div>
       </div>
-      {newerEdits && (
+      {!begun && search && <FollowBeforeExport {...search} />}
+      {begun && newerEdits && (
         <p className="hint" role="status">
           This export keeps its original captions and framing. Close and reopen
           to include newer edits.

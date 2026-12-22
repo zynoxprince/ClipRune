@@ -132,11 +132,25 @@ function focusPointEdit(
   return `focus@${edited.map(({ time }) => time).join()}`;
 }
 
+/** Zooming takes along what the picture is aimed at. */
+const AIMS: ReadonlySet<string> = new Set<keyof VisualSettings>([
+  "cropKeyframes",
+  "cropX",
+  "cropY",
+  "splitX",
+  "splitX2",
+  "splitY",
+  "splitY2",
+]);
+
 function styleSignature(
   before: Partial<VisualSettings>,
   after: Partial<VisualSettings>,
-  keys: string[],
+  changed: string[],
 ): string | null {
+  const keys = changed.includes("cropZoom")
+    ? changed.filter((key) => !AIMS.has(key))
+    : changed;
   const names = keys.map((key) =>
     key === "cropKeyframes"
       ? focusPointEdit(before.cropKeyframes, after.cropKeyframes)

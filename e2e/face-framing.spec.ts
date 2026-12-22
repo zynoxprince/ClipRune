@@ -9,70 +9,36 @@ import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import { createProject, type Project } from "../src/lib/types";
-import type {
-  FaceFramingInput,
-  FaceFramingProgress,
-  FaceFramingRequest,
-  FaceFramingResponse,
-  FaceFramingResult,
-} from "../src/lib/face-framing-protocol";
+import {
+  asked,
+  fakeFaceWorkers,
+  faceWorkers,
+  letGo,
+  showPeople,
+  tell,
+  type Somebody,
+} from "./helpers/face-worker";
 
-type FaceWorker = {
-  onmessage: ((event: { data: FaceFramingResponse }) => void) | null;
-  onerror: ((event: unknown) => void) | null;
-  onmessageerror: ((event: unknown) => void) | null;
-  queuedMessage: ((event: { data: FaceFramingResponse }) => void) | null;
-  input?: FaceFramingInput;
-  jobId: string;
-  commands: string[];
-  terminated: boolean;
-  postMessage: (message: FaceFramingRequest) => void;
-  terminate: () => void;
-};
-type FaceHarnessWindow = Window & {
-  __faceWorkers: FaceWorker[];
-  __faceRevokedUrls: string[];
+type RevokedWindow = Window & { __faceRevokedUrls: string[] };
+
+/** Walks from the red third of the picture through green into blue. */
+const WALKER: Somebody = {
+  path: [
+    [1, 160],
+    [3, 800],
+  ],
 };
 
 async function installHarness(page: Page) {
+  await fakeFaceWorkers(page);
   await page.addInitScript(() => {
-    const state = window as unknown as FaceHarnessWindow;
-    state.__faceWorkers = [];
+    const state = window as unknown as RevokedWindow;
     state.__faceRevokedUrls = [];
     const nativeRevoke = URL.revokeObjectURL;
     URL.revokeObjectURL = function (url) {
       state.__faceRevokedUrls.push(url);
       nativeRevoke.call(this, url);
     };
-    const NativeWorker = window.Worker;
-    window.Worker = function (url: string | URL, options?: WorkerOptions) {
-      if (options?.name !== "cliprune-face-framing")
-        return new NativeWorker(url, options);
-      const worker: FaceWorker = {
-        onmessage: null,
-        onerror: null,
-        onmessageerror: null,
-        queuedMessage: null,
-        jobId: "",
-        commands: [],
-        terminated: false,
-        postMessage(message) {
-          worker.commands.push(message.type);
-          if (message.type === "analyze") {
-            worker.input = message.input;
-            worker.jobId = message.jobId;
-            // Preserve a queued callback even after the helper removes the
-            // live listener and terminates the worker.
-            worker.queuedMessage = worker.onmessage;
-          }
-        },
-        terminate() {
-          worker.terminated = true;
-        },
-      };
-      state.__faceWorkers.push(worker);
-      return worker;
-    } as unknown as typeof Worker;
   });
 }
 
@@ -177,127 +143,29 @@ async function backup(page: Page): Promise<Project> {
   return JSON.parse(await fs.readFile((await (await waiting).path())!, "utf8"));
 }
 
-async function start(page: Page, index: number) {
+async function open(page: Page) {
   await page
     .getByRole("button", { name: "Suggest face framing", exact: true })
     .click();
-  await workerReady(page, index);
   return page.getByRole("dialog", {
     name: "Suggest face framing",
     exact: true,
   });
 }
 
-async function workerReady(page: Page, index: number) {
-  await expect
-    .poll(() =>
-      page.evaluate((index) => {
-        const worker = (window as unknown as FaceHarnessWindow).__faceWorkers[
-          index
-        ];
-        return worker?.commands;
-      }, index),
-    )
-    .toEqual(["analyze"]);
+/** Opens the dialog, which has to look at the clip from 1 to 3 seconds. */
+async function start(page: Page, index: number, last = 15) {
+  const dialog = await open(page);
+  expect(await asked(page, index)).toEqual([{ first: 5, last }]);
+  return dialog;
 }
 
-async function progress(
-  page: Page,
-  index: number,
-  stage: FaceFramingProgress["stage"],
-  completed = 0,
-) {
-  await page.evaluate(
-    ({ index, stage, completed }) => {
-      const worker = (window as unknown as FaceHarnessWindow).__faceWorkers[
-        index
-      ];
-      const input = worker.input!;
-      const total = Math.ceil((input.end - input.start) * 2) + 1;
-      worker.queuedMessage!({
-        data: {
-          type: "progress",
-          jobId: worker.jobId,
-          progress: { stage, completed, total },
-        },
-      });
-    },
-    { index, stage, completed },
+const revoked = (page: Page, url: string | null) =>
+  page.evaluate(
+    (url) =>
+      (window as unknown as RevokedWindow).__faceRevokedUrls.includes(url!),
+    url,
   );
-}
-
-async function complete(
-  page: Page,
-  index: number,
-  status: FaceFramingResult["status"] = "proposal",
-) {
-  return page.evaluate(
-    ({ index, status }) => {
-      const worker = (window as unknown as FaceHarnessWindow).__faceWorkers[
-        index
-      ];
-      const input = worker.input!;
-      const total = Math.ceil((input.end - input.start) * 2) + 1;
-      const result: FaceFramingResult = {
-        status,
-        points:
-          status === "proposal"
-            ? [
-                { time: input.start, x: 0, y: 50 },
-                { time: input.end, x: 100, y: 50 },
-              ]
-            : [],
-        sampledFrames: total,
-        detectedFrames: status === "proposal" ? total - 1 : 0,
-        multipleFaceFrames: status === "proposal" ? 1 : 0,
-        missingFaceFrames: status === "proposal" ? 1 : total,
-        missingDecodedFrames: 0,
-        maxSimplificationErrorPx: 0,
-        warnings:
-          status === "proposal"
-            ? [
-                "Multiple faces were found. Review which face stays in the crop.",
-                "Some sampled frames had no detected face; framing holds through those gaps.",
-              ]
-            : [],
-        model: "blazeface-short-range-f16-v1",
-        runtime: "mediapipe-tasks-vision-0.10.35",
-      };
-      worker.queuedMessage!({
-        data: { type: "complete", jobId: worker.jobId, result },
-      });
-      return result;
-    },
-    { index, status },
-  );
-}
-
-async function fail(page: Page, index: number, message: string) {
-  await page.evaluate(
-    ({ index, message }) => {
-      const worker = (window as unknown as FaceHarnessWindow).__faceWorkers[
-        index
-      ];
-      worker.queuedMessage!({
-        data: { type: "error", jobId: worker.jobId, message },
-      });
-    },
-    { index, message },
-  );
-}
-
-async function terminated(page: Page, index: number) {
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (index) =>
-          (window as unknown as FaceHarnessWindow).__faceWorkers[index]
-            .terminated,
-        index,
-      ),
-    )
-    .toBe(true);
-}
 
 async function color(canvas: Locator) {
   return canvas.evaluate((element) => {
@@ -330,14 +198,19 @@ test("face analysis progress can be cancelled by every close control and late re
     await expect(
       dialog.getByRole("button", { name: "Apply to this clip" }),
     ).toBeDisabled();
-    await progress(page, index, "loading");
     await expect(dialog.getByRole("status")).toContainText(
       "Loading the face model",
     );
-    await progress(page, index, "analyzing", 2);
+    await tell(
+      page,
+      index,
+      { type: "ready" },
+      { type: "looked" },
+      { type: "looked" },
+    );
     await expect(dialog.getByRole("progressbar")).toHaveAttribute("value", "2");
     await expect(dialog.getByRole("status")).toContainText(
-      "2 / 5 frames sampled",
+      "Looking for faces… 18%",
     );
     await expect(
       dialog.getByRole("button", { name: "Play preview" }),
@@ -355,26 +228,14 @@ test("face analysis progress can be cancelled by every close control and late re
         })
         .click();
     await expect(dialog).toHaveCount(0);
-    await terminated(page, index);
-    expect(
-      await page.evaluate(
-        (index) =>
-          (window as unknown as FaceHarnessWindow).__faceWorkers[index]
-            .commands,
-        index,
-      ),
-    ).toEqual(["analyze", "abort"]);
-    expect(
-      await page.evaluate(
-        (url) =>
-          (window as unknown as FaceHarnessWindow).__faceRevokedUrls.includes(
-            url!,
-          ),
-        privateUrl,
-      ),
-    ).toBe(true);
-    await complete(page, index);
-    await fail(page, index, "Old failure must not reopen the dialog.");
+    await letGo(page, index);
+    expect((await faceWorkers(page))[index].commands).toEqual(["look", "stop"]);
+    expect(await revoked(page, privateUrl)).toBe(true);
+    await showPeople(page, index, [WALKER]);
+    await tell(page, index, {
+      type: "failed",
+      message: "Old failure must not reopen the dialog.",
+    });
     await expect(dialog).toHaveCount(0);
     expect((await backup(page)).clips).toEqual(project.clips);
   }
@@ -386,22 +247,16 @@ test("face proposals preview independently and apply only to the selected clip t
 }, testInfo) => {
   const { project } = await setup(page, testInfo);
   const dialog = await start(page, 0);
-  const result = await complete(page, 0);
-  await terminated(page, 0);
+  await showPeople(page, 0, [WALKER]);
+  await letGo(page, 0);
   await expect(dialog.getByRole("status")).toHaveText(
-    "2 suggested focus points ready to review.",
+    /^\d+ suggested focus points ready to review\.$/,
   );
-  await expect(
-    dialog.getByText("Multiple faces", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    dialog.getByText("No face detected", { exact: true }),
-  ).toBeVisible();
   await expect(
     dialog
       .getByRole("list", { name: "Framing review notes" })
       .getByRole("listitem"),
-  ).toHaveCount(2);
+  ).toHaveText(["The crop stays with whoever is there, and follows along."]);
   const scrub = dialog.getByLabel("Preview position in source video");
   await expect(scrub).toHaveAttribute("min", "1");
   await expect(scrub).toHaveAttribute("max", "3");
@@ -422,6 +277,7 @@ test("face proposals preview independently and apply only to the selected clip t
   await scrub.focus();
   await page.keyboard.press("Home");
   await expect(scrub).toHaveValue("1");
+  await expect.poll(() => color(canvas)).toBe(0);
   await page.keyboard.press("End");
   await expect(scrub).toHaveValue("3");
   await expect.poll(() => color(canvas)).toBe(2);
@@ -455,22 +311,31 @@ test("face proposals preview independently and apply only to the selected clip t
     name: "Apply to this clip",
     exact: true,
   });
-  await expect(
-    dialog.getByText(/about 12 MB of model and engine files/),
-  ).toBeVisible();
-  // Scrolling to the review notes must leave their text above the sticky
-  // action area, rather than hiding the final warning underneath Apply.
+  // The result and its picture can be seen together with what to do about
+  // them, and nothing ends up underneath the sticky actions.
+  const actionsTop = async () => (await apply.locator("..").boundingBox())!.y;
+  const bottomOf = async (part: Locator) => {
+    const box = (await part.boundingBox())!;
+    return box.y + box.height;
+  };
+  await dialog.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  for (const part of [
+    dialog.getByRole("region", { name: "Analysis results" }),
+    canvas,
+  ]) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+    expect(await bottomOf(part)).toBeLessThanOrEqual(await actionsTop());
+  }
   await dialog.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
-  const lastWarning = dialog
-    .getByRole("list", { name: "Framing review notes" })
-    .getByRole("listitem")
-    .last();
-  await expect(lastWarning).toBeInViewport({ ratio: 1 });
-  const warningBox = (await lastWarning.boundingBox())!;
-  const actionsBox = (await apply.locator("..").boundingBox())!;
-  expect(warningBox.y + warningBox.height).toBeLessThanOrEqual(actionsBox.y);
+  const size = dialog.getByText(/about 16 MB of model and engine files/);
+  for (const part of [scrub, size]) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+    expect(await bottomOf(part)).toBeLessThanOrEqual(await actionsTop());
+  }
   await expect(apply).toBeInViewport({ ratio: 1 });
   for (const button of [
     apply,
@@ -503,26 +368,20 @@ test("face proposals preview independently and apply only to the selected clip t
   const privateUrl = await dialog.locator("video").getAttribute("src");
   await apply.click();
   await expect(dialog).toHaveCount(0);
-  expect(
-    await page.evaluate(
-      (url) =>
-        (window as unknown as FaceHarnessWindow).__faceRevokedUrls.includes(
-          url!,
-        ),
-      privateUrl,
-    ),
-  ).toBe(true);
+  expect(await revoked(page, privateUrl)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 900 });
   const saved = await backup(page);
   expect(saved.cropKeyframes).toEqual(project.cropKeyframes);
   expect(saved.cues).toEqual(project.cues);
   expect(saved.clips[1]).toEqual(project.clips[1]);
+  const points = saved.clips[0].appearance!.cropKeyframes!;
+  expect(points[0]).toMatchObject({ time: 1, y: 50 });
+  expect(points[0].x).toBeLessThan(10);
+  expect(points.at(-1)!.time).toBe(3);
+  expect(points.at(-1)!.x).toBeGreaterThan(90);
   expect(saved.clips[0]).toEqual({
     ...project.clips[0],
-    appearance: {
-      ...project.clips[0].appearance,
-      cropKeyframes: result.points,
-    },
+    appearance: { ...project.clips[0].appearance, cropKeyframes: points },
   });
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   expect((await backup(page)).clips).toEqual(project.clips);
@@ -539,44 +398,52 @@ test("face proposals preview independently and apply only to the selected clip t
   await expect.poll(() => color(page.locator(".preview-canvas"))).toBe(2);
 });
 
-test("no-face results and errors preserve manual framing and can be retried or discarded", async ({
+test("a clip without faces keeps its framing, and is not looked at twice", async ({
   page,
 }, testInfo) => {
   const { project } = await setup(page, testInfo);
   const dialog = await start(page, 0);
-  await complete(page, 0, "no-faces");
-  await expect(dialog.getByRole("status")).toHaveText(
-    "No faces detected. Your focus points are unchanged.",
-  );
-  await expect(
-    dialog.getByRole("button", { name: "Apply to this clip" }),
-  ).toBeDisabled();
-  await expect(
-    dialog.getByRole("button", { name: "Suggested", exact: true }),
-  ).toBeDisabled();
-  await dialog
-    .getByRole("button", { name: "Analyze again", exact: true })
-    .click();
-  await workerReady(page, 1);
-  await fail(page, 1, "The selected video frame could not be decoded.");
+  await showPeople(page, 0);
+  const nobody = async () => {
+    await expect(dialog.getByRole("status")).toHaveText(
+      "No faces detected. Your focus points are unchanged.",
+    );
+    await expect(dialog).toContainText("aim the crop by hand");
+    for (const name of ["Apply to this clip", "Suggested"])
+      await expect(
+        dialog.getByRole("button", { name, exact: true }),
+      ).toBeDisabled();
+    await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await nobody();
+  await open(page);
+  await nobody();
+  expect(await faceWorkers(page)).toHaveLength(1);
+  expect((await backup(page)).clips).toEqual(project.clips);
+});
+
+test("errors preserve manual framing and can be retried or discarded", async ({
+  page,
+}, testInfo) => {
+  const { project } = await setup(page, testInfo);
+  const dialog = await start(page, 0);
+  const apply = dialog.getByRole("button", { name: "Apply to this clip" });
+  await tell(page, 0, {
+    type: "failed",
+    message: "The selected video frame could not be decoded.",
+  });
   await expect(dialog.getByRole("alert")).toHaveText(
     "The selected video frame could not be decoded.",
   );
-  await expect(
-    dialog.getByRole("button", { name: "Apply to this clip" }),
-  ).toBeDisabled();
+  await expect(apply).toBeDisabled();
   await dialog.getByRole("button", { name: "Try again", exact: true }).click();
-  await workerReady(page, 2);
+  await asked(page, 1);
   await expect(dialog.getByRole("alert")).toHaveCount(0);
-  await complete(page, 1);
-  await expect(
-    dialog.getByRole("button", { name: "Apply to this clip" }),
-  ).toBeDisabled();
-  await progress(page, 2, "analyzing", 3);
-  await complete(page, 2);
-  await expect(
-    dialog.getByRole("button", { name: "Apply to this clip" }),
-  ).toBeEnabled();
+  await showPeople(page, 0, [WALKER]);
+  await expect(apply).toBeDisabled();
+  await showPeople(page, 1, [WALKER]);
+  await expect(apply).toBeEnabled();
   // Make the isolated native video actually fail after a valid proposal has
   // arrived. A ready analysis must not enable Apply with an unreadable preview.
   const brokenUrl = await dialog.locator("video").evaluate((element) => {
@@ -591,19 +458,16 @@ test("no-face results and errors preserve manual framing and can be retried or d
   await expect(dialog.getByRole("alert")).toHaveText(
     "Could not preview this video. Try reopening the dialog.",
   );
-  await expect(
-    dialog.getByRole("button", { name: "Apply to this clip" }),
-  ).toBeDisabled();
+  await expect(apply).toBeDisabled();
   await dialog.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await page.evaluate((url) => URL.revokeObjectURL(url), brokenUrl);
   expect((await backup(page)).clips).toEqual(project.clips);
-  await start(page, 3);
-  await complete(page, 3);
+  // It is known by now who is there.
+  await open(page);
   await expect(dialog.getByRole("alert")).toHaveCount(0);
-  await expect(
-    dialog.getByRole("button", { name: "Apply to this clip" }),
-  ).toBeEnabled();
+  await expect(apply).toBeEnabled();
+  expect(await faceWorkers(page)).toHaveLength(2);
   await dialog.getByRole("button", { name: "Discard", exact: true }).click();
   expect((await backup(page)).clips).toEqual(project.clips);
 });
@@ -614,12 +478,11 @@ for (const change of ["source", "range", "appearance"] as const) {
   }, testInfo) => {
     const { source, project } = await setup(page, testInfo);
     const dialog = await start(page, 0);
+    const apply = dialog.getByRole("button", { name: "Apply to this clip" });
     if (change === "appearance") {
-      await complete(page, 0);
-      await expect(
-        dialog.getByRole("button", { name: "Apply to this clip" }),
-      ).toBeEnabled();
-    } else await progress(page, 0, "analyzing", 1);
+      await showPeople(page, 0, [WALKER]);
+      await expect(apply).toBeEnabled();
+    } else await tell(page, 0, { type: "ready" }, { type: "looked" });
 
     // Exercise real editor handlers while a proposal is open. Programmatic
     // control events model asynchronous owner changes despite modal inertness;
@@ -649,9 +512,12 @@ for (const change of ["source", "range", "appearance"] as const) {
         .evaluate((element) => (element as HTMLButtonElement).click());
     }
     await expect(dialog).toHaveCount(0);
-    await terminated(page, 0);
-    await complete(page, 0);
-    await fail(page, 0, "Old source failure must stay ignored.");
+    await letGo(page, 0);
+    await showPeople(page, 0, [WALKER]);
+    await tell(page, 0, {
+      type: "failed",
+      message: "Old source failure must stay ignored.",
+    });
     await expect(dialog).toHaveCount(0);
     const saved = await backup(page);
     expect(saved.clips[0].appearance?.cropKeyframes).toEqual(
@@ -660,15 +526,17 @@ for (const change of ["source", "range", "appearance"] as const) {
     expect(saved.clips[1]).toEqual(project.clips[1]);
     if (change === "source") expect(saved.fileName).toBe("replacement.mp4");
     if (change === "range") expect(saved.clips[0].end).toBe(2.5);
-    if (change === "appearance")
+    if (change === "appearance") {
       expect(saved.clips[0].appearance?.aspect).toBe("1:1");
-    await start(page, 1);
-    await complete(page, 1);
-    await expect(
-      page
-        .getByRole("dialog")
-        .getByRole("button", { name: "Apply to this clip" }),
-    ).toBeEnabled();
-    await page.getByRole("button", { name: "Discard", exact: true }).click();
+      // The same people are there, whatever the shape of the clip is.
+      await open(page);
+      await expect(apply).toBeEnabled();
+      expect(await faceWorkers(page)).toHaveLength(1);
+    } else {
+      await start(page, 1, change === "range" ? 13 : 15);
+      await showPeople(page, 1, [WALKER]);
+      await expect(apply).toBeEnabled();
+    }
+    await dialog.getByRole("button", { name: "Discard", exact: true }).click();
   });
 }

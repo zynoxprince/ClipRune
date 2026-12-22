@@ -1,312 +1,224 @@
-import type { CropKeyframe, Word } from "./types";
-import type { FaceBox, FaceSample } from "./face-framing";
+import { greatest, type Look, type Person } from "./face-tracks";
+import type { Project } from "./types";
 
-/** A stretch of one person talking, in source seconds. */
-export type SpeakerSegment = { speaker: number; start: number; end: number };
-
-const WORD_GAP = 1.0;
-const MIN_TURN = 0.8;
-const SLACK = 0.25;
-const SWITCH_LEAD = 0.12;
-const MIN_TRACK_SAMPLES = 3;
-const MIN_SCORE = 0.12;
-
-/** Group diarized words into talking turns, clipped to [start, end]. */
-export function speakerSegmentsFromWords(
-  words: readonly Word[] | undefined,
-  start: number,
-  end: number,
-): SpeakerSegment[] {
-  const segments: SpeakerSegment[] = [];
-  for (const word of words ?? []) {
-    if (word.speaker === undefined || word.end <= start || word.start >= end)
-      continue;
-    const a = Math.max(start, word.start);
-    const b = Math.min(end, word.end);
-    const last = segments[segments.length - 1];
-    if (last && last.speaker === word.speaker && a - last.end <= WORD_GAP)
-      last.end = Math.max(last.end, b);
-    else segments.push({ speaker: word.speaker, start: a, end: b });
-  }
-  return segments;
-}
-
-export function distinctSpeakers(segments: readonly SpeakerSegment[]) {
-  return new Set(segments.map((s) => s.speaker)).size;
-}
-
-type Observation = { box: FaceBox; motion?: number };
-type Track = { id: number; obs: Map<number, Observation>; lastIndex: number };
-
-/** Link per-sample face boxes into per-person tracks by position continuity. */
-export function buildTracks(
-  boxesPerSample: readonly FaceBox[][],
-  sourceWidth: number,
-): Track[] {
-  const tracks: Track[] = [];
-  boxesPerSample.forEach((boxes, index) => {
-    const taken = new Set<Track>();
-    for (const box of [...boxes].sort((a, b) => b.confidence - a.confidence)) {
-      const cx = box.x + box.width / 2;
-      const cy = box.y + box.height / 2;
-      let best: Track | undefined;
-      let bestDistance = Infinity;
-      for (const track of tracks) {
-        if (taken.has(track) || index - track.lastIndex > 4) continue;
-        const prev = track.obs.get(track.lastIndex)!.box;
-        const distance = Math.hypot(
-          cx - (prev.x + prev.width / 2),
-          cy - (prev.y + prev.height / 2),
-        );
-        const gate = Math.max(box.width, prev.width) + 0.03 * sourceWidth;
-        if (distance <= gate && distance < bestDistance) {
-          best = track;
-          bestDistance = distance;
-        }
-      }
-      if (!best) {
-        best = { id: tracks.length, obs: new Map(), lastIndex: index };
-        tracks.push(best);
-      }
-      taken.add(best);
-      best.obs.set(index, { box, motion: box.motion });
-      best.lastIndex = index;
-    }
-  });
-  return tracks.filter((track) => track.obs.size >= MIN_TRACK_SAMPLES);
-}
-
-function speakerAt(segments: readonly SpeakerSegment[], time: number) {
-  let best: SpeakerSegment | undefined;
-  for (const segment of segments)
-    if (time >= segment.start - SLACK && time <= segment.end + SLACK)
-      if (
-        !best ||
-        Math.abs(time - (segment.start + segment.end) / 2) <
-          Math.abs(time - (best.start + best.end) / 2)
-      )
-        best = segment;
-  return best?.speaker ?? null;
-}
-
-export type SpeakerAssignment = {
-  speaker: number;
-  track: number;
-  score: number;
-  confident: boolean;
+/** A stretch of one voice, in source seconds. */
+export type Voice = { speaker: number; start: number; end: number };
+export type Speech = {
+  /** When somebody starts to speak, after a pause or another voice. */
+  starts: readonly number[];
+  /** Who speaks when, if the transcript tells voices apart. */
+  voices?: readonly Voice[];
 };
+
+/** Somebody who paused this long begins again, in seconds. */
+const BREATH = 0.3;
+/** The same voice after a longer silence counts as another turn. */
+const SILENCE = 1;
+const SENTENCE_END = /[.!?…]["'”’»)]*$/;
+
+/** What is known about when people start to talk, and whose voice it is. */
+export function speechIn(
+  { words, cues, waveform }: Pick<Project, "words" | "cues" | "waveform">,
+  { start, end }: { start: number; end: number },
+): Speech {
+  const spoken = (words?.length ? words : cues).filter(
+    (part) => part.end > start && part.start < end,
+  );
+  if (!spoken.length)
+    return {
+      starts: (waveform?.quiet ?? [])
+        .map(([, to]) => to)
+        .filter((to) => to > start && to < end),
+    };
+  const starts: number[] = [];
+  const voices: Voice[] = [];
+  spoken.forEach((part, index) => {
+    const before = spoken[index - 1];
+    if (
+      !before ||
+      part.start - before.end >= BREATH ||
+      part.speaker !== before.speaker ||
+      SENTENCE_END.test(before.text.trim())
+    )
+      starts.push(part.start);
+    const { speaker } = part;
+    if (speaker === undefined) return;
+    const last = voices.at(-1);
+    if (last?.speaker === speaker && part.start - last.end < SILENCE)
+      last.end = Math.max(last.end, part.end);
+    else voices.push({ speaker, start: part.start, end: part.end });
+  });
+  const several = new Set(voices.map(({ speaker }) => speaker)).size > 1;
+  return { starts, ...(several && { voices }) };
+}
+
+/** Mouths of listeners are measured to move this much, too. */
+const STILL = 0.006;
+/** Seconds before and after a look that say how much a mouth moves. */
+const AROUND = 0.6;
+/** What it costs to show somebody else, compared to what is seen each second. */
+const SWITCH = 7;
+/** People change over at the start of a sentence rather than within one. */
+const AT_A_START = 0.5;
+const NEAR_A_START = 0.45;
+/** How much a mouth that moves more than others counts, each second. */
+const CLEAR = 5;
+/** Somebody who cannot be seen is not worth looking at, each second. */
+const ABSENT = 5;
+/** How much a voice that belongs to a face counts, each second. */
+const KNOWN_VOICE = 6;
+/** A voice belongs to a face if that mouth moves clearly more with it. */
+const CLEARLY = 0.25;
 
 /**
- * Decide whose face belongs to which voice: the person whose mouth region moves
- * more while that voice is heard, compared with the other faces in the frame.
+ * Whom to show at each look: whoever talks. Mouths tell it, and calmly: a
+ * short "yes" from somebody else is no reason to turn the camera.
  */
-export function assignSpeakers(
-  tracks: readonly Track[],
-  times: readonly number[],
-  segments: readonly SpeakerSegment[],
-): SpeakerAssignment[] {
-  const speakers = [...new Set(segments.map((s) => s.speaker))];
-  if (!tracks.length || !speakers.length) return [];
-  const active = times.map((time) => speakerAt(segments, time));
-  // Relative mouth motion: how much this face moves versus the others at once.
-  const relative = tracks.map(() => new Map<number, number>());
-  times.forEach((_, index) => {
-    const present = tracks.filter(
-      (track) => track.obs.get(index)?.motion !== undefined,
-    );
-    if (present.length < 2) return;
-    const mean =
-      present.reduce((sum, t) => sum + t.obs.get(index)!.motion!, 0) /
-      present.length;
-    present.forEach((track) =>
-      relative[tracks.indexOf(track)].set(
-        index,
-        track.obs.get(index)!.motion! / (mean + 0.002),
-      ),
-    );
-  });
-  const score = (speaker: number, trackIndex: number) => {
-    const on: number[] = [];
-    const off: number[] = [];
-    relative[trackIndex].forEach((value, index) => {
-      const who = active[index];
-      if (who === speaker) on.push(value);
-      else if (who !== null) off.push(value);
-    });
-    if (on.length < 2) return -Infinity;
-    const mean = (values: number[]) =>
-      values.reduce((a, b) => a + b, 0) / values.length;
-    // With no other voice to compare against, use the all-faces average of 1.
-    return mean(on) - (off.length >= 2 ? mean(off) : 1);
-  };
-  const table = speakers.map((speaker) =>
-    tracks.map((_, trackIndex) => score(speaker, trackIndex)),
+export function whoTalks(
+  people: readonly Person[],
+  looks: readonly Look[],
+  speech: Speech,
+  /** More than 1 changes less often. */
+  calm = 1,
+): number[] {
+  if (people.length < 2 || !looks.length) return looks.map(() => 0);
+  const shares = mouthShares(people, looks);
+  const voice = facesOfVoices(shares, looks, speech.voices ?? []);
+  const gain = (who: number, index: number) =>
+    lasts(looks, index) *
+    (CLEAR * Math.log(shares[index][who] * people.length) -
+      (people[who].seen.has(index) ? 0 : ABSENT) +
+      (voice[index] === who ? KNOWN_VOICE : 0));
+  const starting = duringAny(
+    looks,
+    speech.starts.map((start) => ({
+      start: start - NEAR_A_START,
+      end: start + NEAR_A_START,
+    })),
   );
-  // Brute-force the best one-to-one pairing; speakers and faces are few.
-  let best: { pairs: Array<[number, number]>; total: number } = {
-    pairs: [],
-    total: -Infinity,
-  };
-  const search = (
-    index: number,
-    used: Set<number>,
-    pairs: Array<[number, number]>,
-    total: number,
-  ) => {
-    if (index === speakers.length) {
-      if (pairs.length && total > best.total)
-        best = { pairs: [...pairs], total };
-      return;
-    }
-    // A voice may stay unassigned when no face moves with it.
-    search(index + 1, used, pairs, total);
-    for (let t = 0; t < tracks.length; t++) {
-      const value = table[index][t];
-      if (used.has(t) || !Number.isFinite(value) || value < MIN_SCORE) continue;
-      used.add(t);
-      pairs.push([index, t]);
-      search(index + 1, used, pairs, total + value);
-      pairs.pop();
-      used.delete(t);
-    }
-  };
-  search(0, new Set(), [], 0);
-  return best.pairs.map(([s, t]) => {
-    const rivals = table[s].filter((_, other) => other !== t);
-    const runnerUp = Math.max(-Infinity, ...rivals.filter(Number.isFinite));
-    return {
-      speaker: speakers[s],
-      track: tracks[t].id,
-      score: table[s][t],
-      confident: table[s][t] - Math.max(runnerUp, 0) >= MIN_SCORE,
-    };
+  const cost = (index: number) =>
+    calm * SWITCH * (starting[index] ? AT_A_START : 1);
+  return cheapestPath(people.length, looks, gain, cost);
+}
+
+/** Which of these ranges each look falls into. Both have to be in order. */
+function duringAny<T extends { start: number; end: number }>(
+  looks: readonly Look[],
+  ranges: readonly T[],
+): (T | undefined)[] {
+  let next = 0;
+  return looks.map(({ time }) => {
+    while (next < ranges.length && ranges[next].end < time) next++;
+    const range = ranges[next];
+    return range && range.start <= time ? range : undefined;
   });
 }
 
-export type SpeakerPlan = {
-  points: CropKeyframe[];
-  speakers: number;
-  tracks: number;
-  turns: number;
-  assignments: SpeakerAssignment[];
-  unassigned: number[];
-  warnings: string[];
-};
+/** For how long a look counts. */
+function lasts(looks: readonly Look[], index: number) {
+  const next = looks[index + 1] ?? looks[index];
+  const before = looks[index - 1] ?? looks[index];
+  return Math.min(0.5, (next.time - before.time) / 2);
+}
 
-/** Plan crop keyframes that cut to whoever is talking. Null if not applicable. */
-export function planSpeakerFraming({
-  samples,
-  validBoxes,
-  segments,
-  start,
-  end,
-  sourceWidth,
-  focusOf,
-  initialFocus,
-}: {
-  samples: readonly FaceSample[];
-  validBoxes: (sample: FaceSample) => FaceBox[];
-  segments: readonly SpeakerSegment[];
-  start: number;
-  end: number;
-  sourceWidth: number;
-  focusOf: (box: FaceBox) => { x: number; y: number };
-  initialFocus: { x: number; y: number };
-}): SpeakerPlan | null {
-  if (distinctSpeakers(segments) < 2) return null;
-  const boxes = samples.map((sample) =>
-    sample.missing ? [] : validBoxes(sample),
-  );
-  const tracks = buildTracks(boxes, sourceWidth);
-  if (tracks.length < 2) return null;
-  const times = samples.map((s) => s.time);
-  const assignments = assignSpeakers(tracks, times, segments);
-  if (!assignments.length) return null;
-  const trackOf = new Map(assignments.map((a) => [a.speaker, a.track]));
-  const byId = new Map(tracks.map((track) => [track.id, track]));
-
-  // Talking turns that map to a face, with blips absorbed into their neighbour.
-  const turns: Array<{ start: number; end: number; track: number }> = [];
-  for (const segment of segments) {
-    const track = trackOf.get(segment.speaker);
-    if (track === undefined) continue;
-    const last = turns[turns.length - 1];
-    if (last && last.track === track) last.end = segment.end;
-    else if (
-      segment.end - segment.start < MIN_TURN &&
-      last &&
-      segment.start - last.end < MIN_TURN
-    )
-      last.end = Math.max(last.end, segment.end);
-    else turns.push({ start: segment.start, end: segment.end, track });
-  }
-  if (!turns.length) return null;
-
-  // Face focus of a track at a time: nearest observed sample, held across gaps.
-  const focusAt = (trackId: number, time: number) => {
-    const track = byId.get(trackId)!;
-    let best: { focus: { x: number; y: number }; gap: number } | undefined;
-    track.obs.forEach((observation, index) => {
-      const gap = Math.abs(times[index] - time);
-      if (!best || gap < best.gap)
-        best = { focus: focusOf(observation.box), gap };
+/** How much of all the mouth movement around each look is whose. */
+function mouthShares(people: readonly Person[], looks: readonly Look[]) {
+  const moves = people.map(({ seen }) => {
+    let last: { mouth: number; time: number } | undefined;
+    return looks.map(({ time }, index) => {
+      const mouth = seen.get(index)?.mouth;
+      if (typeof mouth !== "number") return;
+      const before = last;
+      last = { mouth, time };
+      // Mouths open and close several times a second. A longer gap says no more.
+      return before && time - before.time < 0.5
+        ? Math.abs(mouth - before.mouth)
+        : undefined;
     });
-    return best?.focus ?? initialFocus;
-  };
+  });
+  return looks.map(({ time }, index) => {
+    const amounts = moves.map((moved) => {
+      let sum = 0;
+      let count = 0;
+      for (const step of [-1, 1])
+        for (
+          let at = step < 0 ? index : index + 1;
+          at >= 0 &&
+          at < looks.length &&
+          Math.abs(looks[at].time - time) <= AROUND;
+          at += step
+        ) {
+          const amount = moved[at];
+          if (amount === undefined) continue;
+          sum += amount;
+          count++;
+        }
+      return count ? sum / count : undefined;
+    });
+    const known = amounts.filter((amount) => amount !== undefined);
+    const typical = known.length
+      ? known.reduce((a, b) => a + b, 0) / known.length
+      : 0;
+    const counted = amounts.map((amount) => (amount ?? typical) + STILL);
+    const all = counted.reduce((a, b) => a + b, 0);
+    return counted.map((amount) => amount / all);
+  });
+}
 
-  const points: CropKeyframe[] = [];
-  const push = (time: number, focus: { x: number; y: number }) => {
-    const t = Math.min(end, Math.max(start, time));
-    const last = points[points.length - 1];
-    if (last && t <= last.time + 1e-6) {
-      if (t < last.time - 1e-6) return;
-      last.x = focus.x;
-      last.y = focus.y;
-      return;
-    }
-    points.push({ time: t, x: focus.x, y: focus.y });
-  };
-  let current = turns[0].track;
-  push(start, focusAt(current, turns[0].start));
-  for (const turn of turns) {
-    const switching = turn.track !== current;
-    if (switching) {
-      const cutAt = Math.max(start, turn.start - SWITCH_LEAD);
-      const previous = points[points.length - 1];
-      // Hold the old framing until just before the cut, then jump.
-      if (cutAt - previous.time > 0.05)
-        push(cutAt - 0.05, { x: previous.x, y: previous.y });
-      push(cutAt, focusAt(turn.track, turn.start));
-      current = turn.track;
-    }
-    // Follow this person's face while they talk.
-    for (let i = 0; i < times.length; i++)
-      if (times[i] > turn.start + 0.05 && times[i] < turn.end)
-        if (byId.get(turn.track)!.obs.has(i))
-          push(times[i], focusAt(turn.track, times[i]));
+/** Finds out which face each voice comes from, and says who that is when. */
+function facesOfVoices(
+  shares: readonly (readonly number[])[],
+  looks: readonly Look[],
+  voices: readonly Voice[],
+): (number | undefined)[] {
+  const heard = duringAny(looks, voices).map((voice) => voice?.speaker);
+  const people = shares[0].length;
+  const pairs = [...new Set(heard)].flatMap((speaker) => {
+    if (speaker === undefined) return [];
+    const during = shares.filter((_, index) => heard[index] === speaker);
+    return Array.from({ length: people }, (_, who) => ({
+      speaker,
+      who,
+      // 1 if the mouth moves as much as all others do on average.
+      share:
+        (during.reduce((sum, share) => sum + share[who], 0) / during.length) *
+        people,
+    }));
+  });
+  const faces = new Map<number, number>();
+  for (const { speaker, who, share } of pairs.sort(
+    (a, b) => b.share - a.share,
+  )) {
+    if (share < 1 + CLEARLY) break;
+    if (!faces.has(speaker) && ![...faces.values()].includes(who))
+      faces.set(speaker, who);
   }
-  const final = points[points.length - 1];
-  if (final.time < end - 1e-6) push(end, { x: final.x, y: final.y });
-  if (points.length < 2) return null;
+  return heard.map((speaker) =>
+    speaker === undefined ? undefined : faces.get(speaker),
+  );
+}
 
-  const speakers = new Set(segments.map((s) => s.speaker));
-  const unassigned = [...speakers].filter((s) => !trackOf.has(s));
-  const warnings: string[] = [];
-  if (unassigned.length)
-    warnings.push(
-      `Could not match ${unassigned.length === 1 ? "one voice" : `${unassigned.length} voices`} to a face; framing holds during their turns.`,
+/** The best way through all looks, given what every change costs. */
+function cheapestPath(
+  people: number,
+  looks: readonly Look[],
+  gain: (who: number, index: number) => number,
+  cost: (index: number) => number,
+): number[] {
+  const everybody = Array.from({ length: people }, (_, who) => who);
+  let totals = everybody.map((who) => gain(who, 0));
+  const cameFrom: number[][] = [];
+  for (let index = 1; index < looks.length; index++) {
+    const best = totals.indexOf(greatest(totals));
+    const change = totals[best] - cost(index);
+    const from = everybody.map((who) => (totals[who] >= change ? who : best));
+    cameFrom.push(from);
+    totals = everybody.map(
+      (who) => Math.max(totals[who], change) + gain(who, index),
     );
-  if (assignments.some((a) => !a.confident))
-    warnings.push(
-      "Some voice-to-face matches were close calls. Preview the framing and adjust any turn that looks wrong.",
-    );
-  return {
-    points,
-    speakers: speakers.size,
-    tracks: tracks.length,
-    turns: turns.length,
-    assignments,
-    unassigned,
-    warnings,
-  };
+  }
+  let who = totals.indexOf(greatest(totals));
+  const path = [who];
+  for (const from of cameFrom.reverse()) path.push((who = from[who]));
+  return path.reverse();
 }

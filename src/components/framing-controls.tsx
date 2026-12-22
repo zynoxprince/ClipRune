@@ -14,30 +14,32 @@ import { FocusPoints } from "./focus-points";
 export function FramingControls({
   project,
   update,
+  focus,
   time,
   playing,
   seek,
+  children,
 }: {
   project: Project;
   update: (changes: Partial<VisualSettings>) => void;
+  /** Where the crop is aimed, which can belong to one clip on its own. */
+  focus: {
+    project: Project;
+    update: (changes: Partial<VisualSettings>) => void;
+    note?: string;
+  };
   time: number;
   playing: boolean;
   seek: (time: number) => void;
+  /** Other ways to aim the crop, to try before doing it by hand. */
+  children: ReactNode;
 }) {
   const mode = project.frameMode ?? "fill";
-  const zoom = project.cropZoom ?? 100;
-  const needsCrop =
-    zoom > 100 ||
-    Math.abs(project.width / project.height - ASPECTS[project.aspect]) > 0.001;
-  const cropAxis =
-    project.width / project.height > ASPECTS[project.aspect]
-      ? ("horizontal" as const)
-      : ("vertical" as const);
   const sideBySide = ASPECTS[project.aspect] > 1;
   const zoomSlider = (
     <Slider
       label="Zoom"
-      value={zoom}
+      value={project.cropZoom ?? 100}
       min={100}
       max={300}
       step={5}
@@ -110,14 +112,13 @@ export function FramingControls({
           {mode === "fill" ? (
             <>
               {zoomSlider}
+              {children}
+              <div className="divider" />
               <FocusPoints
-                project={project}
-                update={update}
+                {...focus}
                 time={time}
                 playing={playing}
                 seek={seek}
-                axes={zoom > 100 ? ["horizontal", "vertical"] : [cropAxis]}
-                needsCrop={needsCrop}
               />
             </>
           ) : mode === "split" ? (
@@ -166,6 +167,7 @@ export function FramingControls({
           )}
         </>
       )}
+      {(project.demo || mode !== "fill") && children}
       <div className="source-info">
         <h4>Source video</h4>
         <span>

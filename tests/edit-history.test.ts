@@ -7,6 +7,7 @@ import {
   EDIT_BURST_MS,
   selectionAfter,
 } from "../src/lib/edit-history";
+import { zoomTo } from "../src/lib/reframe";
 import type { Clip, Cue, Project } from "../src/lib/types";
 
 const project = demoProject();
@@ -68,6 +69,24 @@ describe("undo grouping", () => {
     });
     expect(editSignature(at(10), two)).toBe("focus@3");
     expect(editSignature(two, at(10))).toBeNull();
+  });
+  it("keeps one zoom together, whatever it takes along", () => {
+    const { id } = project.clips[0];
+    const own = applyAppearance(
+      { ...project, demo: false, cropX: 20 },
+      { cropKeyframes: [{ time: 2, x: 30, y: 50 }] },
+      id,
+    );
+    const steps = [own, zoomTo(own, 120), zoomTo(zoomTo(own, 120), 140)];
+    expect(steps[2].cropX).not.toBe(steps[1].cropX);
+    expect(steps[2].clips[0].appearance).not.toEqual(
+      steps[1].clips[0].appearance,
+    );
+    expect(editSignature(steps[0], steps[1])).toBe("cropZoom");
+    expect(editSignature(steps[1], steps[2])).toBe("cropZoom");
+    expect(editSignature(own, zoomTo(own, 120, id))).toBe(
+      `clip:${id}:cropZoom`,
+    );
   });
   it("keeps moving a still stretch together, but not a new movement", () => {
     const at = (x: number, ...others: number[]) =>

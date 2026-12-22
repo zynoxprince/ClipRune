@@ -4,6 +4,12 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Clip, type Project } from "../src/lib/types";
 import { decodeSound } from "./helpers/decoded-sound";
+import {
+  asked,
+  fakeFaceWorkers,
+  letGo,
+  showPeople,
+} from "./helpers/face-worker";
 
 const fixture = (name: string) =>
   path.join(process.cwd(), "e2e/fixtures", name);
@@ -56,6 +62,7 @@ function brightness(file: string) {
 test("one click polishes a clip, and another takes it back", async ({
   page,
 }) => {
+  await fakeFaceWorkers(page);
   const project = createProject("Polish", 12, "tone-with-pauses.mp4", 320, 180);
   project.clips = [clip("one", "Clip 1", 0, 6), clip("two", "Clip 2", 6, 12)];
   project.cues = [
@@ -92,6 +99,11 @@ test("one click polishes a clip, and another takes it back", async ({
   await expect(page.getByRole("button", { name: /CLIP 02/ })).toContainText(
     "I lost ten thousand dollars",
   );
+  // The first search was called off. Nobody is in this video.
+  await letGo(page, 0);
+  await asked(page, 1);
+  await showPeople(page, 1);
+  await letGo(page, 1);
   await page.keyboard.press("Control+k");
   await page.keyboard.type("polish all");
   await page.keyboard.press("Enter");
@@ -126,6 +138,11 @@ test("a highlight reel plays clip after clip in one exported video", async ({
   await expect(toast(page)).toContainText("Your reel runs 00:04.");
   await expect(page.getByLabel("Clip title")).toHaveValue("Highlights");
   await expect(button(page, "Clips 4")).toBeVisible();
+  await toast(page).getByRole("button", { name: "Remove it" }).click();
+  await expect(button(page, "Clips 3")).toBeVisible();
+  await button(page, "Redo").click();
+  await expect(button(page, "Clips 4")).toBeVisible();
+  await expect(page.getByLabel("Clip title")).toHaveValue("Highlights");
   await expect(page.locator(".preview-canvas")).toBeVisible();
 
   await button(page, "Export clip").click();
@@ -149,9 +166,6 @@ test("a highlight reel plays clip after clip in one exported video", async ({
   expect(Math.min(...light.slice(0, 50), ...light.slice(72))).toBeGreaterThan(
     60,
   );
-
-  await toast(page).getByRole("button", { name: "Remove it" }).click();
-  await expect(button(page, "Clips 3")).toBeVisible();
 });
 
 test("a long talk becomes a short reel whose text stays easy to edit", async ({

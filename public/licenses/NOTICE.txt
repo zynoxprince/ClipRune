@@ -34,17 +34,23 @@ Permanent Marker are distributed under Apache-2.0; its text is in
 copyright notice.
 Dependency license terms remain applicable to their respective components.
 
-Optional local face framing uses @mediapipe/tasks-vision 0.10.35 and the
-BlazeFace short-range float16 model, version 1. Both are Apache-2.0.
+Optional local face framing uses @mediapipe/tasks-vision 0.10.35 with two
+models: BlazeFace short-range (float16, version 1) and Face Landmarker
+(float16, version 1). All of them are Apache-2.0.
 Runtime source/package: https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.35
 https://github.com/google-ai-edge/mediapipe
-Pinned model: https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite
-Model card and license declaration:
+Pinned models:
+https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite
+https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+Model cards and license declarations:
 https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Short%20Range).pdf
+https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf
+https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf
 License: /licenses/MediaPipe-Apache-2.0.txt
 Runtime/model assets are prepared with SHA-256 checks and served by this
 installation; they are not committed to the ClipRune source repository.
-Face suggestions use bounding boxes only, without identity or speaker inference.
+They find faces and lips to aim a crop. Nobody is identified, and only where to
+aim is saved.
 
 Mediabunny 1.61.3 provides the optional native browser encoding path.
 It is licensed under Mozilla Public License 2.0 (MPL-2.0).

@@ -1,382 +1,373 @@
-import { cropKeyframesError } from "./crop-motion";
-import { frameRect } from "./framing";
+import { cameraPath, type Aim } from "./camera-path";
+import { MAX_CROP_KEYFRAMES } from "./crop-motion";
 import {
-  measureFocusErrorPx,
-  simplifyFocusPoints,
-} from "./focus-simplification";
-import { ASPECTS, type CropKeyframe } from "./types";
-import { planSpeakerFraming } from "./speaker-framing";
-import type {
-  FaceFramingInput,
-  FaceFramingResult,
-} from "./face-framing-protocol";
+  followFaces,
+  greatest,
+  type Face,
+  type Look,
+  type Person,
+} from "./face-tracks";
+import { frameRect } from "./framing";
+import { whoTalks, type Speech } from "./speaker-framing";
+import { ASPECTS, type Aspect, type CropKeyframe } from "./types";
 
-export const FACE_FRAMING_MAX_SECONDS = 90;
-export const FACE_FRAMING_MAX_BYTES = 500 * 1024 * 1024;
-export const FACE_FRAMING_MAX_PIXELS = 4096 * 2160;
-export const FACE_FRAMING_MAX_SAMPLES = 181;
-export const FACE_FRAMING_ANALYSIS_SIZE = 640;
-export const FACE_FRAMING_RUNTIME = "mediapipe-tasks-vision-0.10.35";
-export const FACE_FRAMING_MODEL = "blazeface-short-range-f16-v1";
-
-export type FaceBox = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  confidence: number;
-  /** Mouth-region pixel change since the previous sample, 0 to 1. */
-  motion?: number;
+/** What there is to see in one stretch of the source. */
+export type Sight = {
+  start: number;
+  end: number;
+  looks: readonly Look[];
+  /** When the camera changes: the first picture of each new shot. */
+  cuts: readonly number[];
 };
-export type FaceSample = { time: number; faces: FaceBox[]; missing?: boolean };
+/** The part of the source that a clip can show at once. */
+export type Crop = {
+  sourceWidth: number;
+  sourceHeight: number;
+  aspect: Aspect;
+  /** 1 shows as much of the source as fits. */
+  zoom?: number;
+  /** Where to look when there is nobody, in percent. */
+  rest: { x: number; y: number };
+};
+export type FramingPlan = {
+  /** Where to look when; empty if there is nobody to look at. */
+  points: CropKeyframe[];
+  /** The most people that were to be seen at once. */
+  people: number;
+  /** How often it changes from one person to another, without a camera cut. */
+  switches: number;
+  cuts: number;
+  /** Seconds, and how many of them show nobody. */
+  seconds: number;
+  empty: number;
+};
 
-/** Metadata validation is repeated inside the worker, before model loading. */
-export function faceFramingInputError(
-  input: FaceFramingInput,
-): string | undefined {
-  if (!(input.sourceBlob instanceof Blob) || !input.sourceBlob.size)
-    return "Attach a readable MP4 video before suggesting face framing.";
-  if (input.sourceBlob.size > FACE_FRAMING_MAX_BYTES)
-    return "Face framing supports source files up to 500 MiB.";
-  if (!Number.isFinite(input.sourceDuration) || input.sourceDuration <= 0)
-    return "This video has no readable duration.";
-  if (
-    ![input.start, input.end].every(Number.isFinite) ||
-    input.start < 0 ||
-    input.end <= input.start ||
-    input.end > input.sourceDuration
-  )
-    return "Choose a valid clip range before suggesting face framing.";
-  if (input.end - input.start > FACE_FRAMING_MAX_SECONDS)
-    return "Face framing supports selected clips up to 90 seconds.";
-  if (
-    ![input.sourceWidth, input.sourceHeight].every(
-      (n) => Number.isFinite(n) && n > 0 && n <= 8192,
-    ) ||
-    input.sourceWidth * input.sourceHeight > FACE_FRAMING_MAX_PIXELS
-  )
-    return "This video resolution is too large for local face framing.";
-  if (!Object.hasOwn(ASPECTS, input.aspect))
-    return "Choose a supported output aspect ratio.";
-  if (input.zoom !== undefined && !(input.zoom >= 1 && input.zoom <= 3))
-    return "Choose a crop zoom between 100% and 300%.";
-  if (
-    input.speakers !== undefined &&
-    (!Array.isArray(input.speakers) ||
-      input.speakers.length > 5000 ||
-      input.speakers.some(
-        (turn) =>
-          !turn ||
-          !Number.isInteger(turn.speaker) ||
-          turn.speaker < 0 ||
-          !Number.isFinite(turn.start) ||
-          !Number.isFinite(turn.end) ||
-          turn.end <= turn.start,
-      ))
-  )
-    return "The speaker turns for this clip are not valid.";
-  if (
-    !input.currentFocus ||
-    ![input.currentFocus.x, input.currentFocus.y].every(
-      (n) => Number.isFinite(n) && n >= 0 && n <= 100,
-    )
-  )
-    return "Choose a valid framing position first.";
-}
+/** Faces are a little above the middle of a picture. */
+const FACE_HEIGHT = 0.4;
+/** Smaller faces than this share of the biggest belong to bystanders. */
+const BYSTANDER = 0.45;
+/** Somebody has to be there for this share of a shot, or this many seconds. */
+const PRESENT_SHARE = 0.2;
+const PRESENT_SECONDS = 2;
+/** People fit into one picture with this much room around, in face widths. */
+const ROOM = 0.4;
+/** Somebody else is shown just before they begin to speak. */
+const LEAD = 0.1;
+const EARLIER = 0.8;
+const LATER = 0.6;
+/** Between the last point of one shot and the first of the next, in seconds. */
+const JUMP = 0.0002;
+/** Nobody is shown for a shorter time, in seconds. */
+const SHORTEST = 0.4;
+/** Between two parts of a clip nobody sees the camera move, in seconds. */
+const UNSEEN = 0.5;
+/** Somebody who was seen this many looks ago is probably still there. */
+const STILL_THERE = 5;
+/** Hardly ever turns from one person to another anymore. */
+const CALMEST = 64;
 
-export function faceSampleTimes(start: number, end: number): number[] {
-  if (
-    ![start, end].every(Number.isFinite) ||
-    start < 0 ||
-    end <= start ||
-    end - start > FACE_FRAMING_MAX_SECONDS
-  )
-    throw new Error("Choose a valid clip of up to 90 seconds.");
-  const times = [start];
-  for (let index = 1; index < FACE_FRAMING_MAX_SAMPLES; index++) {
-    const time = start + index * 0.5;
-    if (time >= end - 1e-7) break;
-    times.push(time);
+type Shot = { start: number; end: number; looks: readonly Look[] };
+type Size = { width: number; height: number };
+type Box = Size & { x: number; y: number };
+
+/**
+ * Keeps whoever talks in the picture, for everything that a clip shows. There
+ * is no plan if that takes more points than a clip can have.
+ */
+export function planFraming(
+  sights: readonly Sight[],
+  crop: Crop,
+  speech: Speech,
+): FramingPlan | undefined {
+  // Hectic videos get a calmer camera until all of it can be stored.
+  for (let calm = 1; calm <= CALMEST; calm *= 2) {
+    const plan = plannedWith(sights, crop, speech, calm);
+    if (plan.points.length <= MAX_CROP_KEYFRAMES) return plan;
   }
-  times.push(end);
-  return times;
 }
 
-const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
-type CropInput = Pick<
-  FaceFramingInput,
-  "sourceWidth" | "sourceHeight" | "aspect" | "zoom"
->;
-/** The part of the source this clip shows at a given focus. */
-function cropAt(input: CropInput, focus: { x: number; y: number }) {
+function plannedWith(
+  sights: readonly Sight[],
+  crop: Crop,
+  speech: Speech,
+  calm: number,
+): FramingPlan {
+  const { sw, sh } = cropAt(crop, crop.rest);
+  const sizes = {
+    size: { width: sw, height: sh },
+    all: { width: crop.sourceWidth, height: crop.sourceHeight },
+  };
+  const path: Aim[] = [];
+  const plan = { people: 0, switches: 0, cuts: 0, seconds: 0, empty: 0 };
+  const moveTo = (
+    [first, ...others]: readonly Aim[],
+    start: number,
+    reach = { x: 0, y: 0 },
+  ) => {
+    const last = path.at(-1);
+    if (!last) {
+      path.push(first, ...others);
+      return;
+    }
+    // Something else changed if a face stays about where it was.
+    const stays =
+      others.every(({ x, y }) => x === first.x && y === first.y) &&
+      Math.abs(last.x - first.x) <= reach.x / 2 &&
+      Math.abs(last.y - first.y) <= reach.y / 2;
+    const place = stays ? { x: last.x, y: last.y } : { x: first.x, y: first.y };
+    if (start - 2 * JUMP > last.time)
+      path.push({ ...last, time: start - 2 * JUMP });
+    path.push({ ...place, time: start - JUMP });
+    for (const aim of [first, ...others])
+      if (aim.time > start) path.push(stays ? { ...aim, ...place } : aim);
+  };
+  let anybody = false;
+  for (const [index, sight] of sights.entries()) {
+    plan.seconds += sight.end - sight.start;
+    for (const [number, shot] of shotsOf(sight).entries()) {
+      if (number) plan.cuts++;
+      const start = shot.start - (index && !number ? UNSEEN : 0);
+      const people = worthShowing(shot.looks);
+      plan.people = Math.max(plan.people, atOnce(people));
+      if (!people.length) {
+        plan.empty += shot.end - shot.start;
+        // The last shot says nothing about where to look in this one.
+        moveTo([{ ...middle(crop, crop.rest), time: start }], start);
+        continue;
+      }
+      anybody = true;
+      for (const [turn, run] of runsOf(
+        people,
+        shot,
+        speech,
+        sizes,
+        calm,
+      ).entries()) {
+        if (turn) plan.switches++;
+        const aims = cameraPath(run.aims, run.reach);
+        moveTo(aims, turn ? run.start : start, run.reach);
+      }
+    }
+  }
+  const end = sights.at(-1)?.end;
+  const last = path.at(-1);
+  if (!anybody || !last || end === undefined) return { ...plan, points: [] };
+  if (end > last.time) path.push({ ...last, time: end });
+  return { ...plan, points: tidy(path.map((aim) => toPoint(aim, crop))) };
+}
+
+const between = (low: number, value: number, high: number) =>
+  Math.max(low, Math.min(high, value));
+
+function shotsOf({ start, end, looks, cuts }: Sight): Shot[] {
+  const edges = [start, ...cuts.filter((cut) => cut > start && cut < end), end];
+  let at = 0;
+  return edges.slice(1).map((to, index) => {
+    const from = at;
+    if (to === end) at = looks.length;
+    while (at < looks.length && looks[at].time < to - JUMP) at++;
+    return { start: edges[index], end: to, looks: looks.slice(from, at) };
+  });
+}
+
+/** Leaves out bystanders, and faces that are only there for a moment. */
+function worthShowing(looks: readonly Look[]): Person[] {
+  const people = followFaces(looks);
+  const times = looks.map(({ time }) => time);
+  const each = times.length > 1 ? (times.at(-1)! - times[0]) / times.length : 1;
+  const enough = Math.min(looks.length * PRESENT_SHARE, PRESENT_SECONDS / each);
+  const there = people.filter(({ seen }) => seen.size >= enough);
+  const biggest = greatest(there.map(({ width }) => width));
+  return there.filter(({ width }) => width >= biggest * BYSTANDER);
+}
+
+/** Somebody who leaves and comes back elsewhere does not count twice. */
+function atOnce(people: readonly Person[]) {
+  const counts = new Map<number, number>();
+  for (const { seen } of people)
+    for (const look of seen.keys())
+      counts.set(look, (counts.get(look) ?? 0) + 1);
+  return Math.max(0, greatest([...counts.values()]));
+}
+
+type Run = { start: number; aims: Aim[]; reach: { x: number; y: number } };
+
+/** Who, or what group of people, is shown from when on. */
+function runsOf(
+  people: readonly Person[],
+  { start, end, looks }: Shot,
+  speech: Speech,
+  { size, all }: { size: Size; all: Size },
+  calm: number,
+): Run[] {
+  const aimed = (box: Box, time: number): Aim => ({
+    time,
+    // A crop ends where the picture does.
+    x: between(
+      size.width / 2,
+      box.x + box.width / 2,
+      all.width - size.width / 2,
+    ),
+    y: between(
+      size.height / 2,
+      box.y + box.height / 2 + size.height * (0.5 - FACE_HEIGHT),
+      all.height - size.height / 2,
+    ),
+  });
+  // A face stays in the picture with some room around, wherever it goes.
+  const spare = (room: number, face: number) =>
+    Math.max(room * 0.02, Math.min(room * 0.14, (room - face * 1.3) / 2));
+  const reachFor = (boxes: readonly Box[]) => {
+    const widest = greatest(boxes.map(({ width }) => width));
+    const tallest = greatest(boxes.map(({ height }) => height));
+    return {
+      x: spare(size.width, widest) * Math.min(2, calm),
+      y: spare(size.height, tallest) * Math.min(2, calm),
+    };
+  };
+  const groups = people.length > 1 ? groupsOf(people, looks.length) : [];
+  if (groups.length && fitTogether(groups, people, size)) {
+    const aims = groups.map((box, index) => aimed(box, looks[index].time));
+    return [{ start, aims, reach: reachFor(groups) }];
+  }
+  const turns: { who: number; start: number }[] = [];
+  for (const [index, who] of whoTalks(people, looks, speech, calm).entries()) {
+    const last = turns.at(-1);
+    if (last?.who === who) continue;
+    const time = changeAt(looks[index].time, speech.starts);
+    turns.push({
+      who,
+      start: last ? Math.max(time, last.start + SHORTEST) : start,
+    });
+  }
+  let at = 0;
+  return turns
+    .filter((turn, index) => !index || turn.start < end - SHORTEST)
+    .map(({ who, start }, index, all) => {
+      const until = (all[index + 1]?.start ?? Infinity) - JUMP;
+      const { seen } = people[who];
+      const from = at;
+      const faces: [number, Face][] = [];
+      for (; at < looks.length && looks[at].time < until; at++) {
+        const face = seen.get(at);
+        if (face) faces.push([at, face]);
+      }
+      // Looks without the face say nothing, unless there are no others.
+      if (!faces.length) faces.push(closest(seen, from));
+      return {
+        start,
+        aims: faces.map(([at, face]) => aimed(face, looks[at].time)),
+        reach: reachFor(faces.map(([, face]) => face)),
+      };
+    });
+}
+
+/** The start of speech that a change to somebody else belongs to, if any. */
+function changeAt(time: number, starts: readonly number[]) {
+  const [start] = starts
+    .filter((start) => start >= time - EARLIER && start <= time + LATER)
+    .sort((a, b) => Math.abs(a - time) - Math.abs(b - time));
+  return start === undefined ? time : start - LEAD;
+}
+
+function closest(seen: ReadonlyMap<number, Face>, index: number) {
+  return [...seen].reduce((best, entry) =>
+    Math.abs(entry[0] - index) < Math.abs(best[0] - index) ? entry : best,
+  );
+}
+
+/** The space that everybody takes who is there, for each look. */
+function groupsOf(people: readonly Person[], looks: number): Box[] {
+  const lately = people.map(({ seen }) => {
+    let last: { face: Face; index: number } | undefined;
+    return Array.from({ length: looks }, (_, index) => {
+      const face = seen.get(index);
+      if (face) last = { face, index };
+      return last && index - last.index <= STILL_THERE ? last.face : undefined;
+    });
+  });
+  let box: Box | undefined;
+  const boxes = Array.from({ length: looks }, (_, index) => {
+    const faces = lately.flatMap((face) => face[index] ?? []);
+    if (faces.length) box = boxAround(faces);
+    return box;
+  });
+  const first = boxes.find((found) => found)!;
+  return boxes.map((found) => found ?? first);
+}
+
+function boxAround(faces: readonly Box[]): Box {
+  const x = Math.min(...faces.map((face) => face.x));
+  const y = Math.min(...faces.map((face) => face.y));
+  return {
+    x,
+    y,
+    width: Math.max(...faces.map((face) => face.x + face.width)) - x,
+    height: Math.max(...faces.map((face) => face.y + face.height)) - y,
+  };
+}
+
+/** Nobody has to be left out if there is room for everybody. */
+function fitTogether(
+  groups: readonly Box[],
+  people: readonly Person[],
+  size: Size,
+) {
+  const face = greatest(people.map(({ width }) => width));
+  const fits = groups.filter(
+    ({ width, height }) =>
+      width + 2 * ROOM * face <= size.width &&
+      height + 2 * ROOM * face <= size.height,
+  );
+  return fits.length >= groups.length * 0.95;
+}
+
+function cropAt(
+  { sourceWidth, sourceHeight, aspect, zoom }: Crop,
+  focus: { x: number; y: number },
+) {
   return frameRect(
-    input.sourceWidth,
-    input.sourceHeight,
-    ASPECTS[input.aspect] * 1000,
+    sourceWidth,
+    sourceHeight,
+    ASPECTS[aspect] * 1000,
     1000,
     "fill",
     focus.x,
     focus.y,
-    input.zoom,
+    zoom,
   );
 }
+function middle(crop: Crop, focus: { x: number; y: number }) {
+  const { sx, sy, sw, sh } = cropAt(crop, focus);
+  return { x: sx + sw / 2, y: sy + sh / 2 };
+}
 
-/** Face centers map to crop travel, not percentages of the whole source image. */
-export function faceBoxFocus(box: FaceBox, input: CropInput) {
-  const rect = cropAt(input, { x: 50, y: 50 });
-  const travelX = Math.max(0, input.sourceWidth - rect.sw),
-    travelY = Math.max(0, input.sourceHeight - rect.sh);
+/** Focus points say how far a crop is on its way, from 0 to 100 percent. */
+function toPoint({ time, x, y }: Aim, crop: Crop): CropKeyframe {
+  const { sw, sh } = cropAt(crop, crop.rest);
+  const share = (at: number, part: number, all: number, rest: number) => {
+    const way = all - part;
+    if (way < 0.5) return rest;
+    const percent = ((at - part / 2) / way) * 100;
+    return Math.round(Math.max(0, Math.min(100, percent)) * 100) / 100;
+  };
   return {
-    x:
-      travelX > 1e-8
-        ? (100 * clamp(box.x + box.width / 2 - rect.sw / 2, travelX)) / travelX
-        : 50,
-    y:
-      travelY > 1e-8
-        ? (100 * clamp(box.y + box.height / 2 - rect.sh / 2, travelY)) / travelY
-        : 50,
+    time: Math.round(time * 1e4) / 1e4,
+    x: share(x, sw, crop.sourceWidth, crop.rest.x),
+    y: share(y, sh, crop.sourceHeight, crop.rest.y),
   };
 }
 
-function validBoxes(
-  boxes: FaceBox[],
-  width: number,
-  height: number,
-): FaceBox[] {
-  return boxes
-    .slice(0, 100)
-    .filter(
-      (box) =>
-        box &&
-        [box.x, box.y, box.width, box.height, box.confidence].every(
-          Number.isFinite,
-        ) &&
-        box.width > 0 &&
-        box.height > 0 &&
-        box.confidence >= 0.6 &&
-        box.confidence <= 1,
-    )
-    .map((box) => {
-      const x = clamp(box.x, width),
-        y = clamp(box.y, height);
-      return {
-        ...box,
-        x,
-        y,
-        width: clamp(box.x + box.width, width) - x,
-        height: clamp(box.y + box.height, height) - y,
-      };
-    })
-    .filter((box) => box.width > 0 && box.height > 0);
-}
-
-/** Geometric continuity only. No identity or speaking-person inference. */
-export function buildFaceFramingResult(
-  samples: FaceSample[],
-  input: FaceFramingInput,
-): FaceFramingResult {
-  const expectedTimes = faceSampleTimes(input.start, input.end);
-  if (
-    samples.length !== expectedTimes.length ||
-    samples.some(
-      (sample, index) =>
-        sample.time !== expectedTimes[index] || !Array.isArray(sample.faces),
-    )
-  )
-    throw new Error("Face analysis did not cover the selected clip.");
-  const rect = cropAt(input, input.currentFocus);
-  let target = { x: rect.sx + rect.sw / 2, y: rect.sy + rect.sh / 2 };
-  const focus = { ...input.currentFocus };
-  let detectedFrames = 0,
-    multipleFaceFrames = 0,
-    missingFaceFrames = 0,
-    missingDecodedFrames = 0;
-  let margin = Infinity;
-  let points: CropKeyframe[] = [];
-  const speakerPlan = input.speakers
-    ? planSpeakerFraming({
-        samples,
-        validBoxes: (sample) =>
-          validBoxes(sample.faces, input.sourceWidth, input.sourceHeight),
-        segments: input.speakers,
-        start: input.start,
-        end: input.end,
-        sourceWidth: input.sourceWidth,
-        focusOf: (box) => faceBoxFocus(box, input),
-        initialFocus: input.currentFocus,
-      })
-    : null;
-  for (const sample of samples) {
-    const boxes = validBoxes(
-      sample.faces,
-      input.sourceWidth,
-      input.sourceHeight,
-    );
-    if (sample.missing) missingDecodedFrames++;
-    else if (!boxes.length) missingFaceFrames++;
-    if (boxes.length && !sample.missing) {
-      detectedFrames++;
-      if (boxes.length > 1) multipleFaceFrames++;
-      boxes.sort(
-        (a, b) =>
-          Math.hypot(
-            a.x + a.width / 2 - target.x,
-            a.y + a.height / 2 - target.y,
-          ) -
-            Math.hypot(
-              b.x + b.width / 2 - target.x,
-              b.y + b.height / 2 - target.y,
-            ) ||
-          b.width * b.height - a.width * a.height ||
-          a.x - b.x ||
-          a.y - b.y,
-      );
-      const selected = boxes[0],
-        next = faceBoxFocus(selected, input);
-      target = {
-        x: selected.x + selected.width / 2,
-        y: selected.y + selected.height / 2,
-      };
-      // Suppress small stationary detector jitter without changing hold behavior.
-      if (Math.abs(next.x - focus.x) >= 1.5) focus.x = next.x;
-      if (Math.abs(next.y - focus.y) >= 1.5) focus.y = next.y;
-      const crop = cropAt(input, focus);
-      if (input.sourceWidth - crop.sw > 1e-8)
-        margin = Math.min(
-          margin,
-          selected.x - crop.sx,
-          crop.sx + crop.sw - selected.x - selected.width,
-        );
-      if (input.sourceHeight - crop.sh > 1e-8)
-        margin = Math.min(
-          margin,
-          selected.y - crop.sy,
-          crop.sy + crop.sh - selected.y - selected.height,
-        );
-    }
-    points.push({ time: sample.time, ...focus });
+/** Leaves out points that change nothing, and any that came out of order. */
+function tidy(points: readonly CropKeyframe[]): CropKeyframe[] {
+  const kept: CropKeyframe[] = [];
+  const same = (a: CropKeyframe, b: CropKeyframe) => a.x === b.x && a.y === b.y;
+  for (const point of points) {
+    const last = kept.at(-1);
+    if (last && point.time <= last.time) continue;
+    const before = kept.at(-2);
+    if (last && before && same(before, last) && same(last, point)) kept.pop();
+    kept.push(point);
   }
-  if (
-    missingDecodedFrames > 1 ||
-    (missingDecodedFrames === 1 && !samples.at(-1)?.missing)
-  )
-    throw new Error(
-      "Some video frames could not be decoded. Try a different MP4 source.",
-    );
-  if (speakerPlan && detectedFrames) {
-    points = speakerPlan.points;
-    margin = Infinity;
-  }
-  const geometry =
-    (input.zoom ?? 1) > 1
-      ? {
-          travelX: Math.max(0, input.sourceWidth - rect.sw),
-          travelY: Math.max(0, input.sourceHeight - rect.sh),
-        }
-      : {
-          sourceWidth: input.sourceWidth,
-          sourceHeight: input.sourceHeight,
-          outputWidth: ASPECTS[input.aspect] * 1000,
-          outputHeight: 1000,
-        };
-  // Scale the fixture-qualified 24px budget by source size; keep at least half
-  // each observed face margin. This bounds curve error, not unsampled motion.
-  const tolerancePx = Math.max(
-    0,
-    Math.min(
-      (24 * Math.max(input.sourceWidth, input.sourceHeight)) / 960,
-      margin / 2,
-    ),
-  );
-  const simplified = detectedFrames
-    ? simplifyFocusPoints(points, { ...geometry, tolerancePx })
-    : [];
-  const warnings: string[] = [];
-  if (speakerPlan) {
-    warnings.push(
-      `Following ${speakerPlan.speakers} speakers across ${speakerPlan.turns} turns.`,
-      ...speakerPlan.warnings,
-    );
-  } else if (multipleFaceFrames)
-    warnings.push(
-      "Multiple faces were found. Review which face stays in the crop.",
-    );
-  if (missingFaceFrames)
-    warnings.push(
-      "Some sampled frames had no detected face; framing holds through those gaps.",
-    );
-  if (margin < 0)
-    warnings.push(
-      "A detected face does not fully fit the crop. Review the framing or choose another aspect ratio.",
-    );
-  const result: FaceFramingResult = {
-    status: detectedFrames ? "proposal" : "no-faces",
-    points: simplified,
-    sampledFrames: samples.length,
-    detectedFrames,
-    multipleFaceFrames,
-    missingFaceFrames,
-    missingDecodedFrames,
-    maxSimplificationErrorPx: detectedFrames
-      ? measureFocusErrorPx(points, simplified, geometry).max
-      : 0,
-    warnings,
-    model: FACE_FRAMING_MODEL,
-    runtime: FACE_FRAMING_RUNTIME,
-  };
-  const error = faceFramingResultError(result, input);
-  if (error) throw new Error(error);
-  return result;
-}
-
-/** Validate worker output before an owning editor may preview or apply it. */
-export function faceFramingResultError(
-  result: FaceFramingResult,
-  input: FaceFramingInput,
-): string | undefined {
-  const invalid = "Could not read the generated framing. Try analyzing again.";
-  if (
-    !result ||
-    !["proposal", "no-faces"].includes(result.status) ||
-    result.model !== FACE_FRAMING_MODEL ||
-    result.runtime !== FACE_FRAMING_RUNTIME
-  )
-    return invalid;
-  const counts = [
-    result.sampledFrames,
-    result.detectedFrames,
-    result.multipleFaceFrames,
-    result.missingFaceFrames,
-    result.missingDecodedFrames,
-  ];
-  if (
-    counts.some(
-      (n) => !Number.isInteger(n) || n < 0 || n > FACE_FRAMING_MAX_SAMPLES,
-    ) ||
-    result.sampledFrames !== faceSampleTimes(input.start, input.end).length ||
-    result.detectedFrames +
-      result.missingFaceFrames +
-      result.missingDecodedFrames !==
-      result.sampledFrames ||
-    result.multipleFaceFrames > result.detectedFrames ||
-    !Number.isFinite(result.maxSimplificationErrorPx) ||
-    result.maxSimplificationErrorPx < 0 ||
-    !Array.isArray(result.warnings) ||
-    result.warnings.length > 10 ||
-    result.warnings.some((w) => typeof w !== "string" || w.length > 500) ||
-    !Array.isArray(result.points) ||
-    result.points.length > FACE_FRAMING_MAX_SAMPLES ||
-    cropKeyframesError(result.points, input.sourceDuration)
-  )
-    return invalid;
-  if (result.status === "no-faces")
-    return result.points.length || result.detectedFrames ? invalid : undefined;
-  if (
-    !result.detectedFrames ||
-    result.points.length < 2 ||
-    result.points[0].time !== input.start ||
-    result.points.at(-1)?.time !== input.end ||
-    result.points.some((p) => p.time < input.start || p.time > input.end)
-  )
-    return invalid;
+  return kept;
 }

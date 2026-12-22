@@ -10,7 +10,12 @@ import {
   type FocusStep,
 } from "@/lib/crop-motion";
 import { formatTime } from "@/lib/transcript";
-import type { CropKeyframe, Project, VisualSettings } from "@/lib/types";
+import {
+  ASPECTS,
+  type CropKeyframe,
+  type Project,
+  type VisualSettings,
+} from "@/lib/types";
 import styles from "./focus-points.module.css";
 
 function pointTime(time: number) {
@@ -20,23 +25,28 @@ function pointTime(time: number) {
 
 export function FocusPoints({
   project,
+  note,
   time,
   playing,
-  needsCrop,
-  axes,
   seek,
   update,
 }: {
   project: Project;
+  /** What these points belong to, where that is not obvious. */
+  note?: string;
   time: number;
   playing: boolean;
-  needsCrop: boolean;
-  /** Directions the crop can move; zooming in frees the second one. */
-  axes: readonly ("horizontal" | "vertical")[];
   seek: (time: number) => void;
   update: (changes: Partial<VisualSettings>) => void;
 }) {
   const [error, setError] = useState("");
+  const shape = project.width / project.height;
+  const zoomed = (project.cropZoom ?? 100) > 100;
+  const needsCrop = zoomed || Math.abs(shape - ASPECTS[project.aspect]) > 0.001;
+  /** Directions the crop can move; zooming in frees the second one. */
+  const axes = zoomed
+    ? (["horizontal", "vertical"] as const)
+    : ([shape > ASPECTS[project.aspect] ? "horizontal" : "vertical"] as const);
   const points = project.cropKeyframes ?? [];
   const sourceTime = focusPointTime(points, time, project.duration);
   const focus = cropFocusAtTime(project, sourceTime);
@@ -116,6 +126,7 @@ export function FocusPoints({
             ? "Changing focus here adds or updates a point at the paused playhead. Dragging the picture does too, or moves the whole stretch where the crop stands still."
             : "Drag the picture itself, or this slider, to keep your subject in frame. Add focus points to move the crop over time."}
       </p>
+      {note && needsCrop && <p className="hint">{note}</p>}
       <div className={styles.heading}>
         <h4>Focus movement</h4>
         {points.length > 0 && (

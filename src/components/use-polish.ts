@@ -12,6 +12,7 @@ export function usePolish({
   listening,
   blocked,
   update,
+  follow,
   notify,
 }: {
   projectRef: RefObject<Project | null>;
@@ -21,6 +22,8 @@ export function usePolish({
   blocked: boolean;
   /** Resolves to whether the project took the change. */
   update: (changes: Partial<Project>) => boolean;
+  /** Lets clips follow faces. Resolves to whether there is anything to do. */
+  follow: (ids: readonly string[], before?: Project) => boolean;
   notify: (message: string, undoLabel?: string) => void;
 }) {
   const [waiting, setWaiting] = useState(false);
@@ -46,17 +49,20 @@ export function usePolish({
       loudness: !current.demo && (!!media || !!current.waveform?.loudness),
     });
     const done = describeFinish(current, next, chosen);
+    if (done && !update(next)) return;
+    // Faces take longer to find, and are a step of their own.
+    const follows = follow(chosen, done ? current : undefined);
     const many = chosen.length > 1;
-    if (!done)
+    if (done)
+      notify(
+        `${many ? `Polished ${chosen.length} clips` : "Polished"}: ${done}.`,
+        "Take it back",
+      );
+    else if (!follows)
       notify(
         many
           ? "These clips are polished already."
           : "This clip is polished already.",
-      );
-    else if (update(next))
-      notify(
-        `${many ? `Polished ${chosen.length} clips` : "Polished"}: ${done}.`,
-        "Take it back",
       );
   }
   return {

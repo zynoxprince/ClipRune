@@ -22,6 +22,9 @@ export function ownSettings(
   );
   return own.length ? Object.fromEntries(own) : undefined;
 }
+/** Focus points follow one shot, so they are not a style of their own. */
+export const hasOwnStyle = (own: Partial<VisualSettings> = {}) =>
+  Object.keys(own).some((key) => key !== "cropKeyframes");
 /** Global changes clear only matching overrides; other clip customizations survive. */
 export function applyAppearance(
   project: Project,

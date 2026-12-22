@@ -1,3 +1,4 @@
+import { applyAppearance, projectForClip } from "./appearance";
 import { captionSeam, cutawayCrop, type ShownCutaway } from "./broll-render";
 import {
   cropFocusAtTime,
@@ -188,6 +189,109 @@ export function zoomPicture(
 ): Partial<VisualSettings> {
   const zoom = Math.round((project.cropZoom ?? MIN_ZOOM) * factor);
   return { cropZoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom)) };
+}
+
+/**
+ * Zooms one clip, or all of them, and keeps what is in the middle of the
+ * picture there, wherever a crop goes.
+ */
+export function zoomTo(
+  project: Project,
+  cropZoom: number,
+  clipId?: string,
+): Project {
+  const chosen = project.clips.find(({ id }) => id === clipId);
+  if (chosen) {
+    const aims = aimAgain(projectForClip(project, chosen), cropZoom);
+    return applyAppearance(project, { cropZoom, ...aims }, chosen.id);
+  }
+  const next = applyAppearance(project, { cropZoom });
+  return {
+    ...next,
+    ...aimAgain(project, cropZoom),
+    clips: next.clips.map((clip, index) => {
+      const own: Partial<VisualSettings> = clip.appearance ?? {};
+      const was = projectForClip(project, project.clips[index]);
+      // Whatever a clip does not decide for itself comes from the project.
+      const aims = Object.entries(aimAgain(was, cropZoom)).filter(
+        ([key]) => own[key as keyof VisualSettings] !== undefined,
+      );
+      return aims.length
+        ? { ...clip, appearance: { ...own, ...Object.fromEntries(aims) } }
+        : clip;
+    }),
+  };
+}
+
+/** The aims that have to change with the zoom, to look at the same as before. */
+function aimAgain(project: Project, zoom: number): Partial<VisualSettings> {
+  const {
+    cropX,
+    cropY = 50,
+    cropKeyframes,
+    splitX = SPLIT_FOCUS.x,
+    splitY = SPLIT_FOCUS.y,
+    splitX2 = SPLIT_FOCUS.x2,
+    splitY2 = SPLIT_FOCUS.y2,
+  } = project;
+  const { width, height } = frameSize(project);
+  const split = project.frameMode === "split";
+  const area = split ? splitPanels(width, height)[0] : { width, height };
+  const visible = (percent = MIN_ZOOM) =>
+    frameRect(
+      project.width,
+      project.height,
+      area.width,
+      area.height,
+      "fill",
+      50,
+      50,
+      percent / 100,
+    );
+  const [before, after] = [visible(project.cropZoom), visible(zoom)];
+  const x = aimedAlong(project.width, before.sw, after.sw);
+  const y = aimedAlong(project.height, before.sh, after.sh);
+  const aims: { [aim: string]: [now: number, next: number] } = split
+    ? {
+        splitX: [splitX, x(splitX)],
+        splitY: [splitY, y(splitY)],
+        splitX2: [splitX2, x(splitX2)],
+        splitY2: [splitY2, y(splitY2)],
+      }
+    : { cropX: [cropX, x(cropX)], cropY: [cropY, y(cropY)] };
+  return {
+    ...Object.fromEntries(
+      Object.entries(aims).flatMap(([aim, [now, next]]) =>
+        now === next ? [] : [[aim, next]],
+      ),
+    ),
+    ...(!split &&
+      cropKeyframes?.length && {
+        cropKeyframes: cropKeyframes.map((point) => ({
+          ...point,
+          x: x(point.x),
+          y: y(point.y),
+        })),
+      }),
+  };
+}
+/** Up to here, in percent, a crop may only stand where it has to. */
+const AT_AN_EDGE = 5;
+/**
+ * Turns the position of a crop into that of a bigger or smaller one around the
+ * same middle. At an edge, what matters is rather there than in the middle.
+ */
+function aimedAlong(all: number, before: number, after: number) {
+  return (percent: number) => {
+    // Without any way to go, a position says nothing.
+    if (all - before < 1 || all - after < 1) return percent;
+    const middle = before / 2 + ((all - before) * percent) / 100;
+    const same = ((middle - after / 2) / (all - after)) * 100;
+    const inside = Math.min(1, Math.min(percent, 100 - percent) / AT_AN_EDGE);
+    const next =
+      percent + (Math.max(0, Math.min(100, same)) - percent) * inside;
+    return Math.round(next * 100) / 100;
+  };
 }
 
 /**

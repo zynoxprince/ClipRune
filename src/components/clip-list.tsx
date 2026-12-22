@@ -1,5 +1,12 @@
 "use client";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Copy,
   Film,
@@ -10,7 +17,7 @@ import {
   Trash2,
   WandSparkles,
 } from "lucide-react";
-import { projectForClip } from "@/lib/appearance";
+import { hasOwnStyle, projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration } from "@/lib/cuts";
 import { formatTime } from "@/lib/transcript";
@@ -59,6 +66,7 @@ export function ClipList({
   stills,
   canFind,
   polishing,
+  search,
   actions,
 }: {
   project: Project;
@@ -69,6 +77,8 @@ export function ClipList({
   canFind: boolean;
   /** What has to happen before clips can be polished, while it does. */
   polishing?: string;
+  /** What is going on in the background, if anything. */
+  search?: ReactNode;
   actions: ClipActions;
 }) {
   const [order, setOrder] = useState<Order>("made");
@@ -110,6 +120,7 @@ export function ClipList({
             </select>
           )}
         </div>
+        {search}
       </div>
       <div className={styles.list}>
         {cards.map(({ clip, number }) => (
@@ -228,7 +239,7 @@ function ClipCard({
         <span className={styles.details}>
           <span className={styles.top}>
             CLIP {String(number).padStart(2, "0")}
-            {clip.appearance && " · CUSTOM"}
+            {hasOwnStyle(clip.appearance) && " · CUSTOM"}
             {clip.score !== undefined && (
               <span
                 className={styles.score}

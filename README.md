@@ -1,41 +1,84 @@
 # ClipRune
 
-**Big ideas. Small clips.** An open-source, local-first video studio for turning longer recordings into captioned short-form clips.
+**Big ideas. Small clips.** An open-source video studio that turns long recordings into short clips with captions, ready to post. It runs in your browser.
 
-**Try it:** [cliprune.vercel.app](https://cliprune.vercel.app) — runs in your browser, no sign-up.
+**Try it:** [cliprune.vercel.app](https://cliprune.vercel.app). No sign-up, no watermark, no subscription.
 
-ClipRune uses your own OpenRouter key for editorial suggestions and caption translation. Video processing, previews, and exports run in the browser. Transcription runs in the cloud with ElevenLabs Scribe v2 or Google Gemini 3.5 Transcribe through the same OpenRouter key, or fully on-device with Whisper. No account, subscription, watermark, database server, or shared paid API key is required.
+![A conversation in the ClipRune editor: clips on the left, the upright picture in the middle, layout tools on the right and the timeline below](docs/assets/studio-editor.png)
 
-> This is an actively developed studio, not a claim of feature parity with every commercial editor. See the limitations below.
+Your video never leaves your device. Everything you need to make a clip works without an account or a key: transcribing, finding clips, following faces, editing and exporting. An [OpenRouter](https://openrouter.ai) key of your own adds AI models for transcription, clip finding, translation, posts and pictures. See [what leaves your device](#what-leaves-your-device).
 
-![ClipRune studio](docs/assets/studio-home.png)
+## From an episode to a post
 
-## What works
+1. **Import** a video. Drop the file anywhere on the page, up to 8 GB.
+2. **Find clips.** One button transcribes the video if it has no captions yet, looks for strong openings and finished thoughts, and hands you clips with a title, highlighted key words, dead air cut out and the crop on whoever talks.
+3. **Adjust** what you don't like. Cut a clip by its text, drag captions and the crop right on the picture, or pick another template. Everything can be undone.
+4. **Export** one clip or all of them, in several shapes at once, with captions and a post for each.
 
-- Import local MP4, WebM, and other video formats your browser can decode, up to 500 MB.
-- Save projects and source video in IndexedDB; restore edits after refresh. Revision checks prevent another tab from silently overwriting a project. A conflict keeps local edits and AI results available for backup before explicitly loading the saved version. Inspect device storage, request persistent storage, and remove video copies while retaining edits.
-- Discover clips with OpenRouter, with duration limits, an editorial focus, titles, rationales, and suggested post hooks.
-- Keep an AI notebook with results, model, timestamps, token usage, and provider-reported cost. Restore suggestions without regenerating them, download result archives, and delete saved history to free project space.
-- Transcribe with ElevenLabs Scribe v2 (default) or Google Gemini 3.5 Transcribe (great for multiple languages) via your OpenRouter key, for word-level timing; the audio is sent to OpenRouter and the chosen vendor. Or transcribe privately in a browser worker with Whisper Tiny or the larger Whisper Base. Whisper models download only when requested.
-- Import SRT/VTT or paste text. Edit, search, add, and split captions with precise timing controls. Long transcripts use pages of 50 captions with a jump-to-playhead action.
-- Tighten clips by removing filler words ("um", "uh") and shortening dead air, with exact cuts and lossless joining. See [editing tools](docs/EDITING-TOOLS.md).
-- Make captions pop with highlighted key words, emoji, and the Impact and Word pop styles; cloud word timing drives the word effects.
-- Work with long videos (up to 4 hours with cloud transcription) and import from a direct video link.
-- Follow the active speaker: with diarized speakers, the crop cuts to whoever is talking.
-- Add AI-generated B-roll cutaways planned from your transcript, drawn by GPT Image 2.6 Sunburst at low quality (default) or Nano Banana 2.1.
-- Translate captions into 13 languages with review, unchanged timing, batch recovery, and saved originals. Translation uses OpenRouter; voice audio is unchanged.
-- Generate a real audio waveform locally, saved with the project (manual decoding: up to 100 MB / 20 minutes). Transcription reuses its decoded audio for the waveform.
-- Create and trim clips manually, or choose **Start** and **End** captions to create a clip from the transcript. Selection spans search results and pages; undo and redo edits.
-- Choose caption presets, color, size, and position, including estimated word highlighting. Save reusable channel styles.
-- Apply style and layout changes to all clips or just one. Custom clip settings survive backups, undo, and mixed-aspect batch exports.
-- Reframe to 9:16, 1:1, 16:9, or 4:5; adjust horizontal or vertical crop focus. Add manual focus points to move smoothly between positions over time, globally or per clip. Fit the whole source with a solid or blurred background.
-- Request on-device face-framing suggestions for a selected clip, compare them with the original crop, and explicitly apply editable focus points. Face analysis runs locally and requires no API key.
-- Export captioned **H.264/AAC MP4**, or **WebM** without conversion. Automatic export uses direct browser encoding when supported, with compatibility recording as a fallback. Choose 720p or 1080p and download clip-relative SRT/VTT files.
-- Queue up to 10 clips for batch export (10 minutes at 720p or 5 minutes at 1080p) and download a ZIP with videos, captions, and a manifest. Each batch is limited to a 200 MiB archive, including metadata, filenames, and ZIP headers. Completed clips remain downloadable after cancellation or a later clip exceeds the remaining budget.
-- Download compact, portable JSON project backups and reattach the original source on another device. Editing, backup creation, and restore share a 20 MB metadata budget; AI requests reserve space for their results before being sent.
-- Try a built-in animated sample without an API key or video file.
+There is a sample to explore first, which needs neither a video nor a key.
 
-## Run locally
+## What it can do
+
+**Find the good parts**
+
+- Suggests clips on the device from openings, complete thoughts and pace, or asks an AI model, with a length, a number of clips and a topic of your choice.
+- **Polish** adds what a clip still lacks: cuts for pauses and filler words, highlighted key words, even loudness, a title, a drafted post, and a crop that follows faces.
+- **Highlight reel** joins the best clips, or only their strongest lines, with flash, fade, zoom or slide transitions.
+- Make clips by hand from the timeline, from two captions in the transcript, or from the whole video.
+
+**Captions and transcript**
+
+- Transcribes up to 4 hours: on the device with Whisper, or in the cloud with ElevenLabs Scribe v2 or Google Gemini 3.5 Transcribe, which also time every word and tell speakers apart.
+- Imports SRT, WebVTT and plain text, finds and replaces words, and translates captions into 13 languages.
+- 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. Save your own as presets.
+
+**Cut and arrange**
+
+- **Tighten** shows what is said in a clip. Press a word to cut it from the video, or remove all pauses and filler words at once.
+- A timeline with pictures from the video, waveform, zoom, trim handles and snapping to words.
+- Shortcuts for everything (press `?`), and a command menu that finds tools, clips and captions (`Ctrl` or `⌘` `K`).
+
+**Picture**
+
+- 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, or split between two people.
+- **Face framing** keeps people in the picture and turns to whoever talks, for one clip or for all. Or move the crop yourself with focus points.
+- Color looks, slow push and punch-in movement, on-screen titles, a progress bar, your handle and a logo.
+- B-roll: your own pictures, over the whole frame or half of it, or pictures drawn by an AI model for what is being said.
+- **Safe zones** show what apps cover with their buttons.
+
+**Sound**
+
+- Evens out quiet and loud voices to the loudness that platforms play, and puts one-sided microphones on both sides.
+- Music from your own files that gets quieter while somebody speaks, volume and fades.
+
+**Publish**
+
+- MP4 or WebM in 720p or 1080p, up to 30 minutes long.
+- Up to 50 clips in one batch, each in up to four shapes, as a ZIP or straight into a folder.
+- A title, caption and hashtags for each clip, drafted on the device or by an AI model, with a check of what fits on YouTube, Instagram, TikTok, LinkedIn and X.
+- Covers in full HD, captions as SRT and WebVTT, and the transcript as text.
+
+**And it is made to be used**
+
+- Projects are saved in the browser as you go. Backups are small files that open on other devices.
+- Works on phones, with a keyboard and with screen readers, in a light and a dark theme.
+
+More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face framing](docs/FACE-FRAMING.md).
+
+## What leaves your device
+
+| What you do                                                                                            | Where it happens                                                                                                     |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Editing, previews, finding clips on the device, pauses, face framing, drafts of posts, covers, exports | In your browser                                                                                                      |
+| Transcribing with Whisper                                                                              | In your browser. The engine (14 MB) comes from jsDelivr and the model (44 or 80 MB) from Hugging Face the first time |
+| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                   | The **sound** goes to OpenRouter and the model's provider                                                            |
+| Finding clips, writing posts, picking key words and planning B-roll with AI, translating               | The **text** goes to OpenRouter and the model's provider                                                             |
+| Drawing pictures with AI                                                                               | The **description** of the picture goes there                                                                        |
+| Importing a link                                                                                       | Your browser downloads the file from that address                                                                    |
+
+The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips with AI and translating pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
+
+## Run it yourself
 
 Use Node.js 22 or newer.
 
@@ -46,47 +89,31 @@ ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm run dev
 ```
 
-Open **http://localhost:3000**. The ONNX flag skips unused native GPU binaries: this application runs inference in the browser. On PowerShell, set `$env:ONNXRUNTIME_NODE_INSTALL="skip"` before `npm ci`.
+Open **http://localhost:3000**. The ONNX flag skips native GPU binaries that are not used here; in PowerShell, set `$env:ONNXRUNTIME_NODE_INSTALL="skip"` first.
 
-The install script copies the FFmpeg core into `public/ffmpeg/`, prepares the pinned MediaPipe runtime, and downloads and verifies the small BlazeFace model for self-hosted face framing. These generated assets are excluded from Git. Installation needs access to the public model download; the app serves face-model and engine files from its own origin. If you install with scripts disabled, run `npm run postinstall` before starting or building.
+Installing copies the video converter and the face framing runtime into `public/`, and downloads and verifies two small face models. These files are not in Git. If you install with scripts disabled, run `npm run postinstall` before you start or build.
 
-## Deploy on Vercel
+**Vercel:** import the repository, choose the Next.js preset with Node.js 22 or later, and keep the commands from `vercel.json`. There is no key or database to set up.
 
-1. Import this repository into Vercel.
-2. Use the Next.js framework preset and Node.js 22 or later.
-3. Keep the install/build commands in `vercel.json`.
-4. Deploy. No server-side API key or database configuration is needed.
-5. In the app, open **AI settings**, enter your OpenRouter key, and choose Claude Sonnet 5.5 (default) or Claude Haiku 5.5 (fast and economical), or enter any other JSON-capable OpenRouter model. The same dialog picks the B-roll image model and quality.
+**Other hosts:** serve the headers from `next.config.ts` for all paths. Without `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, on-device transcription only uses one processor core. HTTPS is needed everywhere except on localhost.
 
-The API key is held in tab memory and cleared on refresh. Only the non-secret model preference is remembered. `/api/analyze` and `/api/translate` forward it to OpenRouter over HTTPS; it is not stored or logged by application code. A user's transcript and editorial focus are sent for analysis; caption text is sent for requested translations; the source video stays local. Hosting operators should avoid logging request authorization headers or bodies.
+## Limits
 
-A local project URL works only in the browser profile where its data is saved. To move to another device, download the project backup and keep the original video. There is no cloud sync or public sharing backend.
+|               |                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| Source video  | 8 GB; 2 GB from a link                                                                             |
+| Transcription | 4 hours and 8 GB. Browsers without a streaming audio decoder: 20 minutes and 100 MiB on the device |
+| One export    | 30 minutes in 720p, 20 minutes in 1080p. Compatibility recording: 10 and 5 minutes                 |
+| Batch         | 50 clips; a ZIP up to 2 GB; folders have no size limit, and need Chrome or Edge on a computer      |
+| Project       | 20,000,000 bytes of captions, clips, styles and AI history, without the video                      |
 
-## Workflow
+- **Browsers.** Desktop Chromium is tested most. Exports use the browser's own encoder where it has one and fall back to recording in real time. Some browsers cannot write AAC sound; a converter (31 MB, once) then does that part. Keep the tab visible while exporting.
+- **Private windows** keep at most about 2 GB of files in memory, which limits long exports.
+- **Storage.** Browsers may clear their storage when space runs out, and there is no cloud sync. Keep your original video, and download backups. Own pictures and music are not part of a backup.
+- **Suggestions are suggestions.** Scores don't predict views, transcripts contain mistakes (and speech recognition invents words over noise), and faces can be missed or mixed up. Look at a clip before you post it.
+- ClipRune does not publish for you, and does not download from sites like YouTube. See [link import](docs/EDITING-TOOLS.md#long-videos-and-links) for what is possible.
 
-1. **Import** your source video.
-2. **Add a transcript** using a subtitle file, pasted text, or on-device speech recognition.
-3. **Find clips with AI**, create one manually, or use **Start** and **End** beside transcript captions, then **Create clip**. The range includes every caption between the boundaries, including captions hidden by search.
-4. **Polish** the in/out points, captions, and framing. Choose **All clips** or **This clip** before changing appearance; reset a custom clip with **Use project defaults**.
-5. **Export** video and captions. Leave **Export method** on **Automatic** to use direct encoding when the browser supports the source and output codecs. Choose **Compatibility recording** if a source has trouble with automatic export. MP4 uses H.264/AAC. When direct encoding supports H.264 and Opus but lacks AAC, local FFmpeg converts only the audio and preserves the encoded video. Compatibility recording also uses local conversion when needed.
-
-For a moving crop, open **Layout → Fill frame**, pause at a chosen moment, adjust focus, and select **Add focus point**. At another moment, moving the focus slider adds another point. Select a listed time to revisit it. Points use source-video time, so trimming a clip preserves the same motion; **Clear focus points** holds the current position.
-
-To propose points automatically, select a clip and choose **Suggest face framing** in Layout. The dialog has its own player: compare **Original** and **Suggested**, scrub or play the clip, then choose **Apply to this clip**. Apply replaces only that clip's focus points and supports Undo/Redo. Suggestions follow nearby detected faces; they do not identify the speaker. Review fast movement, cuts, and scenes with several people. See [face framing](docs/FACE-FRAMING.md) for supported sources, model files, and verification.
-
-Subtitle captions are stored and rendered as plain text. Imports remove recognized, balanced formatting wrappers such as `<b>…</b>`; WebVTT voice labels and valid inline timestamps are also removed. Unknown or malformed tags remain literal text. Exports escape `&`, `<`, and `>`, so captions such as `Press <Enter>` and literal entity spellings survive an export/import round trip. Imported payload lines become spaces; exports preserve nonblank lines and remove blank lines that would otherwise split a cue.
-
-Character references are decoded once: `&amp;` becomes `&`, while `&amp;amp;` becomes the literal text `&amp;`. SRT references require a semicolon; files with a WebVTT header use HTML character-reference rules, including legacy prefix matches such as `&notit;` becoming `¬it;`. Decimal and hexadecimal references support Unicode characters, including emoji; invalid numeric values such as zero, surrogate code points, or values above U+10FFFF become `�`. References with no recognized match remain text. Arabic, CJK, directional marks, and combining characters retain their Unicode values. Subtitle formatting is flattened into text; use the editor's caption controls for appearance.
-
-Space toggles playback outside form controls. Left/right arrows seek one second. Keep this tab visible during video export.
-
-An open export dialog keeps one snapshot of your video, captions, and framing, including retries and batch subtitle files. If background transcription finishes during export, close and reopen the dialog to export those newer captions. Reattaching source media retains your editing history, clears the old waveform, and keeps the new source metadata through Undo and Redo.
-
-Batch export reserves space for every selected clip's captions and manifest before rendering. If the remaining size budget is exceeded, download the completed clips or their ZIP, close the dialog, then select fewer or shorter remaining clips in a new batch. ZIP packaging reads files in cancellable 1 MiB pieces; repeated downloads reuse the same completed archive until the results change.
-
-Project backups contain captions, clips, appearance, and saved AI history, but no source video or API key. They use compact JSON with an exact limit of **20,000,000 UTF-8 bytes**. Near that limit, export a backup or individual AI result archives before deleting unneeded history. Result archives are JSON for reading outside ClipRune; use a project backup to restore an editable project.
-
-## Tests
+## Develop
 
 ```sh
 npm run typecheck
@@ -94,52 +121,27 @@ npm run lint
 npm test
 npm run build
 npx playwright install chromium
-# Install system ffmpeg before running browser tests
-npm run test:e2e
+npm run test:e2e   # needs ffmpeg and ffprobe
 ```
 
-Core tests cover subtitle parsing/re-timing, transcript range selection, AI schema validation, request limits, upstream error handling, exact backup byte accounting, database migration, and native export cancellation. Browser tests cover desktop/mobile layout, import, transcript editing and clip creation, undo/redo, persistence, AI integration with controlled responses, recoverable caption translation, caption presets, batch ZIP export, save failures, background transcription races, backup-budget enforcement, and real video export. Automated accessibility checks cover the dashboard, editor, transcript, and dialogs. CI runs those checks on every push and PR.
+- **Next.js, React, TypeScript** for the interface and two stateless routes.
+- **IndexedDB** for projects, videos, pictures and music, each in a store of its own. Zod checks everything that is read from files, models and storage.
+- **Canvas** with one renderer for previews, thumbnails, covers and exports, so they cannot differ.
+- **Mediabunny and WebCodecs** to read, decode and encode; **MediaRecorder** as a fallback; **FFmpeg.wasm** for AAC where the browser has no encoder.
+- **Web Workers** for speech recognition (Transformers.js, Whisper), listening for pauses, faces (MediaPipe) and conversion.
+- **Vitest and Playwright.** Browser tests export real files and measure them with FFmpeg: frames, colors, timing of the sound, loudness. They make their own media, answer AI requests themselves, and check accessibility in both themes.
 
-Native export checks disable MediaRecorder to verify the direct path: WebM preserves a nonzero two-second trim, 60 frames at 30 fps, the selected audio tone, and framing; a video-only MP4 contains 30 H.264 frames for a one-second selection. The audio-conversion path produces H.264/AAC, preserves all video packet hashes, and keeps a known audio transition within 30 ms of its expected time. AAC timing fixtures also cover packet gaps, leading silence, shortened MP4 audio presentation, and stereo sample-rate conversion. Separate checks cover converter cancellation/retry and automatic recording fallback when WebCodecs is unavailable. These tests do not establish a performance advantage on every device.
-
-Synthetic test videos are generated locally at test startup from FFmpeg's test pattern and sine sources, including a three-tone audio fixture and a video-only derivative. No media fixture is uploaded to the repository. OpenRouter tests use controlled responses; live paid generation has not been validated.
-
-See the [export benchmark](docs/EXPORT-BENCHMARK.md) for a reproducible production comparison, output validation, and measurements from the development environment.
-
-Use the [real transcription verification script](docs/TRANSCRIPTION-VERIFICATION.md) to check a local speech recording through the browser worker and editor, with optional checks that native incremental decoding was used.
-
-See [speech model choices](docs/SPEECH-MODELS.md) for download sizes, pinned snapshots, recovery behavior, and the limits of the Tiny/Base comparison.
-
-## Architecture
-
-- **Next.js App Router + React + TypeScript** — interface and stateless OpenRouter routes.
-- **IndexedDB / idb** — local project metadata and video in separate stores.
-- **Transformers.js / Whisper** — on-demand local speech recognition with pinned Tiny/Base model snapshots, processing one overlapping 30-second window at a time. Supported AAC-LC MP4 sources use incremental decoding and continuous filtered resampling in the same worker.
-- **MediaPipe / BlazeFace** — optional face detection in a dedicated worker, producing ordinary editable crop points after review. Pinned model and engine assets are self-hosted.
-- **Canvas** — one caption and framing renderer for preview and both export methods.
-- **Mediabunny + WebCodecs** — direct decoding, trimmed audio, compositing, and encoding when supported; loaded on demand.
-- **Web Audio + MediaRecorder** — compatibility recording and fallback for unsupported native codec combinations.
-- **FFmpeg.wasm** — optional browser MP4 conversion, downloaded from this app on demand.
-- **Zod** — validation at API and project-file boundaries.
-- **Vitest + Playwright** — logic, API, migration, and browser checks.
-
-No video file passes through Vercel's function body limits. Application backend requests contain text for analysis or translation.
-
-## Current limitations
-
-- Direct export depends on the browser's source decoders and output encoders; WebCodecs availability alone is insufficient. The tested Linux Chromium build lacks native AAC encoding, so direct MP4 with audio uses native H.264/Opus followed by local audio conversion to AAC. Unsupported codec combinations fall back to compatibility recording. Desktop Chromium is the most thoroughly tested browser.
-- Compatibility recording runs in real time and stops if the tab is hidden to prevent missing frames. Direct encoding uses explicit frame timestamps; its speed depends on the source, effects, device, and codecs. Keep the tab visible during export. Standalone direct output is limited to 100 MiB and recording capture to 300 MiB; batch exports also share a 200 MiB archive budget. Cancellable ZIP chunks reduce copies, but completed videos, the final ZIP Blob, encoder buffers, and FFmpeg's temporary allocations still consume memory. These output limits do not bound total browser memory.
-- Automatic export preserves packet gaps and supported MP4 audio presentation edits for native AAC-LC mono/stereo sources at reviewed sample rates (8, 16, 44.1, 48, and 96 kHz). The corrected path currently decodes from the beginning to reach a selected range, so late clips can take longer. Compatibility recording and other codec paths can still collapse packet gaps; use a source with continuous audio timestamps for those paths. Multi-part or non-unit-rate MP4 audio edits are rejected by the native AAC path.
-- Cloud transcription (Scribe v2 or Gemini 3.5 Transcribe) needs an internet connection and your OpenRouter key, is billed by audio length, and is sent in windows of about two minutes cut at quiet moments. Decoding, the waveform, and the 100 MiB / 20 minute source limits stay local. Whisper recognition runs on the CPU. First use downloads approximately 44 MB of Tiny model files or 80 MB for Base, plus the speech engine. Base may improve recognition, but takes longer and uses more memory; Tiny is the default. Sources remain limited to 100 MiB and 20 minutes; longer sources need an imported transcript. Supported AAC-LC MP4 sources decode incrementally with bounded PCM chunks, a bounded waveform, and one speech feature window at a time. Compressed source data, model weights, demuxer metadata, and browser allocations still consume memory. Other supported sources use Web Audio preparation, which holds the full decoded audio in memory. Cancellation responds immediately; a fallback preparation waits until any previous native Web Audio decoding finishes. Removing or reattaching the source, or leaving the editor, cancels its transcription. Progress and cancellation stay available on either transcript tab and after closing the dialog. Failures remain visible until dismissed, retried, or resolved. If captions change during transcription, the generated SRT downloads separately and preserves your edits. Accuracy and segment timing vary; review all generated captions. Both models can hallucinate speech over non-speech audio.
-- Pasted plain text, shortened speech segments, and word highlighting use estimated timing. Imported timed captions and speech-model timestamps are preferable.
-- Face framing is an optional suggestion, sampled twice per second. It supports selected clips up to 90 seconds from ordinary H.264 MP4 sources up to 100 MiB and 4096 × 2160 pixels (or the same pixel count in portrait). It needs compatible native browser decoding; complex MP4 presentation edits and unsupported metadata are rejected. Face detection can miss small, turned, obscured, or fast-moving faces and can switch between people. There is no speaker identification, automatic B-roll, dubbing, voice cloning, or eye-contact correction.
-- AI editorial scores are estimates, not predictions of views. Live model quality and availability depend on your OpenRouter provider.
-- Project metadata is limited to 20,000,000 bytes of compact JSON. Oversized edits and AI requests without enough reserved result space are blocked before submission. Existing projects from older versions may need history or captions removed before creating a backup; data is never silently truncated.
-- Local storage can be evicted or cleared. Save backups and keep your original media. No authentication, cloud sync, URL downloading, team collaboration, or social publishing is implemented.
-- Analysis is not a durable server job: closing the tab can interrupt the response. Completed results are saved locally; pending history records make interruptions visible.
-
-## Open source
-
-ClipRune's original application code is MIT licensed. The speech overlap merger adapted from Transformers.js is **Apache-2.0**. Mediabunny is **MPL-2.0**, and FFmpeg core is a separately distributed **GPL-2.0-or-later** component. Dependency licenses still apply; see [third-party notices](public/licenses/NOTICE.txt). The repository's visibility is controlled by its owner; adding a license does not make a private GitHub repository public.
+| Document                                                                                                | About                                              |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| [Editing tools](docs/EDITING-TOOLS.md)                                                                  | What each tool does, and how                       |
+| [Face framing](docs/FACE-FRAMING.md)                                                                    | How the crop decides where to look                 |
+| [Speech models](docs/SPEECH-MODELS.md)                                                                  | Cloud and on-device models, their sizes and limits |
+| [Sound](docs/INCREMENTAL-AUDIO.md)                                                                      | How sound stays in sync, from any source           |
+| [Development](docs/DEVELOPMENT.md)                                                                      | Structure, decisions and measurements              |
+| [Export benchmark](docs/EXPORT-BENCHMARK.md), [transcription check](docs/TRANSCRIPTION-VERIFICATION.md) | Scripts to try both on your own files              |
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+ClipRune's own code is MIT licensed. A part of the speech recognition is adapted from Transformers.js (Apache-2.0), Mediabunny is MPL-2.0, and the FFmpeg core is a separate GPL-2.0-or-later component. See the [third-party notices](public/licenses/NOTICE.txt) for these, the fonts and the models.

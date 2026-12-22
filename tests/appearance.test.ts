@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { demoProject } from "../src/lib/demo";
 import {
   applyAppearance,
+  hasOwnStyle,
   ownSettings,
   projectForClip,
 } from "../src/lib/appearance";
@@ -46,6 +47,17 @@ it("keeps a clip's own sound apart from its own look", () => {
   expect(ownSettings(clips[0], "sound")).toEqual({ volume: 80, music: null });
   expect(ownSettings(clips[1], "sound")).toBeUndefined();
   expect(ownSettings(undefined, "sound")).toBeUndefined();
+});
+it("does not take focus points for a style that somebody gave a clip", () => {
+  const { clips } = applyAppearance(
+    demoProject(),
+    { cropKeyframes: [{ time: 0, x: 20, y: 50 }] },
+    demoProject().clips[0].id,
+  );
+  expect(clips[0].appearance).toBeDefined();
+  expect(hasOwnStyle(clips[0].appearance)).toBe(false);
+  expect(hasOwnStyle({ ...clips[0].appearance, accent: "#ff0000" })).toBe(true);
+  expect(hasOwnStyle(clips[1].appearance)).toBe(false);
 });
 it("rejects invalid per-clip styling when restoring a project", () => {
   const project = demoProject();

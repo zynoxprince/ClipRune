@@ -1,0 +1,33 @@
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.status svg {
+  flex: none;
+}
+
+.status span {
+  flex: 1;
+  min-width: 0;
+}
+
+.status button {
+  min-height: 32px;
+  margin: -6px -10px -6px 0;
+  padding: 0 10px;
+}
+
+@media (max-width: 1000px) {
+  .status button {
+    min-height: 44px;
+  }
+}

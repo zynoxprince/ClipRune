@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeDetections, tileRects } from "@/lib/face-tiles";
+import { closerRects, mergeDetections, tileRects } from "@/lib/face-tiles";
 
 describe("face detection tiles", () => {
   it("starts with the full frame and covers every pixel", () => {
@@ -27,28 +27,56 @@ describe("face detection tiles", () => {
     for (const t of tileRects(360, 640)) expect(t.w * t.h).toBeGreaterThan(0);
   });
 
+  it.each([
+    [1920, 1080],
+    [1080, 1920],
+    [3840, 2160],
+    [1280, 720],
+  ])("takes a closer look at every part of %i × %i pixels", (width, height) => {
+    const tiles = closerRects(width, height);
+    // Every place is in the middle part of some tile, or at an edge.
+    for (let y = 0; y <= height; y += height / 40)
+      for (let x = 0; x <= width; x += width / 40) {
+        const face = Math.min(width, height) * 0.08;
+        const whole = tiles.some(
+          (tile) =>
+            Math.max(0, x - face / 2) >= tile.x &&
+            Math.min(width, x + face / 2) <= tile.x + tile.w &&
+            Math.max(0, y - face / 2) >= tile.y &&
+            Math.min(height, y + face / 2) <= tile.y + tile.h,
+        );
+        expect(whole, `${x}, ${y}`).toBe(true);
+      }
+    expect(tiles.length).toBeLessThan(50);
+    expect(tiles.every(({ w, h }) => w === h && w >= 200)).toBe(true);
+  });
+
+  it("does not look closer than a small video can show", () => {
+    expect(closerRects(320, 180)).toEqual([]);
+    expect(closerRects(640, 360)).toEqual([]);
+    expect(closerRects(854, 480).length).toBeGreaterThan(4);
+  });
+
   it("merges the same face seen in several tiles, keeping the best", () => {
-    const box = (x: number, confidence: number) => ({
-      box: { x, y: 50, w: 60, h: 70 },
+    const face = (x: number, confidence: number) => ({
+      x,
+      y: 50,
+      width: 60,
+      height: 70,
       confidence,
-      mouth: { x: x + 30, y: 100 },
     });
     const merged = mergeDetections([
-      box(100, 0.7),
-      box(104, 0.95),
-      box(96, 0.8),
-      box(400, 0.9),
+      face(100, 0.7),
+      face(104, 0.95),
+      face(96, 0.8),
+      face(400, 0.9),
     ]);
-    expect(merged).toHaveLength(2);
-    expect(merged[0].confidence).toBe(0.95);
-    expect(merged.map((m) => Math.round(m.box.x / 100))).toEqual([1, 4]);
+    expect(merged).toEqual([face(104, 0.95), face(400, 0.9)]);
   });
 
   it("drops a clipped fragment inside a whole face", () => {
-    const merged = mergeDetections([
-      { box: { x: 100, y: 100, w: 80, h: 90 }, confidence: 0.9 },
-      { box: { x: 120, y: 120, w: 30, h: 30 }, confidence: 0.7 },
-    ]);
-    expect(merged).toHaveLength(1);
+    const whole = { x: 100, y: 100, width: 80, height: 90, confidence: 0.9 };
+    const part = { x: 120, y: 120, width: 30, height: 30, confidence: 0.7 };
+    expect(mergeDetections([part, whole])).toEqual([whole]);
   });
 });

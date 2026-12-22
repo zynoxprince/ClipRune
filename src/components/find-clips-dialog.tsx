@@ -10,6 +10,7 @@ import {
   type FinderPlace,
 } from "@/lib/clip-finder";
 import { knowsFillers, knowsPauses } from "@/lib/cuts";
+import { nothingToFollow } from "@/lib/follow-faces";
 import type { FinishOptions } from "@/lib/finish-clips";
 import { speechSizeProblem } from "@/lib/speech-limits";
 import {
@@ -90,6 +91,7 @@ export function FindClipsDialog({
   const fillers = silent ? isCloudSpeechModel(model) : knowsFillers(project);
   const canLevel =
     mediaBytes !== undefined || !!project.waveform?.loudness?.length;
+  const canFollow = mediaBytes !== undefined && !nothingToFollow(project);
 
   const setFinish = (changes: Partial<FinishOptions>) =>
     onOptions({ finish: { ...finish, ...changes } });
@@ -250,6 +252,24 @@ export function FindClipsDialog({
         placeholder="Practical advice for first-time founders, surprising takes, funny moments…"
       />
       <div className={styles.finish} role="group" aria-label="Ready to post">
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={options.faces && canFollow}
+            disabled={!canFollow}
+            onChange={(event) => onOptions({ faces: event.target.checked })}
+          />
+          <span>
+            Keep people in the picture
+            <small>
+              {canFollow
+                ? "The crop follows faces, and turns to whoever talks"
+                : mediaBytes === undefined
+                  ? "Attach the source video, so ClipRune can look for faces"
+                  : "This layout shows all of the video already"}
+            </small>
+          </span>
+        </label>
         <label className="check-row">
           <input
             type="checkbox"

@@ -1,6 +1,7 @@
 import {
   copyFile,
   mkdir,
+  readdir,
   readFile,
   rename,
   rm,
@@ -37,62 +38,68 @@ export async function prepareFaceFramingAssets() {
     } catch {
       /* Prepare absent assets. */
     }
-    if (!asset.name.endsWith(".tflite")) {
-      const source = path.join(
-        packageRoot,
-        asset.name.includes("wasm") ? "wasm" : "",
-        asset.name,
-      );
-      if (!valid(await readFile(source), asset))
-        throw new Error(`Pinned face runtime integrity failed: ${asset.name}`);
-      await copyFile(source, target);
+    if (asset.url) {
+      await download(asset, target);
       continue;
     }
-    const temporary = `${target}.${process.pid}.tmp`;
-    try {
-      // Native fetch is portable; curl also honors HTTPS_PROXY in managed cloud
-      // shells. No credentials or proxy values are stored or printed.
-      try {
-        const response = await fetch(manifest.modelUrl, {
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!response.ok)
-          throw new Error(`Model download returned HTTP ${response.status}`);
-        await writeFile(
-          temporary,
-          new Uint8Array(await response.arrayBuffer()),
-        );
-      } catch {
-        await promisify(execFile)(
-          "curl",
-          [
-            "--fail",
-            "--location",
-            "--silent",
-            "--show-error",
-            "--retry",
-            "2",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "90",
-            "--output",
-            temporary,
-            manifest.modelUrl,
-          ],
-          { timeout: 100_000 },
-        );
-      }
-      if (!valid(await readFile(temporary), asset))
-        throw new Error("Pinned face model integrity failed.");
-      await rename(temporary, target);
-    } finally {
-      await rm(temporary, { force: true });
-    }
+    const source = path.join(packageRoot, "wasm", asset.name);
+    if (!valid(await readFile(source), asset))
+      throw new Error(`Pinned face runtime integrity failed: ${asset.name}`);
+    await copyFile(source, target);
   }
+  await removeOldVersions(destination);
   console.log(
-    "Prepared verified, self-hosted face framing assets (Tasks Vision 0.10.35).",
+    `Prepared verified, self-hosted face framing assets (Tasks Vision ${manifest.version}).`,
   );
+}
+
+async function download({ name, url, ...asset }, target) {
+  const temporary = `${target}.${process.pid}.tmp`;
+  try {
+    // Native fetch is portable; curl also honors HTTPS_PROXY in managed cloud
+    // shells. No credentials or proxy values are stored or printed.
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok)
+        throw new Error(`Model download returned HTTP ${response.status}`);
+      await writeFile(temporary, new Uint8Array(await response.arrayBuffer()));
+    } catch {
+      await promisify(execFile)(
+        "curl",
+        [
+          "--fail",
+          "--location",
+          "--silent",
+          "--show-error",
+          "--retry",
+          "2",
+          "--connect-timeout",
+          "15",
+          "--max-time",
+          "90",
+          "--output",
+          temporary,
+          url,
+        ],
+        { timeout: 100_000 },
+      );
+    }
+    if (!valid(await readFile(temporary), asset))
+      throw new Error(`Pinned face model integrity failed: ${name}`);
+    await rename(temporary, target);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+/** Earlier releases of this script left more than 20 MB each. */
+async function removeOldVersions(current) {
+  const parent = path.dirname(current);
+  for (const name of await readdir(parent))
+    if (name.startsWith("mediapipe-") && name !== path.basename(current))
+      await rm(path.join(parent, name), { recursive: true, force: true });
 }
 
 if (

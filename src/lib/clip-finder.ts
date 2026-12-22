@@ -12,6 +12,8 @@ export type FinderOptions = {
   /** What to look for, in the person's own words. Never saved. */
   focus: string;
   finish: FinishOptions;
+  /** Let the crop of new clips follow faces. */
+  faces: boolean;
 };
 export const DEFAULT_FINDER: FinderOptions = {
   minDuration: 15,
@@ -19,6 +21,7 @@ export const DEFAULT_FINDER: FinderOptions = {
   count: 5,
   focus: "",
   finish: NO_FINISH,
+  faces: true,
 };
 export const CLIP_COUNTS = [3, 5, 8, 10] as const;
 export const CLIP_LENGTHS = [
@@ -68,6 +71,7 @@ const savedSchema = z
       post: z.boolean().default(false),
       loudness: z.boolean().default(false),
     }),
+    faces: z.boolean().default(DEFAULT_FINDER.faces),
   })
   .refine((lengths) => !lengthProblem(lengths, Infinity));
 

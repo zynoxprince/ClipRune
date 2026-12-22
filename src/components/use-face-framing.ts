@@ -1,193 +1,111 @@
 "use client";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
-import { runFaceFramingJob } from "@/lib/face-framing-job";
-import {
-  captureFaceFramingTarget,
-  faceFramingTargetIsCurrent,
-  type FaceFramingTarget,
-} from "@/lib/face-framing-target";
-import type { CropKeyframe, Project } from "@/lib/types";
-import type {
-  FaceFramingProgress,
-  FaceFramingResult,
-} from "@/lib/face-framing-protocol";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { momentsOf } from "@/lib/cuts";
+import type { FramingPlan } from "@/lib/face-framing";
+import type { FaceFramingProgress } from "@/lib/face-framing-job";
+import { cannotFollow, framedAlike, framingFor } from "@/lib/follow-faces";
+import type { People } from "@/lib/people";
+import type { Clip, CropKeyframe, Project } from "@/lib/types";
 
-type FramingSession = {
-  target: FaceFramingTarget;
+/** The clip that a framing is suggested for, as it was then. */
+type Target = { project: Project; clip: Clip; people: People };
+type Session = {
+  target: Target;
   busy: boolean;
   progress: FaceFramingProgress;
-  result?: FaceFramingResult;
+  plan?: FramingPlan;
   error?: string;
 };
 
+/** Suggests a framing for one clip, to look at before it is applied. */
 export function useFaceFraming({
   project,
-  sourceBlob,
-  selectedId,
-  projectRef,
-  sourceRef,
-  editorEpoch,
+  clip,
+  people,
   onDismiss,
   onNotice,
   onApply,
 }: {
   project: Project | null;
-  sourceBlob?: Blob;
-  selectedId: string | null;
-  projectRef: RefObject<Project | null>;
-  sourceRef: RefObject<Blob | undefined>;
-  editorEpoch: RefObject<number>;
+  /** The selected clip. */
+  clip?: Clip;
+  /** Who is in the attached video; absent without one. */
+  people?: People;
   onDismiss: () => void;
   onNotice: (message: string) => void;
-  onApply: (target: FaceFramingTarget, points: CropKeyframe[]) => void;
+  onApply: (clipId: string, points: CropKeyframe[]) => void;
 }) {
-  const [session, setSession] = useState<FramingSession>();
-  const targetRef = useRef<FaceFramingTarget | undefined>(undefined);
-  const controller = useRef<AbortController | null>(null);
+  const [session, setSession] = useState<Session>();
+  const held = useRef<{ target: Target; controller: AbortController } | null>(
+    null,
+  );
   const stop = useCallback(() => {
-    controller.current?.abort();
-    controller.current = null;
-    targetRef.current = undefined;
+    held.current?.controller.abort();
+    held.current = null;
     setSession(undefined);
     onDismiss();
   }, [onDismiss]);
-
-  useEffect(
-    () => () => {
-      controller.current?.abort();
-      controller.current = null;
-      targetRef.current = undefined;
-    },
-    [],
-  );
+  useEffect(() => () => held.current?.controller.abort(), []);
 
   useEffect(() => {
-    const target = targetRef.current;
+    const target = held.current?.target;
     if (
       !target ||
-      faceFramingTargetIsCurrent(
-        target,
-        project,
-        sourceBlob,
-        editorEpoch.current,
-        selectedId,
-      )
+      (project &&
+        clip &&
+        people === target.people &&
+        framedAlike({ project, clip }, target))
     )
       return;
-    // This effect terminates an external worker and its proposal when the
-    // editor changes ownership; the proposal is not derived editor state.
+    // The suggestion belongs to a clip that does not look like this anymore.
     stop();
     onNotice(
       "The source, selected clip, or framing changed. Suggest framing again to use the latest settings.",
     );
-  }, [project, sourceBlob, selectedId, editorEpoch, onNotice, stop]);
+  }, [project, clip, people, onNotice, stop]);
 
   async function start() {
-    if (controller.current) return;
-    const current = projectRef.current;
-    const source = sourceRef.current;
-    const clip = current?.clips.find((entry) => entry.id === selectedId);
-    if (!current || !source || !clip) return;
-    let target: FaceFramingTarget;
-    try {
-      target = captureFaceFramingTarget(
-        current,
-        clip,
-        source,
-        editorEpoch.current,
-      );
-    } catch (error) {
-      onNotice(
-        error instanceof Error
-          ? error.message
-          : "Could not prepare face framing.",
-      );
-      return;
-    }
-    const operation = new AbortController();
-    controller.current = operation;
-    targetRef.current = target;
+    if (session?.busy || !project) return;
+    const reason = cannotFollow(project, clip, !!people);
+    if (reason) onNotice(reason);
+    if (reason || !clip || !people) return;
+    const target = { project, clip, people };
+    const controller = new AbortController();
+    held.current = { target, controller };
+    const { signal } = controller;
     setSession({
       target,
       busy: true,
-      progress: { stage: "preflight", completed: 0, total: 0 },
+      progress: { stage: "loading", done: 0, total: 0 },
     });
-    const active = () =>
-      controller.current === operation &&
-      !operation.signal.aborted &&
-      targetRef.current === target &&
-      faceFramingTargetIsCurrent(
-        target,
-        projectRef.current,
-        sourceRef.current,
-        editorEpoch.current,
-      );
+    const show = (changes: Partial<Session>) => {
+      if (!signal.aborted)
+        setSession((session) => session && { ...session, ...changes });
+    };
     try {
-      const result = await runFaceFramingJob({
-        ...target.input,
-        signal: operation.signal,
-        onProgress: (progress) => {
-          if (active())
-            setSession((value) =>
-              value?.target === target ? { ...value, progress } : value,
-            );
-        },
+      await people.look(momentsOf(clip), {
+        signal,
+        onProgress: (progress) => show({ progress }),
       });
-      if (active())
-        setSession((value) =>
-          value?.target === target
-            ? { ...value, result, error: undefined }
-            : value,
-        );
+      const plan = framingFor(project, clip, people);
+      if (!plan)
+        throw new Error("There is too much going on in this clip to follow.");
+      show({ busy: false, plan });
     } catch (error) {
-      if (active())
-        setSession((value) =>
-          value?.target === target
-            ? {
-                ...value,
-                error:
-                  error instanceof Error
-                    ? error.message
-                    : "Could not suggest face framing. Try another clip.",
-              }
-            : value,
-        );
-    } finally {
-      if (controller.current === operation) {
-        controller.current = null;
-        setSession((value) =>
-          value?.target === target ? { ...value, busy: false } : value,
-        );
-      }
+      show({
+        busy: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : "Could not suggest face framing. Try another clip.",
+      });
     }
   }
 
   function apply() {
-    if (!session || session.busy || session.result?.status !== "proposal")
-      return;
-    if (
-      !faceFramingTargetIsCurrent(
-        session.target,
-        projectRef.current,
-        sourceRef.current,
-        editorEpoch.current,
-        selectedId,
-      )
-    ) {
-      stop();
-      onNotice(
-        "The source, clip, or framing changed. Suggest framing again before applying it.",
-      );
-      return;
-    }
+    if (!session || session.busy || !session.plan?.points.length) return;
     try {
-      onApply(session.target, session.result.points);
+      onApply(session.target.clip.id, session.plan.points);
       stop();
     } catch (error) {
       setSession({

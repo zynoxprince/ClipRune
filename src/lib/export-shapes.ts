@@ -1,7 +1,9 @@
 import { projectForClip } from "./appearance";
 import { HEAD_HEIGHT } from "./crop-motion";
+import { followAgain } from "./follow-faces";
 import { safeName } from "./media";
 import { HEADLINE_DEFAULTS } from "./overlay-render";
+import type { People } from "./people";
 import { ASPECTS, type Aspect, type Clip, type Project } from "./types";
 
 export const SHAPES: readonly { aspect: Aspect; label: string }[] = [
@@ -52,22 +54,30 @@ export function clipInShape(
 /** One video of a batch: a clip in one shape. */
 export type BatchVideo = { key: string; clip: Clip; aspect: Aspect };
 
-/** The videos of one clip: its own shape first, and none of them twice. */
+/**
+ * The videos of one clip: its own shape first, and none of them twice. A clip
+ * that follows faces does so in every shape, if it is known who is there.
+ */
 export function videosOf(
   project: Project,
   clip: Clip,
   shapes: readonly ShapeChoice[],
+  people?: Pick<People, "knows" | "sights">,
 ): BatchVideo[] {
   const own = projectForClip(project, clip).aspect;
   const others = SHAPES.map(({ aspect }) => aspect).filter(
     (aspect) => aspect !== own && shapes.includes(aspect),
   );
   const first = shapes.includes("own") || shapes.includes(own) ? [own] : [];
-  return [...first, ...others].map((aspect) => ({
-    key: `${clip.id} ${aspect}`,
-    clip: clipInShape(project, clip, aspect),
-    aspect,
-  }));
+  const alone = (only: Clip) => ({ ...project, clips: [only] });
+  return [...first, ...others].map((aspect) => {
+    const shaped = alone(clipInShape(project, clip, aspect));
+    return {
+      key: `${clip.id} ${aspect}`,
+      clip: followAgain(alone(clip), shaped, people).clips[0],
+      aspect,
+    };
+  });
 }
 
 /** What a video is called when it is saved, without its extension. */

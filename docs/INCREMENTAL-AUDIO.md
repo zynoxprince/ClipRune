@@ -1,53 +1,70 @@
-# Incremental audio and source timing
+# How sound works
 
-Supported AAC-LC MP4 audio shares one preparation path between on-device speech recognition and Automatic export. Its purpose is to preserve the source timeline while avoiding a complete decoded PCM buffer. It is deliberately narrower than the browser's general media playback support.
+Everything that needs the sound of a video (transcribing, the waveform, finding pauses, measuring loudness, exporting) streams it from the file in small pieces. Hours of audio need no more memory than a minute, and nothing here depends on playback.
 
-## Supported boundary
+The rule behind all of it: **sound belongs where the timestamps of the file say.** Decoders number the sound they return as if a recording had no gaps. Whoever trusts them loses a little time at every hole, and the voice runs away from the lips.
 
-- AAC-LC in MP4, mono or stereo, at 8, 16, 44.1, 48, or 96 kHz.
-- One continuous, normal-speed MP4 audio edit, optionally preceded by an empty edit that represents leading silence. Files without an edit list are also supported when their presentation endpoint is known.
-- Speech retains its 100 MiB and 20-minute source limits. Export explicitly supplies its existing larger source limits.
-- Other codec/container configurations can use the existing compatibility path during preflight. An unsupported decoder must not bypass a known unsafe or unpreserved MP4 presentation edit. Errors after native decoding begins are terminal for that operation.
+## Reading
 
-Multi-part edits, reordered edits, non-unit playback rates, malformed metadata, and unknown presentation endpoints are rejected. The metadata reader checks track identity and timescales, reads only bounded `moov` metadata, and skips media payloads.
+There are two readers with the same interface (`AudioReader` in `src/lib/audio-reader.ts`). `decode()` hands out dense, planar chunks of at most 4,096 frames on an integer timeline of source frames, in order, and waits for each one to be used.
 
-Opus remains outside the native speech path. The reviewed public decoder metadata does not expose every end-padding case, and flushing a decoder at each gap reapplies codec pre-skip. Neither behavior is acceptable as a timing repair.
+| Reader                   | Used for                                                                  | Knows about                                                            |
+| ------------------------ | ------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `native-audio-source.ts` | AAC-LC in MP4 up to 500 MiB, mono or stereo, at 8, 16, 44.1, 48 or 96 kHz | Edit lists: how an MP4 shifts its sound, or presents only a part of it |
+| `audio-reader.ts`        | Everything else the browser can decode, of any size                       | Timestamps of packets, in any container                                |
 
-## Data flow
+**Gaps, joined recordings and cuts.** `audio-packet-clock.ts` compares the timestamp of each packet with where the sound before it ended. Within 10 ms the sound simply goes on, because containers round their timestamps. Beyond that, the packet starts where it says it does: a gap is filled with silence, and where recordings were joined and overlap, the part that was already heard is skipped. The decoder runs on without a restart, because a restart would add its own delay again.
 
-`native-audio-source.ts` opens a public Mediabunny input, validates MP4 presentation metadata, and pairs encoded packet timing with decoded samples. Some browser decoders collapse packet gaps in their output timestamps. `audio-packet-clock.ts` reconstructs timing from encoded packet timestamps and codec frame geometry while keeping the decoder continuous.
+**Ranges.** Reading starts a tenth of a second before the first sound that is needed, so that the decoder has settled by then. Stretches that nobody will hear are jumped over when they are at least two seconds long.
 
-The source emits dense, planar chunks on an integer source-frame timeline. Each chunk contains at most 4,096 frames. Leading silence, packet gaps, and the tail after the audio presentation interval are emitted as bounded zero-filled chunks. Audio outside the selected interval is discarded. Consumers must finish using a chunk before resolving their callback. Each decoded sample is closed, the iterator is released, and the input is disposed on success, cancellation, or failure.
+**MP4 edit lists.** One continuous edit at normal speed is supported, with an empty edit in front of it or without. Files whose sound is presented in several parts, in another order or at another speed are refused rather than exported out of sync. The metadata reader looks only at the index of the file, with a limit on its size.
 
-For speech, channels are mixed to mono and `audio-resampler.ts` performs continuous filtered resampling to 16 kHz. It keeps fractional sample timing across chunk boundaries and emits at most 16,000 frames per chunk. The waveform accumulator retains at most 4,096 peaks. The acknowledged `speech-channel.ts` feeds overlapping 30-second windows; model inference applies backpressure to the audio producer. The worker publishes one final waveform before the completed transcript.
+## For speech
 
-For Automatic export, `export-audio-pump.ts` feeds native-rate chunks into an audio encoder. A composable video conversion and the audio producer advance in half-second steps. The caller owns output startup, finalization, and cancellation. When the browser lacks native AAC encoding, the existing H.264/Opus intermediate is converted to AAC without re-encoding its video packets.
+`speech-stream.ts` mixes a reader's channels to mono and `audio-resampler.ts` brings them to 16 kHz: one continuous windowed-sinc filter over all chunks, with exact positions, so nothing drifts over hours. The result feeds
 
-Selected audio ranges currently decode from the beginning of the source. This preserves codec priming and correspondence between packets and samples, but a late clip can take longer to prepare. A future seek optimization must demonstrate equivalent PCM, packet-gap handling, and priming before replacing this behavior.
+- overlapping 30-second windows for Whisper, or windows of about two minutes for the cloud, cut at quiet moments,
+- the waveform (at most 4,096 peaks),
+- the pause detector (`quiet.ts`), which judges silence against the recording itself, so the noise of a room counts as silence and constant music does not,
+- the loudness meter (`loudness.ts`, following ITU-R BS.1770).
 
-## Memory and cancellation
+A model that is slower than the decoder makes the decoder wait. Videos may be 4 hours and 8 GB large.
 
-The PCM pipeline, waveform, pending speech tokens, and model feature windows have explicit bounds. This does not bound the entire browser process. Compressed source blobs, demuxer metadata and caches, codec allocations, model weights, and inference workspaces also consume memory.
+Browsers without a streaming decoder (`AudioDecoder`) fall back to Web Audio, which decodes everything at once. There, the limit is 20 minutes and 100 MiB.
 
-An exploratory one-hour compressed AAC probe processed decoding, resampling, and window consumption without speech inference. It kept the same maximum live sample count as a one-minute probe; process memory did not grow in proportion to decoded duration. Those measurements are evidence for the pipeline design, not a guarantee for arbitrary sources or a reason to raise the app's speech limits. Long real-model runs and additional browser implementations still need evaluation.
+## For exports
 
-The worker has one job ID and one terminal transition. Cancellation terminates the worker; stale messages cannot update another source or editor session. Compatibility Web Audio work cannot always be interrupted internally, so its per-tab queue retains ownership until native cleanup finishes even after the caller has received cancellation.
+`finishedSound()` in `mix-audio.ts` turns what a reader returns into the sound of the finished clip, which is always one run of 48 kHz frames that starts at zero:
 
-## Verification
+1. `splice.ts` joins the kept parts. Both sides overlap for 10 ms at every joint, taken from the sound that was cut, so a hum or the noise of a room goes on without a click.
+2. `resample.ts` folds surround sound to stereo and changes the sample rate.
+3. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech, and holds peaks below −1.5 dB with a limiter that sees them coming.
 
-Run the focused deterministic tests with:
+The preview plays the same plan through Web Audio (`sound-player.ts`), so both sound alike.
+
+`export-audio-pump.ts` passes the finished sound to the encoder in step with the picture. **Browsers without an AAC encoder** get their MP4 like this: the sound alone is encoded as Opus, FFmpeg.wasm turns it into AAC, and the packets go into the video while the picture is encoded. That way the video is written once, and a converter that cannot load fails at the start and not at the end. The intermediate file is a WebM, because the converter only leaves out an encoder's run-up when the container says how long it is.
+
+## What the preview does differently
+
+Chromium's own player closes gaps in the sound of a file. After such a gap the preview plays the sound a little early, while an export has it in the right place. This only concerns recordings with holes, and those are rare outside of screen recorders and joined files.
+
+## Checks
 
 ```sh
 npx vitest run \
-  tests/mp4-presentation.test.ts \
-  tests/audio-packet-clock.test.ts \
-  tests/native-audio-source.test.ts \
-  tests/audio-resampler.test.ts \
-  tests/speech-channel.test.ts \
-  tests/transcribe-worker.test.ts \
-  tests/export-audio-pump.test.ts
+  tests/audio-packet-clock.test.ts tests/audio-reader.test.ts \
+  tests/native-audio-source.test.ts tests/mp4-presentation.test.ts \
+  tests/audio-resampler.test.ts tests/resample.test.ts tests/splice.test.ts \
+  tests/mix-audio.test.ts tests/sound-mix.test.ts tests/loudness.test.ts \
+  tests/quiet.test.ts tests/listen.test.ts tests/export-audio-pump.test.ts \
+  tests/aac-sound.test.ts
 ```
 
-`e2e/audio-timing.spec.ts` generates synthetic sources locally and checks real browser exports against known silent intervals, presentation endpoints, stereo channels, output frame counts, conversion packet hashes, and cancellation/retry. The fixtures and output media are ignored by Git. Existing export tests continue to cover ordinary trims, framing, fallback, and conversion failures.
+In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. Other specs measure loudness, fades, ducking and joints. All media is generated.
 
-The [real speech verification script](TRANSCRIPTION-VERIFICATION.md) runs the actual model through the app with a local recording. Model segment boundaries can include surrounding silence even when audio timing is correct. Compare decoded audio independently before interpreting a recognition boundary as a decoder defect.
+Two things to know when you measure:
+
+- Use speech or noise to compare the timing of two files. A test tone repeats every few milliseconds, and a match that is off by one wave looks perfect.
+- Speech models place their segments generously around silence. Compare the decoded sound before you suspect a decoder.
+
+What bounded memory does **not** cover: the source file itself (browsers read it lazily from the disk), the index of a video, the model and the buffers of the browser's own decoders.

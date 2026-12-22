@@ -131,10 +131,9 @@ test("automatic export keeps later captions when audio outlasts the video track"
       () =>
         (window as typeof window & { recordingStarts: number }).recordingStarts,
     ),
-  ).toBe(1);
-  // The selected caption starts after the final encoded source-video sample.
-  // A native conversion that merely reports container/audio duration as success
-  // has no frame here; compatibility recording must render this caption afresh.
+  ).toBe(0);
+  // The caption starts after the last picture of the source. The direct export
+  // goes on with that picture, and has to draw what belongs on top of it.
   expect(captionPixels(output, 0.3)).toBe(0);
   expect(captionPixels(output, 2)).toBeGreaterThan(100);
   await expect(

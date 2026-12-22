@@ -25,12 +25,14 @@ import {
 } from "@/lib/export-shapes";
 import { fileSize } from "@/lib/file-size";
 import { download } from "@/lib/media";
+import type { People } from "@/lib/people";
 import { canShare, shareVideo } from "@/lib/share";
 import { captionText } from "@/lib/social-post";
 import { formatTime } from "@/lib/transcript";
 import type { Project } from "@/lib/types";
 import { BatchClip, ShapePicker, type VideoState } from "./batch-videos";
 import { Dialog } from "./dialog";
+import { FollowBeforeExport, type FaceSearchStatus } from "./follow-status";
 import { MissingPictures } from "./missing-pictures";
 import { useBatchExport } from "./use-batch-export";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
@@ -43,12 +45,18 @@ export function BatchExportDialog({
   project: currentProject,
   sourceUrl: currentSourceUrl,
   sourceBlob: currentSourceBlob,
+  people: currentPeople,
+  search,
   only,
   onClose,
 }: {
   project: Project;
   sourceUrl?: string;
   sourceBlob?: Blob;
+  /** Clips that follow somebody do so in every shape. */
+  people?: People;
+  /** Faces are still looked for. */
+  search?: FaceSearchStatus;
   /** Starts with this clip instead of all of them. */
   only?: string;
   onClose: () => void;
@@ -56,16 +64,19 @@ export function BatchExportDialog({
   // A batch owns its render inputs until this dialog closes. Background speech
   // may update the editor while clips finish, but sidecars and retries must
   // still describe the same videos. Blob bytes are immutable and need no copy.
-  const takeSnapshot = () => ({
-    project: structuredClone(currentProject),
-    originalProject: currentProject,
+  const [begun, setBegun] = useState(false);
+  const now = {
+    project: currentProject,
     sourceUrl: currentSourceUrl,
     sourceBlob: currentSourceBlob,
-  });
-  const [snapshot, setSnapshot] = useState(takeSnapshot);
-  // Somebody was faster than their video, which is only being attached.
-  if (!snapshot.sourceBlob && currentSourceBlob) setSnapshot(takeSnapshot());
-  const { project, sourceUrl, sourceBlob } = snapshot;
+    people: currentPeople,
+  };
+  const [snapshot, setSnapshot] = useState(now);
+  const { project, sourceUrl, sourceBlob, people } = snapshot;
+  const newerEdits = currentProject !== project;
+  // Until then, somebody may still attach the video, or faces may be found.
+  if (!begun && (newerEdits || currentSourceBlob !== sourceBlob))
+    setSnapshot(now);
   const [selection, setSelection] = useState<string[]>(() =>
     only ? [only] : project.clips.slice(0, BATCH_MAX_CLIPS).map(({ id }) => id),
   );
@@ -79,6 +90,7 @@ export function BatchExportDialog({
   const batch = useBatchExport({ project, sourceUrl, sourceBlob });
   const { finished, kept, unsaved, work, turn, error, setError } = batch;
   const busy = !!work;
+  if (busy && !begun) setBegun(true);
   const started = finished.size > 0;
   const several = shapes.length > 1;
 
@@ -86,9 +98,12 @@ export function BatchExportDialog({
   const made = useMemo(
     () =>
       new Map(
-        project.clips.map((clip) => [clip.id, videosOf(project, clip, shapes)]),
+        project.clips.map((clip) => [
+          clip.id,
+          videosOf(project, clip, shapes, people),
+        ]),
       ),
-    [project, shapes],
+    [project, shapes, people],
   );
   const clips = project.clips.filter(({ id }) => selection.includes(id));
   const videos = clips.flatMap(({ id }) => made.get(id) ?? []);
@@ -219,7 +234,8 @@ export function BatchExportDialog({
         Every clip you choose becomes a finished video. Download them one by
         one, or all together with their captions and posts.
       </p>
-      {currentProject !== snapshot.originalProject && (
+      {!begun && search && <FollowBeforeExport {...search} />}
+      {begun && newerEdits && (
         <p className="hint" role="status">
           This batch keeps its original captions and framing. Close and reopen
           to include newer edits.
