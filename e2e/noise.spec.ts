@@ -8,7 +8,9 @@ import { tapSpeakers } from "./helpers/speakers";
 
 /** Every 1.5 seconds: 0.5 seconds of rest, and then one of a "voice". */
 const VOICE = 440;
-const REST = [0.12, 0.42] as const;
+/** Encoders let a word fade into the rest after it. */
+const REST = [0.25, 0.42] as const;
+const FIRST_REST = [0.05, 0.42] as const;
 const WORD = [0.6, 1.4] as const;
 const CLIP_START = 3;
 
@@ -71,18 +73,25 @@ async function exportSound(page: Page, options: Record<string, string> = {}) {
   await button(page, "Close dialog").click();
   const { seconds, power } = decodeSound(file);
   expect(seconds).toBeCloseTo(6, 0);
-  /** What is on average heard in a part of every 1.5 seconds. */
-  const average = ([from, to]: readonly [number, number]) =>
-    [0, 1.5, 3, 4.5].reduce(
-      (sum, start) => sum + power(start + from, start + to) / 4,
-      0,
+  // On a busy machine a recording can begin a moment late, and end too early.
+  // The first word tells where everything is.
+  const steps = Array.from({ length: 100 }, (_, step) => step / 100);
+  const word = steps.find((time) => power(time, time + 0.01) > -20)!;
+  expect(Math.abs(word - 0.5)).toBeLessThan(0.2);
+  const heard = (start: number, [from, to]: readonly [number, number]) =>
+    power(
+      Math.max(0, start + from + word - 0.5),
+      Math.min(seconds, start + to + word - 0.5),
     );
+  /** What is on average heard in a part of every 1.5 seconds. */
+  const average = (part: readonly [number, number]) =>
+    [0, 1.5, 3, 4.5].reduce((sum, start) => sum + heard(start, part) / 4, 0);
   const voice = average(WORD);
   return {
     voice,
     /** How far the noise is below the voice: in all rests, and the first. */
     below: voice - average(REST),
-    first: voice - power(...REST),
+    first: voice - heard(0, FIRST_REST),
   };
 }
 
