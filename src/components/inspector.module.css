@@ -32,6 +32,20 @@
   font-weight: 550;
 }
 
+/* All tools fit on a small laptop without scrolling. */
+@media (min-width: 1001px) and (max-height: 780px) {
+  .rail {
+    gap: 2px;
+    padding-block: 8px;
+  }
+
+  .rail button {
+    gap: 4px;
+    min-height: 52px;
+    padding-block: 5px;
+  }
+}
+
 .rail button:hover {
   background: var(--hover);
 }
@@ -51,6 +65,10 @@
   margin: 24px 0 11px;
   font-size: 12px;
   font-weight: 650;
+}
+
+.addMusic {
+  margin-top: 10px;
 }
 
 .links {

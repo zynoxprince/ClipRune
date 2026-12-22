@@ -1,4 +1,5 @@
 import { prepareAudioSamples } from "./audio-preparation";
+import { NoAudioError } from "./no-audio-error";
 import { fitsInMemory } from "./speech-limits";
 import { buildWaveform, profileSound, type Waveform } from "./waveform";
 
@@ -6,8 +7,14 @@ export type ListenRequest = { source: Blob; duration: number };
 export type ListenResponse =
   | { type: "progress"; share: number }
   | { type: "heard"; waveform: Waveform }
-  /** `untimed` audio can be decoded elsewhere, but not placed exactly. */
-  | { type: "failed"; message: string; untimed: boolean };
+  | {
+      type: "failed";
+      message: string;
+      /** This audio can be decoded elsewhere, but not placed exactly. */
+      untimed: boolean;
+      /** The file has no audio at all. */
+      silent?: boolean;
+    };
 
 export type ListenOptions = {
   duration: number;
@@ -78,7 +85,11 @@ function listenInWorker(
     worker.onmessage = ({ data }: MessageEvent<ListenResponse>) => {
       if (data.type === "progress") onProgress?.(data.share);
       else if (data.type === "failed")
-        fail(new ListenError(data.message, data.untimed));
+        fail(
+          data.silent
+            ? new NoAudioError()
+            : new ListenError(data.message, data.untimed),
+        );
       else {
         finish();
         resolve(data.waveform);

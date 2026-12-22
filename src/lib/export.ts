@@ -3,6 +3,8 @@ import { captionFontText, loadCaptionFont } from "./caption-fonts";
 import type { Clip, Project } from "./types";
 import { drawFrame } from "./render";
 import { cutAt, keptRanges, outputDuration, outputTimeAt } from "./cuts";
+import { soundMix } from "./sound-mix";
+import type { SoundStage, StagedMix } from "./sound-stage";
 import {
   exportSize,
   maxExportSeconds,
@@ -34,6 +36,44 @@ export function chooseRecordingMime(
         ]
       : webm;
   return candidates.find(supported);
+}
+/** How the finished clip has to sound, with all that takes loaded. */
+async function prepareSound(
+  project: Project,
+  clip: Clip,
+  source: Blob | undefined,
+  signal: AbortSignal,
+  onStage?: (stage: string) => void,
+): Promise<StagedMix | undefined> {
+  const { evenLoudness, music: choice } = project;
+  let { waveform } = project;
+  // Music needs to know the voice's level as well, but can do without.
+  if ((evenLoudness || choice) && source && !waveform?.loudness) {
+    onStage?.("Listening to how loud this video is");
+    const [{ listen }, { NoAudioError }] = await Promise.all([
+      import("./listen"),
+      import("./no-audio-error"),
+    ]);
+    const { duration } = project;
+    const silent = await listen(source, { duration, signal }).then(
+      (heard) => {
+        waveform = heard;
+      },
+      (error) => error instanceof NoAudioError,
+    );
+    signal.throwIfAborted();
+    if (evenLoudness && !waveform?.loudness && !silent)
+      throw new Error(
+        "The loudness of this video could not be measured. Turn off “Even out loudness” under Sound to export it as recorded.",
+      );
+  }
+  const mix = soundMix({ ...project, waveform }, clip);
+  if (!mix?.music) return mix && { mix };
+  onStage?.("Loading your music");
+  const { loadMusic } = await import("./music-store");
+  const music = await loadMusic(mix.music.choice);
+  signal.throwIfAborted();
+  return { mix, music };
 }
 export async function exportClip(
   baseProject: Project,
@@ -76,6 +116,7 @@ export async function exportClip(
   // A canvas never waits for fonts, so have the caption face ready first.
   await loadCaptionFont(project.captionFont, captionFontText(project, clip));
   signal.throwIfAborted();
+  const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
   if (engine === "auto" && sourceBlob && !project.demo) {
     const { exportWithWebCodecs, WEBCODECS_MAX_OUTPUT_BYTES } =
       await import("./export-webcodecs");
@@ -86,6 +127,7 @@ export async function exportClip(
       start: kept[0][0],
       end: kept[kept.length - 1][1],
       parts: kept,
+      sound,
       width,
       height,
       format,
@@ -159,6 +201,7 @@ export async function exportClip(
   if (!ctx) throw new Error("Canvas is unavailable.");
   let video: HTMLVideoElement | null = null;
   let audio: AudioContext | undefined;
+  let stage: SoundStage | undefined;
   let stream: MediaStream | undefined;
   let recorder: MediaRecorder | undefined;
   let frame = 0;
@@ -184,11 +227,16 @@ export async function exportClip(
       throw new DOMException("Export cancelled", "AbortError");
     drawFrame(ctx, video, project, clip.start, width, height, clip);
     stream = canvas.captureStream(30);
-    if (video) {
+    if (video || sound?.music) {
       audio = new AudioContext();
-      const source = audio.createMediaElementSource(video);
+      const source = video ? audio.createMediaElementSource(video) : undefined;
       const destination = audio.createMediaStreamDestination();
-      source.connect(destination);
+      if (sound) {
+        const { createSoundStage } = await import("./sound-stage");
+        stage = createSoundStage(audio, destination, source);
+        stage.set(sound);
+        stage.cue(0);
+      } else source?.connect(destination);
       for (const track of destination.stream.getAudioTracks())
         stream.addTrack(track);
       await abortableMediaTask(audio.resume(), signal);
@@ -231,6 +279,8 @@ export async function exportClip(
     onStage?.("Rendering your clip");
     recorder.start(1000);
     const started = performance.now();
+    /** Seconds of the animated sample that its cuts leave out. */
+    let left = 0;
     let lastMediaTime = clip.start;
     let lastMovement = started;
     const failRecording = (message: string) => {
@@ -253,14 +303,22 @@ export async function exportClip(
     }, 1000);
     if (video) await abortableMediaTask(video.play(), signal);
     const paint = () => {
-      const time = video
+      let time = video
         ? video.currentTime
-        : clip.start + (performance.now() - started) / 1000;
+        : clip.start + (performance.now() - started) / 1000 + left;
       const skipped = cutAt(clip, time);
+      if (skipped && !video) {
+        left += skipped.end - time;
+        time = skipped.end;
+      }
       if (skipped && video) {
         // The jump over a cut takes a moment that nobody should see or hear.
         if (recorder?.state === "recording") recorder.pause();
-        const resume = () => {
+        // Music goes on afterwards where it was interrupted.
+        const held = sound?.music && audio;
+        if (held) void held.suspend();
+        const resume = async () => {
+          await held?.resume();
           if (signal.aborted) return;
           if (recorder?.state === "paused") recorder.resume();
           frame = requestAnimationFrame(paint);
@@ -273,10 +331,11 @@ export async function exportClip(
         lastMediaTime = time;
         lastMovement = performance.now();
       }
+      const place = outputTimeAt(clip, time);
+      stage?.follow(place);
       drawFrame(ctx, video, project, time, width, height, clip);
       onProgress(
-        Math.min(1, outputTimeAt(clip, time) / outDuration) *
-          (needsConversion ? 0.75 : 1),
+        Math.min(1, place / outDuration) * (needsConversion ? 0.75 : 1),
       );
       if (time >= clip.end || video?.ended) {
         if (recorder?.state !== "inactive") recorder?.stop();
@@ -326,6 +385,7 @@ export async function exportClip(
     video?.removeAttribute("src");
     video?.load();
     stream?.getTracks().forEach((track) => track.stop());
+    stage?.close();
     await audio?.close();
   }
 }

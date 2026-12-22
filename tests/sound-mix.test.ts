@@ -1,0 +1,325 @@
+import { describe, expect, it } from "vitest";
+import {
+  GAIN_STEP,
+  gainAt,
+  soundMix,
+  speechTimes,
+  TARGET_LOUDNESS,
+  voiceLevels,
+} from "@/lib/sound-mix";
+import type { Project, SoundSettings, Word } from "@/lib/types";
+import type { Waveform } from "@/lib/waveform";
+
+const db = (gain: number) => 20 * Math.log10(gain);
+const music = { id: "song", name: "Song.mp3" };
+type Heard = Pick<Project, "words" | "waveform" | "cues">;
+const project = (settings: SoundSettings & Partial<Heard>) => ({
+  cues: [],
+  ...settings,
+});
+const clip = (start: number, end: number, cuts: [number, number][] = []) => ({
+  start,
+  end,
+  cuts: cuts.map(([start, end]) => ({ start, end, kind: "manual" as const })),
+});
+const word = (start: number, end: number): Word => ({
+  text: "word",
+  start,
+  end,
+});
+/** A waveform with the given loudness for every 0.2 seconds. */
+function heard(
+  parts: [seconds: number, loudness: number][],
+  quiet?: [number, number][],
+): Waveform {
+  const loudness = parts.flatMap(([seconds, level]) =>
+    new Array<number>(Math.round(seconds / 0.2)).fill(-level),
+  );
+  return { peaks: [1], duration: loudness.length * 0.2, loudness, quiet };
+}
+
+describe("how a clip sounds", () => {
+  it("leaves sound alone that nobody changed", () => {
+    expect(soundMix(project({}), clip(0, 10))).toBeUndefined();
+    expect(
+      soundMix(
+        project({
+          volume: 100,
+          evenLoudness: false,
+          mono: false,
+          fadeIn: 0,
+          fadeOut: 0,
+          music: null,
+          musicVolume: 80,
+          musicStart: 12,
+        }),
+        clip(0, 10),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("follows the volume and fades in and out", () => {
+    const mix = soundMix(
+      project({ volume: 50, fadeIn: 1, fadeOut: 2 }),
+      clip(100, 110),
+    )!;
+    expect(mix.duration).toBeCloseTo(10);
+    expect(mix.limited).toBe(false);
+    expect(gainAt(mix.voice, 0)).toBe(0);
+    expect(gainAt(mix.voice, 0.5)).toBeCloseTo(0.25, 2);
+    expect(gainAt(mix.voice, 1)).toBeCloseTo(0.5);
+    expect(gainAt(mix.voice, 7.9)).toBeCloseTo(0.5);
+    expect(gainAt(mix.voice, 9)).toBeCloseTo(0.25, 2);
+    expect(gainAt(mix.voice, 10)).toBeCloseTo(0, 5);
+    // Louder than recorded may be too loud for a file.
+    expect(soundMix(project({ volume: 150 }), clip(0, 10))!.limited).toBe(true);
+  });
+
+  it("shares a clip between fades that are longer than it", () => {
+    const { voice } = soundMix(project({ fadeIn: 5, fadeOut: 5 }), clip(0, 2))!;
+    expect(gainAt(voice, 1)).toBeCloseTo(1, 2);
+    expect(gainAt(voice, 0.5)).toBeCloseTo(0.5, 2);
+  });
+
+  it("fades at the ends of the finished clip, not of the source", () => {
+    const { voice, duration } = soundMix(
+      project({ fadeOut: 1 }),
+      clip(0, 10, [[2, 6]]),
+    )!;
+    expect(duration).toBeCloseTo(6);
+    expect(gainAt(voice, 4.9)).toBeCloseTo(1, 2);
+    expect(gainAt(voice, 5.5)).toBeCloseTo(0.5, 2);
+  });
+
+  it("knows gains between its steps and beyond its ends", () => {
+    const gains = Float32Array.from([0, 1, 0.5]);
+    expect(gainAt(gains, GAIN_STEP / 2)).toBeCloseTo(0.5);
+    expect(gainAt(gains, GAIN_STEP * 1.5)).toBeCloseTo(0.75);
+    expect(gainAt(gains, -1)).toBe(0);
+    expect(gainAt(gains, 99)).toBe(0.5);
+  });
+});
+
+describe("music", () => {
+  const words = [word(12, 13), word(13.8, 15), word(20, 22)];
+  const mix = (settings: SoundSettings & Partial<Heard>, cuts = clip(10, 30)) =>
+    soundMix(project({ music, ...settings }), cuts)!;
+
+  it("makes room before somebody speaks and returns in longer breaks", () => {
+    const { gains } = mix({ words }).music!;
+    const at = (time: number) => db(gainAt(gains, time));
+    // Half volume is 12 decibels, and speech takes about 10 more.
+    expect(at(1)).toBeCloseTo(-12, 0);
+    expect(at(1.9)).toBeLessThan(-19);
+    expect(at(2)).toBeCloseTo(-22.5, 0);
+    // The short breath between two words is not worth coming back for.
+    expect(at(3.4)).toBeCloseTo(-22.5, 0);
+    expect(at(5.2)).toBeCloseTo(-22.5, 0);
+    expect(at(7)).toBeCloseTo(-12, 0);
+    expect(at(11)).toBeCloseTo(-22.5, 0);
+    expect(at(14)).toBeCloseTo(-12, 0);
+  });
+
+  it("ends softly, and can stay equally loud", () => {
+    const { gains, start } = mix({
+      words,
+      musicDucking: 0,
+      musicVolume: 100,
+      musicStart: 30,
+    }).music!;
+    expect(start).toBe(30);
+    expect(gainAt(gains, 3)).toBeCloseTo(1);
+    expect(gainAt(gains, 18.4)).toBeCloseTo(1, 2);
+    expect(gainAt(gains, 19.25)).toBeCloseTo(0.5, 1);
+    expect(gainAt(gains, 20)).toBeCloseTo(0, 5);
+    expect(gainAt(gains, 0)).toBe(0);
+  });
+
+  it("follows how loud the recording is", () => {
+    const level = (loudness: number, evenLoudness = false) =>
+      db(
+        gainAt(
+          mix({
+            waveform: heard([[40, loudness]], []),
+            evenLoudness,
+            musicDucking: 0,
+          }).music!.gains,
+          5,
+        ),
+      );
+    expect(level(-14)).toBeCloseTo(-12, 0);
+    expect(level(-24)).toBeCloseTo(-22, 0);
+    // Nobody would hear anything of music that follows into silence.
+    expect(level(-60)).toBeGreaterThan(-27);
+    // Once speech is brought to the usual loudness, music is as well.
+    expect(level(-24, true)).toBeCloseTo(-12, 0);
+  });
+
+  it("is missing from a clip that wants none", () => {
+    expect(
+      soundMix(project({ music: null, volume: 50 }), clip(0, 5))!.music,
+    ).toBeUndefined();
+  });
+});
+
+describe("when somebody speaks", () => {
+  const kept = [
+    [10, 20],
+    [30, 40],
+  ] as const;
+  it("follows cuts to the finished clip", () => {
+    const words = [
+      word(5, 11),
+      word(18, 21),
+      word(25, 26),
+      word(31, 32),
+      word(50, 51),
+    ];
+    expect(speechTimes(project({ words }), kept)).toEqual([
+      [0, 1],
+      [8, 12],
+    ]);
+  });
+  it("listens for silence when words are not known", () => {
+    const waveform = heard(
+      [[60, -20]],
+      [
+        [0, 12],
+        [15, 32],
+      ],
+    );
+    expect(speechTimes(project({ waveform }), kept)).toEqual([
+      [2, 5],
+      [12, 20],
+    ]);
+  });
+  it("falls back to the captions", () => {
+    const cues = [
+      { id: "a", start: 12, end: 14, text: "Hello" },
+      { id: "b", start: 35, end: 45, text: "again" },
+    ];
+    expect(speechTimes(project({ cues }), kept)).toEqual([
+      [2, 4],
+      [15, 20],
+    ]);
+  });
+  it("is quick for long clips with many cuts", () => {
+    const words = Array.from({ length: 60_000 }, (_, index) =>
+      word(index * 0.25, index * 0.25 + 0.2),
+    );
+    const many = Array.from(
+      { length: 2_000 },
+      (_, index) => [index * 7, index * 7 + 6] as const,
+    );
+    const started = performance.now();
+    expect(speechTimes(project({ words }), many)).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(300);
+  });
+});
+
+describe("even loudness", () => {
+  const levelsOf = (
+    waveform: Waveform,
+    kept: [number, number][] = [[0, waveform.duration]],
+  ) => {
+    const steps = voiceLevels(waveform, kept)!;
+    return (time: number) => gainAt(steps, time);
+  };
+
+  it("brings a clip to the loudness of other posts", () => {
+    const at = levelsOf(heard([[20, -27]], []));
+    expect(at(1)).toBeCloseTo(13, 1);
+    expect(at(19)).toBeCloseTo(13, 1);
+    expect(levelsOf(heard([[20, -8]], []))(10)).toBeCloseTo(-6, 1);
+  });
+
+  it("brings two voices together, changing over while nobody speaks", () => {
+    const at = levelsOf(
+      heard(
+        [
+          [10, -18],
+          [1, -70],
+          [10, -30],
+        ],
+        [[10, 11]],
+      ),
+    );
+    const loud = -18 + at(5);
+    const soft = -30 + at(16);
+    expect(loud - soft).toBeLessThan(3.5);
+    expect(loud).toBeLessThan(TARGET_LOUDNESS + 2.5);
+    expect(soft).toBeGreaterThan(TARGET_LOUDNESS - 3);
+    // Both keep their level to the first and last word.
+    expect(at(9.8)).toBeCloseTo(at(5), 0);
+    expect(at(11.2)).toBeCloseTo(at(16), 0);
+  });
+
+  it("moves without a jump where a cut joins two voices", () => {
+    const waveform = heard(
+      [
+        [10, -18],
+        [1, -70],
+        [10, -30],
+      ],
+      [[10, 11]],
+    );
+    const at = levelsOf(waveform, [
+      [0, 10],
+      [11, 21],
+    ]);
+    let largest = 0;
+    for (let time = 9; time < 11; time += GAIN_STEP)
+      largest = Math.max(largest, Math.abs(at(time + GAIN_STEP) - at(time)));
+    expect(largest).toBeLessThan(1.2);
+    expect(at(9) - at(11)).toBeLessThan(-7);
+  });
+
+  it("does not treat a cough like a quiet voice", () => {
+    const at = levelsOf(
+      heard(
+        [
+          [10, -20],
+          [1, -70],
+          [0.4, -40],
+          [1, -70],
+          [10, -20],
+        ],
+        [
+          [10, 11],
+          [11.4, 12.4],
+        ],
+      ),
+    );
+    // A voice this quiet would be raised by 10.
+    expect(at(11.2) - at(5)).toBeLessThan(5);
+  });
+
+  it("neither blows up noise nor breaks on silence", () => {
+    expect(levelsOf(heard([[20, -55]], []))(10)).toBeLessThanOrEqual(24);
+    const silent = heard([[20, -100]], [[0, 20]]);
+    expect(voiceLevels(silent, [[0, 20]])).toBeUndefined();
+    const { voice } = soundMix(
+      project({ evenLoudness: true, waveform: silent }),
+      clip(0, 20),
+    )!;
+    expect(gainAt(voice, 10)).toBe(1);
+  });
+
+  it("measures only what is left after the cuts", () => {
+    const waveform = heard(
+      [
+        [10, -20],
+        [10, -35],
+      ],
+      [],
+    );
+    expect(levelsOf(waveform, [[0, 9]])(4)).toBeCloseTo(6, 0);
+  });
+
+  it("needs to have listened first", () => {
+    expect(voiceLevels(undefined, [[0, 5]])).toBeUndefined();
+    expect(
+      voiceLevels({ peaks: [1], duration: 9, quiet: [] }, [[0, 5]]),
+    ).toBeUndefined();
+  });
+});

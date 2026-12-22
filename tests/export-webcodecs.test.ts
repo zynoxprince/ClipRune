@@ -5,6 +5,7 @@ import {
   type WebCodecsExportOptions,
 } from "../src/lib/export-webcodecs";
 
+import type { LoadedMix } from "../src/lib/mix-audio";
 import { NativeAudioUnsupportedError } from "../src/lib/native-audio-source";
 import { untaggedColorSpace } from "../src/lib/source-color";
 import type {
@@ -68,7 +69,8 @@ vi.mock("../src/lib/native-audio-source", () => ({
   },
 }));
 
-vi.mock("../src/lib/audio-reader", () => ({
+vi.mock("../src/lib/audio-reader", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/audio-reader")>()),
   openAudioReader: state.openAudio,
 }));
 
@@ -356,7 +358,6 @@ describe("native export adapter contract", () => {
     expect(state.audioConfig).toHaveBeenCalledWith(
       expect.objectContaining({
         codec: "opus",
-        transform: { sampleRate: 48000, numberOfChannels: 1 },
       }),
     );
     expect(state.outputStarted).toHaveBeenCalledOnce();
@@ -366,7 +367,7 @@ describe("native export adapter contract", () => {
       state.audioAdded.mock.calls.length,
     );
     expect(state.audioAdded.mock.calls[0][0]).toMatchObject({
-      options: { timestamp: 0 },
+      options: { timestamp: 0, sampleRate: 48_000, numberOfChannels: 1 },
     });
     expect(state.nativeDisposed).toHaveBeenCalledOnce();
     const progress = vi
@@ -393,6 +394,99 @@ describe("native export adapter contract", () => {
     );
     expect(state.audioAdded).toHaveBeenCalled();
     expect(state.audioClosed).toHaveBeenCalledOnce();
+  });
+
+  /** What reached the encoder: its formats, and how much of it. */
+  const encoded = () => {
+    const samples = state.audioAdded.mock.calls.map(
+      ([sample]) =>
+        (
+          sample as {
+            options: {
+              data: Float32Array;
+              sampleRate: number;
+              numberOfChannels: number;
+            };
+          }
+        ).options,
+    );
+    return {
+      formats: new Set(
+        samples.map(
+          ({ sampleRate, numberOfChannels }) =>
+            `${sampleRate} Hz, ${numberOfChannels}`,
+        ),
+      ),
+      frames: samples.reduce(
+        (sum, { data, numberOfChannels }) =>
+          sum + data.length / numberOfChannels,
+        0,
+      ),
+    };
+  };
+
+  it("encodes 48 kHz stereo at most, whatever was recorded", async () => {
+    state.openAudio.mockResolvedValueOnce({
+      metadata: { sampleRate: 44_100, numberOfChannels: 6 },
+      async decode(
+        consume: (chunk: NativeAudioChunk) => Promise<void>,
+        range: NativeAudioDecodeOptions,
+      ) {
+        const startFrame = Math.round(range.startTime! * 44_100);
+        const end = Math.round(range.endTime! * 44_100);
+        for (let at = startFrame; at < end; at += 4096) {
+          const numberOfFrames = Math.min(4096, end - at);
+          await consume({
+            startFrame: at,
+            sampleRate: 44_100,
+            numberOfChannels: 6,
+            numberOfFrames,
+            planes: Array.from(
+              { length: 6 },
+              () => new Float32Array(numberOfFrames),
+            ),
+          });
+        }
+      },
+    });
+    expect(await exportWithWebCodecs(options())).not.toBeNull();
+    expect(encoded()).toEqual({
+      formats: new Set(["48000 Hz, 2"]),
+      frames: Math.round((12.1 - 10.2) * 48_000),
+    });
+  });
+
+  it("gives a video without sound its music", async () => {
+    state.includeAudio = false;
+    const sound: LoadedMix = {
+      mix: {
+        duration: 12.1 - 10.2,
+        voice: new Float32Array([1]),
+        mono: false,
+        limited: true,
+        music: {
+          choice: { id: "song", name: "Song" },
+          start: 0,
+          gains: new Float32Array([1]),
+        },
+      },
+      music: {
+        planes: [new Float32Array(100), new Float32Array(100)],
+        from: 0,
+        to: 100,
+        gain: 1,
+      },
+    };
+    expect(await exportWithWebCodecs(options({ sound }))).not.toBeNull();
+    expect(state.openAudio).not.toHaveBeenCalled();
+    expect(encoded()).toEqual({
+      formats: new Set(["48000 Hz, 2"]),
+      frames: Math.round((12.1 - 10.2) * 48_000),
+    });
+    // Without an encoder for it, recording has to add the music.
+    vi.stubGlobal("AudioEncoder", undefined);
+    expect(await exportWithWebCodecs(options({ sound }))).toBeNull();
+    expect(await exportWithWebCodecs(options())).not.toBeNull();
   });
 
   it("rejects unsafe AAC presentation before conversion without recording fallback", async () => {
@@ -573,7 +667,6 @@ describe("native export adapter contract", () => {
     expect(state.audioConfig).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         codec: "opus",
-        transform: { sampleRate: 48_000, numberOfChannels: 1 },
       }),
     );
   });

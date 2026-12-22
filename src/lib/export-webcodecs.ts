@@ -9,13 +9,9 @@ import { openAudioReader, type AudioReader } from "./audio-reader";
 import type { NativeAudioSource } from "./native-audio-source";
 import { createWindowedAudioPump } from "./export-audio-pump";
 import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
+import { finishedSound, type LoadedMix } from "./mix-audio";
 import { untaggedColorSpace } from "./source-color";
-import {
-  spliceAudio,
-  splicedDuration,
-  splicedFrameTimes,
-  type KeptParts,
-} from "./splice";
+import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
 
 export const WEBCODECS_MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 4096 * 2160;
@@ -32,6 +28,8 @@ export type WebCodecsExportOptions = {
   end: number;
   /** What to keep between start and end, when something is cut out of it. */
   parts?: KeptParts;
+  /** How to change the sound; without this it stays as recorded. */
+  sound?: LoadedMix;
   width: number;
   height: number;
   format: "mp4" | "webm";
@@ -84,8 +82,8 @@ export async function exportWithWebCodecs(
     onStage,
     renderFrame,
   } = options;
-  const parts =
-    options.parts && options.parts.length > 1 ? options.parts : undefined;
+  const parts: KeptParts = options.parts ?? [[start, end]];
+  const duration = splicedDuration(parts);
   if (signal.aborted) throw cancelled();
   const maxOutputBytes = boundedExportBytes(
     options.maxOutputBytes,
@@ -259,43 +257,15 @@ export async function exportWithWebCodecs(
     )
       return null;
 
-    let audioCodec: "aac" | "opus" = format === "mp4" ? "aac" : "opus";
-    let requiresAudioConversion = false;
-    let numberOfChannels = 2;
-    if (audioTrack) {
-      if (
-        typeof AudioEncoder === "undefined" ||
-        typeof AudioDecoder === "undefined"
-      )
-        return null;
-      const [audioDecodable, sourceChannels] = await Promise.all([
-        audioTrack.canDecode(),
-        audioTrack.getNumberOfChannels(),
-      ]);
-      checkRunning();
-      if (!audioDecodable) return null;
-      numberOfChannels = Math.min(2, Math.max(1, sourceChannels));
-      const audioConfig = {
-        sampleRate: 48_000,
-        numberOfChannels,
-        quality: audioQuality,
-      };
-      const audioEncodable = await bunny.canEncodeAudio(
-        audioCodec,
-        audioConfig,
-      );
-      checkRunning();
-      if (!audioEncodable) {
-        if (format !== "mp4") return null;
-        // Keep the rendered AVC video intact when this browser cannot encode
-        // AAC. The caller must convert the intermediate's Opus audio to AAC.
-        const opusEncodable = await bunny.canEncodeAudio("opus", audioConfig);
-        checkRunning();
-        if (!opusEncodable) return null;
-        audioCodec = "opus";
-        requiresAudioConversion = true;
-      }
-    }
+    if (
+      (audioTrack || options.sound?.music) &&
+      (typeof AudioEncoder === "undefined" ||
+        typeof AudioDecoder === "undefined")
+    )
+      return null;
+    const audioDecodable = !audioTrack || (await audioTrack.canDecode());
+    checkRunning();
+    if (!audioDecodable) return null;
 
     // This reader also knows what an MP4 edit list leaves out of the sound. It
     // has a 500 MiB safety cap; bigger sources use the general one.
@@ -323,18 +293,32 @@ export async function exportWithWebCodecs(
       }
       if (stopReason || signal.aborted) release();
       checkRunning();
-      if (
-        nativeAudio &&
-        nativeAudio.metadata.numberOfChannels !== numberOfChannels
-      )
-        throw new Error(
-          "Corrected audio channels differ from export preflight",
-        );
     }
-    const sound =
+    const recorded =
       nativeAudio ??
       (audioTrack ? await openAudioReader(audioTrack) : undefined);
     checkRunning();
+    const sound = finishedSound(recorded, parts, options.sound);
+    let audioCodec: "aac" | "opus" = format === "mp4" ? "aac" : "opus";
+    let requiresAudioConversion = false;
+    if (sound) {
+      const audioConfig = { ...sound.metadata, quality: audioQuality };
+      const audioEncodable = await bunny.canEncodeAudio(
+        audioCodec,
+        audioConfig,
+      );
+      checkRunning();
+      if (!audioEncodable) {
+        if (format !== "mp4") return null;
+        // Keep the rendered AVC video intact when this browser cannot encode
+        // AAC. The caller must convert the intermediate's Opus audio to AAC.
+        const opusEncodable = await bunny.canEncodeAudio("opus", audioConfig);
+        checkRunning();
+        if (!opusEncodable) return null;
+        audioCodec = "opus";
+        requiresAudioConversion = true;
+      }
+    }
 
     canvas = document.createElement("canvas");
     canvas.width = width;
@@ -379,7 +363,7 @@ export async function exportWithWebCodecs(
       touch();
     };
     touch();
-    if (!parts) {
+    if (parts.length === 1) {
       conversion = await bunny.Conversion.init({
         input,
         output,
@@ -427,22 +411,17 @@ export async function exportWithWebCodecs(
       onProgress(progress);
     };
     let manualAudio: InstanceType<typeof bunny.AudioSampleSource> | undefined;
-    const pumpAudio = (
-      source: AudioReader,
-      startTime: number,
-      endTime: number,
-    ) => {
+    const pumpAudio = (source: AudioReader) => {
       manualAudio = new bunny.AudioSampleSource({
         codec: audioCodec,
         quality: audioQuality,
-        transform: { sampleRate: 48_000, numberOfChannels },
       });
       output!.addAudioTrack(manualAudio);
       audioProgress = 0;
       audioPump = createWindowedAudioPump({
         source,
-        startTime,
-        endTime,
+        startTime: 0,
+        endTime: duration,
         signal,
         makeSample(chunk, timestamp) {
           const data = new Float32Array(
@@ -469,7 +448,6 @@ export async function exportWithWebCodecs(
     };
     /** Encode picture and sound side by side, half a second at a time. */
     const encodeTogether = async (
-      duration: number,
       video: (until: number) => Promise<unknown>,
       audio?: ReturnType<typeof pumpAudio>,
     ) => {
@@ -494,27 +472,22 @@ export async function exportWithWebCodecs(
         videoProgress = Math.min(1, Math.max(videoProgress, value));
         reportProgress();
       };
-      const audio = sound && pumpAudio(sound, start, end);
+      const audio = sound && pumpAudio(sound);
       onStage?.("Encoding your clip on your device");
-      await encodeTogether(
-        end - start,
-        (until) => running.execute({ until }),
-        audio,
-      );
+      await encodeTogether((until) => running.execute({ until }), audio);
       // A final resume drains Conversion's source after its last bounded pause.
       await Promise.all([running.execute(), audio?.finish()]);
       checkRunning();
       manualAudio?.close();
       await output.finalize();
-    } else if (parts) {
+    } else {
       const times = splicedFrameTimes(parts, FRAME_RATE);
-      const duration = splicedDuration(parts);
       const encoder = new bunny.CanvasSource(canvas, {
         codec: videoCodec,
         quality: videoQuality,
       });
       output.addVideoTrack(encoder, { frameRate: FRAME_RATE });
-      const audio = sound && pumpAudio(spliceAudio(sound, parts), 0, duration);
+      const audio = sound && pumpAudio(sound);
       onStage?.("Encoding your clip on your device");
       // A clip can begin a moment before the first frame, or end after the last.
       const samples = new bunny.VideoSampleSink(videoTrack).samplesAtTimestamps(
@@ -522,33 +495,29 @@ export async function exportWithWebCodecs(
       );
       let next = 0;
       try {
-        await encodeTogether(
-          duration,
-          async (until) => {
-            for (; next < times.length && next / FRAME_RATE < until; next++) {
-              const { value: sample } = await samples.next();
-              if (!sample) {
-                checkRunning();
-                throw new Error(
-                  "A part of this video could not be read. Choose compatibility recording and try again.",
-                );
-              }
-              try {
-                paint(sample, times[next]);
-              } finally {
-                sample.close();
-              }
-              const timestamp = next / FRAME_RATE;
-              await encoder.add(
-                timestamp,
-                Math.min(1 / FRAME_RATE, duration - timestamp),
+        await encodeTogether(async (until) => {
+          for (; next < times.length && next / FRAME_RATE < until; next++) {
+            const { value: sample } = await samples.next();
+            if (!sample) {
+              checkRunning();
+              throw new Error(
+                "A part of this video could not be read. Choose compatibility recording and try again.",
               );
-              videoProgress = (next + 1) / times.length;
-              reportProgress();
             }
-          },
-          audio,
-        );
+            try {
+              paint(sample, times[next]);
+            } finally {
+              sample.close();
+            }
+            const timestamp = next / FRAME_RATE;
+            await encoder.add(
+              timestamp,
+              Math.min(1 / FRAME_RATE, duration - timestamp),
+            );
+            videoProgress = (next + 1) / times.length;
+            reportProgress();
+          }
+        }, audio);
         await audio?.finish();
         checkRunning();
         encoder.close();

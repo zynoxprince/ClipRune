@@ -1,5 +1,6 @@
 "use client";
 import {
+  AudioLines,
   Captions,
   Crop,
   Images,
@@ -10,6 +11,7 @@ import {
   Trash2,
   WandSparkles,
 } from "lucide-react";
+import { ownSettings, type SettingsKind } from "@/lib/appearance";
 import type { StyleTemplate } from "@/lib/style-templates";
 import type { Clip, Project, VisualSettings } from "@/lib/types";
 import { BrollPanel } from "./broll-panel";
@@ -19,6 +21,7 @@ import type { FrameSource } from "./frame-thumb";
 import { FramingControls } from "./framing-controls";
 import { PostPanel } from "./post-panel";
 import type { Settings } from "./settings";
+import { SoundPanel, type SoundTools } from "./sound-panel";
 import { TemplatesPanel } from "./templates-panel";
 import { TightenPanel, type ListeningControls } from "./tighten-panel";
 import type { PostTools } from "./use-posts";
@@ -29,17 +32,19 @@ export const INSPECTOR_TABS = [
   { id: "captions", label: "Captions", Icon: Captions },
   { id: "frame", label: "Layout", Icon: Crop },
   { id: "effects", label: "Effects", Icon: WandSparkles },
+  { id: "sound", label: "Sound", Icon: AudioLines },
   { id: "tighten", label: "Tighten", Icon: Scissors },
   { id: "broll", label: "B-roll", Icon: Images },
   { id: "post", label: "Post", Icon: MessageSquareText },
 ] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number]["id"];
-/** Tools that change how the picture looks, for all clips or for one. */
+/** Tools whose settings apply to all clips or to one. */
 const STYLING: ReadonlySet<InspectorTab> = new Set([
   "templates",
   "captions",
   "frame",
   "effects",
+  "sound",
 ]);
 export type StyleScope = "all" | "clip";
 
@@ -56,6 +61,7 @@ export function Inspector({
   emphasis,
   faceFraming,
   listening,
+  sound,
   posts,
   notify,
   seek,
@@ -81,6 +87,7 @@ export function Inspector({
   emphasis: EmphasisControls;
   faceFraming: { reason?: string; waiting: boolean; onSuggest: () => void };
   listening: ListeningControls;
+  sound: SoundTools;
   posts: PostTools;
   notify: (message: string) => void;
   seek: (time: number) => void;
@@ -90,11 +97,13 @@ export function Inspector({
   updateStyle: (changes: Partial<VisualSettings>) => void;
   updateClip: (changes: Partial<Clip>) => void;
   onTemplate: (template: StyleTemplate) => void;
-  onStyleToAll: () => void;
+  /** Gives every clip what this one has decided for itself. */
+  onStyleToAll: (kind: SettingsKind) => void;
   onDeleteClip: () => void;
   onTranscribe: () => void;
 }) {
   const styling = STYLING.has(tab);
+  const kind = tab === "sound" ? "sound" : "picture";
   return (
     <section className={`inspector ${styles.inspector}`}>
       <div className={styles.rail} role="group" aria-label="Clip tools">
@@ -140,10 +149,18 @@ export function Inspector({
         {styling && (
           <ScopePicker
             clip={clip}
+            kind={kind}
             scope={scope}
             onScope={onScope}
-            onReset={() => updateClip({ appearance: undefined })}
-            onStyleToAll={onStyleToAll}
+            onReset={() =>
+              updateClip({
+                appearance: ownSettings(
+                  clip,
+                  kind === "sound" ? "picture" : "sound",
+                ),
+              })
+            }
+            onStyleToAll={() => onStyleToAll(kind)}
           />
         )}
         {tab === "templates" && (
@@ -169,6 +186,15 @@ export function Inspector({
             source={source}
             update={updateStyle}
             updateClip={updateClip}
+          />
+        )}
+        {tab === "sound" && (
+          <SoundPanel
+            project={styled}
+            clip={clip}
+            tools={sound}
+            listening={listening}
+            update={updateStyle}
           />
         )}
         {tab === "frame" && (
@@ -215,12 +241,14 @@ export function Inspector({
 
 function ScopePicker({
   clip,
+  kind,
   scope,
   onScope,
   onReset,
   onStyleToAll,
 }: {
   clip?: Clip;
+  kind: SettingsKind;
   scope: StyleScope;
   onScope: (scope: StyleScope) => void;
   onReset: () => void;
@@ -229,7 +257,9 @@ function ScopePicker({
   const everyClip = !clip || scope === "all";
   return (
     <div className="style-scope">
-      <span className="field-label">Apply style changes to</span>
+      <span className="field-label">
+        Apply {kind === "sound" ? "sound" : "style"} changes to
+      </span>
       <div className="segmented wide">
         <button
           className={everyClip ? "active" : ""}
@@ -252,13 +282,15 @@ function ScopePicker({
           ? "Changes apply to every clip."
           : "Changes affect this clip only."}
       </p>
-      {clip?.appearance && (
+      {ownSettings(clip, kind) && (
         <div className={styles.links}>
           <button className="text-link" onClick={onReset}>
-            Use project defaults for this clip
+            {kind === "sound"
+              ? "Use the project's sound for this clip"
+              : "Use project defaults for this clip"}
           </button>
           <button className="text-link" onClick={onStyleToAll}>
-            Copy its style to all clips
+            Copy its {kind === "sound" ? "sound" : "style"} to all clips
           </button>
         </div>
       )}

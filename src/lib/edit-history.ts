@@ -43,6 +43,9 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "cropZoom",
   "fontSize",
   "handle",
+  "musicDucking",
+  "musicStart",
+  "musicVolume",
   "headlinePosition",
   "headlineSize",
   "saturation",
@@ -51,6 +54,7 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "splitY",
   "splitY2",
   "vignette",
+  "volume",
 ]);
 const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
   "end",

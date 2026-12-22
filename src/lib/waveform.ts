@@ -1,3 +1,4 @@
+import { createLoudnessMeter } from "./loudness";
 import { createQuietDetector, type QuietRange } from "./quiet";
 
 export type Waveform = {
@@ -5,6 +6,11 @@ export type Waveform = {
   duration: number;
   /** Silent stretches; absent when nobody has listened for them yet. */
   quiet?: QuietRange[];
+  /**
+   * How loud each of many equal windows is, in decibels below full scale.
+   * Absent when it was not measured.
+   */
+  loudness?: number[];
 };
 /** Normalized peak envelope. The waveform shows relative level, not loudness units. */
 export function buildWaveform(
@@ -122,7 +128,7 @@ const SOUND_RATE = 16_000;
 const peakCount = (seconds: number) =>
   Math.min(4096, Math.max(1200, Math.round(seconds * 2)));
 
-/** Hears 16 kHz audio once for both the timeline's peaks and the silences. */
+/** Hears 16 kHz audio once for the timeline's peaks, silences and loudness. */
 export function createSoundProfile(totalFrames: number) {
   const waveform = createWaveformAccumulator(
     totalFrames,
@@ -130,19 +136,27 @@ export function createSoundProfile(totalFrames: number) {
     peakCount(totalFrames / SOUND_RATE),
   );
   const quiet = createQuietDetector(SOUND_RATE);
+  const loudness = createLoudnessMeter(totalFrames, SOUND_RATE);
   return {
     add(samples: Float32Array, startFrame: number) {
       waveform.add(samples, startFrame);
       quiet.add(samples);
+      loudness.add(samples);
     },
-    finish: (): Waveform => ({ ...waveform.finish(), quiet: quiet.finish() }),
+    finish: (): Waveform => ({
+      ...waveform.finish(),
+      quiet: quiet.finish(),
+      loudness: loudness.finish(),
+    }),
   };
 }
 
 /** The same for audio that is in memory already. */
 export function profileSound(samples: Float32Array): Waveform {
   const quiet = createQuietDetector(SOUND_RATE);
+  const loudness = createLoudnessMeter(samples.length, SOUND_RATE);
   quiet.add(samples);
+  loudness.add(samples);
   return {
     ...buildWaveform(
       samples,
@@ -150,5 +164,6 @@ export function profileSound(samples: Float32Array): Waveform {
       peakCount(samples.length / SOUND_RATE),
     ),
     quiet: quiet.finish(),
+    loudness: loudness.finish(),
   };
 }

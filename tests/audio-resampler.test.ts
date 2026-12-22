@@ -3,9 +3,10 @@ import {
   MAX_RESAMPLER_INPUT_FRAMES,
   Mono16kResampler,
   OUTPUT_RATE,
+  SUPPORTED_RESAMPLER_RATES,
 } from "../src/lib/audio-resampler";
 
-const rates = [8000, 16000, 44100, 48000, 96000];
+const rates = [...SUPPORTED_RESAMPLER_RATES];
 type Segment = { samples: Float32Array; startFrame: number };
 
 function packets(samples: Float32Array, sizes = [4096], origin = 0): Segment[] {
@@ -74,7 +75,7 @@ describe("bounded mono 16 kHz resampling", () => {
   it.each(rates)(
     "is independent of input packets and output chunks at %i Hz",
     async (rate) => {
-      const input = signal(rate / 20);
+      const input = signal(rate / 25);
       const reference = await collect(
         rate,
         packets(input),
@@ -113,6 +114,9 @@ describe("bounded mono 16 kHz resampling", () => {
     [8000, 1000, 1000, true],
     [8000, 1000, 7000, false],
     [8000, 3300, 3300, true],
+    [22050, 7000, 7000, true],
+    [32000, 7000, 7000, true],
+    [32000, 9000, 7000, false],
     [44100, 7000, 7000, true],
     [44100, 9000, 7000, false],
     [48000, 7000, 7000, true],
@@ -143,7 +147,7 @@ describe("bounded mono 16 kHz resampling", () => {
   it.each(rates)(
     "keeps an interior impulse on the source timeline at %i Hz",
     async (rate) => {
-      const input = new Float32Array(rate / 20);
+      const input = new Float32Array(rate / 25);
       const sourceFrame = Math.floor(rate * 0.021) + 1;
       input[sourceFrame] = 1;
       const { output } = await collect(
@@ -163,7 +167,7 @@ describe("bounded mono 16 kHz resampling", () => {
   it.each(rates)(
     "preserves gaps, negative priming, and one repeated timestamp frame at %i Hz",
     async (rate) => {
-      const length = rate / 20;
+      const length = rate / 25;
       const data = signal(length);
       const dense = new Float32Array(length);
       const segments = [
@@ -184,7 +188,7 @@ describe("bounded mono 16 kHz resampling", () => {
       expect((await collect(rate, overlap, length / rate)).output).toEqual(
         (await collect(rate, packets(data), length / rate)).output,
       );
-      const prefix = rate / 100;
+      const prefix = rate / 25;
       const primed = signal(prefix + length);
       const reference = await collect(
         rate,
@@ -196,7 +200,7 @@ describe("bounded mono 16 kHz resampling", () => {
         packets(primed, [127], -prefix),
         length / rate,
       );
-      expect(negative.output).toEqual(reference.output.subarray(160));
+      expect(negative.output).toEqual(reference.output.subarray(640));
     },
   );
 
@@ -220,7 +224,7 @@ describe("bounded mono 16 kHz resampling", () => {
   it.each(rates)(
     "keeps FIR, phase tables, and copied chunks bounded at %i Hz",
     async (rate) => {
-      const input = signal(rate / 8);
+      const input = signal(Math.floor(rate / 8));
       const { stats } = await collect(
         rate,
         packets(input),
@@ -237,7 +241,7 @@ describe("bounded mono 16 kHz resampling", () => {
       expect(stats.maxOutputChunk).toBe(23);
       expect(stats.firRingBytes).toBeGreaterThan(0);
       expect(stats.firRingBytes).toBeLessThanOrEqual(4096);
-      expect(stats.phaseTableBytes).toBeLessThanOrEqual(512 * 1024);
+      expect(stats.phaseTableBytes).toBeLessThanOrEqual(1024 * 1024);
       expect(stats).not.toHaveProperty("silenceFrames");
     },
   );
@@ -247,7 +251,7 @@ describe("resampler validation and lifecycle", () => {
   it("rejects unreviewed rates, invalid output chunk sizes, and missing consumers", () => {
     expect(OUTPUT_RATE).toBe(16000);
     expect(MAX_RESAMPLER_INPUT_FRAMES).toBe(4096);
-    for (const rate of [0, -8000, 11025, 22050, 44100.5, NaN, Infinity])
+    for (const rate of [0, -8000, 11000, 44056, 44100.5, NaN, Infinity])
       expect(() => new Mono16kResampler(rate, { onChunk: () => {} })).toThrow();
     for (const chunkFrames of [0, -1, 1.5, 16001, NaN, Infinity])
       expect(

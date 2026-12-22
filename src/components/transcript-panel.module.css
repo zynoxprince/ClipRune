@@ -64,7 +64,7 @@
   width: 15px;
   height: 15px;
   margin: 0;
-  accent-color: var(--tint-line);
+  accent-color: var(--control);
 }
 
 .reflow {

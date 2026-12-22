@@ -1,4 +1,5 @@
 import type { ListenRequest, ListenResponse } from "../lib/listen";
+import { NoAudioError } from "../lib/no-audio-error";
 import {
   SpeechStreamUnsupportedError,
   streamSpeech16k,
@@ -33,6 +34,7 @@ self.onmessage = async ({ data }: MessageEvent<ListenRequest>) => {
       message:
         error instanceof Error ? error.message : "The audio could not be read.",
       untimed: !(error instanceof SpeechStreamUnsupportedError),
+      silent: error instanceof NoAudioError,
     });
   }
 };

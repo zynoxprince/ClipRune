@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listen, type ListenRequest, type ListenResponse } from "@/lib/listen";
 import { MAX_AUDIO_PREPARATION_BYTES } from "@/lib/audio-preparation";
+import { NoAudioError } from "@/lib/no-audio-error";
 
 const state = vi.hoisted(() => ({ prepare: vi.fn() }));
 vi.mock("../src/lib/audio-preparation", async (importOriginal) => ({
@@ -101,6 +102,18 @@ describe("listening to a source", () => {
     const { work } = start();
     reply({ type: "failed", message: "Unknown format.", untimed: false });
     await expect(work).rejects.toThrow("could not decode an audio track");
+  });
+
+  it("does not look elsewhere for sound that a video does not have", async () => {
+    const { work } = start();
+    reply({
+      type: "failed",
+      message: "This video has no sound.",
+      untimed: true,
+      silent: true,
+    });
+    await expect(work).rejects.toThrow(NoAudioError);
+    expect(state.prepare).not.toHaveBeenCalled();
   });
 
   it("stops at once when cancelled", async () => {

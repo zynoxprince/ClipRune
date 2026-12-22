@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LANGUAGES } from "./translation";
 import { PROJECT_LIMITS } from "./project-limits";
 import { cropKeyframesError } from "./crop-motion";
+import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
 import { MAX_QUIET_RANGES } from "./quiet";
 
 const seconds = z.number().finite().nonnegative();
@@ -136,6 +137,21 @@ const visualSchema = z.object({
   handlePosition: z
     .enum(["top-left", "top-right", "bottom-left", "bottom-right"])
     .optional(),
+  volume: z.number().min(0).max(200).optional(),
+  evenLoudness: z.boolean().optional(),
+  mono: z.boolean().optional(),
+  fadeIn: z.number().min(0).max(10).optional(),
+  fadeOut: z.number().min(0).max(10).optional(),
+  music: z
+    .object({
+      id: z.string().min(1).max(80),
+      name: z.string().max(PROJECT_LIMITS.musicNameCharacters),
+    })
+    .nullable()
+    .optional(),
+  musicVolume: percent.optional(),
+  musicDucking: percent.optional(),
+  musicStart: seconds.max(86400).optional(),
 });
 const postCopy = z.object({
   title: z.string().max(PROJECT_LIMITS.postTitleCharacters),
@@ -189,6 +205,11 @@ export const projectSchema = z
         quiet: z
           .array(z.tuple([seconds, seconds]).refine(([from, to]) => to > from))
           .max(MAX_QUIET_RANGES)
+          .optional(),
+        loudness: z
+          .array(z.number().int().min(0).max(SILENT))
+          .min(1)
+          .max(MAX_LOUDNESS_WINDOWS)
           .optional(),
       })
       .optional(),

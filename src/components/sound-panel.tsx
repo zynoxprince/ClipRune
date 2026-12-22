@@ -1,0 +1,264 @@
+"use client";
+import { useRef } from "react";
+import { Music } from "lucide-react";
+import { keptRanges, outputDuration } from "@/lib/cuts";
+import { MUSIC_TYPES } from "@/lib/music-store";
+import { knowsSpeech, loudnessGain, SOUND_DEFAULTS } from "@/lib/sound-mix";
+import { formatTime } from "@/lib/transcript";
+import type { Clip, Project, SoundSettings } from "@/lib/types";
+import { Slider } from "./controls";
+import type { ListeningControls } from "./tighten-panel";
+import type { MusicLibrary } from "./use-music";
+import styles from "./inspector.module.css";
+
+export type SoundTools = {
+  library: MusicLibrary;
+  /** The chosen track is not on this device. */
+  missing: boolean;
+  error?: string;
+};
+
+export function SoundPanel({
+  project,
+  clip,
+  tools,
+  listening,
+  update,
+}: {
+  /** With the clip's own settings applied. */
+  project: Project;
+  clip?: Clip;
+  tools: SoundTools;
+  listening: ListeningControls;
+  update: (changes: Partial<SoundSettings>) => void;
+}) {
+  const { evenLoudness = false, mono = false } = project;
+  const { fadeIn = 0, fadeOut = 0 } = project;
+  return (
+    <>
+      <div className="control-heading">
+        <h3>Get heard.</h3>
+        <p>Loudness, music and fades. Press play to listen.</p>
+      </div>
+      <h4 className={styles.section}>Voices</h4>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={evenLoudness}
+          onChange={(event) => update({ evenLoudness: event.target.checked })}
+        />
+        <span>
+          Even out loudness
+          <small>
+            {evenLoudness
+              ? levelingNote(project, clip, listening)
+              : "Brings quiet and loud voices closer together, and makes clips as loud as other posts"}
+          </small>
+        </span>
+      </label>
+      {evenLoudness && !listening.busy && listening.error && (
+        <p className="error-text">
+          {listening.error}{" "}
+          <button className="text-link" onClick={() => void listening.start()}>
+            Try again
+          </button>
+        </p>
+      )}
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={mono}
+          onChange={(event) => update({ mono: event.target.checked })}
+        />
+        <span>
+          Same sound on both sides
+          <small>For a microphone that is only heard left or right</small>
+        </span>
+      </label>
+      <Slider
+        label="Original sound"
+        value={project.volume ?? SOUND_DEFAULTS.volume}
+        min={0}
+        max={200}
+        step={5}
+        onChange={(volume) => update({ volume })}
+      />
+      <h4 className={styles.section}>Music</h4>
+      <MusicControls
+        project={project}
+        clip={clip}
+        tools={tools}
+        update={update}
+      />
+      <h4 className={styles.section}>Fade the sound</h4>
+      <Slider
+        label="Fade in"
+        value={fadeIn}
+        min={0}
+        max={5}
+        step={0.25}
+        text={fadeIn ? `${fadeIn} s` : "Off"}
+        onChange={(fadeIn) => update({ fadeIn })}
+      />
+      <Slider
+        label="Fade out"
+        value={fadeOut}
+        min={0}
+        max={5}
+        step={0.25}
+        text={fadeOut ? `${fadeOut} s` : "Off"}
+        onChange={(fadeOut) => update({ fadeOut })}
+      />
+    </>
+  );
+}
+
+/** What leveling does to this clip, or what it still waits for. */
+function levelingNote(
+  { waveform }: Project,
+  clip: Clip | undefined,
+  { busy, share, available, error }: ListeningControls,
+) {
+  if (busy)
+    return `Listening to how loud this video is… ${Math.round(share * 100)}%`;
+  if (!waveform?.loudness)
+    return error
+      ? "Not evened out yet"
+      : waveform && available
+        ? "The sound of this video could not be measured, so it stays as recorded"
+        : "Attach the source video, so ClipRune can measure how loud it is";
+  if (!clip) return "Every clip gets as loud as other posts";
+  const gain = loudnessGain(waveform, clip);
+  if (gain === undefined) return "This clip is silent";
+  const change = Math.round(Math.abs(gain));
+  return change
+    ? `Makes this clip ${change} dB ${gain > 0 ? "louder" : "quieter"}, as loud as other posts`
+    : "This clip is about as loud as other posts already";
+}
+
+function MusicControls({
+  project,
+  clip,
+  tools: { library, missing, error },
+  update,
+}: {
+  project: Project;
+  clip?: Clip;
+  tools: SoundTools;
+  update: (changes: Partial<SoundSettings>) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const { music, musicStart = 0 } = project;
+  const { tracks = [], adding } = library;
+  const track = tracks.find(({ id }) => id === music?.id);
+  const length = track ? track.to - track.from : 0;
+  const repeats =
+    !!clip &&
+    keptRanges(clip).length > 0 &&
+    outputDuration(clip) > length - musicStart;
+  async function add(file: File) {
+    const replaced = missing ? music?.id : undefined;
+    const added = await library.add(file, replaced);
+    if (!added) return;
+    const { id, name } = added;
+    update({ music: { id, name }, ...(!replaced && { musicStart: 0 }) });
+  }
+  return (
+    <>
+      {(tracks.length > 0 || music) && (
+        <select
+          aria-label="Music track"
+          value={music?.id ?? ""}
+          onChange={(event) => {
+            const chosen = tracks.find(({ id }) => id === event.target.value);
+            update({
+              music: chosen ? { id: chosen.id, name: chosen.name } : null,
+              musicStart: 0,
+            });
+          }}
+        >
+          <option value="">No music</option>
+          {music && !track && <option value={music.id}>{music.name}</option>}
+          {tracks.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+      {missing && (
+        <p className="error-text">
+          “{music?.name}” is not on this device. Choose the file again, or
+          another track.
+        </p>
+      )}
+      {(library.error || error) && (
+        <p className="error-text">{library.error || error}</p>
+      )}
+      <input
+        ref={input}
+        className="sr-only"
+        type="file"
+        tabIndex={-1}
+        accept={MUSIC_TYPES}
+        aria-label="Music file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void add(file);
+        }}
+      />
+      <button
+        className={`button secondary full ${styles.addMusic}`}
+        disabled={!!adding}
+        onClick={() => input.current?.click()}
+      >
+        <Music size={15} aria-hidden="true" />
+        {adding
+          ? "Reading your music…"
+          : missing
+            ? "Choose the file again"
+            : tracks.length
+              ? "Add another track"
+              : "Add music"}
+      </button>
+      {track ? (
+        <>
+          <Slider
+            label="Music volume"
+            value={project.musicVolume ?? SOUND_DEFAULTS.musicVolume}
+            min={0}
+            max={100}
+            onChange={(musicVolume) => update({ musicVolume })}
+          />
+          <Slider
+            label="Quieter while somebody speaks"
+            value={project.musicDucking ?? SOUND_DEFAULTS.musicDucking}
+            min={0}
+            max={100}
+            disabled={!knowsSpeech(project)}
+            onChange={(musicDucking) => update({ musicDucking })}
+          />
+          <Slider
+            label="Start the music at"
+            value={Math.min(musicStart, length)}
+            min={0}
+            max={Math.max(1, Math.floor(length))}
+            text={formatTime(musicStart)}
+            onChange={(musicStart) => update({ musicStart })}
+          />
+          <p className="hint">
+            {repeats
+              ? "This track is shorter than the clip, so it repeats."
+              : "The music fades away at the end of the clip."}
+          </p>
+        </>
+      ) : (
+        <p className="hint">
+          MP3, M4A or WAV, up to 10 minutes. The file stays on this device. Only
+          use music that you may publish.
+        </p>
+      )}
+    </>
+  );
+}

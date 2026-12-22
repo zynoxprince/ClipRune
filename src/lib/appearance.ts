@@ -1,10 +1,26 @@
+import { SOUND_KEYS } from "./sound-mix";
 import type { Clip, Project, VisualSettings } from "./types";
+
+/** Settings can belong to one clip, separately for picture and sound. */
+export type SettingsKind = "picture" | "sound";
+const SOUND: ReadonlySet<string> = new Set(SOUND_KEYS);
+
 export function projectForClip(project: Project, clip?: Clip): Project {
   if (!clip?.appearance) return project;
   const overrides = Object.fromEntries(
     Object.entries(clip.appearance).filter(([, value]) => value !== undefined),
   );
   return { ...project, ...overrides };
+}
+/** What a clip decides for itself, or undefined where it follows the project. */
+export function ownSettings(
+  clip: Clip | undefined,
+  kind: SettingsKind,
+): Partial<VisualSettings> | undefined {
+  const own = Object.entries(clip?.appearance ?? {}).filter(
+    ([key]) => SOUND.has(key) === (kind === "sound"),
+  );
+  return own.length ? Object.fromEntries(own) : undefined;
 }
 /** Global changes clear only matching overrides; other clip customizations survive. */
 export function applyAppearance(

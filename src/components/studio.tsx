@@ -103,6 +103,8 @@ import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
 import { useListening } from "./use-listening";
+import { useMusic } from "./use-music";
+import { useSound, useSoundPlayer } from "./use-sound";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useFileDrop } from "./use-file-drop";
@@ -125,7 +127,12 @@ import {
 import type { Waveform } from "@/lib/waveform";
 import { ClipPanel, type ClipPanelTab } from "./clip-panel";
 import { Dashboard } from "./dashboard";
-import { projectForClip, applyAppearance } from "@/lib/appearance";
+import {
+  applyAppearance,
+  ownSettings,
+  projectForClip,
+  type SettingsKind,
+} from "@/lib/appearance";
 import {
   PROJECT_LIMITS,
   projectLimitError,
@@ -261,10 +268,12 @@ export function Studio() {
     (message: string, undo?: string) => setToast({ message, undo }),
     [],
   );
+  const player = useSoundPlayer();
   const playback = usePlayback({
     project,
     clip: selected,
     videoRef,
+    sound: player,
     onBlocked: useCallback(
       () =>
         notify("Playback could not start. Check that the video is attached."),
@@ -511,6 +520,7 @@ export function Studio() {
   });
   const { busy: transcribing, problem: transcriptionProblem } = transcription;
   useWakeLock(transcribing || listening.busy);
+  const library = useMusic();
   const posts = usePosts({
     projectRef,
     projectId: project?.id,
@@ -561,6 +571,17 @@ export function Studio() {
         `Applied ${points.length} focus points to this clip. Undo restores its previous framing.`,
       );
     },
+  });
+  const listeningBlocked = transcribing || !!faceFraming.session?.busy;
+  const sound = useSound({
+    player,
+    project,
+    clip: selected,
+    muted: playback.muted,
+    media,
+    listening,
+    blocked: listeningBlocked,
+    library,
   });
   function suggestFaceFraming() {
     const current = projectRef.current;
@@ -1030,20 +1051,17 @@ export function Studio() {
       );
     if (update(next)) notify(`${template.name} applied. Undo to go back.`);
   }
-  function copyStyleToAll() {
+  function copyStyleToAll(kind: SettingsKind) {
     const current = projectRef.current;
-    const style = current?.clips.find((clip) => clip.id === selectedId);
-    if (!current || !style?.appearance) return;
+    const clip = current?.clips.find((clip) => clip.id === selectedId);
+    const own = ownSettings(clip, kind);
+    if (!current || !own) return;
     // Focus points follow one shot, so they stay with the clip they belong to.
-    const { cropKeyframes, ...shared } = style.appearance;
-    const next = applyAppearance(current, shared);
-    if (cropKeyframes)
-      next.clips = next.clips.map((clip) =>
-        clip.id === style.id
-          ? { ...clip, appearance: { ...clip.appearance, cropKeyframes } }
-          : clip,
+    delete own.cropKeyframes;
+    if (update(applyAppearance(current, own)))
+      notify(
+        `Every clip now uses this ${kind === "sound" ? "sound" : "style"}.`,
       );
-    if (update(next)) notify("Every clip now uses this style.");
   }
   function deleteSelectedClip() {
     const current = projectRef.current;
@@ -1818,7 +1836,7 @@ export function Studio() {
                 onEdgeHere={setClipEdge}
                 onSplit={splitSelectedClip}
                 listening={listening}
-                blocked={transcribing || !!faceFraming.session?.busy}
+                blocked={listeningBlocked}
               />
               <Inspector
                 tab={inspector}
@@ -1854,8 +1872,9 @@ export function Studio() {
                 listening={{
                   ...listening,
                   available: !!media,
-                  blocked: transcribing || !!faceFraming.session?.busy,
+                  blocked: listeningBlocked,
                 }}
+                sound={{ ...sound, library }}
                 posts={posts}
                 notify={notify}
                 seek={seek}

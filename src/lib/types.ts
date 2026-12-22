@@ -124,7 +124,29 @@ export type TranslationRun = {
   error?: string;
   cost?: number;
 };
-export type VisualSettings = {
+/** A track from this device's own collection; the name helps where it is gone. */
+export type MusicChoice = { id: string; name: string };
+/** How a clip sounds. Absent settings leave the sound as it was recorded. */
+export type SoundSettings = {
+  /** The video's own sound in percent. */
+  volume?: number;
+  /** Bring quiet and loud voices to the loudness other posts have. */
+  evenLoudness?: boolean;
+  /** The same on both sides, for a voice that was recorded on one only. */
+  mono?: boolean;
+  /** Seconds in which all sound comes in and goes out. */
+  fadeIn?: number;
+  fadeOut?: number;
+  /** Music under the clip; null means none, whatever other clips have. */
+  music?: MusicChoice | null;
+  musicVolume?: number;
+  /** How many percent quieter the music gets while somebody speaks. */
+  musicDucking?: number;
+  /** Seconds of the track to skip. */
+  musicStart?: number;
+};
+/** How a clip looks and sounds, for the whole project or for one clip. */
+export type VisualSettings = SoundSettings & {
   aspect: Aspect;
   captionStyle: CaptionStyle;
   /** Color the emphasized words of each caption. */

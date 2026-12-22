@@ -24,6 +24,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   captions: "subtitles font text color emoji keywords",
   frame: "crop reframe zoom split screen aspect face",
   effects: "look filter color title progress bar handle watermark",
+  sound: "volume loudness music level audio mono fade mix song",
   tighten: "cut words edit by text filler um uh pause silence dead air remove",
   broll: "images cutaway pictures",
   post: "write title caption hashtags description social copy publish",
@@ -167,7 +168,9 @@ export function editorCommands({
       label:
         tab.id === "post"
           ? "Write the post"
-          : `Open ${tab.label.toLowerCase()}`,
+          : tab.id === "sound"
+            ? "Sound and music"
+            : `Open ${tab.label.toLowerCase()}`,
       group: "Tools",
       keywords: TAB_WORDS[tab.id],
       run: () => onTab(tab.id),

@@ -8,6 +8,7 @@ import {
   NativeAudioUnsupportedError,
   openNativeAudioSource,
 } from "./native-audio-source";
+import { NoAudioError } from "./no-audio-error";
 
 /** The audio cannot be streamed here; callers may try the in-memory fallback. */
 export class SpeechStreamUnsupportedError extends Error {
@@ -106,20 +107,18 @@ async function openGenericStream(
         "This video's format could not be read.",
       );
     const track = await input.getPrimaryAudioTrack();
-    if (!track)
-      throw new SpeechStreamUnsupportedError("This video has no audio.");
+    if (!track) throw new NoAudioError();
     if (!(await track.canDecode()))
       throw new SpeechStreamUnsupportedError(
         "This browser cannot decode the video's audio format.",
       );
     const reader = await openAudioReader(track);
     options.signal.throwIfAborted();
-    if (!reader)
-      throw new SpeechStreamUnsupportedError("This video has no audio.");
+    if (!reader) throw new NoAudioError();
     const { sampleRate } = reader.metadata;
     if (!SUPPORTED_RESAMPLER_RATES.includes(sampleRate))
       throw new SpeechStreamUnsupportedError(
-        `Audio sample rate ${sampleRate} Hz is not supported for long videos.`,
+        `This video's sound has an unusual sample rate of ${sampleRate} Hz.`,
       );
     return {
       kind: "generic",
@@ -129,7 +128,8 @@ async function openGenericStream(
   } catch (error) {
     dispose();
     options.signal.throwIfAborted();
-    throw error instanceof SpeechStreamUnsupportedError
+    throw error instanceof SpeechStreamUnsupportedError ||
+      error instanceof NoAudioError
       ? error
       : new SpeechStreamUnsupportedError(
           "This video's audio could not be read.",

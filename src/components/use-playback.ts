@@ -7,12 +7,18 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { cutAt } from "@/lib/cuts";
+import { cutAt, outputTimeAt } from "@/lib/cuts";
+import type { SoundPlayer } from "@/lib/sound-player";
 import type { Clip, Project } from "@/lib/types";
 
 export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 /** Closer than this to the end counts as having finished. */
 const END_SLACK = 0.05;
+/** The time of a finished clip, or undefined outside of it. */
+const clipTime = (clip: Clip | undefined, time: number) =>
+  clip && time >= clip.start && time < clip.end
+    ? outputTimeAt(clip, time)
+    : undefined;
 
 export type Playback = ReturnType<typeof usePlayback>;
 
@@ -24,12 +30,15 @@ export function usePlayback({
   project,
   clip,
   videoRef,
+  sound,
   onBlocked,
 }: {
   project: Project | null;
   /** Playing inside this clip stops, or repeats, at its end. */
   clip?: Clip;
   videoRef: RefObject<HTMLVideoElement | null>;
+  /** Mixes what is heard inside a clip. */
+  sound: SoundPlayer;
   onBlocked: () => void;
 }) {
   const [time, setTime] = useState(0);
@@ -84,13 +93,18 @@ export function usePlayback({
       seek(clip?.start ?? 0);
     withinClip.current = !!clip && live.current.time < clip.end;
     const video = videoRef.current;
+    if (video || project?.demo)
+      sound.play(
+        video ?? undefined,
+        withinClip.current ? clipTime(clip, live.current.time) : undefined,
+      );
     if (video)
       video
         .play()
         .then(() => setPlaying(true))
         .catch(onBlocked);
     else if (project?.demo) setPlaying(true);
-  }, [seek, videoRef, onBlocked, project?.demo]);
+  }, [seek, videoRef, sound, onBlocked, project?.demo]);
   const toggle = useCallback(() => {
     if (live.current.playing) pause();
     else play();
@@ -128,6 +142,7 @@ export function usePlayback({
         if (video?.paused) void video.play().catch(() => setPlaying(false));
       }
       live.current.time = position;
+      sound.follow(video ?? undefined, clipTime(bounded, position), speed);
       // The canvas paints at display cadence; text and controls only need 10 Hz.
       if (timestamp - shown >= 100) {
         setTime(position);
@@ -136,8 +151,11 @@ export function usePlayback({
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, project?.id, show, videoRef]);
+    return () => {
+      cancelAnimationFrame(frame);
+      sound.pause();
+    };
+  }, [playing, project?.id, show, sound, videoRef]);
 
   useEffect(() => {
     const video = videoRef.current;

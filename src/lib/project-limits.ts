@@ -17,6 +17,7 @@ export const PROJECT_LIMITS = {
   postCaptionCharacters: 5_000,
   hashtagCharacters: 100,
   hashtags: 30,
+  musicNameCharacters: 200,
   cropKeyframes: MAX_CROP_KEYFRAMES,
 } as const;
 
