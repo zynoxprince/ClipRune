@@ -1,5 +1,15 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { transcribeSpeechWindows } from "../src/lib/speech-windowing";
+
+const root = path.resolve(__dirname, "..");
+const installedEngine = JSON.parse(
+  readFileSync(
+    path.join(root, "node_modules/onnxruntime-web/package.json"),
+    "utf8",
+  ),
+) as { version: string };
 
 const state = vi.hoisted(() => ({
   loadModel: vi.fn(),
@@ -10,6 +20,9 @@ const state = vi.hoisted(() => ({
   environment: {
     allowLocalModels: true,
     remotePathTemplate: "{model}/resolve/{revision}/",
+    backends: {
+      onnx: { versions: { web: "" }, wasm: { wasmPaths: {} as object } },
+    },
   },
 }));
 vi.mock("@huggingface/transformers", () => ({
@@ -92,7 +105,17 @@ beforeEach(async () => {
   state.environment.allowLocalModels = true;
   state.environment.remotePathTemplate = "{model}/resolve/{revision}/";
   worker = { onmessage: null, postMessage: vi.fn() };
-  vi.stubGlobal("self", worker);
+  const { onnx } = state.environment.backends;
+  onnx.versions.web = installedEngine.version;
+  onnx.wasm.wasmPaths = {
+    mjs: "https://somewhere.example/ort-wasm-simd-threaded.asyncify.mjs",
+    wasm: "https://somewhere.example/ort-wasm-simd-threaded.asyncify.wasm",
+  };
+  vi.stubGlobal("self", {
+    ...worker,
+    location: new URL("https://cliprune.example/_next/worker.js"),
+  });
+  worker = self as unknown as typeof worker;
   await import("../src/workers/transcribe");
 });
 afterEach(() => {
@@ -137,6 +160,20 @@ describe("transcription worker protocol", () => {
         jobId: "test-job",
       }),
     );
+  });
+  it("only uses the engine that comes with the app", () => {
+    const files = Object.values(
+      state.environment.backends.onnx.wasm.wasmPaths,
+    ).map((file) => new URL(file));
+    expect(files.map(({ href }) => href)).toEqual([
+      `https://cliprune.example/speech-engine/${installedEngine.version}/ort-wasm-simd-threaded.mjs`,
+      `https://cliprune.example/speech-engine/${installedEngine.version}/ort-wasm-simd-threaded.wasm`,
+    ]);
+    // `npm ci` puts them there.
+    for (const { pathname } of files)
+      expect(existsSync(path.join(root, "public", pathname)), pathname).toBe(
+        true,
+      );
   });
   it("loads the pinned Tiny default and preserves complete output", async () => {
     await request(undefined, "japanese");

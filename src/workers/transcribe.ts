@@ -20,6 +20,7 @@ import type {
 } from "../lib/transcription-protocol";
 
 import { SpeechChannel } from "../lib/speech-channel";
+import { speechEngineFiles } from "../lib/speech-engine";
 import { fitsInMemory, speechSizeProblem } from "../lib/speech-limits";
 import {
   openSpeechStream,
@@ -33,21 +34,12 @@ import { createSoundProfile } from "../lib/waveform";
 const FEW_WINDOWS = 6;
 
 env.allowLocalModels = false;
-preferProcessorEngine();
-
-/**
- * By default the engine is one that can also drive a graphics card. The build
- * without it is half the size and faster on the processor, which is all this
- * worker uses.
- */
-function preferProcessorEngine() {
-  const wasm = env.backends?.onnx?.wasm;
-  const paths = wasm?.wasmPaths;
-  if (!wasm || typeof paths !== "object") return;
-  const plain = (url?: string | URL) =>
-    url && String(url).replace(".asyncify.", ".");
-  wasm.wasmPaths = { mjs: plain(paths.mjs), wasm: plain(paths.wasm) };
-}
+const engine = env.backends?.onnx;
+if (engine?.wasm && engine.versions?.web)
+  engine.wasm.wasmPaths = speechEngineFiles(
+    engine.versions.web,
+    self.location.origin,
+  );
 
 type Transcriber = {
   model: Awaited<

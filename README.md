@@ -67,14 +67,14 @@ More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face fram
 
 ## What leaves your device
 
-| What you do                                                                                            | Where it happens                                                                                                     |
-| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Editing, previews, finding clips on the device, pauses, face framing, drafts of posts, covers, exports | In your browser                                                                                                      |
-| Transcribing with Whisper                                                                              | In your browser. The engine (14 MB) comes from jsDelivr and the model (44 or 80 MB) from Hugging Face the first time |
-| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                   | The **sound** goes to OpenRouter and the model's provider                                                            |
-| Finding clips, writing posts, picking key words and planning B-roll with AI, translating               | The **text** goes to OpenRouter and the model's provider                                                             |
-| Drawing pictures with AI                                                                               | The **description** of the picture goes there                                                                        |
-| Importing a link                                                                                       | Your browser downloads the file from that address                                                                    |
+| What you do                                                                                            | Where it happens                                                                |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Editing, previews, finding clips on the device, pauses, face framing, drafts of posts, covers, exports | In your browser                                                                 |
+| Transcribing with Whisper                                                                              | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
+| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                   | The **sound** goes to OpenRouter and the model's provider                       |
+| Finding clips, writing posts, picking key words and planning B-roll with AI, translating               | The **text** goes to OpenRouter and the model's provider                        |
+| Drawing pictures with AI                                                                               | The **description** of the picture goes there                                   |
+| Importing a link                                                                                       | Your browser downloads the file from that address                               |
 
 The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips with AI and translating pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
 

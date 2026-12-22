@@ -4,13 +4,13 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+  NEXT_TELEMETRY_DISABLED: 1
 jobs:
-  verify:
+  code:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      ONNXRUNTIME_NODE_INSTALL: skip
-      NEXT_TELEMETRY_DISABLED: 1
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,13 +21,41 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+  # Real exports take their time, so several machines share the browser tests.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.part }}/4
+        env:
+          E2E_SERVER: npm run start
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.part }}
           path: test-results/
           retention-days: 7
+  # One result for everything, however many machines it took.
+  verify:
+    if: always()
+    needs: [code, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$CODE" = success && test "$BROWSER" = success
+        env:
+          CODE: ${{ needs.code.result }}
+          BROWSER: ${{ needs.browser.result }}

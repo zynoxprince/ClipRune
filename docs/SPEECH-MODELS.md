@@ -15,7 +15,7 @@ All of them make mistakes. Whisper in particular can invent words over silence, 
 
 ## On the device
 
-Whisper runs on the processor in a worker of the browser, one 30-second window at a time. It uses up to four cores if the page is isolated from others (the headers in `next.config.ts` see to that) and one otherwise. The first time, the speech engine (14 MB) comes from jsDelivr and the models come from Hugging Face:
+Whisper runs on the processor in a worker of the browser, one 30-second window at a time. It uses up to four cores if the page is isolated from others (the headers in `next.config.ts` see to that) and one otherwise. The speech engine (14 MB) comes with the app; the models come from Hugging Face the first time:
 
 | Model        | Snapshot                                                                                                        |
 | ------------ | --------------------------------------------------------------------------------------------------------------- |

@@ -11,6 +11,11 @@ https://github.com/ffmpegwasm/ffmpeg.wasm/releases/tag/v0.12.10
 FFmpeg source: https://github.com/FFmpeg/FFmpeg
 License: /licenses/FFmpeg-GPL-2.0.txt
 
+On-device speech runs on ONNX Runtime Web, which this installation serves.
+It is licensed under MIT, Copyright (c) Microsoft Corporation.
+Source: https://github.com/microsoft/onnxruntime
+License: /licenses/onnxruntime-MIT.txt
+
 Transformers.js is Apache-2.0. On-device speech downloads the ONNX community
 conversions of OpenAI Whisper Tiny and Base; weights are not bundled here.
 Pinned conversions:

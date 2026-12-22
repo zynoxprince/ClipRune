@@ -10,6 +10,7 @@ benchmark-results/
 .DS_Store
 public/ffmpeg/
 public/face-framing/
+public/speech-engine/
 e2e/fixtures/*.mp4
 e2e/fixtures/*.mov
 e2e/fixtures/*.mkv

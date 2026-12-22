@@ -58,7 +58,7 @@ Good places to start in `src/lib`:
 
 ## Browser tests
 
-`npm run test:e2e` starts the app if it is not running. Tests make their media with FFmpeg, answer AI requests themselves and never load a speech model. Files that the app exports are measured from the outside: frames and colors, the timing of sound to a few milliseconds, loudness, and the structure of MP4 files. Face framing has one test with the real models and drawn faces, all others use a stand-in for its worker.
+`npm run test:e2e` starts the app in development mode if it is not running. On GitHub, four machines share these tests and run them against the production build; `E2E_SERVER="npm run start" npm run test:e2e` does the same here after `npm run build`, and is quicker. Tests make their media with FFmpeg, answer AI requests themselves and never load a speech model. Files that the app exports are measured from the outside: frames and colors, the timing of sound to a few milliseconds, loudness, and the structure of MP4 files. Face framing has one test with the real models and drawn faces, all others use a stand-in for its worker.
 
 Run a file with `npx playwright test e2e/timeline.spec.ts --trace off`. Tests that depend on the clock of the machine should wait for a state, not for a time; slow machines have to pass as well.
 
