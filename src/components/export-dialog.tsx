@@ -1,6 +1,6 @@
 "use client";
 import { outputDuration } from "@/lib/cuts";
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { Download, FileText, Film, Check, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
 import type { Clip, PostCopy, Project } from "@/lib/types";
@@ -11,10 +11,12 @@ import {
   type ExportEngine,
 } from "@/lib/export-settings";
 import { serializeClipSubtitles } from "@/lib/clip-subtitles";
+import { clipTranscript } from "@/lib/plain-transcript";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
 import { SharePost } from "./share-post";
+import styles from "./export-dialog.module.css";
 import { useWakeLock } from "./use-wake-lock";
 export function ExportDialog({
   project: currentProject,
@@ -101,7 +103,13 @@ export function ExportDialog({
       download(result.blob, name);
       setDone(new File([result.blob], name, { type: result.blob.type }));
     } catch (e) {
-      if (e instanceof Error && e.name !== "AbortError") setError(e.message);
+      // Only a person who cancels knows why nothing happens.
+      if (!abort.signal.aborted)
+        setError(
+          e instanceof Error && e.message
+            ? e.message
+            : "The export stopped. Try again, or choose compatibility recording.",
+        );
     } finally {
       if (controller.current === abort) controller.current = null;
       setProgress(null);
@@ -126,28 +134,52 @@ export function ExportDialog({
           </span>
         </div>
       </div>
-      <p className="muted">
-        Export with your framing and captions baked in. No uploads, no
-        watermark.
-      </p>
       {newerEdits && (
         <p className="hint" role="status">
           This export keeps its original captions and framing. Close and reopen
           to include newer edits.
         </p>
       )}
-      <label className="field-label" htmlFor="export-format">
-        Video format
-      </label>
-      <select
-        id="export-format"
-        value={format}
-        disabled={progress !== null}
-        onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
-      >
-        <option value="mp4">MP4 · best for social platforms</option>
-        <option value="webm">WebM · faster, no conversion</option>
-      </select>
+      {done && (
+        <SharePost post={post} file={done} onEdit={() => onEditPost(post)} />
+      )}
+      <div className="two-columns">
+        <div>
+          <label className="field-label" htmlFor="export-format">
+            Video format
+          </label>
+          <select
+            id="export-format"
+            value={format}
+            disabled={progress !== null}
+            onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
+          >
+            <option value="mp4">MP4 · for sharing</option>
+            <option value="webm">WebM · faster</option>
+          </select>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="export-resolution">
+            Resolution
+          </label>
+          <select
+            id="export-resolution"
+            value={resolution}
+            disabled={progress !== null}
+            onChange={(e) =>
+              setResolution(Number(e.target.value) as ExportResolution)
+            }
+          >
+            <option value="720">720p · faster</option>
+            <option value="1080">1080p · full HD</option>
+          </select>
+        </div>
+      </div>
+      <p className="hint">
+        {dimensions.width} × {dimensions.height} pixels at 30 fps.{" "}
+        {format === "mp4" &&
+          "Browsers that cannot write MP4 themselves first load a converter (31 MB, once), and take longer."}
+      </p>
       <label className="field-label" htmlFor="export-engine">
         Export method
       </label>
@@ -161,118 +193,118 @@ export function ExportDialog({
         <option value="capture">Compatibility recording</option>
       </select>
       <p className="hint">
-        Automatic renders directly when your browser supports it. Choose
-        compatibility recording if automatic export has trouble with your
-        source.
+        {engine === "capture" || project.demo
+          ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(outputDuration(clip))} seconds.`
+          : "Automatic is the fastest way your browser has. Keep this tab visible until it is done. If something looks wrong, try compatibility recording."}{" "}
+        {project.demo &&
+          `The sample exports an animated visual with captions and ${project.music ? "your music" : "no audio"}.`}
       </p>
-      <label className="field-label" htmlFor="export-resolution">
-        Resolution
-      </label>
-      <select
-        id="export-resolution"
-        value={resolution}
-        disabled={progress !== null}
-        onChange={(e) =>
-          setResolution(Number(e.target.value) as ExportResolution)
-        }
-      >
-        <option value="720">720p · smaller file, faster export</option>
-        <option value="1080">1080p · full HD</option>
-      </select>
-      <p className="hint">
-        {dimensions.width} × {dimensions.height} pixels · 30 fps target. A
-        higher resolution uses more memory and cannot recover detail missing
-        from the source.
-      </p>
-      {format === "mp4" && (
-        <p className="hint">
-          MP4 uses native H.264/AAC encoding where available, or a local video
-          converter (a 31 MB download on first use). Conversion adds processing
-          time and needs available device memory.
-        </p>
-      )}
-      <div className="notice">
-        <p>
-          {engine === "capture" || project.demo
-            ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(outputDuration(clip))} seconds.`
-            : "Keep this tab visible until export finishes. Automatic uses direct encoding when available, with real-time recording as a fallback."}{" "}
-          {project.demo
-            ? "The sample exports an animated visual with captions and no audio."
-            : ""}
-        </p>
-      </div>
-      {tooLong && (
-        <p className="error-text">
-          Export up to {maxExportSeconds(resolution) / 60} minutes at{" "}
-          {resolution}p. Shorten this clip to keep memory use manageable.
-        </p>
-      )}
-      {progress !== null ? (
-        <div className="export-progress" role="status">
-          <div className="progress-track">
-            <div style={{ width: `${progress * 100}%` }} />
-          </div>
-          <div>
-            <span>
-              <LoaderCircle size={15} className="spin" /> {stage}{" "}
-              {Math.round(progress * 100)}%
-            </span>
-            <button
-              className="text-link"
-              onClick={() => controller.current?.abort()}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          className="button primary full"
-          onClick={render}
-          disabled={
-            tooLong || (!sourceBlob && !snapshot.sourceUrl && !project.demo)
-          }
-        >
-          {done ? <Check size={18} /> : <Download size={18} />}{" "}
-          {done ? "Export again" : "Export video"}
-        </button>
-      )}
-      {done && (
-        <p className="success-text" role="status">
-          Your video is ready. Check your browser’s downloads.
-        </p>
-      )}
-      {done && (
-        <SharePost post={post} file={done} onEdit={() => onEditPost(post)} />
-      )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
       <div className="divider" />
       <h4>Take your captions with you</h4>
-      <div className="button-row">
-        {["SRT", "VTT"].map((type) => (
+      <div className={styles.files}>
+        <CaptionFile
+          clip={clip}
+          type="srt"
+          content={() => serializeClipSubtitles(project, clip)}
+          disabled={!project.cues.length}
+        >
+          SRT captions
+        </CaptionFile>
+        <CaptionFile
+          clip={clip}
+          type="vtt"
+          content={() => serializeClipSubtitles(project, clip, true)}
+          disabled={!project.cues.length}
+        >
+          VTT captions
+        </CaptionFile>
+        <CaptionFile
+          clip={clip}
+          type="txt"
+          content={() => clipTranscript(project, clip)}
+          disabled={!project.cues.length}
+        >
+          Text
+        </CaptionFile>
+      </div>
+      <div className="dialog-footer">
+        {tooLong && (
+          <p className="error-text">
+            Export up to {maxExportSeconds(resolution) / 60} minutes at{" "}
+            {resolution}p. Shorten this clip to keep memory use manageable.
+          </p>
+        )}
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        {done && (
+          <p className="success-text" role="status">
+            Your video is ready. Check your browser’s downloads.
+          </p>
+        )}
+        {progress !== null ? (
+          <div className="export-progress" role="status">
+            <div className="progress-track">
+              <div style={{ width: `${progress * 100}%` }} />
+            </div>
+            <div>
+              <span>
+                <LoaderCircle size={15} className="spin" /> {stage}{" "}
+                {Math.round(progress * 100)}%
+              </span>
+              <button
+                className="text-link"
+                onClick={() => controller.current?.abort()}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
           <button
-            key={type}
-            disabled={!project.cues.length}
-            className="button secondary"
-            onClick={() =>
-              download(
-                new Blob(
-                  [serializeClipSubtitles(project, clip, type === "VTT")],
-                  { type: "text/plain;charset=utf-8" },
-                ),
-                `${safeName(clip.title)}.${type.toLowerCase()}`,
-              )
+            className="button primary full"
+            onClick={render}
+            disabled={
+              tooLong || (!sourceBlob && !snapshot.sourceUrl && !project.demo)
             }
           >
-            <FileText size={15} />
-            {type} captions
+            {done ? <Check size={18} /> : <Download size={18} />}{" "}
+            {done ? "Export again" : "Export video"}
           </button>
-        ))}
+        )}
       </div>
     </Dialog>
+  );
+}
+
+function CaptionFile({
+  clip,
+  type,
+  content,
+  disabled,
+  children,
+}: {
+  clip: Clip;
+  type: string;
+  content: () => string;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      disabled={disabled}
+      className="button secondary"
+      onClick={() =>
+        download(
+          new Blob([content()], { type: "text/plain;charset=utf-8" }),
+          `${safeName(clip.title)}.${type}`,
+        )
+      }
+    >
+      <FileText size={15} aria-hidden="true" />
+      {children}
+    </button>
   );
 }

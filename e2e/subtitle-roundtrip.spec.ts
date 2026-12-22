@@ -195,3 +195,79 @@ test("excessive subtitle markup reports an error without replacing captions and 
   await expect(page.getByLabel("Caption 1 end seconds")).toHaveValue("4");
   expect(pageErrors).toEqual([]);
 });
+
+test("the words of a whole video can be taken along", async ({ page }) => {
+  await page.goto("/");
+  await importVideo(page, fixture);
+  await chooseSubtitles(
+    page,
+    "talk.srt",
+    Buffer.from(
+      "1\n00:00:00,500 --> 00:00:01,500\nNobody tells you\n\n2\n00:00:01,500 --> 00:00:02,250\nthis about coffee.\n\n3\n00:00:05,000 --> 00:00:06,000\nIt is the water.\n",
+    ),
+  );
+  const files: Record<string, string> = {};
+  for (const type of ["TXT", "SRT", "VTT"]) {
+    const waiting = page.waitForEvent("download");
+    await page
+      .getByRole("button", {
+        name: `Download the whole transcript as ${type}`,
+      })
+      .click();
+    const download = await waiting;
+    files[download.suggestedFilename()] = await fs.readFile(
+      (await download.path())!,
+      "utf8",
+    );
+  }
+  expect(files).toEqual({
+    "test-video.txt":
+      "[00:00] Nobody tells you this about coffee.\n\n[00:05] It is the water.\n",
+    "test-video.srt": expect.stringContaining(
+      "3\n00:00:05,000 --> 00:00:06,000\nIt is the water.",
+    ),
+    "test-video.vtt": expect.stringMatching(/^WEBVTT\n\n1\n00:00:00\.500 --> /),
+  });
+
+  // A clip has a text of its own words.
+  await page.getByRole("button", { name: "Clips 0", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Create a clip manually", exact: true })
+    .click();
+  await page.getByLabel("Clip end seconds").fill("3");
+  await page.getByRole("button", { name: "Export clip", exact: true }).click();
+  const waiting = page.waitForEvent("download");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Text", exact: true })
+    .click();
+  const download = await waiting;
+  expect(download.suggestedFilename()).toBe("Clip 1.txt");
+  expect(await fs.readFile((await download.path())!, "utf8")).toBe(
+    "Nobody tells you this about coffee.\n",
+  );
+});
+
+test("a failed export says so where it can be seen", async ({ page }) => {
+  await page.goto("/");
+  await importVideo(page, fixture);
+  await page.getByRole("button", { name: "Clips 0", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Create a clip manually", exact: true })
+    .click();
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.captureStream = () => {
+      // Browsers use this name for more than what a person cancels.
+      throw new DOMException("The recorder was stopped.", "AbortError");
+    };
+  });
+  await page.getByRole("button", { name: "Export clip", exact: true }).click();
+  await page.getByLabel("Export method").selectOption("capture");
+  await page.getByRole("button", { name: "Export video", exact: true }).click();
+  const problem = page.getByRole("dialog").getByRole("alert");
+  await expect(problem).toHaveText("The recorder was stopped.");
+  await expect(problem).toBeInViewport({ ratio: 1 });
+  await expect(
+    page.getByRole("button", { name: "Export video", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
+});

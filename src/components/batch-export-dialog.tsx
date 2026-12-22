@@ -207,8 +207,12 @@ export function BatchExportDialog({
         download(blob, `${safeName(project.name)}-clips.zip`);
       }
     } catch (e) {
-      if (alive.current && e instanceof Error && e.name !== "AbortError")
-        setError(e.message);
+      if (alive.current && !operation.signal.aborted)
+        setError(
+          e instanceof Error && e.message
+            ? e.message
+            : "The ZIP could not be packed. Download the finished clips one by one.",
+        );
     } finally {
       if (controller.current === operation) controller.current = null;
       if (alive.current) setPacking(false);
@@ -360,69 +364,68 @@ export function BatchExportDialog({
           </div>
         ))}
       </div>
-      {busy && (
-        <div className="export-progress" role="status">
-          <div className="progress-track">
-            <div style={{ width: `${packing ? 100 : progress * 100}%` }} />
+      <p className="hint">
+        Keep this tab visible while rendering, and download finished clips
+        before closing this dialog.
+      </p>
+      <div className="dialog-footer">
+        {busy && (
+          <div className="export-progress" role="status">
+            <div className="progress-track">
+              <div style={{ width: `${packing ? 100 : progress * 100}%` }} />
+            </div>
+            <div>
+              <span>{packing ? "Packing your downloads…" : stage}</span>
+              <button
+                className="text-link"
+                onClick={() => controller.current?.abort()}
+              >
+                <X size={12} />
+                Cancel
+              </button>
+            </div>
           </div>
-          <div>
-            <span>{packing ? "Packing your downloads…" : stage}</span>
-            <button
-              className="text-link"
-              onClick={() => controller.current?.abort()}
-            >
-              <X size={12} />
-              Cancel
-            </button>
-          </div>
+        )}
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        {(selection.length > 10 || duration > maxExportSeconds(resolution)) && (
+          <p className="error-text">
+            Choose up to 10 clips and {maxExportSeconds(resolution) / 60}{" "}
+            minutes total per batch to keep memory use manageable.
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button
+            className="button secondary"
+            disabled={!results.length || busy}
+            onClick={bundle}
+          >
+            {packing ? (
+              <LoaderCircle size={16} className="spin" />
+            ) : (
+              <FileArchive size={16} />
+            )}
+            Download {results.length || ""} completed as ZIP
+          </button>
+          <button
+            className="button primary"
+            disabled={
+              busy ||
+              !selection.length ||
+              selection.length > 10 ||
+              duration > maxExportSeconds(resolution) ||
+              clips.every((c) => readyIds.has(c.id)) ||
+              (!sourceBlob && !snapshot.sourceUrl && !project.demo)
+            }
+            onClick={run}
+          >
+            <Play size={15} />
+            {results.length ? "Continue batch" : "Export selected"}
+          </button>
         </div>
-      )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-      {(selection.length > 10 || duration > maxExportSeconds(resolution)) && (
-        <p className="error-text">
-          Choose up to 10 clips and {maxExportSeconds(resolution) / 60} minutes
-          total per batch to keep memory use manageable.
-        </p>
-      )}
-      <div className="notice">
-        <p>
-          Keep this tab visible while rendering. MP4 conversion adds processing
-          time. Download finished clips before closing this dialog. The first
-          MP4 export downloads the local converter.
-        </p>
-      </div>
-      <div className="dialog-actions">
-        <button
-          className="button secondary"
-          disabled={!results.length || busy}
-          onClick={bundle}
-        >
-          {packing ? (
-            <LoaderCircle size={16} className="spin" />
-          ) : (
-            <FileArchive size={16} />
-          )}
-          Download {results.length || ""} completed as ZIP
-        </button>
-        <button
-          className="button primary"
-          disabled={
-            busy ||
-            !selection.length ||
-            selection.length > 10 ||
-            duration > maxExportSeconds(resolution) ||
-            clips.every((c) => readyIds.has(c.id)) ||
-            (!sourceBlob && !snapshot.sourceUrl && !project.demo)
-          }
-          onClick={run}
-        >
-          <Play size={15} />
-          {results.length ? "Continue batch" : "Export selected"}
-        </button>
       </div>
     </Dialog>
   );

@@ -152,6 +152,15 @@
   margin-left: auto;
 }
 
+.downloads {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .pages {
   display: flex;
   flex: none;

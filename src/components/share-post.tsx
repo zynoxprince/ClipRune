@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PencilLine, Share2 } from "lucide-react";
 import { canShare, shareVideo } from "@/lib/share";
 import { captionText, formatHashtags, isEmptyPost } from "@/lib/social-post";
@@ -18,11 +18,16 @@ export function SharePost({
   onEdit?: () => void;
 }) {
   const [problem, setProblem] = useState<string>();
+  const section = useRef<HTMLElement>(null);
+  // It turns up when a video is ready, wherever the dialog is scrolled to.
+  useEffect(() => {
+    section.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   const shareable = !!file && canShare(file);
   if (isEmptyPost(post) && !shareable) return null;
   const text = captionText(post);
   return (
-    <section className={styles.ready} aria-label="Post it">
+    <section ref={section} className={styles.ready} aria-label="Post it">
       <h4>Post it</h4>
       {!isEmptyPost(post) && (
         <div className={styles.text}>

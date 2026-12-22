@@ -12,8 +12,15 @@ import {
   Upload,
 } from "lucide-react";
 import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
+import { download, safeName } from "@/lib/media";
+import { plainTranscript } from "@/lib/plain-transcript";
 import { countMatches, replaceInCues } from "@/lib/replace-text";
-import { formatTime, reflowCues, splitCue } from "@/lib/transcript";
+import {
+  formatTime,
+  reflowCues,
+  serializeSubtitles,
+  splitCue,
+} from "@/lib/transcript";
 import {
   resolveTranscriptSelection,
   type TranscriptSelection,
@@ -439,7 +446,44 @@ export function TranscriptPanel({
           </button>
         </div>
       )}
+      {!!cues.length && <Downloads project={project} />}
     </>
+  );
+}
+
+const plainText = (text: string) =>
+  new Blob([text], { type: "text/plain;charset=utf-8" });
+
+/** The words of the whole video; an export has those of its clip. */
+function Downloads({
+  project: { name, cues },
+}: {
+  project: Pick<Project, "name" | "cues">;
+}) {
+  const files = {
+    TXT: () => plainTranscript(cues, { times: true }),
+    SRT: () => serializeSubtitles(cues),
+    VTT: () => serializeSubtitles(cues, 0, Infinity, true),
+  };
+  return (
+    <div className={styles.downloads}>
+      <span>Download</span>
+      {Object.entries(files).map(([type, content]) => (
+        <button
+          key={type}
+          className="text-link"
+          aria-label={`Download the whole transcript as ${type}`}
+          onClick={() =>
+            download(
+              plainText(content()),
+              `${safeName(name)}.${type.toLowerCase()}`,
+            )
+          }
+        >
+          {type}
+        </button>
+      ))}
+    </div>
   );
 }
 

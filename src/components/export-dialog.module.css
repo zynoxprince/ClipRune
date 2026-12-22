@@ -1,0 +1,16 @@
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.files button {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+}
+
+@media (max-width: 440px) {
+  .files svg {
+    display: none;
+  }
+}

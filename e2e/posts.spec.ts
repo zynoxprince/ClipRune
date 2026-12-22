@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -187,6 +188,72 @@ test("a finished video comes with its post, ready to share", async ({
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(title(page)).toHaveValue("The best coffee needs a scale");
   await expect(button(page, "Undo")).toBeEnabled();
+});
+
+test("the picture at the playhead becomes a full HD cover", async ({
+  page,
+}) => {
+  await importClip(page);
+  await openTool(page, "Post");
+  const cover = page.getByRole("region", { name: "Cover image" });
+  const save = async () => {
+    const waiting = page.waitForEvent("download");
+    await cover.getByRole("button", { name: "Save cover" }).click();
+    const download = await waiting;
+    expect(download.suggestedFilename()).toBe("Clip 1 cover.jpg");
+    const file = (await download.path())!;
+    const [width, height] = execFileSync("ffprobe", [
+      ...["-v", "error", "-show_entries", "stream=width,height"],
+      ...["-of", "csv=p=0", file],
+    ])
+      .toString()
+      .split(",")
+      .map(Number);
+    expect([width, height]).toEqual([1080, 1920]);
+    return execFileSync(
+      "ffmpeg",
+      ["-v", "error", "-i", file, "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+      { maxBuffer: 1e8 },
+    );
+  };
+  /** Rows of the picture, in percent, where two covers are not the same. */
+  const changed = (a: Buffer, b: Buffer) => {
+    const rows = new Set<number>();
+    for (let at = 0; at < a.length; at++)
+      if (Math.abs(a[at] - b[at]) > 60)
+        rows.add(Math.floor((at / a.length) * 100));
+    return [...rows].sort((x, y) => x - y);
+  };
+  const seek = async (seconds: string) => {
+    await page.getByLabel("Video playhead").fill(seconds);
+    await expect
+      .poll(() =>
+        page
+          .locator(".source-video")
+          .evaluate((video: HTMLVideoElement) => video.currentTime),
+      )
+      .toBeCloseTo(+seconds, 1);
+  };
+  await seek("2");
+  const titled = await save();
+  await cover.getByLabel("Title on the cover").uncheck();
+  const plain = await save();
+  const title = changed(titled, plain);
+  expect(title.length).toBeGreaterThan(2);
+  expect(title[0]).toBeGreaterThan(8);
+  expect(title[title.length - 1]).toBeLessThan(25);
+  await cover.getByLabel("Captions on the cover").check();
+  const captions = changed(await save(), plain);
+  expect(captions.length).toBeGreaterThan(2);
+  expect(captions[0]).toBeGreaterThan(50);
+  await cover.getByLabel("Captions on the cover").uncheck();
+  await seek("5");
+  expect(changed(await save(), plain).length).toBeGreaterThan(5);
+  const accessibility = await new AxeBuilder({ page })
+    .include(".editor")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
 });
 
 test("a batch export has a text file for every post", async ({ page }) => {

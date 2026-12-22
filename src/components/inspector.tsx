@@ -16,6 +16,7 @@ import type { StyleTemplate } from "@/lib/style-templates";
 import type { Clip, Project, VisualSettings } from "@/lib/types";
 import { BrollPanel } from "./broll-panel";
 import { CaptionControls, type EmphasisControls } from "./caption-controls";
+import { CoverMaker } from "./cover-maker";
 import { EffectsPanel } from "./effects-panel";
 import type { FrameSource } from "./frame-thumb";
 import { FramingControls } from "./framing-controls";
@@ -144,6 +145,15 @@ export function Inspector({
             tools={posts}
             onChange={updateClip}
             onTranscribe={onTranscribe}
+          />
+        )}
+        {tab === "post" && clip && (
+          <CoverMaker
+            project={styled}
+            clip={clip}
+            source={source}
+            available={listening.available || !!project.demo}
+            notify={notify}
           />
         )}
         {styling && (

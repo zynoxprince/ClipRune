@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { coverOf, saveCover } from "@/lib/cover";
+import { demoProject } from "@/lib/demo";
+import { headlineAlpha } from "@/lib/overlay-render";
+import { drawFrame } from "@/lib/render";
+import type { Clip, Project } from "@/lib/types";
+
+vi.mock("@/lib/render", () => ({ drawFrame: vi.fn() }));
+
+const project: Project = {
+  ...demoProject(),
+  headlineSeconds: 3,
+  motion: "push",
+  progressBar: "bottom",
+};
+const clip: Clip = {
+  id: "one",
+  title: "The water",
+  start: 10,
+  end: 30,
+  score: 0,
+  reason: "",
+  cuts: [{ start: 18, end: 22, kind: "manual" }],
+};
+const text = { title: true, captions: false };
+
+describe("cover pictures", () => {
+  it.each([5, 10, 20, 29.9, 40])(
+    "have their title at any moment (%s s)",
+    (time) => {
+      const cover = coverOf(project, clip, time, text);
+      expect(cover.clip.headline).toBe("The water");
+      expect(headlineAlpha(cover.project, cover.clip, time)).toBe(1);
+    },
+  );
+
+  it("prefer the title that is on the screen, and can do without", () => {
+    const titled = { ...clip, headline: "  It is the water  " };
+    expect(coverOf(project, titled, 12, text).clip.headline).toBe(
+      "It is the water",
+    );
+    expect(
+      coverOf(project, titled, 12, { ...text, title: false }).clip.headline,
+    ).toBeUndefined();
+  });
+
+  it("have captions on request, and nothing that moves", () => {
+    const cover = coverOf(project, clip, 12, text).project;
+    expect(cover.cues).toEqual([]);
+    expect(cover).toMatchObject({ motion: "none", progressBar: "none" });
+    expect(
+      coverOf(project, clip, 12, { ...text, captions: true }).project.cues,
+    ).toBe(project.cues);
+  });
+});
+
+describe("saving a cover", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const picture = new Blob(["picture"], { type: "image/jpeg" });
+  const canvas = (saved: Blob | null) => {
+    const sizes: number[][] = [];
+    const element = {
+      width: 0,
+      height: 0,
+      getContext: () => ({}),
+      toBlob(done: (blob: Blob | null) => void) {
+        sizes.push([element.width, element.height]);
+        done(saved);
+      },
+    };
+    vi.stubGlobal("document", { createElement: () => element });
+    return sizes;
+  };
+
+  it("waits until a video shows the moment it was sent to", async () => {
+    const sizes = canvas(picture);
+    vi.mocked(drawFrame).mockClear();
+    const video = Object.assign(new EventTarget(), {
+      seeking: true,
+      currentTime: 12,
+    });
+    const saving = saveCover(
+      video as unknown as HTMLVideoElement,
+      { ...project, demo: undefined },
+      clip,
+      11,
+      text,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(drawFrame).not.toHaveBeenCalled();
+    video.dispatchEvent(new Event("seeked"));
+    expect(await saving).toBe(picture);
+    expect(drawFrame).toHaveBeenCalledOnce();
+    expect(vi.mocked(drawFrame).mock.lastCall![1]).toBe(video);
+    // What the video shows counts, not what was known when saving started.
+    expect(vi.mocked(drawFrame).mock.lastCall![3]).toBe(12);
+    expect(sizes).toEqual([[1080, 1920]]);
+  });
+
+  it("says so when the browser cannot save the picture", async () => {
+    canvas(null);
+    await expect(saveCover(null, project, clip, 11, text)).rejects.toThrow(
+      "Your browser could not save this picture.",
+    );
+    expect(vi.mocked(drawFrame).mock.lastCall![3]).toBe(11);
+  });
+});
