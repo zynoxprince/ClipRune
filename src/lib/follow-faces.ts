@@ -27,8 +27,11 @@ import { shapedOne, splitPanels } from "./split-panels";
 import {
   closeness,
   isLone,
+  isOwn,
+  isShared,
   splitPlaces,
   standingView,
+  viewIn,
   withoutAim,
 } from "./split-view";
 import type {
@@ -74,9 +77,10 @@ export function nothingToFollow(project: Project): string | undefined {
 const choicesIn = ({ frameMode, splitScenes = [] }: Project) =>
   frameMode === "split"
     ? JSON.stringify(
-        splitScenes.map(({ time, only, zoom, points, follows }) => [
+        splitScenes.map(({ time, only, closer, zoom, points, follows }) => [
           time,
           only,
+          closer,
           zoom,
           !!points?.length && !follows,
         ]),
@@ -241,8 +245,8 @@ type Seen = (ranges: readonly Range[]) => Sight[];
 /** Views are in whole pixels, so this share of a picture is all of it. */
 const WHOLE = 0.995;
 /**
- * Lets the only view of each scene follow whoever it shows beside the other
- * one. What somebody aimed by hand stays.
+ * Lets the only view of each scene, or the one that looks closer, follow
+ * whoever it shows as usual. What somebody aimed by hand stays.
  */
 function followedScenes(
   styled: Project,
@@ -261,7 +265,7 @@ function followedScenes(
     position: (x: number) => number;
   },
 ): SplitScene[] | undefined {
-  const { splitScenes: scenes } = styled;
+  const { splitScenes: scenes, splitKeyframes = [] } = styled;
   if (!scenes?.length) return;
   const frame = { width: crop.ratio * 1000, height: 1000 };
   const stretches = new Map(
@@ -270,16 +274,21 @@ function followedScenes(
   const moments = momentsOf(clip);
   return scenes.map((scene, index) => {
     const stretch = stretches.get(index);
-    if (!stretch || !isLone(scene)) return scene;
+    if (!stretch || !isOwn(scene)) return scene;
     if (scene.points?.length && !scene.follows) return scene;
     const plain = withoutAim(scene);
-    const [{ place, focus, zoom }] = splitPlaces(
-      styled,
-      stretch.start,
-      frame.width,
-      frame.height,
-      plain,
-    );
+    // Somebody can be there alone for a while, with all of the frame.
+    const at = isLone(plain)
+      ? stretch.start
+      : [stretch.start, ...splitKeyframes.map(({ time }) => time)].find(
+          (time) =>
+            time >= stretch.start &&
+            time < stretch.end &&
+            isShared(styled, time),
+        );
+    if (at === undefined) return plain;
+    const views = splitPlaces(styled, at, frame.width, frame.height, plain);
+    const { place, focus, zoom } = views[isLone(plain) ? 0 : plain.closer]!;
     const { sw, sh } = cropRect(styled, styled, place, focus, zoom);
     // Nobody can leave a picture that is seen as a whole.
     if (sw > crop.sourceWidth * WHOLE && sh > crop.sourceHeight * WHOLE)
@@ -292,7 +301,7 @@ function followedScenes(
       .filter(({ start, end }) => end > start);
     const rest = { x: within(styled, focus.x), y: focus.y };
     const plan = planFraming(
-      seenBy(scene.only, styled)(ranges),
+      seenBy(viewIn(scene), styled)(ranges),
       { ...crop, ratio: place.width / place.height, zoom, rest },
       speech,
     );

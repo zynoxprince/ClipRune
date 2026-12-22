@@ -442,6 +442,32 @@ describe("the look of a reel", () => {
       ]);
     });
 
+    it("looks closer at one of both views only as long as its clip", () => {
+      const closer = { time: 70, closer: 1 as const, zoom: 220 };
+      const project = styled({
+        early: { ...split, splitX: 10, splitScenes: [closer] },
+        middle: { ...split, splitX: 20 },
+        late: { ...split, splitX: 30, splitScenes: [{ ...closer, time: 5 }] },
+      });
+      const reel = make(project);
+      expect(reel.appearance?.splitScenes).toEqual([
+        closer,
+        { time: 1200 },
+        { ...closer, time: 3000 },
+      ]);
+      for (const [id, times] of [
+        ["early", [65, 75]],
+        ["middle", [1201, 1230]],
+        ["late", [3001, 3020]],
+      ] as const) {
+        const clip = project.clips.find((clip) => clip.id === id)!;
+        for (const time of times)
+          expect(views(project, reel, time)).toEqual(
+            views(project, clip, time),
+          );
+      }
+    });
+
     it("needs nothing else if that is all that clips differ in", () => {
       const lone = [{ time: 65, only: 1 as const }];
       const project = applyAppearance(

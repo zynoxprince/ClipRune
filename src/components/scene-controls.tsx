@@ -8,6 +8,7 @@ import {
   aimAt,
   aimOf,
   isCloser,
+  lookCloserAt,
   resetScene,
   sceneZoom,
   waysToMove,
@@ -21,7 +22,14 @@ import {
   type Stretch,
   type View,
 } from "@/lib/scenes";
-import { isLone, SCENE_ZOOM, type LoneScene } from "@/lib/split-view";
+import {
+  isLone,
+  isOwn,
+  isShared,
+  SCENE_ZOOM,
+  viewIn,
+  type OwnScene,
+} from "@/lib/split-view";
 import { formatTime } from "@/lib/transcript";
 import type { Clip, Project, VisualSettings } from "@/lib/types";
 import { viewNames } from "@/lib/view-names";
@@ -45,10 +53,9 @@ export const viewChoices = (project: Project) =>
   ] as const;
 /** What is seen for a while, in a few words. */
 export function stretchName(project: Project, { index, only }: Stretch) {
-  if (only === undefined) return "Both";
-  const { name } = viewNames(project)[only];
-  const scene = project.splitScenes?.[index!];
-  return isLone(scene) && isCloser(project, scene) ? `${name}, closer` : name;
+  const name = only === undefined ? "Both" : viewNames(project)[only].name;
+  const scene = index === undefined ? undefined : project.splitScenes?.[index];
+  return isOwn(scene) && isCloser(project, scene) ? `${name}, closer` : name;
 }
 
 /**
@@ -85,10 +92,13 @@ export function SceneControls({
   /** Settings for both views. */
   children: ReactNode;
 }) {
+  const hint = useShortcutHint();
   const scene = sceneAt(project.splitScenes, time);
   const stretches = stretchesOf(project.splitScenes, clip);
   const changes = stretches.some(({ index }) => index !== undefined);
   const choices = viewChoices(project);
+  const closer = isOwn(scene) && isCloser(project, scene);
+  const own = isOwn(scene) && (isLone(scene) || isShared(project, time));
   return (
     <>
       <span className="field-label">Show from here on</span>
@@ -100,6 +110,21 @@ export function SceneControls({
           tools.show(choices.find((choice) => choice.value === value)!.only)
         }
       />
+      <button
+        className={`button secondary full ${styles.zoom}`}
+        title={hint(
+          closer ? "Look as usual again" : "Look closer from the playhead on",
+          "show-closer",
+        )}
+        onClick={tools.zoom}
+      >
+        {closer ? (
+          <ZoomOut size={15} aria-hidden="true" />
+        ) : (
+          <ZoomIn size={15} aria-hidden="true" />
+        )}
+        {closer ? "Zoom out from here on" : "Zoom in from here on"}
+      </button>
       {changes ? (
         <>
           <Scenes {...{ project, clip, time, tools, stretches }} />
@@ -117,18 +142,20 @@ export function SceneControls({
       ) : (
         <p className="hint">
           It stays that way until the next change. You can switch while the clip
-          plays, too: here, above the preview, or with the keys 1, 2 and 3.
+          plays, too: here, above the preview, or with the keys 1 to 4.
         </p>
       )}
       <div className="divider" />
-      {isLone(scene) ? (
+      {own ? (
         <>
-          <LoneView
+          <OwnView
             {...{ project, clip, time, tools, scene, background }}
             update={updateFocus}
           />
           {/* Nobody has to be followed on a screen. */}
-          {viewNames(project)[scene.only].name !== "Screen" && follow}
+          {isLone(scene) &&
+            viewNames(project)[scene.only].name !== "Screen" &&
+            follow}
           <details className={inspector.details}>
             <summary>Room for both views</summary>
             {room}
@@ -205,8 +232,8 @@ function Scenes({
   );
 }
 
-/** How the only view looks for as long as this scene lasts. */
-function LoneView({
+/** How one of the views looks for as long as this scene lasts. */
+function OwnView({
   project,
   clip,
   time,
@@ -219,22 +246,39 @@ function LoneView({
   clip: Clip;
   time: number;
   tools: SceneTools;
-  scene: LoneScene;
+  scene: OwnScene;
   background: ReactNode;
   update: Update;
 }) {
-  const hint = useShortcutHint();
-  const { phrase } = viewNames(project)[scene.only];
+  const names = viewNames(project);
+  const panel = viewIn(scene);
+  const { phrase } = names[panel];
   const { zoom, least } = sceneZoom(project, scene);
-  const moment = { time, clip };
+  const moment = { time, clip, panel };
   const { x, y } = aimOf(project, moment);
   const ways = waysToMove(project, moment);
-  const closer = isCloser(project, scene);
   const aimed = !!scene.points?.length && !scene.follows;
   const all = least < 100 && zoom <= least;
   return (
     <>
-      <h4>Only {phrase}</h4>
+      {isLone(scene) ? (
+        <h4>Only {phrase}</h4>
+      ) : (
+        <>
+          <span className="field-label">A closer look at</span>
+          <Choice
+            label="A closer look at"
+            value={panel ? "second" : "first"}
+            options={[
+              { value: "first", label: names[0].name },
+              { value: "second", label: names[1].name },
+            ]}
+            onChange={(view) =>
+              update(lookCloserAt(project, scene, view === "first" ? 0 : 1))
+            }
+          />
+        </>
+      )}
       <p className="hint">
         {scene.follows
           ? "It keeps to whoever talks. If it is not quite right, drag it in the preview."
@@ -242,21 +286,6 @@ function LoneView({
             ? "Drag it in the preview to aim it."
             : "All of it is seen. Zoom in to show a part of it."}
       </p>
-      <button
-        className="button secondary full"
-        title={hint(
-          closer ? "Look as usual again" : "Look closer from the playhead on",
-          "show-closer",
-        )}
-        onClick={tools.zoom}
-      >
-        {closer ? (
-          <ZoomOut size={15} aria-hidden="true" />
-        ) : (
-          <ZoomIn size={15} aria-hidden="true" />
-        )}
-        {closer ? "Zoom out from here on" : "Zoom in from here on"}
-      </button>
       <Slider
         label="Zoom"
         value={zoom}

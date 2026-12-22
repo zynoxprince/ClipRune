@@ -10,8 +10,9 @@ import {
   isCloser,
   isReshaped,
   keepAims,
-  loneSceneAt,
+  ownSceneAt,
   movePicture,
+  lookCloserAt,
   resetScene,
   sceneZoom,
   stopFollowing,
@@ -51,7 +52,8 @@ const after = (project: Project, changes: Partial<Project>): Project => ({
   ...project,
   ...changes,
 });
-const sceneAt = (project: Project, time: number) => loneSceneAt(project, time)!;
+const sceneAt = (project: Project, time: number) =>
+  ownSceneAt(project, { time })!;
 
 describe("dragging the only view", () => {
   const scenes: SplitScene[] = [
@@ -83,9 +85,11 @@ describe("dragging the only view", () => {
     expect(
       movePicture(project, { time: 5, panel: 1 }, { x: 0.1, y: 0 }),
     ).toEqual({ splitX2: expect.any(Number), splitY2: expect.any(Number) });
-    expect(loneSceneAt(project, 5)).toBeUndefined();
-    expect(loneSceneAt(project, 35)).toBeUndefined();
-    expect(loneSceneAt({ ...project, frameMode: "fill" }, 12)).toBeUndefined();
+    expect(ownSceneAt(project, { time: 5 })).toBeUndefined();
+    expect(ownSceneAt(project, { time: 35 })).toBeUndefined();
+    expect(
+      ownSceneAt({ ...project, frameMode: "fill" }, { time: 12 }),
+    ).toBeUndefined();
   });
 
   it("has nothing to move where all of it is seen", () => {
@@ -170,10 +174,7 @@ describe("looking closer from some moment on", () => {
     const project = recorded({ splitScenes: [{ time: 10, only: SCREEN }] });
     const before = seen(project, 20);
     expect(before.sw).toBeCloseTo(1600, -1);
-    const next = after(
-      project,
-      zoomFrom(project, sceneAt(project, 20), 20, range),
-    );
+    const next = after(project, zoomFrom(project, 20, range));
     expect(next.splitScenes!.map(({ time }) => time)).toEqual([10, 20]);
     expect(seen(next, 19)).toEqual(before);
     const closer = seen(next, 21);
@@ -185,16 +186,13 @@ describe("looking closer from some moment on", () => {
     // Closer and closer, but not without an end.
     let deep = next;
     for (let time = 22; time < 40; time += 2)
-      deep = after(deep, zoomFrom(deep, sceneAt(deep, time), time, range));
+      deep = after(deep, zoomFrom(deep, time, range));
     expect(sceneZoom(deep, sceneAt(deep, 39)).zoom).toBe(400);
   });
 
   it("comes less close to a face than to a screen", () => {
     const project = recorded({ splitScenes: [{ time: 10, only: CAMERA }] });
-    const next = after(
-      project,
-      zoomFrom(project, sceneAt(project, 20), 20, range),
-    );
+    const next = after(project, zoomFrom(project, 20, range));
     expect(seen(project, 20).sw / seen(next, 20).sw).toBeCloseTo(1.35, 1);
   });
 
@@ -207,10 +205,7 @@ describe("looking closer from some moment on", () => {
       splitScenes: [{ time: 10, only: 0, zoom: 150, points }],
     });
     const before = seen(project, 20);
-    const next = after(
-      project,
-      zoomFrom(project, sceneAt(project, 20), 20, range),
-    );
+    const next = after(project, zoomFrom(project, 20, range));
     expect(next.splitScenes![0]).toEqual(project.splitScenes![0]);
     expect(next.splitScenes![1].points).toHaveLength(1);
     const closer = seen(next, 25);
@@ -224,7 +219,7 @@ describe("looking closer from some moment on", () => {
     const project = recorded({
       splitScenes: [{ time: 10, only: CAMERA, points, follows: true }],
     });
-    const { splitScenes } = zoomFrom(project, sceneAt(project, 20), 20, range);
+    const { splitScenes } = zoomFrom(project, 20, range);
     expect(splitScenes![1]).toEqual({
       time: 20,
       only: CAMERA,
@@ -234,12 +229,7 @@ describe("looking closer from some moment on", () => {
 
   it("takes the place of the look that began just now", () => {
     const project = recorded({ splitScenes: [{ time: 10, only: SCREEN }] });
-    const { splitScenes } = zoomFrom(
-      project,
-      sceneAt(project, 10.1),
-      10.1,
-      range,
-    );
+    const { splitScenes } = zoomFrom(project, 10.1, range);
     expect(splitScenes).toEqual([
       { time: 10, only: SCREEN, zoom: expect.any(Number) },
     ]);
@@ -499,7 +489,7 @@ describe("undoing changes to one scene", () => {
     change(of, (settings) => movePicture(settings, { time }, { x, y: 0 }));
   const zoom = (of: Project, time: number, percent: number) =>
     change(of, (settings) =>
-      zoomScene(settings, loneSceneAt(settings, time)!, percent),
+      zoomScene(settings, ownSceneAt(settings, { time })!, percent),
     );
 
   it("keeps one drag together, and one zoom", () => {
@@ -529,12 +519,28 @@ describe("undoing changes to one scene", () => {
     expect(editSignature(project, shown(15))).toBeNull();
     expect(editSignature(project, shown(15, CAMERA))).toBeNull();
     const reset = change(project, (settings) =>
-      resetScene(settings, loneSceneAt(settings, 16)!),
+      resetScene(settings, ownSceneAt(settings, { time: 16 })!),
     );
     expect(reset.clips[0].appearance!.splitScenes![1]).toEqual({
       time: 15,
       only: SCREEN,
     });
+  });
+
+  it("tells a closer look at one of both views from aiming it", () => {
+    const closer = change(project, (settings) =>
+      zoomFrom(settings, 22, settings.clips[0]),
+    );
+    expect(own(closer).splitScenes![3]).toMatchObject({ closer: SCREEN });
+    expect(editSignature(project, closer)).toBeNull();
+    const aimed = drag(closer, 25);
+    expect(editSignature(closer, aimed)).toBe("clip:a:scene@22:aim");
+    expect(editSignature(aimed, drag(aimed, 25))).toBe("clip:a:scene@22:aim");
+    const other = change(closer, (settings) =>
+      lookCloserAt(settings, ownSceneAt(settings, { time: 25 })!, CAMERA),
+    );
+    expect(own(other).splitScenes![3]).toMatchObject({ closer: CAMERA });
+    expect(editSignature(closer, other)).toBeNull();
   });
 
   it("does not take moving a scene for aiming it", () => {

@@ -67,6 +67,11 @@
   color: var(--tint-ink);
 }
 
+/* Belongs to the choice right above it. */
+.zoom {
+  margin: -6px 0 16px;
+}
+
 /* Two sizes that everybody wants, right below the slider for all of them. */
 .sizes {
   margin-top: 10px;

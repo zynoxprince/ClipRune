@@ -22,15 +22,14 @@ export const sceneAt = (
  */
 const begin = (time: number) => Math.floor(time * 1000 + 1e-6) / 1000;
 
-/** Whether it is aimed the way it is beside the other view. */
+/** Whether everything in it looks as usual. */
 const isPlain = ({ zoom, points }: SplitScene) =>
   zoom === undefined && !points?.length;
 /** Leaves out every change after which nothing is different. */
 export const tidyScenes = (scenes: Scenes): SplitScene[] =>
   scenes.filter((scene, index) => {
-    const before = scenes[index - 1];
-    if (before?.only !== scene.only) return true;
-    return scene.only !== undefined && !(isPlain(before) && isPlain(scene));
+    const before = scenes[index - 1] ?? BOTH_VIEWS;
+    return before.only !== scene.only || !(isPlain(before) && isPlain(scene));
   });
 
 /**

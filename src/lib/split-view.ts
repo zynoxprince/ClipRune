@@ -11,6 +11,7 @@ import {
   pictureAt,
   pictureSpan,
   type Pictures,
+  type Shown,
 } from "./pictures";
 import { sceneAt, type View } from "./scenes";
 import {
@@ -145,24 +146,45 @@ export function splitPlaces(
   if (isLone(scene))
     return [loneView(settings, scene, time, { width, height })];
   const parts = splitViewAt(settings, time);
-  const places =
-    parts.length === 2
-      ? splitPanels(width, height, settings)
-      : [{ x: 0, y: 0, width, height }];
+  const shared = parts.length === 2;
+  const places = shared
+    ? splitPanels(width, height, settings)
+    : [{ x: 0, y: 0, width, height }];
   return places.map((place: Panel, index) => {
     const focus = parts[index]!;
-    return { place, focus, zoom: closeness(settings, focus) };
+    const usual = { place, focus, zoom: closeness(settings, focus) };
+    if (!looksCloser(scene) || (shared && scene.closer !== index)) return usual;
+    const own = shared
+      ? scene
+      : forSomebodyAlone(settings, scene, usual.zoom, { width, height });
+    return closerView(settings, own, usual, time);
   });
 }
 /** A scene in which only one view is seen. */
 export type LoneScene = SplitScene & { only: View };
 export const isLone = (scene: SplitScene | undefined): scene is LoneScene =>
   scene?.only !== undefined;
-/** The same scene, aimed at what its view shows beside the other one. */
-export const withoutAim = ({ time, only, zoom }: LoneScene): LoneScene => ({
-  time,
-  only,
-  ...(zoom !== undefined && { zoom }),
+/** A scene with both views, of which one looks closer than usual. */
+type CloserScene = SplitScene & { only?: undefined; closer: View };
+/** A scene that decides how one of the views looks. */
+export type OwnScene = LoneScene | CloserScene;
+export const isOwn = (scene: SplitScene | undefined): scene is OwnScene =>
+  isLone(scene) || looksCloser(scene);
+const looksCloser = (scene: SplitScene | undefined): scene is CloserScene =>
+  scene?.only === undefined && scene?.closer !== undefined;
+/** The view that it decides about. */
+export const viewIn = (scene: OwnScene): View =>
+  isLone(scene) ? scene.only : scene.closer;
+/** The view that is worth a closer look, if nobody says which one. */
+export function mainView(settings: Placed): View {
+  const [first, second] = standingView(settings);
+  return isScreen(settings, 1, second) && !isScreen(settings, 0, first) ? 1 : 0;
+}
+/** The same scene, aimed at what its view shows as usual. */
+export const withoutAim = (scene: OwnScene): OwnScene => ({
+  time: scene.time,
+  ...(isLone(scene) ? { only: scene.only } : { closer: scene.closer }),
+  ...(scene.zoom !== undefined && { zoom: scene.zoom }),
 });
 type Size = { width: number; height: number };
 
@@ -194,27 +216,26 @@ const isScreen = (settings: Placed, view: View, { x }: SplitPart) =>
     : pictureAt(x) === "screen";
 
 /**
- * How close the only view of a scene is, in shares of what fills the frame. It
- * looks from as near as it does beside the other one, all the time. Only around
- * a screen, or something else with a shape of its own, the frame can be empty.
+ * How close the view of a scene is, in shares of what fills its part of the
+ * frame. An only view looks from as near as it does beside the other one, all
+ * the time. Only around a screen, or something else with a shape of its own,
+ * the frame can be empty.
  */
-export function loneZoom(
+export function ownZoom(
   settings: Placed,
-  scene: LoneScene,
+  scene: OwnScene,
   frame: Size,
 ): { zoom: number; least: number; whole: boolean } {
-  const { part, area, zoom } = usualView(
-    settings,
-    scene.only,
-    scene.time,
-    frame,
-  );
+  const view = viewIn(scene);
+  const { part, area, zoom } = usualView(settings, view, scene.time, frame);
   const picture = pictureOf(settings, part);
   const { fits, fills } = scalesOf(picture, frame);
-  const least = fits / fills;
-  const whole = isScreen(settings, scene.only, part);
+  // Beside the other one, it always fills the room that it has.
+  const least = isLone(scene) ? fits / fills : 1;
+  const whole = isScreen(settings, view, part);
   if (scene.zoom !== undefined)
     return { zoom: Math.max(least, scene.zoom / 100), least, whole };
+  if (!isLone(scene)) return { zoom, least, whole };
   const usual = (scalesOf(picture, area).fills * zoom) / fills;
   return { zoom: Math.max(whole ? least : 1, usual), least, whole };
 }
@@ -229,7 +250,7 @@ function loneView(
   const { part, area, zoom } = usualView(settings, scene.only, time, frame);
   const picture = pictureOf(settings, part);
   const scale =
-    scalesOf(picture, frame).fills * loneZoom(settings, scene, frame).zoom;
+    scalesOf(picture, frame).fills * ownZoom(settings, scene, frame).zoom;
   const width = Math.min(frame.width, Math.round(picture.width * scale));
   const height = Math.min(frame.height, Math.round(picture.height * scale));
   const place = {
@@ -239,16 +260,59 @@ function loneView(
     height,
   };
   const closer = Math.max(1, scale / scalesOf(picture, place).fills);
-  const own = scene.points?.length && positionAt(scene.points, time, settings);
+  return {
+    place,
+    focus: aimOfScene(settings, scene, time, part, [
+      { ...area, zoom },
+      { ...place, zoom: closer },
+    ]),
+    zoom: closer,
+  };
+}
+/** One of both views, in the same place but closer, or aimed elsewhere. */
+function closerView(
+  settings: Placed,
+  scene: CloserScene,
+  usual: PlacedView,
+  time: number,
+): PlacedView {
+  const { place, focus } = usual;
+  const zoom =
+    scene.zoom === undefined ? usual.zoom : Math.max(1, scene.zoom / 100);
+  return {
+    place,
+    focus: aimOfScene(settings, scene, time, focus, [
+      { ...place, zoom: usual.zoom },
+      { ...place, zoom },
+    ]),
+    zoom,
+  };
+}
+/** The same step closer to somebody who has all of the frame for a while. */
+function forSomebodyAlone(
+  settings: Placed,
+  scene: CloserScene,
+  usual: number,
+  frame: Size,
+): CloserScene {
+  const { time, closer } = scene;
+  const zoomIn = (scene: CloserScene) => ownZoom(settings, scene, frame).zoom;
+  const zoom = (100 * usual * zoomIn(scene)) / zoomIn({ time, closer });
+  return { time, closer, zoom };
+}
+/** Where a scene looks: where somebody aimed it, or at the same as usual. */
+function aimOfScene(
+  settings: Placed,
+  { points }: SplitScene,
+  time: number,
+  usual: SplitPart,
+  [before, after]: [Shown, Shown],
+): SplitPart {
+  const own = points?.length && positionAt(points, time, settings);
   // What was aimed at the other picture says nothing about this one.
-  const aimed = own && !areApart(settings, own.x, part.x) ? own : undefined;
-  const usual = keepMiddle(
-    settings,
-    settings,
-    { ...area, zoom },
-    { ...place, zoom: closer },
-  );
-  return { place, focus: aimed ?? usual(part), zoom: closer };
+  return own && !areApart(settings, own.x, usual.x)
+    ? own
+    : keepMiddle(settings, settings, before, after)(usual);
 }
 
 /** What the picture follows at some moment, if it follows anything. */
@@ -347,7 +411,7 @@ export function splitScenesError(
     if (index && time <= scenes[index - 1].time)
       return "The moments that switch views must be in their order.";
     if (!within(zoom, min, max))
-      return `The only view of a split screen can be zoomed from ${min}% to ${max}%.`;
+      return `A view of a split screen can be zoomed from ${min}% to ${max}%.`;
     const error = cropKeyframesError(points, duration);
     if (error) return error;
   }

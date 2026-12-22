@@ -154,8 +154,11 @@ function between(
     all(state).length === 1 && covers(all(state)[0].place, view.place);
   for (const view of [0, 1] as const) {
     const [was, is] = [from[view], to[view]];
-    if (was && is) front.push(moved(pictures, video, was, is, share));
-    else if (was?.place.radius) onTop.push(shrunk(was, 1 - share));
+    if (was && is) {
+      const view = moved(pictures, video, was, is, share);
+      // A view in a corner stays on top of the one that moves behind it.
+      (was.place.radius && is.place.radius ? onTop : front).push(view);
+    } else if (was?.place.radius) onTop.push(shrunk(was, 1 - share));
     else if (is?.place.radius) onTop.push(shrunk(is, share));
     // What gets covered or uncovered by the other one needs no more than that.
     else if (was)

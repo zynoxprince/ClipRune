@@ -260,6 +260,79 @@ test("what is seen when is changed in the panel", async ({
   expect(saved.clips[1].appearance).toBeUndefined();
 });
 
+test("one of both views looks closer while the other one stays", async ({
+  page,
+}, testInfo) => {
+  await open(page, testInfo);
+  await button(page, "Layout").click();
+  /** The corner of the screen, its middle, and the camera below. */
+  const both = (...expected: string[]) =>
+    expect
+      .poll(() => colors(page, [0.15, 0.04], [0.5, 0.17], BOTTOM))
+      .toEqual(expected);
+  const picture = (await page.locator(".preview-canvas").boundingBox())!;
+  const drag = async ([x, y]: Point, by: Point) => {
+    const from = [
+      picture.x + picture.width * x,
+      picture.y + picture.height * y,
+    ];
+    await page.mouse.move(from[0], from[1]);
+    await page.mouse.down();
+    await page.mouse.move(
+      from[0] + picture.width * by[0],
+      from[1] + picture.height * by[1],
+      { steps: 6 },
+    );
+    await page.mouse.up();
+  };
+  await playhead(page).fill("3");
+  await both("green", "red", "blue");
+  await page.keyboard.press("4");
+  await both("red", "red", "blue");
+  await shown(page, "Both");
+  await expect(list(page)).toContainText("Both, closer");
+  // What it should look at is dragged to where it can be seen well.
+  await drag([0.5, 0.17], [0.48, 0.2]);
+  await both("green", "green", "blue");
+  const aimed = (await scenesOf(page))!;
+  expect(aimed).toMatchObject([{ time: 3, closer: SCREEN, zoom: 200 }]);
+  expect(aimed[0].points).toHaveLength(1);
+
+  // The camera can be aimed as well, although all of the screen is seen.
+  await playhead(page).fill("6");
+  await page.keyboard.press("4");
+  await both("green", "red", "blue");
+  await drag([0.5, 0.6], [-0.3, 0]);
+  await expect(
+    page.getByRole("slider", { name: "Bottom left–right" }),
+  ).not.toHaveValue("50");
+  const saved = await backup(page);
+  expect(saved.splitX2).toBeGreaterThan(75);
+  expect(saved.splitX).toBe(25);
+  expect(saved.clips[0].appearance?.splitScenes).toEqual([
+    ...aimed,
+    { time: 6 },
+  ]);
+
+  // The panel says which one it is, and can choose the other one.
+  await playhead(page).fill("4");
+  const at = page.getByRole("group", { name: "A closer look at" });
+  await expect(at.getByRole("button", { name: "Screen" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await at.getByRole("button", { name: "Camera" }).click();
+  await both("green", "red", "blue");
+  await expect(
+    page.getByRole("slider", { name: "Zoom", exact: true }),
+  ).toHaveValue("135");
+  await button(page, "Back to its usual view").click();
+  await expect(list(page)).toHaveCount(0);
+  await button(page, "Undo").click();
+  await button(page, "Undo").click();
+  await both("green", "green", "blue");
+});
+
 test("changes are dragged and removed on the timeline", async ({
   page,
 }, testInfo) => {

@@ -17,10 +17,10 @@ import {
   cardPlace,
   cornerView,
   cutawayAxis,
-  loneSceneAt,
   moveCard,
   moveCutaway,
   movePicture,
+  ownSceneAt,
   panelAt,
   placeAnywhere,
   placeDivider,
@@ -142,16 +142,20 @@ export function PreviewHandles({
   const half = sharesFrame(cutaway);
   const aimable = !!cutaway && !!cutawayAxis(project, cutaway, time);
   const fixed = captionsFixed(project, cutaway, time);
-  // Focus points belong to one moment, which a playing video does not have. A
-  // single view can always be aimed, as long as it stays there.
-  const alone = loneSceneAt(project, time);
-  const moving = alone
-    ? (alone.points?.length ?? 0) > 1
-    : !!project[movementIn(project)]?.length;
-  const movable =
-    (!cutaway || half) &&
-    canReframe(project, { time, clip, half }) &&
-    !(playing && moving);
+  /** Next to a view that shows a whole screen, the other one can still move. */
+  function canMove(panel: 0 | 1) {
+    if (cutaway && !half) return false;
+    // Focus points belong to one moment, which a playing video does not have.
+    // What a scene shows can always be aimed, as long as it stays there.
+    const own = ownSceneAt(project, { time, panel, half });
+    const moving = own
+      ? (own.points?.length ?? 0) > 1
+      : !!project[movementIn(project)]?.length;
+    return (
+      canReframe(project, { time, clip, panel, half }) && !(playing && moving)
+    );
+  }
+  const movable = canMove(0) || canMove(1);
   const card = !cutaway && project.frameMode === "card" && cardPlace(project);
   const sideways = isWide(project.aspect);
   const divided =
@@ -258,7 +262,7 @@ export function PreviewHandles({
     const start = project;
     drag(event, "picture", (by) => {
       if (!cutaway || (half && panel === videoPanel(start, time)))
-        return movable
+        return canMove(panel)
           ? movePicture(start, { time, clip, panel, half }, by)
           : {};
       if (!aimable) return {};

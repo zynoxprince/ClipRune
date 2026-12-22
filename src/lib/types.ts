@@ -61,9 +61,11 @@ export type SplitKeyframe = {
 /** What somebody wants to see of a split screen from some moment on. */
 export type SplitScene = {
   time: number;
-  /** The only view that is seen. Without it, both share the frame as usual. */
+  /** The only view that is seen. Without it, both share the frame. */
   only?: 0 | 1;
-  /** How close it is, in percent of what fills the frame. */
+  /** The one of both that looks closer, or at something else, meanwhile. */
+  closer?: 0 | 1;
+  /** How close it is, in percent of what fills its part of the frame. */
   zoom?: number;
   /** Where it is aimed, if not at the same as beside the other view. */
   points?: CropKeyframe[];

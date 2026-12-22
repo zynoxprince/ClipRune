@@ -39,7 +39,7 @@ If nobody is found for a while, the crop goes back to where it was aimed by hand
 - **A small camera picture** next to a game, slides or a screen gets one view, and what it is next to the other: the wide one, or the one behind a small view in a corner. Between two halves, the face comes first. That is a face lower than a sixth of the picture, close to its left or right edge, which stays where it is.
 - **A recording of a screen and a camera** that was made in ClipRune knows where the camera's picture is. Its view keeps to whoever talks there, the screen stays as it is, and faces on the screen do not count.
 - **Captions** sit where both views meet, so that they cover no face, and at their usual place while somebody has all of the frame.
-- **A view that is seen alone for a while** has all of the frame, so it keeps to its people there in a way of its own. If you aim it by hand, it stays where you put it.
+- **A view that is seen alone for a while** has all of the frame, and one that **looks closer** shows less around a face. Both keep to their people in a way of their own. If you aim one of them by hand, it stays where you put it.
 - Another shape of the frame, or another room for both views, plans all of this again.
 
 ## Limits

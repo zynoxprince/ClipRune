@@ -35,6 +35,8 @@ const SCENES: Record<string, Omit<SplitScene, "time">> = {
   "all of the first": { only: 0, zoom: 10 },
   "all of the second": { only: 1, zoom: 10 },
   "close to the second": { only: 1, zoom: 220 },
+  "both, close to the first": { closer: 0, zoom: 240 },
+  "both, close to the second": { closer: 1, zoom: 170 },
 };
 const PROJECTS: Record<string, (changes?: Partial<Project>) => Project> = {
   "a recording": recorded,

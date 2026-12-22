@@ -4,7 +4,7 @@ import { frameSize } from "../src/lib/reframe";
 import {
   followedAt,
   isShared,
-  loneZoom,
+  ownZoom,
   movingPoints,
   panelsAt,
   splitPlaces,
@@ -177,7 +177,7 @@ describe("how close the only view is", () => {
       expect(crop.sw).toBeGreaterThan(1915);
       expect(crop.sh).toBeGreaterThan(1075);
       const scene = { time: 0, only: 0, zoom: 10 } as const;
-      expect(loneZoom(project, scene, frameSize(project)).zoom).toBeCloseTo(
+      expect(ownZoom(project, scene, frameSize(project)).zoom).toBeCloseTo(
         least,
         3,
       );

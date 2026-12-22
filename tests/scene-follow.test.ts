@@ -7,7 +7,7 @@ import {
   framingFor,
 } from "../src/lib/follow-faces";
 import { cropRect } from "../src/lib/pictures";
-import { movePicture } from "../src/lib/reframe";
+import { movePicture, stopFollowing } from "../src/lib/reframe";
 import { showFrom } from "../src/lib/scenes";
 import { splitPlaces } from "../src/lib/split-view";
 import {
@@ -41,12 +41,13 @@ const peopleWho = (who: (time: number) => readonly Seen[]) => ({
 });
 const own = (project: Project) => projectForClip(project, project.clips[0]);
 const scenesOf = (project: Project) => own(project).splitScenes!;
-/** What is seen at some time, if only one view is. */
-function seen(project: Project, time: number) {
+/** What is seen at some time in one view, or in the only one. */
+function seen(project: Project, time: number, view = 0) {
   const settings = own(project);
   const height = 1000;
   const width = ASPECTS[settings.aspect] * height;
-  const [{ place, focus, zoom }] = splitPlaces(settings, time, width, height);
+  const views = splitPlaces(settings, time, width, height);
+  const { place, focus, zoom } = views[view];
   const { sx, sy, sw, sh } = cropRect(settings, settings, place, focus, zoom);
   return { left: sx, right: sx + sw, top: sy, bottom: sy + sh };
 }
@@ -197,6 +198,78 @@ describe("a scene that is chosen while both views follow somebody", () => {
     );
     expect(followAgain(chosen, dragged, people)).toBe(dragged);
     expect(scenesOf(dragged)[0].follows).toBeFalsy();
+  });
+});
+
+describe("a closer look at somebody next to another view", () => {
+  const at = (time: number) => (time < 12 ? 1_850 : 2_250);
+  const people = peopleWho((time) => [{ x: at(time), y: 380, size: 130 }]);
+
+  it.each<Aspect>(SHAPES)("keeps to them as well in %s", (aspect) => {
+    const scenes: SplitScene[] = [
+      { time: 4, closer: SCREEN, zoom: 200 },
+      { time: 8, closer: CAMERA, zoom: 200 },
+      { time: 20 },
+    ];
+    const project = withScenes(recorded({ aspect }), scenes);
+    const next = followFaces(project, project.clips, people).project;
+    const [screen, camera, both] = scenesOf(next);
+    expect([screen, both]).toEqual([scenes[0], scenes[2]]);
+    expect(camera).toMatchObject({ ...scenes[1], follows: true });
+    for (const time of [8, 11, 13.5, 19.9]) {
+      const { left, right, top, bottom } = seen(next, time, CAMERA);
+      expect(right - left).toBeLessThan(900 / 1.99);
+      expect(at(time) - 65).toBeGreaterThan(left);
+      expect(at(time) + 65).toBeLessThan(right);
+      expect(315).toBeGreaterThan(top);
+      expect(445).toBeLessThan(bottom);
+    }
+    // It is planned again when somebody zooms, and stays where they drag it.
+    const zoomed = withScenes(next, [screen, { ...camera, zoom: 150 }, both]);
+    const again = scenesOf(followAgain(next, zoomed, people))[1];
+    expect(again).toMatchObject({ closer: CAMERA, zoom: 150, follows: true });
+    expect(again.points).not.toEqual(camera.points);
+    const dragged = applyAppearance(
+      next,
+      movePicture(own(next), { time: 9, panel: CAMERA }, { x: 0.05, y: 0 }),
+      clip.id,
+    );
+    expect(scenesOf(dragged)[1].follows).toBeFalsy();
+    expect(scenesOf(followAgain(next, dragged, people))[1]).toEqual(
+      scenesOf(dragged)[1],
+    );
+    // Without anybody to follow, it looks at what is in the middle then.
+    const { splitScenes } = stopFollowing(own(next), 9);
+    expect(splitScenes).toEqual(scenes);
+  });
+
+  it("waits for them while the other one has all of the frame", () => {
+    const [left, right] = [450, 1_450];
+    const two = peopleWho((time) => [
+      { x: left, y: 420, talks: time < 8 },
+      ...(time < 10 ? [] : [{ x: right, y: 420, talks: true }]),
+    ]);
+    const project = withScenes(
+      {
+        ...createProject("Interview", 60, "talk.mp4", 1920, 1080),
+        frameMode: "split",
+      },
+      [{ time: 2, closer: 1, zoom: 250 }],
+    );
+    const next = followFaces(project, project.clips, two).project;
+    const settings = own(next);
+    expect(splitPlaces(settings, 5, 720, 1280)).toHaveLength(1);
+    expect(splitPlaces(settings, 20, 720, 1280)).toHaveLength(2);
+    expect(settings.splitScenes![0].follows).toBe(true);
+    for (const [time, view, x] of [
+      [5, 0, left],
+      [20, 0, left],
+      [20, 1, right],
+    ]) {
+      const { left, right } = seen(next, time, view);
+      expect(x - 60).toBeGreaterThan(left);
+      expect(x + 60).toBeLessThan(right);
+    }
   });
 });
 

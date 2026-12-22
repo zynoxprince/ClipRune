@@ -3,15 +3,17 @@ import { useState, type RefObject } from "react";
 import { projectForClip } from "@/lib/appearance";
 import { pointBefore } from "@/lib/crop-motion";
 import { outputClock, sourceClock } from "@/lib/cuts";
-import { isCloser, loneSceneAt, zoomFrom } from "@/lib/reframe";
+import { isCloser, zoomFrom } from "@/lib/reframe";
 import {
   LEAST_SCENE,
   moveScene,
+  sceneAt,
   showFrom,
   withoutScene,
   type Stretch,
   type View,
 } from "@/lib/scenes";
+import { isOwn } from "@/lib/split-view";
 import type { Clip, Project, SplitScene } from "@/lib/types";
 
 export type SceneTools = ReturnType<typeof useScenes>;
@@ -74,19 +76,17 @@ export function useScenes({
     const next = showFrom(here!.scenes, time, only, here!.clip);
     if (!alike(next, here!.scenes)) save(next);
   }
-  /** Looks closer at the only view from the playhead on, or as usual again. */
+  /** Looks closer from the playhead on, or as usual again. */
   function zoom() {
     const here = current();
     const time = here && moment(here.clip);
     if (time === undefined) return;
     const { project, clip, scenes } = here!;
-    const scene = loneSceneAt(project, time);
-    if (!scene)
-      return notify("Show only one of both views first, then look closer.");
+    const scene = sceneAt(scenes, time);
     save(
-      isCloser(project, scene)
+      isOwn(scene) && isCloser(project, scene)
         ? showFrom(scenes, time, scene.only, clip)
-        : zoomFrom(project, scene, time, clip).splitScenes!,
+        : zoomFrom(project, time, clip).splitScenes!,
     );
   }
   function remove(index: number) {

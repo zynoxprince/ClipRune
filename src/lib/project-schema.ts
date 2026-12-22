@@ -94,6 +94,7 @@ const splitScenes = z
     z.object({
       time: seconds,
       only: z.literal(0).or(z.literal(1)).optional(),
+      closer: z.literal(0).or(z.literal(1)).optional(),
       zoom: z.number().min(SCENE_ZOOM.min).max(SCENE_ZOOM.max).optional(),
       points: cropKeyframes.optional(),
       follows: z.boolean().optional(),

@@ -174,7 +174,7 @@ function splitPointEdit(
   return new Set(edits).size === 1 ? edits[0] : null;
 }
 
-/** Aiming or zooming the only view of one scene. */
+/** Aiming or zooming the view that one scene is about. */
 function sceneEdit(
   before: readonly SplitScene[] = [],
   after: readonly SplitScene[] = [],
@@ -187,7 +187,7 @@ function sceneEdit(
   });
   if (edited.length !== 1) return null;
   const [{ was, scene, keys }] = edited;
-  if (keys.some((key) => key === "time" || key === "only")) return null;
+  if (keys.some((key) => ["time", "only", "closer"].includes(key))) return null;
   // Zooming keeps what it is aimed at.
   if (keys.includes("zoom")) return `scene@${scene.time}:zoom`;
   const [from, to] = [was, scene].map(({ points = [] }) => points);

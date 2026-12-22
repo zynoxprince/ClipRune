@@ -108,7 +108,8 @@ A clip can have up to 100 texts.
 A split screen does not have to stay one. Introduce yourself alone, show both views while you explain something, and only the screen when details matter:
 
 - Press `2` or `3` to show only one of both views from the playhead on, and `1` for both again. The buttons above the preview do the same. It works while the clip plays, so playing it once is often enough.
-- `4` looks closer at the only view from the playhead on: twice as close at a screen, a little closer at a person. Press it again to see it as before. Drag the picture to choose what is seen, or zoom with `Ctrl` or `⌘` and the wheel.
+- `4`, or **Zoom in from here on**, looks closer from the playhead on: twice as close at a screen, a little closer at a person. Press it again to see it as before. Drag the picture to choose what is seen, or zoom with `Ctrl` or `⌘` and the wheel.
+- While both views are seen, it is the screen that comes closer, and the camera stays where it is. Without a screen it is the first view. **A closer look at** chooses the other one.
 - A screen alone is seen as a whole, on a blurred copy of itself where it leaves room. A camera alone fills the frame. **Layout** has **All of it**, **Fill the frame** and any zoom in between for each of them.
 - Views **glide** from one to the other within half a second, or change with a **hard cut**.
 - The timeline shows what is seen when. Drag an edge to change the moment, drag a block to move both of its edges, or click it for its settings. `Delete` removes the change that you clicked. **Layout** lists the same, for everybody who prefers buttons.
