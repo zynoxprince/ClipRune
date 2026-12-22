@@ -116,7 +116,7 @@ Installing copies the video converter, the speech engine and the face framing ru
 | Batch         | 50 clips; a ZIP up to 2 GB; folders have no size limit, and need Chrome or Edge on a computer      |
 | Project       | 20,000,000 bytes of captions, clips, styles and AI history, without the video                      |
 
-- **Browsers.** Desktop Chromium is tested most. Exports use the browser's own encoder where it has one and fall back to recording in real time. Some browsers cannot write AAC sound; a converter (31 MB, once) then does that part. Keep the tab visible while exporting.
+- **Browsers.** Desktop Chromium is tested most. Exports use the browser's own encoder where it has one and fall back to recording in real time. Some browsers cannot write AAC sound; a converter (31 MB, once) then does that part. Exports go on while you use other tabs; only a recording waits until its tab is visible again.
 - **Private windows** keep at most about 2 GB of files in memory, which limits long exports.
 - **Storage.** Browsers may clear their storage when space runs out, and there is no cloud sync. Safari also clears it when a page has not been used for a week, unless it is on the home screen. Keep your original video, and download backups. Own pictures and music are not part of a backup.
 - **Suggestions are suggestions.** Scores don't predict views, transcripts contain mistakes (and speech recognition invents words over noise), and faces can be missed or mixed up. Look at a clip before you post it.

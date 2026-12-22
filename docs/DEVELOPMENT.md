@@ -23,7 +23,7 @@ Good places to start in `src/lib`:
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape.
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
 - **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
-- **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
+- **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `record-clip.ts` records in real time, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
 - **Working offline:** `offline-store.ts` (what is kept), `offline-copy.ts` (how it gets there), `offline-answers.ts` (what the service worker does with it), `shared-file.ts`, `install-app.ts`.
 - **Storage:** `storage.ts` (projects and videos), `broll-store.ts`, `music-store.ts`, `cover-store.ts`, `project-session.ts`, `project-backup.ts`.
 
@@ -44,6 +44,8 @@ Good places to start in `src/lib`:
 **Exports are deterministic.** Direct export computes the source time of each output frame and draws the last picture at or before it, like a player does. No playback is involved. Unsupported combinations are recognized before encoding starts and fall back to recording; errors after that are shown rather than hidden behind a slow second attempt.
 
 **Files are not kept in memory.** Encoders write pieces of 16 MiB into Blobs, which browsers move to the disk. Archives refer to finished videos instead of copying them. A video is encoded once and written once.
+
+**Work goes on in hidden tabs.** Browsers paint nothing there, delay timers by up to a minute and may freeze the page. So direct export uses no timers and no animation frames, a recording rests until somebody is back, and a [watchdog](../src/lib/watchdog.ts) forgives a pause before it calls anything stuck.
 
 **An export is a snapshot.** It uses the project as it was when it started, for the video, its subtitles, retries and the archive.
 
@@ -107,7 +109,6 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 
 ## Ideas for next steps
 
-- A worker for encoding, so that the tab may be hidden while it exports.
 - Chapters, and the speed of a clip.
 - Smaller parts for `studio.tsx`.
 

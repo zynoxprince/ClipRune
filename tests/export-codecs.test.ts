@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { chooseRecordingMime } from "../src/lib/export";
+import { chooseRecordingMime } from "../src/lib/record-clip";
 describe("export codec negotiation", () => {
   it("uses native MP4 when the browser supports it", () =>
     expect(

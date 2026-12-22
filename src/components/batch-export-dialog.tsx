@@ -11,6 +11,7 @@ import {
 import { outputDuration } from "@/lib/cuts";
 import { BATCH_MAX_CLIPS } from "@/lib/export-budget";
 import { canPickFolder, pickFolder } from "@/lib/export-folder";
+import { needsTab } from "@/lib/export-stages";
 import {
   largestBytes,
   maxExportSeconds,
@@ -33,6 +34,7 @@ import { isDrawn, type Project } from "@/lib/types";
 import { BatchClip, ShapePicker, type VideoState } from "./batch-videos";
 import { Dialog } from "./dialog";
 import { FollowBeforeExport, type FaceSearchStatus } from "./follow-status";
+import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
 import { useBatchExport } from "./use-batch-export";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
@@ -397,7 +399,11 @@ export function BatchExportDialog({
           </p>
         )}
         {work === "making" ? (
-          <p className="hint">Keep this tab visible until it is done.</p>
+          <GoesOn
+            recording={
+              engine === "capture" || !!project.demo || needsTab(batch.stage)
+            }
+          />
         ) : (
           <Advice
             source={!!(sourceBlob || sourceUrl || project.demo)}

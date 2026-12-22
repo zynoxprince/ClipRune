@@ -1,6 +1,19 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+
+/** What notifications said, as "title: body". */
+type Told = { told: string[] };
+/** Headless pages are always visible, so this only says that they are not. */
+const see = (page: Page, state: "visible" | "hidden") =>
+  page.evaluate((visibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibilityState,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+
 test("full HD export contains H264/AAC at the requested dimensions", async ({
   page,
 }) => {
@@ -87,26 +100,80 @@ test("MP4 converter download can be cancelled and retried", async ({
   expect(downloads).toBe(1);
 });
 
-test("hidden-tab recording stops with a clear recovery message", async ({
+test("a recording waits while its tab is hidden, and is complete", async ({
   page,
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore a sample" }).click();
+  await page.getByLabel("Clip end seconds").fill("14");
   await page.getByRole("button", { name: "Export clip", exact: true }).click();
   await page.getByLabel("Video format").selectOption("webm");
   await page.getByRole("button", { name: "Export video", exact: true }).click();
   await expect(page.getByText(/Rendering your clip/)).toBeVisible();
-  await page.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => "hidden",
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await expect(page.getByText("Keep this tab visible.")).toBeVisible();
+  await expect(page).toHaveTitle(/^\d+% Exporting · ClipRune$/);
+  await see(page, "hidden");
   await expect(
-    page.getByRole("alert").filter({ hasText: "this tab was hidden" }),
+    page.getByText(/Waiting until this tab is visible/),
   ).toBeVisible();
+  await expect(page).toHaveTitle("Waiting for this tab · ClipRune");
+  // Longer than the clip, so what is recorded meanwhile would show.
+  await page.waitForTimeout(3500);
   await expect(
-    page.getByRole("button", { name: "Export video", exact: true }),
-  ).toBeEnabled();
+    page.getByText(/Waiting until this tab is visible/),
+  ).toBeVisible();
+
+  const download = page.waitForEvent("download");
+  await see(page, "visible");
+  const file = (await (await download).path())!;
+  await expect(page).toHaveTitle(/^ClipRune — /);
+  const seconds = Number(
+    execFileSync("ffprobe", [
+      ...["-v", "error", "-show_entries", "format=duration"],
+      ...["-of", "csv=p=0", file],
+    ]).toString(),
+  );
+  expect(Math.abs(seconds - 3)).toBeLessThan(0.15);
+});
+
+test("an export goes on in a hidden tab, and its title says when it is done", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["notifications"]);
+  await page.addInitScript(() => {
+    const told: string[] = [];
+    Object.assign(window, { told });
+    // Playwright cannot look at notifications of the system.
+    window.Notification = class {
+      static permission = "granted";
+      onclick = null;
+      constructor(title: string, { body }: { body: string }) {
+        told.push(`${title}: ${body}`);
+      }
+      close() {}
+    } as unknown as typeof Notification;
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "New project", exact: true })
+    .first()
+    .click();
+  await page
+    .getByLabel("Upload video")
+    .setInputFiles(path.join(process.cwd(), "e2e/fixtures/test-video.mp4"));
+  await page.getByRole("button", { name: "Clips 0", exact: true }).click();
+  await page.getByRole("button", { name: "Create a clip manually" }).click();
+  await page.getByRole("button", { name: "Export clip", exact: true }).click();
+  await page.getByLabel("Video format").selectOption("webm");
+  await see(page, "hidden");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export video", exact: true }).click();
+  await download;
+  await expect(page).toHaveTitle("Your video is ready · ClipRune");
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Told).told))
+    .toEqual([expect.stringMatching(/^Your video is ready: ./)]);
+  await see(page, "visible");
+  await expect(page).toHaveTitle(/^ClipRune — /);
 });

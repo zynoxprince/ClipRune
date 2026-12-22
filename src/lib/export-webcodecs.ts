@@ -11,6 +11,7 @@ import { fileSize } from "./file-size";
 import { finishedSound, type LoadedMix } from "./mix-audio";
 import { MAX_SOURCE_PIXELS, openFilm } from "./source-film";
 import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
+import { createWatchdog } from "./watchdog";
 
 /** Many programs count positions in a file with 31 bits. */
 export const WEBCODECS_MAX_OUTPUT_BYTES = 2 * 1024 ** 3 - 1;
@@ -132,7 +133,6 @@ export async function exportWithWebCodecs(
   const nativeAudioController = new AbortController();
   let canvas: HTMLCanvasElement | undefined;
   let stopReason: Error | undefined;
-  let stallTimer: ReturnType<typeof setTimeout> | undefined;
   let rejectInterruption: (error: Error) => void = () => {};
   const interruption = new Promise<never>((_, reject) => {
     rejectInterruption = reject;
@@ -161,18 +161,14 @@ export async function exportWithWebCodecs(
     if (stopReason) throw stopReason;
     if (signal.aborted) throw cancelled();
   }
-  function touch() {
-    clearTimeout(stallTimer);
-    stallTimer = setTimeout(
-      () =>
-        stop(
-          new Error(
-            "The browser encoder stopped responding. Try a shorter clip or a different source encoding.",
-          ),
-        ),
-      STALL_TIMEOUT_MS,
-    );
-  }
+  const watchdog = createWatchdog(() =>
+    stop(
+      new Error(
+        "The browser encoder stopped responding. Try a shorter clip or a different source encoding.",
+      ),
+    ),
+  );
+  const touch = () => watchdog.expect(STALL_TIMEOUT_MS);
   const onAbort = () => stop(cancelled());
   signal.addEventListener("abort", onAbort, { once: true });
   if (signal.aborted) onAbort();
@@ -385,7 +381,7 @@ export async function exportWithWebCodecs(
       const { openAacSound } = await import("./aac-sound");
       checkRunning();
       // The converter has a watchdog of its own, and may have to load first.
-      clearTimeout(stallTimer);
+      watchdog.stop();
       aac = await openAacSound(
         bunny,
         new Blob([buffer.buffer!]),
@@ -491,7 +487,7 @@ export async function exportWithWebCodecs(
     if (signal.aborted) throw cancelled();
     throw error;
   } finally {
-    clearTimeout(stallTimer);
+    watchdog.stop();
     signal.removeEventListener("abort", onAbort);
     release();
     if (canvas) canvas.width = canvas.height = 1;

@@ -49,6 +49,7 @@ import {
 } from "@/lib/project-session";
 import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
+import { tellOutside } from "@/lib/done-notice";
 import { reach } from "@/lib/connection";
 import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
@@ -108,6 +109,7 @@ import { suggestClips } from "@/lib/local-suggestions";
 import { peopleIn } from "@/lib/people";
 import { isAim, swapViews, zoomTo } from "@/lib/reframe";
 import { settingsFromPreset, type StyleTemplate } from "@/lib/style-templates";
+import { workTitle } from "@/lib/tab-title";
 import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
 import { momentOf, sortCutaways } from "@/lib/cutaways";
@@ -136,9 +138,10 @@ import { useOpenedFiles } from "./use-opened-files";
 import { useShortcuts } from "./use-shortcuts";
 import { useTranscription } from "./use-transcription";
 import { useWakeLock } from "./use-wake-lock";
+import { useWorkTitle } from "./use-work-title";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
-import { cannotFollow, followAgain } from "@/lib/follow-faces";
+import { cannotFollow, describeSearch, followAgain } from "@/lib/follow-faces";
 import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
 import { EditorHeader } from "./editor-header";
 import { PreviewPanel } from "./preview-panel";
@@ -588,6 +591,14 @@ export function Studio() {
     onStop: follower.stop,
   };
   useWakeLock(transcribing || listening.busy || !!search);
+  useWorkTitle(
+    transcribing
+      ? workTitle("Transcribing", transcription.status)
+      : analyzing
+        ? "Finding clips"
+        : search &&
+          workTitle("Looking for faces", describeSearch(search.progress)),
+  );
   const library = useMusic();
   const posts = usePosts({
     projectRef,
@@ -1798,6 +1809,7 @@ export function Studio() {
               ? `Found ${clips.length} new moments. Results and usage saved to your AI notebook.`
               : "Suggestions saved to your AI notebook. Remove some clips before restoring them; this project has reached its clip limit.",
           );
+        tellOutside("Your clips are ready", project.name);
       } catch (error) {
         reportStorageError(
           error,
@@ -1832,7 +1844,10 @@ export function Studio() {
             "Could not save analysis history. Download a project backup.",
           ),
         );
-        if (!cancelled) setAnalysisError(message);
+        if (!cancelled) {
+          setAnalysisError(message);
+          tellOutside("Finding clips needs attention", message);
+        }
       }
     } finally {
       releaseGeneration(run.id);

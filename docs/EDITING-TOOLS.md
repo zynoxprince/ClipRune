@@ -98,7 +98,8 @@ The title, caption and hashtags to publish a clip with. **Draft it** uses the wo
 - **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
 - **Save into a folder** writes each video to the disk as soon as it is ready. It needs Chrome or Edge on a computer. No file is ever replaced, and a batch that was cancelled goes on where it stopped.
 - **Download as ZIP** has the videos, captions, posts and a manifest, up to 2 GB.
-- **Export method:** Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. Keep the tab visible.
+- **Export method:** Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. It waits while its tab is hidden.
+- **Meanwhile, use other tabs.** The title of the tab shows how far the work is. Press **Notify me at the end** once, and a notification tells you when a video, captions or clips are ready. On a phone, stay in the browser.
 
 An export uses the state from the moment it started, whatever you go on editing. An export that has not started always shows the newest state.
 

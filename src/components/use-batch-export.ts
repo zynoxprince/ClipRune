@@ -14,10 +14,12 @@ import {
   type ExportResolution,
 } from "@/lib/export-settings";
 import { numberedName, type BatchVideo } from "@/lib/export-shapes";
+import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
 import { followShare } from "@/lib/time-left";
 import type { Project } from "@/lib/types";
 import { useWakeLock } from "./use-wake-lock";
+import { useExportTitle } from "./use-work-title";
 
 export type BatchSettings = {
   format: "mp4" | "webm";
@@ -86,6 +88,7 @@ export function useBatchExport({
     clips: Set<string>;
   } | null>(null);
   useWakeLock(work === "making");
+  useExportTitle(turn?.share, stage);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -230,6 +233,13 @@ export function useBatchExport({
             result,
           ]);
       }
+      if (!signal.aborted && alive.current)
+        tellOutside(
+          waiting.length === 1
+            ? "Your video is ready"
+            : `${waiting.length} videos are ready`,
+          project.name,
+        );
     } catch (e) {
       if (!signal.aborted && alive.current) {
         const message =
@@ -244,6 +254,7 @@ export function useBatchExport({
             ? `“${current.clip.title}”${named ? ` in ${current.aspect}` : ""}: `
             : "";
         setError(about + message);
+        tellOutside("The batch stopped", about + message);
       }
     } finally {
       if (controller.current === operation) controller.current = null;

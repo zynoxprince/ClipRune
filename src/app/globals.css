@@ -332,6 +332,10 @@ input[type="number"] {
 .text-link:hover:not(:disabled) {
   text-decoration: underline;
 }
+/* An icon would otherwise lift the link out of the line that it is in. */
+.hint > .text-link:has(svg) {
+  vertical-align: bottom;
+}
 .icon-button {
   display: inline-flex;
   align-items: center;

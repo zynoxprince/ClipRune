@@ -1,6 +1,7 @@
 import { FFmpeg } from "@/vendor/ffmpeg/index.js";
 import { missingTool } from "./connection";
 import { ExportSizeLimitError } from "./export-budget";
+import { createWatchdog } from "./watchdog";
 
 type Task = {
   input: Blob;
@@ -113,9 +114,12 @@ async function convert(
     return new Promise((resolve, reject) => {
       checkSignal();
       let settled = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const watchdog = createWatchdog(() => {
+        fail(new Error(timeoutMessage));
+        terminate();
+      });
       const cleanup = () => {
-        clearTimeout(timer);
+        watchdog.stop();
         stillWorking = () => {};
         signal.removeEventListener("abort", abort);
       };
@@ -131,13 +135,7 @@ async function convert(
       };
       signal.addEventListener("abort", abort, { once: true });
       if (timeout !== undefined) {
-        stillWorking = () => {
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            fail(new Error(timeoutMessage));
-            terminate();
-          }, timeout);
-        };
+        stillWorking = () => watchdog.expect(timeout);
         stillWorking();
       }
       try {

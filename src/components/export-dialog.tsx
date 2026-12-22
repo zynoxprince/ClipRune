@@ -22,12 +22,16 @@ import { clipTranscript } from "@/lib/plain-transcript";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
+import { tellOutside } from "@/lib/done-notice";
+import { needsTab } from "@/lib/export-stages";
 import { followShare } from "@/lib/time-left";
 import { FollowBeforeExport, type FaceSearchStatus } from "./follow-status";
+import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
 import { SharePost } from "./share-post";
 import styles from "./export-dialog.module.css";
 import { useWakeLock } from "./use-wake-lock";
+import { useExportTitle } from "./use-work-title";
 export function ExportDialog({
   project: currentProject,
   clip: currentClip,
@@ -84,6 +88,7 @@ export function ExportDialog({
   const [stage, setStage] = useState("Preparing your clip");
   const [left, setLeft] = useState<string>();
   useWakeLock(progress !== null);
+  useExportTitle(progress ?? undefined, stage);
   const controller = useRef<AbortController | null>(null);
   const ownedSourceUrl = useRef<string | undefined>(undefined);
   useEffect(
@@ -133,14 +138,17 @@ export function ExportDialog({
       const name = `${safeName(clip.title)}.${result.extension}`;
       download(result.blob, name);
       setDone(new File([result.blob], name, { type: result.blob.type }));
+      tellOutside("Your video is ready", clip.title);
     } catch (e) {
       // Only a person who cancels knows why nothing happens.
-      if (!abort.signal.aborted)
+      if (!abort.signal.aborted) {
         setError(
           e instanceof Error && e.message
             ? e.message
             : "The export stopped. Try again, or choose compatibility recording.",
         );
+        tellOutside("The export stopped", clip.title);
+      }
     } finally {
       if (controller.current === abort) controller.current = null;
       setProgress(null);
@@ -233,7 +241,7 @@ export function ExportDialog({
       <p className="hint">
         {engine === "capture" || project.demo
           ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(seconds)} seconds.`
-          : "Automatic is the fastest way your browser has. Keep this tab visible until it is done. If something looks wrong, try compatibility recording."}{" "}
+          : "Automatic is the fastest way your browser has. If something looks wrong, try compatibility recording."}{" "}
         {project.demo &&
           `The sample exports an animated visual with captions and ${project.music ? "your music" : "no audio"}.`}
       </p>
@@ -288,23 +296,30 @@ export function ExportDialog({
           </p>
         )}
         {progress !== null ? (
-          <div className="export-progress" role="status">
-            <div className="progress-track">
-              <div style={{ width: `${progress * 100}%` }} />
+          <>
+            <div className="export-progress" role="status">
+              <div className="progress-track">
+                <div style={{ width: `${progress * 100}%` }} />
+              </div>
+              <div>
+                <span>
+                  <LoaderCircle size={15} className="spin" /> {stage}{" "}
+                  {Math.round(progress * 100)}%{left && ` · ${left}`}
+                </span>
+                <button
+                  className="text-link"
+                  onClick={() => controller.current?.abort()}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
-            <div>
-              <span>
-                <LoaderCircle size={15} className="spin" /> {stage}{" "}
-                {Math.round(progress * 100)}%{left && ` · ${left}`}
-              </span>
-              <button
-                className="text-link"
-                onClick={() => controller.current?.abort()}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
+            <GoesOn
+              recording={
+                engine === "capture" || !!project.demo || needsTab(stage)
+              }
+            />
+          </>
         ) : (
           <button
             className="button primary full"

@@ -6,6 +6,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
 import {
   getCloudSpeechModel,
@@ -159,8 +160,10 @@ export function useTranscription({
       const changed =
         projectRef.current?.cues !== project.cues ||
         sourceRef.current !== source;
-      if (!changed && editor.current.onCaptions(cues, output.words))
+      if (!changed && editor.current.onCaptions(cues, output.words)) {
+        tellOutside("Your captions are ready", project.name);
         return true;
+      }
       download(
         new Blob([serializeSubtitles(cues)], {
           type: "application/x-subrip",
@@ -173,14 +176,13 @@ export function useTranscription({
           : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
       );
     } catch (error) {
-      if (active())
-        setProblem({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not prepare audio for transcription.",
-          begun: begunCaptions(own),
-        });
+      if (!active()) return false;
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Could not prepare audio for transcription.";
+      setProblem({ message, begun: begunCaptions(own) });
+      tellOutside("Transcription needs attention", message);
     } finally {
       if (job.current === own) {
         job.current = null;

@@ -4,6 +4,7 @@ import type {
   FaceFramingResponse,
 } from "./face-framing-protocol";
 import { looksIn, seenStretchError, type SeenStretch } from "./face-scan";
+import { createWatchdog } from "./watchdog";
 
 export type FaceFramingProgress = {
   stage: "loading" | "looking";
@@ -42,26 +43,22 @@ export async function findFaces(
     { type: "module", name: "cliprune-face-framing" },
   );
   const send = (request: FaceFramingRequest) => worker.postMessage(request);
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let finish = () => {};
   try {
     await new Promise<void>((resolve, reject) => {
-      const expect = (milliseconds: number) => {
-        clearTimeout(timer);
-        timer = setTimeout(
-          () =>
-            reject(
-              new Error(
-                "The search for faces stopped responding. Try again, or move the crop by hand.",
-              ),
-            ),
-          milliseconds,
-        );
-      };
+      const watchdog = createWatchdog(() =>
+        reject(
+          new Error(
+            "The search for faces stopped responding. Try again, or move the crop by hand.",
+          ),
+        ),
+      );
       let done = 0;
       let seen = 0;
       const report = (stage: FaceFramingProgress["stage"]) => {
-        expect(stage === "loading" ? LOAD_TIMEOUT_MS : LOOK_TIMEOUT_MS);
+        watchdog.expect(
+          stage === "loading" ? LOAD_TIMEOUT_MS : LOOK_TIMEOUT_MS,
+        );
         onProgress?.({ stage, done, total });
       };
       const receive = (message: FaceFramingResponse) => {
@@ -98,13 +95,15 @@ export async function findFaces(
         reject(new Error("The faces in this video could not be read."));
       const stop = () => reject(signal.reason);
       signal.addEventListener("abort", stop, { once: true });
-      finish = () => signal.removeEventListener("abort", stop);
+      finish = () => {
+        watchdog.stop();
+        signal.removeEventListener("abort", stop);
+      };
       report("loading");
       send({ type: "look", input });
     });
   } finally {
     finish();
-    clearTimeout(timer);
     worker.onmessage = worker.onerror = worker.onmessageerror = null;
     if (signal.aborted) {
       // Nobody waits for this, but it can still close what it has open.
