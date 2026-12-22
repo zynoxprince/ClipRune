@@ -20,6 +20,7 @@ import {
 } from "./broll-render";
 import { drawCaption } from "./caption-render";
 import { cropFocusAtTime, focusTime, halfFocusAtTime } from "./crop-motion";
+import type { ClipRange } from "./cuts";
 import { drawLogo } from "./logo";
 import {
   lookFilter,
@@ -119,7 +120,7 @@ type Moment = {
   time: number;
   /** The moment that says where the picture is aimed. */
   aimed: number;
-  range: Pick<Clip, "start" | "end" | "cuts">;
+  range: ClipRange;
   change: ReturnType<typeof changeAt>;
 };
 

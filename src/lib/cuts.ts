@@ -34,6 +34,17 @@ export type CutOptions = {
   maxPause?: number;
 };
 type Range = { start: number; end: number };
+/** What a clip shows of its video, and how fast. */
+export type ClipRange = Pick<Clip, "start" | "end" | "cuts" | "speed">;
+/** Beyond these, voices are hard to follow. */
+export const CLIP_SPEED = { min: 0.5, max: 2 } as const;
+/** Seconds of the video that go by in one second of the finished clip. */
+export const speedOf = ({ speed = 1 }: Pick<Clip, "speed">) => speed;
+export const speedLabel = (speed: number) => `${Number(speed.toFixed(2))}×`;
+export const withSpeed = (clip: Clip, speed: number): Clip => ({
+  ...clip,
+  speed: speed === 1 ? undefined : speed,
+});
 /** What is known about when somebody speaks and when it is silent. */
 export type Sound = Pick<Project, "words" | "waveform">;
 /** Fillers are words, but silence can also be heard without any transcript. */
@@ -196,7 +207,7 @@ export function findCuts(
     : [];
 }
 
-export function keptRanges(clip: Pick<Clip, "start" | "end" | "cuts">) {
+export function keptRanges(clip: ClipRange) {
   const cuts = normalizeCuts(clip.cuts ?? [], clip);
   const kept: Array<[number, number]> = [];
   let cursor = clip.start;
@@ -210,9 +221,7 @@ export function keptRanges(clip: Pick<Clip, "start" | "end" | "cuts">) {
 /** A cut this long leaves for another moment; shorter ones only tighten. */
 export const JUMP_SECONDS = 2;
 /** What a clip shows, as the moments a viewer would tell apart. */
-export function momentsOf(
-  clip: Pick<Clip, "start" | "end" | "cuts">,
-): { start: number; end: number }[] {
+export function momentsOf(clip: ClipRange): { start: number; end: number }[] {
   const moments: Range[] = [];
   for (const [start, end] of keptRanges(clip)) {
     const last = moments[moments.length - 1];
@@ -222,32 +231,33 @@ export function momentsOf(
   return moments;
 }
 /** Tells whether something is on screen at some point of a clip. */
-export function heardIn(clip: Pick<Clip, "start" | "end" | "cuts">) {
+export function heardIn(clip: ClipRange) {
   const moments = momentsOf(clip);
   return (range: Range) =>
     moments.some(({ start, end }) => range.end > start && range.start < end);
 }
-export function removedSeconds(clip: Pick<Clip, "start" | "end" | "cuts">) {
+/** Seconds of the video that a clip leaves out. */
+export function removedSeconds(clip: ClipRange) {
   return normalizeCuts(clip.cuts ?? [], clip).reduce(
     (total, cut) => total + (cut.end - cut.start),
     0,
   );
 }
-export function outputDuration(clip: Pick<Clip, "start" | "end" | "cuts">) {
-  return clip.end - clip.start - removedSeconds(clip);
-}
+/** Seconds of the video that a clip shows. */
+export const keptSeconds = (clip: ClipRange) =>
+  clip.end - clip.start - removedSeconds(clip);
+/** How long the finished clip is. */
+export const outputDuration = (clip: ClipRange) =>
+  keptSeconds(clip) / speedOf(clip);
 /** The cut containing this source time, if any (preview skips to its end). */
-export function cutAt(
-  clip: Pick<Clip, "start" | "end" | "cuts">,
-  time: number,
-): Cut | undefined {
+export function cutAt(clip: ClipRange, time: number): Cut | undefined {
   return clip.cuts?.find((cut) => time >= cut.start && time < cut.end - 0.001);
 }
 
 const seconds = (cut: Range) => cut.end - cut.start;
 /** A person's own cuts together with freshly found automatic ones. */
 export function tightenedCuts(
-  clip: Pick<Clip, "start" | "end" | "cuts">,
+  clip: ClipRange,
   sound: Sound,
   options: CutOptions,
 ): Cut[] | undefined {
@@ -267,7 +277,7 @@ export function tightenedCuts(
 
 /** Find the automatic cuts again, for example after moving a clip's edges. */
 export function retighten(
-  clip: Pick<Clip, "start" | "end" | "cuts" | "tighten">,
+  clip: ClipRange & Pick<Clip, "tighten">,
   sound: Sound,
 ): Cut[] | undefined {
   return clip.tighten && knowsPauses(sound)
@@ -276,28 +286,28 @@ export function retighten(
 }
 
 /** Tells where source times inside the clip are on its exported timeline. */
-export function outputClock(clip: Pick<Clip, "start" | "end" | "cuts">) {
+export function outputClock(clip: ClipRange) {
   const cuts = normalizeCuts(clip.cuts ?? [], clip);
+  const speed = speedOf(clip);
   return (time: number): number => {
     let removed = 0;
     for (const cut of cuts) {
       if (time <= cut.start) break;
       removed += Math.min(time, cut.end) - cut.start;
     }
-    return Math.max(0, time - clip.start - removed);
+    return Math.max(0, time - clip.start - removed) / speed;
   };
 }
 /** The same for a single moment. */
-export const outputTimeAt = (
-  clip: Pick<Clip, "start" | "end" | "cuts">,
-  time: number,
-) => outputClock(clip)(time);
+export const outputTimeAt = (clip: ClipRange, time: number) =>
+  outputClock(clip)(time);
 
 /** The other way around: which source time some moment of the export shows. */
-export function sourceClock(clip: Pick<Clip, "start" | "end" | "cuts">) {
+export function sourceClock(clip: ClipRange) {
   const kept = keptRanges(clip);
+  const speed = speedOf(clip);
   return (played: number): number => {
-    let left = played;
+    let left = played * speed;
     for (const [start, end] of kept) {
       if (left < end - start) return start + left;
       left -= end - start;

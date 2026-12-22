@@ -2,9 +2,10 @@ import { spokenWords } from "./caption-words";
 import {
   MIN_CUT_SECONDS,
   MIN_KEPT_SECONDS,
+  keptSeconds,
   normalizeCuts,
-  outputDuration,
   retighten,
+  type ClipRange,
 } from "./cuts";
 import { normalizeToken } from "./emphasis";
 import type { QuietRange } from "./quiet";
@@ -124,7 +125,7 @@ function isWithin(ranges: readonly Range[], time: number): boolean {
 /** For each piece, whether the clip leaves it out. */
 export function removedPieces(
   { pieces, exact }: ClipText,
-  clip: Pick<Clip, "start" | "end" | "cuts">,
+  clip: ClipRange,
 ): boolean[] {
   const all = normalizeCuts(clip.cuts ?? [], clip);
   if (exact)
@@ -178,7 +179,7 @@ export function foldRemoved(
  * when next to nothing of the clip would remain.
  */
 export function cutPieces(
-  clip: Pick<Clip, "start" | "end" | "cuts">,
+  clip: ClipRange,
   { pieces }: ClipText,
   from: number,
   to: number,
@@ -209,12 +210,12 @@ export function cutPieces(
     [...(clip.cuts ?? []), { ...cut, kind: "manual" }],
     clip,
   );
-  return outputDuration({ ...clip, cuts }) < MIN_CLIP_SECONDS ? null : cuts;
+  return keptSeconds({ ...clip, cuts }) < MIN_CLIP_SECONDS ? null : cuts;
 }
 
 /** What to change so that some neighbouring pieces are heard again. */
 export function restorePieces(
-  clip: Pick<Clip, "start" | "end" | "cuts" | "tighten">,
+  clip: ClipRange & Pick<Clip, "tighten">,
   text: ClipText,
   from: number,
   to: number,

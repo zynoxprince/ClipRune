@@ -4,7 +4,7 @@ import { captionFontText, loadCaptionFont } from "./caption-fonts";
 import { cutawaysIn } from "./cutaways";
 import type { Clip, Project } from "./types";
 import { drawFrame } from "./render";
-import { keptRanges, outputDuration } from "./cuts";
+import { keptRanges, outputDuration, speedOf } from "./cuts";
 import { loadLogo } from "./logo";
 import { soundMix } from "./sound-mix";
 import type { StagedMix } from "./sound-stage";
@@ -163,6 +163,7 @@ async function renderClip(
       start: kept[0][0],
       end: kept[kept.length - 1][1],
       parts: kept,
+      speed: speedOf(clip),
       sound,
       audioOnly: project.audioOnly,
       width,

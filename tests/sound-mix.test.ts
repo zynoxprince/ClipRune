@@ -323,3 +323,45 @@ describe("even loudness", () => {
     ).toBeUndefined();
   });
 });
+
+describe("a clip that plays faster", () => {
+  it("is mixed for the time that it takes", () => {
+    const faded = project({ fadeIn: 1, fadeOut: 2 });
+    const mix = soundMix(faded, { ...clip(0, 20, [[5, 10]]), speed: 1.5 })!;
+    expect(mix.duration).toBe(10);
+    expect(mix.voice).toHaveLength(501);
+    // Fades take as long as they were asked to.
+    expect(gainAt(mix.voice, 0.5)).toBeCloseTo(0.5, 2);
+    expect(gainAt(mix.voice, 1.02)).toBe(1);
+    expect(gainAt(mix.voice, 7.98)).toBe(1);
+    expect(gainAt(mix.voice, 9)).toBeCloseTo(0.5, 2);
+  });
+  it("evens out the moment that is heard", () => {
+    const waveform = heard([
+      [10, -30],
+      [10, -16],
+    ]);
+    const usual = voiceLevels(waveform, [[0, 20]])!;
+    const fast = voiceLevels(waveform, [[0, 20]], 2)!;
+    expect(fast).toHaveLength(501);
+    for (const time of [1, 4, 6, 9])
+      expect(gainAt(fast, time)).toBeCloseTo(gainAt(usual, time * 2), 3);
+  });
+  it("makes room for speech, and lets music return in real breaks only", () => {
+    const words = [word(1, 3), word(5, 7), word(12, 13)];
+    const kept = [[0, 20]] as const;
+    expect(speechTimes(project({ words }), kept)).toHaveLength(3);
+    // At this speed the first break lasts just one second.
+    expect(speechTimes(project({ words }), kept, 2)).toEqual([
+      [0.5, 3.5],
+      [6, 6.5],
+    ]);
+    const mix = soundMix(project({ words, music }), {
+      ...clip(0, 20),
+      speed: 2,
+    })!;
+    const under = (time: number) => gainAt(mix.music!.gains, time);
+    expect(under(2)).toBeCloseTo(under(1), 5);
+    expect(under(5.2)).toBeGreaterThan(under(2) * 2);
+  });
+});

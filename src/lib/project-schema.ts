@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LANGUAGES } from "./translation";
+import { CLIP_SPEED } from "./cuts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
 import { movementError, PART_ZOOM, splitKeyframesError } from "./split-view";
@@ -220,6 +221,7 @@ const clip = z
         maxPause: z.number().min(0.2).max(3),
       })
       .optional(),
+    speed: z.number().min(CLIP_SPEED.min).max(CLIP_SPEED.max).optional(),
     appearance: visualSchema.partial().optional(),
     headline: z.string().max(PROJECT_LIMITS.headlineCharacters).optional(),
     post: postCopy.optional(),

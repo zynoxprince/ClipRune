@@ -142,6 +142,17 @@ describe("caption drawing", () => {
     expect(draw(fading, 2.6).calls[0].alpha).toBe(1);
     expect(draw(fading, 4.05).calls[0].alpha).toBeLessThan(0.5);
   });
+  it("moves captions as quickly in a faster or slower clip", () => {
+    const fading = project({ captionAnimation: "fade" });
+    const alphaAt = (time: number, speed?: number) => {
+      const { calls, context } = canvas();
+      drawCaption(context, fading, time, 1000, 1000, { speed });
+      return calls[0].alpha;
+    };
+    expect(alphaAt(0.12)).toBeCloseTo(0.5, 5);
+    expect(alphaAt(0.24, 2)).toBeCloseTo(0.5, 5);
+    expect(alphaAt(0.06, 0.5)).toBeCloseTo(0.5, 5);
+  });
   it("draws no outline when it is turned off", () => {
     expect(draw(project(), 1).context.strokeText).toHaveBeenCalledOnce();
     expect(

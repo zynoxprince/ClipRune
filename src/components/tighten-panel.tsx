@@ -5,10 +5,11 @@ import {
   DEFAULT_MAX_PAUSE,
   findCuts,
   knowsFillers,
+  keptSeconds,
   knowsPauses,
-  outputDuration,
   removedSeconds,
   tightenedCuts,
+  withSpeed,
   type CutOptions,
   type Sound,
 } from "@/lib/cuts";
@@ -16,6 +17,7 @@ import { shorten } from "@/lib/local-suggestions";
 import { clipText, wordsInCut } from "@/lib/text-cuts";
 import { formatTime } from "@/lib/transcript";
 import { sourceWord, type Clip, type Cut, type Project } from "@/lib/types";
+import { ClipSpeed } from "./clip-speed";
 import { TextCuts } from "./text-cuts";
 import type { Listening } from "./use-listening";
 import styles from "./tighten-panel.module.css";
@@ -44,6 +46,7 @@ export function TightenPanel({
   seek,
   onPlayFrom,
   onChange,
+  onSpeedToAll,
   onTranscribe,
 }: {
   project: Project;
@@ -54,6 +57,7 @@ export function TightenPanel({
   seek: (time: number) => void;
   onPlayFrom: (time: number) => void;
   onChange: (changes: Partial<Clip>) => void;
+  onSpeedToAll: () => void;
   onTranscribe: () => void;
 }) {
   const { cues, words, waveform } = project;
@@ -66,7 +70,8 @@ export function TightenPanel({
   if (!clip)
     return (
       <p className="hint">
-        Select a clip to cut words, filler sounds and dead air from it.
+        Select a clip to cut words, filler sounds and dead air from it, or to
+        change its speed.
       </p>
     );
   return (
@@ -88,6 +93,12 @@ export function TightenPanel({
         }
         onPlayFrom={onPlayFrom}
         onChange={onChange}
+      />
+      <ClipSpeed
+        clip={clip}
+        others={project.clips}
+        onChange={(speed) => onChange({ speed: withSpeed(clip, speed).speed })}
+        onAll={onSpeedToAll}
       />
       <h4>Edit by text</h4>
       {text.pieces.length ? (
@@ -272,7 +283,7 @@ function CutSummary({
         <span role="status">
           {cuts.length} cut{cuts.length === 1 ? "" : "s"} ·{" "}
           {(clip.end - clip.start).toFixed(1)} s →{" "}
-          <strong>{outputDuration(clip).toFixed(1)} s</strong>
+          <strong>{keptSeconds(clip).toFixed(1)} s</strong>
           <small>saves {removedSeconds(clip).toFixed(1)} s</small>
         </span>
         <ChevronDown size={15} aria-hidden="true" />

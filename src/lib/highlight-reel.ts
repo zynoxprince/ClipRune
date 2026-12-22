@@ -3,11 +3,12 @@ import { cropFocusAtTime, MAX_CROP_KEYFRAMES } from "./crop-motion";
 import {
   heardIn,
   keptRanges,
+  keptSeconds,
   MIN_CUT_SECONDS,
   momentsOf,
   normalizeCuts,
-  outputDuration,
   removedSeconds,
+  speedOf,
 } from "./cuts";
 import { suggestClips } from "./local-suggestions";
 import { PART_ZOOM, SPLIT_KEYS, splitViewAt } from "./split-view";
@@ -27,6 +28,7 @@ export type ReelPart = {
   clip: Clip;
   /** Source times, in order and without what the clip leaves out. */
   ranges: Range[];
+  /** How much of the video that is. */
   seconds: number;
   /** What is said first, where only a part of the clip was picked. */
   line?: string;
@@ -57,9 +59,17 @@ const inOrder = (parts: ReelPart[]) =>
  * only leaves out a sentence or two is still an ordinary one.
  */
 export const isReel = (clip: Clip) =>
-  momentsOf(clip).length > 1 && removedSeconds(clip) > outputDuration(clip);
+  momentsOf(clip).length > 1 && removedSeconds(clip) > keptSeconds(clip);
 
-/** What a clip would be remembered for, in at most this many seconds. */
+/** A reel plays at one speed: the one that all of its clips have, if any. */
+const speedOfAll = (clips: readonly Clip[]) => {
+  const [first = 1, ...others] = clips.map(speedOf);
+  return others.every((speed) => speed === first) ? first : 1;
+};
+export const reelSpeed = (parts: readonly ReelPart[]) =>
+  speedOfAll(parts.map(({ clip }) => clip));
+
+/** What a clip would be remembered for, in at most this much of the video. */
 function strongestPart(
   project: Pick<Project, "cues">,
   clip: Clip,
@@ -104,9 +114,10 @@ export function planReel(
   const ranked = [...clips]
     .sort((a, b) => (b.score ?? 50) - (a.score ?? 50))
     .slice(0, Math.max(1, Math.floor(seconds / SHORTEST_LINE)));
-  const share = Math.min(LONGEST_LINE, seconds / ranked.length);
+  const room = seconds * speedOfAll(ranked);
+  const share = Math.min(LONGEST_LINE, room / ranked.length);
   const parts = ranked.map((clip) => strongestPart(project, clip, share));
-  let left = parts.reduce((rest, part) => rest - part.seconds, seconds);
+  let left = parts.reduce((rest, part) => rest - part.seconds, room);
   // Short lines leave time, in which others may say a sentence more.
   for (let round = 0; round < 3; round++)
     for (const [index, part] of parts.entries()) {
@@ -173,6 +184,7 @@ export function makeReel(
       : `${countClips(parts.length)} in one video.`,
     ...range,
     cuts: normalizeCuts(cuts, range),
+    ...(reelSpeed(parts) !== 1 && { speed: reelSpeed(parts) }),
     ...(Object.keys(appearance).length > 0 && { appearance }),
   };
 }
@@ -301,4 +313,4 @@ const gapsOf = (parts: readonly ReelPart[]): Cut[] => {
 
 /** How long a reel of these parts plays. */
 export const reelSeconds = (parts: readonly ReelPart[]) =>
-  lengthOf(unionOf(parts));
+  lengthOf(unionOf(parts)) / reelSpeed(parts);

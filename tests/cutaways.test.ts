@@ -104,6 +104,29 @@ describe("how long a picture stays", () => {
   });
 });
 
+describe("a picture in a faster clip", () => {
+  const fast = { ...tightened, speed: 2 };
+  it("covers more of the video in the same time", () => {
+    expect(secondsOnScreen(fast, { start: 12, end: 16 })).toBe(1.5);
+    expect(endAfter(fast, 12, 1.5)).toBe(16);
+    expect(placeCutaways({ ...clip, speed: 2 }, [], 12, 2)).toEqual([
+      { start: 12, end: 18 },
+      { start: 18, end: 24 },
+    ]);
+    expect(placeCutaways({ ...clip, speed: 2 }, [], 39.8, 1)).toEqual([
+      { start: 34, end: 40 },
+    ]);
+  });
+  it("still ends before the next moment, and stays as long as it did", () => {
+    expect(endAfter(fast, 18, 5)).toBe(20);
+    expect(longestStay(fast, [picture("a", 18, 19)], "a", 10)).toBe(1);
+    expect(startAt(fast, [picture("a", 12, 13)], "a", 31)).toEqual({
+      start: 31,
+      end: 32,
+    });
+  });
+});
+
 describe("dragging a picture on the timeline", () => {
   const items = [picture("a", 2, 5), picture("b", 8, 11), picture("c", 14, 16)];
   it("stops at its neighbours and at the ends of the video", () => {

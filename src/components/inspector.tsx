@@ -91,6 +91,7 @@ export function Inspector({
   onTemplate,
   onPreset,
   onStyleToAll,
+  onSpeedToAll,
   onDeleteClip,
   onTranscribe,
 }: {
@@ -124,6 +125,7 @@ export function Inspector({
   onPreset: (preset: BrandPreset) => void;
   /** Gives every clip what this one has decided for itself. */
   onStyleToAll: (kind: SettingsKind) => void;
+  onSpeedToAll: () => void;
   onDeleteClip: () => void;
   onTranscribe: () => void;
 }) {
@@ -153,6 +155,7 @@ export function Inspector({
             seek={seek}
             onPlayFrom={onPlayFrom}
             onChange={updateClip}
+            onSpeedToAll={onSpeedToAll}
             onTranscribe={onTranscribe}
           />
         )}

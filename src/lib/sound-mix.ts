@@ -1,7 +1,7 @@
-import { keptRanges } from "./cuts";
+import { keptRanges, speedOf, type ClipRange } from "./cuts";
 import { amplitude, loudnessOf, overallLoudness, powerOf } from "./loudness";
 import { splicedDuration, type KeptParts } from "./splice";
-import type { Clip, MusicChoice, Project, SoundSettings } from "./types";
+import type { MusicChoice, Project, SoundSettings } from "./types";
 import type { Waveform } from "./waveform";
 
 /** Apps play posts about this loud; a quieter one sounds weak among others. */
@@ -63,7 +63,7 @@ const clamp = (value: number, limit: number) =>
 export function soundMix(
   /** With the clip's own settings applied. */
   project: Heard & SoundSettings,
-  clip: Pick<Clip, "start" | "end" | "cuts">,
+  clip: ClipRange,
 ): SoundMix | undefined {
   const { evenLoudness, music, mono = false } = project;
   const { volume = SOUND_DEFAULTS.volume, fadeIn = 0, fadeOut = 0 } = project;
@@ -71,7 +71,8 @@ export function soundMix(
     return undefined;
   const kept = keptRanges(clip);
   if (!kept.length) return undefined;
-  const duration = splicedDuration(kept);
+  const speed = speedOf(clip);
+  const duration = splicedDuration(kept) / speed;
   const count = Math.max(1, Math.ceil(duration / GAIN_STEP) + 1);
   // Fades that are longer than the clip share it.
   const squeeze = Math.min(1, duration / Math.max(fadeIn + fadeOut, 1e-6));
@@ -82,7 +83,9 @@ export function soundMix(
     fade(time, fadeIn * squeeze, fadeOut * squeeze);
 
   const voice = new Float32Array(count).fill(volume / 100);
-  const evened = evenLoudness ? voiceLevels(project.waveform, kept) : undefined;
+  const evened = evenLoudness
+    ? voiceLevels(project.waveform, kept, speed)
+    : undefined;
   for (let index = 0; index < count; index++)
     voice[index] *= amplitude(evened?.[index] ?? 0) * faded(index * GAIN_STEP);
 
@@ -100,7 +103,9 @@ export function soundMix(
             MAX_REFERENCE,
           );
     const level = amount ** 2 * amplitude(reference);
-    const speech = ducking ? duckedTimes(project, kept, count) : undefined;
+    const speech = ducking
+      ? duckedTimes(speechTimes(project, kept, speed), count)
+      : undefined;
     const ending = Math.min(MUSIC_ENDING, duration / 4);
     const gains = new Float32Array(count);
     for (let index = 0; index < count; index++) {
@@ -139,7 +144,11 @@ export const knowsSpeech = ({ words, waveform, cues }: Heard) =>
   !!words?.length || !!waveform?.quiet || !!cues.length;
 
 /** When somebody speaks in a finished clip, short breaks included. */
-export function speechTimes(project: Heard, kept: KeptParts): Range[] {
+export function speechTimes(
+  project: Heard,
+  kept: KeptParts,
+  speed = 1,
+): Range[] {
   const times: [number, number][] = [];
   const spoken = spokenRanges(project, [kept[0][0], kept[kept.length - 1][1]]);
   let next = 0;
@@ -147,8 +156,8 @@ export function speechTimes(project: Heard, kept: KeptParts): Range[] {
   for (const [from, to] of kept) {
     while (next < spoken.length && spoken[next][1] <= from) next++;
     for (let at = next; at < spoken.length && spoken[at][0] < to; at++) {
-      const start = Math.max(from, spoken[at][0]) - from + before;
-      const end = Math.min(to, spoken[at][1]) - from + before;
+      const start = (Math.max(from, spoken[at][0]) - from + before) / speed;
+      const end = (Math.min(to, spoken[at][1]) - from + before) / speed;
       if (end <= start) continue;
       const last = times[times.length - 1];
       if (last && start - last[1] < SHORTEST_BREAK)
@@ -180,9 +189,9 @@ function* between(ranges: readonly Range[], [start, end]: Range) {
 }
 
 /** For every step how far the music has made room, from 0 to 1. */
-function duckedTimes(project: Heard, kept: KeptParts, count: number) {
+function duckedTimes(speech: readonly Range[], count: number) {
   const amount = new Float32Array(count);
-  for (const [start, end] of speechTimes(project, kept)) {
+  for (const [start, end] of speech) {
     const until = end + DUCK_AFTER + DUCK_RETURN;
     const first = Math.max(0, Math.ceil((start - DUCK_BEFORE) / GAIN_STEP));
     const last = Math.min(count - 1, Math.floor(until / GAIN_STEP));
@@ -244,7 +253,7 @@ function clipLoudness(waveform: Waveform, kept: KeptParts) {
 /** How many decibels louder leveling makes a clip, if that is known. */
 export function loudnessGain(
   waveform: Waveform | undefined,
-  clip: Pick<Clip, "start" | "end" | "cuts">,
+  clip: ClipRange,
 ): number | undefined {
   const kept = keptRanges(clip);
   if (!waveform?.loudness || !kept.length) return undefined;
@@ -259,6 +268,7 @@ export function loudnessGain(
 export function voiceLevels(
   waveform: Waveform | undefined,
   kept: KeptParts,
+  speed = 1,
 ): Float32Array | undefined {
   if (!waveform?.loudness || !kept.length) return undefined;
   const windows = windowsOf(waveform, kept);
@@ -271,12 +281,12 @@ export function voiceLevels(
   );
   const shift = TARGET_LOUDNESS - (reached ?? overall);
 
-  const count = Math.ceil(splicedDuration(kept) / GAIN_STEP) + 1;
+  const count = Math.ceil(splicedDuration(kept) / speed / GAIN_STEP) + 1;
   const steps = new Float32Array(count);
   let part = 0;
   let before = 0;
   for (let index = 0; index < count; index++) {
-    const time = index * GAIN_STEP;
+    const time = index * GAIN_STEP * speed;
     for (; part < kept.length - 1; part++) {
       const length = kept[part][1] - kept[part][0];
       if (time < before + length) break;

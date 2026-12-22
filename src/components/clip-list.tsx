@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { hasOwnStyle, projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
-import { outputDuration } from "@/lib/cuts";
+import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { formatTime } from "@/lib/transcript";
 import { isDrawn, sourceWord, type Clip, type Project } from "@/lib/types";
 import { FrameThumb } from "./frame-thumb";
@@ -253,7 +253,10 @@ function ClipCard({
           <strong>{clip.title}</strong>
           <span className={styles.time}>
             {formatTime(clip.start)} – {formatTime(clip.end)}
-            <b>{Math.round(outputDuration(clip))}s</b>
+            <b>
+              {Math.round(outputDuration(clip))}s
+              {speedOf(clip) !== 1 && ` · ${speedLabel(speedOf(clip))}`}
+            </b>
           </span>
         </span>
       </button>

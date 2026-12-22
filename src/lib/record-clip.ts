@@ -1,5 +1,5 @@
 import fixWebmDuration from "fix-webm-duration";
-import { cutAt, outputDuration, outputTimeAt } from "./cuts";
+import { cutAt, outputDuration, outputTimeAt, speedOf } from "./cuts";
 import { ExportSizeLimitError } from "./export-budget";
 import { RECORDING, WAITING_FOR_TAB } from "./export-stages";
 import {
@@ -74,6 +74,7 @@ export async function recordClip({
   signal: AbortSignal;
 }): Promise<Blob> {
   const duration = outputDuration(clip);
+  const speed = speedOf(clip);
   const longest = maxExportSeconds(resolution, "capture");
   if (duration > longest)
     throw new Error(
@@ -122,6 +123,7 @@ export async function recordClip({
       await waitForMediaEvent(media, "loadeddata", signal, 20000, () => {
         media.src = sourceUrl;
       });
+      media.playbackRate = speed;
       if (clip.start > 0)
         await waitForMediaEvent(media, "seeked", signal, 10000, () => {
           media.currentTime = clip.start;
@@ -248,10 +250,10 @@ export async function recordClip({
       if (away || jumping) return;
       let time = video
         ? video.currentTime
-        : clip.start + (performance.now() - began) / 1000;
+        : clip.start + ((performance.now() - began) / 1000) * speed;
       const skipped = cutAt(clip, time);
       if (skipped && !video) {
-        began -= (skipped.end - time) * 1000;
+        began -= ((skipped.end - time) * 1000) / speed;
         time = skipped.end;
       }
       if (skipped && video) {

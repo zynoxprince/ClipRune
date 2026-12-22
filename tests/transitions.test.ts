@@ -50,6 +50,19 @@ describe("changes between moments", () => {
     }
   });
 
+  it("takes as long as ever in a faster or slower clip", () => {
+    const at = (speed: number, before: number, after: number) => {
+      const clip = { ...reel, speed };
+      return [
+        changeAt("fade", clip, 20 - before * speed).veil?.opacity,
+        changeAt("fade", clip, 50 + after * speed).veil?.opacity,
+      ];
+    };
+    for (const speed of [0.5, 1.25, 2])
+      for (const [index, opacity] of at(speed, 0.1, 0.1).entries())
+        expect(opacity).toBeCloseTo(at(1, 0.1, 0.1)[index]!, 6);
+  });
+
   it("leaves something to see of a very short moment", () => {
     // The moment from 40 to 40.4 has a change on both of its sides.
     expect(changeAt("fade", reel, 40.2).veil?.opacity ?? 0).toBeCloseTo(0, 5);

@@ -78,7 +78,15 @@ import {
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
-import { heardIn, knowsPauses, momentsOf, outputDuration } from "@/lib/cuts";
+import {
+  heardIn,
+  knowsPauses,
+  momentsOf,
+  outputDuration,
+  speedLabel,
+  speedOf,
+  withSpeed,
+} from "@/lib/cuts";
 import {
   continuesEdit,
   editSignature,
@@ -1246,6 +1254,17 @@ export function Studio() {
         `Every clip now uses this ${kind === "sound" ? "sound" : "style"}.`,
       );
   }
+  function copySpeedToAll() {
+    const current = projectRef.current;
+    if (!current || !selected) return;
+    const speed = speedOf(selected);
+    if (update({ clips: current.clips.map((clip) => withSpeed(clip, speed)) }))
+      notify(
+        speed === 1
+          ? "Every clip plays as fast as recorded now."
+          : `Every clip plays at ${speedLabel(speed)} speed now.`,
+      );
+  }
   function deleteSelectedClip() {
     const current = projectRef.current;
     const index = current?.clips.findIndex((clip) => clip.id === selectedId);
@@ -2178,6 +2197,7 @@ export function Studio() {
                 onTemplate={applyTemplate}
                 onPreset={applyPreset}
                 onStyleToAll={copyStyleToAll}
+                onSpeedToAll={copySpeedToAll}
                 onDeleteClip={deleteSelectedClip}
                 onTranscribe={() => setModal("transcript")}
               />
@@ -2477,6 +2497,13 @@ export function Studio() {
                     setInspector("sound");
                     setMobilePane("style");
                   },
+                  onSpeed:
+                    selected &&
+                    ((speed) => {
+                      updateClip({ speed: withSpeed(selected, speed).speed });
+                      setInspector("tighten");
+                      setMobilePane("style");
+                    }),
                   onClip: selectClip,
                   onTranscriptTab: () => {
                     setTab("transcript");

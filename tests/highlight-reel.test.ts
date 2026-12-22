@@ -338,3 +338,38 @@ describe("the look of a reel", () => {
     });
   });
 });
+
+describe("the speed of a reel", () => {
+  const at = (...speeds: (number | undefined)[]) => {
+    const project = talk();
+    const clips = project.clips.map((clip, index) => ({
+      ...clip,
+      speed: speeds[index],
+    }));
+    return { ...project, clips };
+  };
+  it("is the one that all of its clips have", () => {
+    const reel = make(at(1.25, 1.25, 1.25));
+    expect(reel.speed).toBe(1.25);
+    expect(outputDuration(reel)).toBe(96);
+    expect("speed" in make(at(1.25, undefined, 1.25))).toBe(false);
+    expect("speed" in make(at())).toBe(false);
+  });
+  it("leaves room for more in the same time", () => {
+    const [usual, fast] = [at(), at(1.5, 1.5, 1.5)].map((project) => {
+      const parts = planReel(project, project.clips, 30);
+      expect(reelSeconds(parts)).toBeLessThanOrEqual(30);
+      expect(reelSeconds(parts)).toBeCloseTo(outputDuration(make(project, 30)));
+      return parts.reduce((sum, { seconds }) => sum + seconds, 0);
+    });
+    expect(fast).toBeGreaterThan(usual * 1.2);
+    expect(fast).toBeLessThanOrEqual(45);
+  });
+  it("does not decide whether something is a reel", () => {
+    const [clip] = at().clips;
+    const cuts = [{ start: 3005, end: 3015, kind: "manual" as const }];
+    // It shows 20 of 30 seconds, so it is an ordinary clip at any speed.
+    expect(isReel({ ...clip, cuts })).toBe(false);
+    expect(isReel({ ...clip, cuts, speed: 2 })).toBe(false);
+  });
+});

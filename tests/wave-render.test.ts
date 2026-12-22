@@ -137,6 +137,16 @@ describe("what a wave hears", () => {
     expect(hear(3)).toBeCloseTo(9);
   });
 
+  it("follows a faster clip", () => {
+    const hear = hearAround(steps, { ...clip, speed: 2 }, 3.5);
+    expect(hear(0)).toBeCloseTo(3);
+    // One second later there are two more seconds of the recording.
+    expect(hear(1)).toBeCloseTo(8);
+    expect(hear(1.8)).toBeUndefined();
+    // Another speed right after that is not answered with the old one.
+    expect(hearAround(steps, clip, 3.5)(1)).toBeCloseTo(7);
+  });
+
   it("is nothing after the end, and a mirror before the start", () => {
     expect(hearAround(steps, clip, 9.5)(1)).toBeUndefined();
     const first = hearAround(steps, clip, 2);

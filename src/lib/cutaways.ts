@@ -1,9 +1,15 @@
 import { brollAlpha } from "./broll";
-import { JUMP_SECONDS, keptRanges, momentsOf, outputClock } from "./cuts";
-import type { Broll, Clip } from "./types";
+import {
+  JUMP_SECONDS,
+  keptRanges,
+  momentsOf,
+  outputClock,
+  speedOf,
+  type ClipRange,
+} from "./cuts";
+import type { Broll } from "./types";
 
 type Range = { start: number; end: number };
-type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
 
 /** How long a new picture stays. */
 const NEW_SECONDS = 3;
@@ -56,12 +62,13 @@ export function secondsOnScreen(clip: ClipRange, { start, end }: Range) {
  * not count, and it never stays for another moment of the video.
  */
 export function endAfter(clip: ClipRange, start: number, seconds: number) {
-  let left = seconds;
+  const all = seconds * speedOf(clip);
+  let left = all;
   let end = start;
   for (const [from, to] of keptRanges(clip)) {
     if (to <= start) continue;
     const begin = Math.max(from, start);
-    if (left < seconds && begin - end >= JUMP_SECONDS) break;
+    if (left < all && begin - end >= JUMP_SECONDS) break;
     if (to - begin >= left) return begin + left;
     left -= to - begin;
     end = to;
@@ -114,10 +121,8 @@ export function placeCutaways(
     }
   if (placed.length || !free.length || !count) return placed;
   // The playhead rests at the very end, so the last seconds have to do.
-  const last = free[free.length - 1];
-  return [
-    { start: Math.max(last.start, last.end - NEW_SECONDS), end: last.end },
-  ];
+  const { start, end } = free[free.length - 1];
+  return [{ start: Math.max(start, end - NEW_SECONDS * speedOf(clip)), end }];
 }
 
 /** The gap around a cutaway: from the one before it to the one after it. */

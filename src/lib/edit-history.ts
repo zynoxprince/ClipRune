@@ -76,6 +76,7 @@ const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
   "end",
   "headline",
   "post",
+  "speed",
   "start",
   "title",
 ]);

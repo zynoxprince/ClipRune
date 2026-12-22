@@ -3,6 +3,7 @@ import { createLimiter } from "./limiter";
 import { foldToStereo, resampleAudio } from "./resample";
 import { GAIN_STEP, type Gains, type SoundMix } from "./sound-mix";
 import { spliceAudio, type KeptParts } from "./splice";
+import { stretchAudio } from "./stretch";
 
 /** Every export is mixed and encoded at this rate. */
 export const MIX_RATE = 48_000;
@@ -29,11 +30,15 @@ export function finishedSound(
   source: AudioReader | undefined,
   parts: KeptParts,
   { mix, music }: Partial<LoadedMix> = {},
+  speed = 1,
 ): AudioReader | undefined {
-  const voice = source && spliceAudio(source, parts);
-  if (mix && (voice || music)) return mixAudio(voice, mix, music);
-  return voice && resampleAudio(foldToStereo(voice), MIX_RATE);
+  const voice =
+    source && stretchAudio(atMixRate(spliceAudio(source, parts)), speed);
+  // Music under a faster clip keeps its own tempo.
+  return mix && (voice || music) ? mixAudio(voice, mix, music) : voice;
 }
+const atMixRate = (source: AudioReader) =>
+  resampleAudio(foldToStereo(source), MIX_RATE);
 
 /** Where a track is after some frames of music, however often it repeats. */
 export const musicFrame = (
@@ -64,7 +69,7 @@ export function mixAudio(
   mix: SoundMix,
   music?: LoadedMusic,
 ): AudioReader {
-  const source = voice && resampleAudio(foldToStereo(voice), MIX_RATE);
+  const source = voice && atMixRate(voice);
   const numberOfChannels = music ? 2 : (source?.metadata.numberOfChannels ?? 1);
   return {
     metadata: { sampleRate: MIX_RATE, numberOfChannels },

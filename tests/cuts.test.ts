@@ -8,6 +8,7 @@ import {
   isFiller,
   JUMP_SECONDS,
   keptRanges,
+  keptSeconds,
   momentsOf,
   normalizeCuts,
   outputClock,
@@ -17,11 +18,14 @@ import {
   removedSeconds,
   retighten,
   sourceClock,
+  speedLabel,
+  speedOf,
   tightenedCuts,
+  withSpeed,
 } from "@/lib/cuts";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import type { QuietRange } from "@/lib/quiet";
-import type { Word } from "@/lib/types";
+import type { Clip, Word } from "@/lib/types";
 
 const dialogue = words as Word[];
 const range = { start: 0, end: 42 };
@@ -334,5 +338,44 @@ describe("pauses that were heard instead of read", () => {
     );
     expect(cuts).toHaveLength(5000);
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe("a clip that plays faster or slower", () => {
+  const clip = {
+    start: 10,
+    end: 30,
+    speed: 1.25,
+    cuts: [{ start: 15, end: 20, kind: "manual" as const }],
+  };
+  it("shows as much of the video in less time", () => {
+    expect(keptSeconds(clip)).toBe(15);
+    expect(removedSeconds(clip)).toBe(5);
+    expect(outputDuration(clip)).toBe(12);
+    expect(outputDuration({ ...clip, speed: 0.5 })).toBe(30);
+    expect(outputDuration({ ...clip, speed: undefined })).toBe(15);
+    expect(keptRanges(clip)).toEqual(keptRanges({ ...clip, speed: 1 }));
+  });
+  it("tells times of the finished clip, and back", () => {
+    const at = outputClock(clip);
+    expect([10, 12.5, 15, 17, 20, 25, 30].map(at)).toEqual([
+      0, 2, 4, 4, 4, 8, 12,
+    ]);
+    expect(outputTimeAt(clip, 25)).toBe(8);
+    const back = sourceClock(clip);
+    for (const time of [10, 12.5, 14.9, 20, 25, 29.9])
+      expect(back(at(time))).toBeCloseTo(time, 9);
+  });
+  it("has no speed of its own where that is the usual one", () => {
+    const plain: Clip = { id: "one", title: "One", start: 0, end: 5 };
+    expect(speedOf(plain)).toBe(1);
+    expect(withSpeed(plain, 1.5).speed).toBe(1.5);
+    expect(withSpeed({ ...plain, speed: 1.5 }, 1).speed).toBeUndefined();
+    expect([0.5, 1, 1.1, 1.25].map(speedLabel)).toEqual([
+      "0.5×",
+      "1×",
+      "1.1×",
+      "1.25×",
+    ]);
   });
 });

@@ -197,6 +197,15 @@ describe("recording a clip while it plays", () => {
     expect(steps).not.toContain("go on");
     expect(frames.size).toBe(0);
   });
+  it("plays as fast as the clip, and lets the recorder have less", async () => {
+    const { result, onProgress } = record({ speed: 2 }, "blob:video");
+    await settle();
+    expect(video!.playbackRate).toBe(2);
+    paint(1);
+    expect(onProgress).toHaveBeenLastCalledWith(0.25);
+    paint(4);
+    await result;
+  });
   it("stops the clock of the sample while nobody sees it", async () => {
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => now);

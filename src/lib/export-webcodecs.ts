@@ -27,6 +27,8 @@ export type WebCodecsExportOptions = {
   end: number;
   /** What to keep between start and end, when something is cut out of it. */
   parts?: KeptParts;
+  /** How much faster than recorded; voices stay as high as they are. */
+  speed?: number;
   /** How to change the sound; without this it stays as recorded. */
   sound?: LoadedMix;
   /** The source is a recording without video, so there is nothing to decode. */
@@ -88,7 +90,8 @@ export async function exportWithWebCodecs(
     renderFrame,
   } = options;
   const parts: KeptParts = options.parts ?? [[start, end]];
-  const duration = splicedDuration(parts);
+  const { speed = 1 } = options;
+  const duration = splicedDuration(parts) / speed;
   if (signal.aborted) throw cancelled();
   const maxOutputBytes = boundedExportBytes(
     options.maxOutputBytes,
@@ -258,7 +261,7 @@ export async function exportWithWebCodecs(
       nativeAudio ??
       (audioTrack ? await openAudioReader(audioTrack) : undefined);
     checkRunning();
-    const sound = finishedSound(recorded, parts, options.sound);
+    const sound = finishedSound(recorded, parts, options.sound, speed);
     const audioCodec = format === "mp4" ? "aac" : "opus";
     let requiresAudioConversion = false;
     if (sound) {
@@ -417,7 +420,7 @@ export async function exportWithWebCodecs(
     }
 
     onStage?.("Encoding your clip on your device");
-    const times = splicedFrameTimes(parts, FRAME_RATE);
+    const times = splicedFrameTimes(parts, FRAME_RATE / speed);
     const pictures = film?.at(times);
     let next = 0;
     const encodePictures = async (until: number) => {

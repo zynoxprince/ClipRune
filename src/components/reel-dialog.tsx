@@ -7,6 +7,7 @@ import {
   isReel,
   planReel,
   reelSeconds,
+  reelSpeed,
   type ReelPart,
 } from "@/lib/highlight-reel";
 import { TRANSITIONS } from "@/lib/transitions";
@@ -68,6 +69,8 @@ export function ReelDialog({
   );
   const taken = new Map(parts.map((part) => [part.clip.id, part]));
   const seconds = reelSeconds(parts);
+  const lengthOf = (part: ReelPart) =>
+    `${Math.round(part.seconds / reelSpeed(parts))} s`;
   const tooLong = seconds > LONGEST_SECONDS;
   // All of a single clip would only be a copy of it.
   const enough = parts.length > (lines ? 0 : 1);
@@ -132,8 +135,8 @@ export function ReelDialog({
                       : !part
                         ? "No time left for this one"
                         : part.line
-                          ? `${Math.round(part.seconds)} s · “${part.line}”`
-                          : `${formatTime(part.ranges[0].start)} · ${Math.round(part.seconds)} s`}
+                          ? `${lengthOf(part)} · “${part.line}”`
+                          : `${formatTime(part.ranges[0].start)} · ${lengthOf(part)}`}
                   </small>
                 </span>
               </label>

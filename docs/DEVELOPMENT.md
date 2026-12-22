@@ -18,7 +18,7 @@ ClipRune is a Next.js app without a backend of its own. Two stateless routes for
 Good places to start in `src/lib`:
 
 - **What a project is:** `types.ts`, `project-schema.ts` (the only door for files and stored data), `appearance.ts` (settings for all clips or for one).
-- **Time:** `cuts.ts` (what is left out of a clip, and what time it is after the cuts), `splice.ts` (the same for frames and samples), `timeline.ts`.
+- **Time:** `cuts.ts` (what is left out of a clip, how fast it plays, and what time that makes it in the finished clip), `splice.ts` (the same for frames and samples), `timeline.ts`.
 - **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly; `artwork.ts` is for the cover of a recording.
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape.
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
@@ -31,7 +31,7 @@ Good places to start in `src/lib`:
 
 **One renderer.** `drawFrame()` draws the preview, thumbnails, covers and every exported frame, and gets nothing but a project, a clip and a time. What people see is what they get, and a new effect only has to be written once.
 
-**Times belong to the source.** Captions, cuts, focus points and pictures are stored in the time of the original video. Trimming, tightening or copying a clip never has to move them. Only the last step, `outputClock()` and `splicedFrameTimes()`, turns source time into the time of the finished video.
+**Times belong to the source.** Captions, cuts, focus points and pictures are stored in the time of the original video. Trimming, tightening or copying a clip never has to move them. Only the last step, `outputClock()` and `splicedFrameTimes()`, turns source time into the time of the finished video. What is measured in seconds for a viewer (fades, entrances, transitions, breaks in the music) is multiplied or divided by the speed of the clip, so that it looks and sounds the same at any speed.
 
 **A reel is a clip.** Cuts of two seconds or more divide a clip into moments. So a reel can be edited, tightened, styled and exported like any other clip, and transitions know where to appear.
 
@@ -97,6 +97,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Listening to one hour of video for pauses, waveform and loudness | 64 to 76 s                                                       |
 | A clip near the end of a long video                              | 8 s instead of 23 s, since reading starts near it                |
 | Even loudness                                                    | −14.1 LUFS for a target of −14                                   |
+| Changing the speed of sound                                      | 30 to 150 times as fast as it plays; at 1.5×, beeps within 11 ms |
 | Planning a crop for four hours of conversation                   | 4 s                                                              |
 
 ## Not verified
@@ -109,7 +110,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 
 ## Ideas for next steps
 
-- Chapters, and the speed of a clip.
+- Chapters.
 - Smaller parts for `studio.tsx`.
 
 ## Concurrent editing

@@ -1,7 +1,8 @@
 import { clipCues } from "./clip-subtitles";
+import type { ClipRange } from "./cuts";
 import { ENDS_SENTENCE, joinSentences, wordsOf } from "./sentences";
 import { formatTime } from "./transcript";
-import type { Clip, Cue, Project } from "./types";
+import type { Cue, Project } from "./types";
 
 /** Readers expect a new paragraph after a silence of this many seconds… */
 const PARAGRAPH_PAUSE = 2;
@@ -67,5 +68,5 @@ export function plainTranscript(
 /** What is said in a finished clip, without the words that were cut. */
 export const clipTranscript = (
   project: Pick<Project, "cues" | "words">,
-  clip: Pick<Clip, "start" | "end" | "cuts">,
+  clip: ClipRange,
 ) => plainTranscript(clipCues(project, clip));

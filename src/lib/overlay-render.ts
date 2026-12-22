@@ -1,9 +1,8 @@
 import { captionFontSpec } from "./caption-fonts";
 import { captionDirection, wrapCaption } from "./caption-layout";
-import { outputDuration, outputTimeAt } from "./cuts";
+import { outputDuration, outputTimeAt, type ClipRange } from "./cuts";
 import { ASPECTS, type Clip, type Corner, type Project } from "./types";
 
-type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
 /** Where something was drawn, in canvas pixels, so the editor can grab it. */
 export type OverlayBox = {
   x: number;

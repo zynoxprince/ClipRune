@@ -7,7 +7,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { cutAt, outputTimeAt } from "@/lib/cuts";
+import { cutAt, outputTimeAt, speedOf } from "@/lib/cuts";
 import type { SoundPlayer } from "@/lib/sound-player";
 import type { Clip, Project } from "@/lib/types";
 
@@ -57,6 +57,19 @@ export function usePlayback({
   /** Whether this run belongs to the clip or continues through the source. */
   const withinClip = useRef(true);
 
+  /** A clip can play faster or slower than the video that it is from. */
+  const rate = useCallback(() => {
+    const { clip, speed } = live.current;
+    return speed * (clip && withinClip.current ? speedOf(clip) : 1);
+  }, []);
+  const adjustRate = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    // Loading another source resets the rate to the default one.
+    video.defaultPlaybackRate = rate();
+    video.playbackRate = rate();
+  }, [rate, videoRef]);
+
   const show = useCallback((value: number) => {
     live.current.time = value;
     setTime(value);
@@ -101,6 +114,7 @@ export function usePlayback({
     if (Math.abs(time - end) <= END_SLACK || time >= duration - END_SLACK)
       seek(clip?.start ?? 0);
     withinClip.current = !!clip && live.current.time < clip.end;
+    adjustRate();
     const video = videoRef.current;
     if (video || project?.demo)
       sound.play(
@@ -113,7 +127,7 @@ export function usePlayback({
         .then(() => setPlaying(true))
         .catch(onBlocked);
     else if (project?.demo) setPlaying(true);
-  }, [seek, videoRef, sound, onBlocked, project?.demo]);
+  }, [seek, videoRef, sound, onBlocked, project?.demo, adjustRate]);
   const toggle = useCallback(() => {
     if (live.current.playing) pause();
     else play();
@@ -129,7 +143,7 @@ export function usePlayback({
       const { clip, duration, loop, speed } = live.current;
       let position = video
         ? video.currentTime
-        : live.current.time + ((timestamp - last) / 1000) * speed;
+        : live.current.time + ((timestamp - last) / 1000) * rate();
       last = timestamp;
       const move = (value: number) => {
         position = value;
@@ -164,15 +178,9 @@ export function usePlayback({
       cancelAnimationFrame(frame);
       sound.pause();
     };
-  }, [playing, project?.id, show, sound, videoRef]);
+  }, [playing, project?.id, rate, show, sound, videoRef]);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    // Loading another source resets the rate to the default one.
-    video.defaultPlaybackRate = speed;
-    video.playbackRate = speed;
-  });
+  useEffect(adjustRate);
 
   return {
     time,

@@ -1,5 +1,5 @@
-import { momentsOf } from "./cuts";
-import type { Clip, Transition } from "./types";
+import { momentsOf, speedOf, type ClipRange } from "./cuts";
+import type { Transition } from "./types";
 
 export const TRANSITIONS: {
   value: Transition;
@@ -16,7 +16,7 @@ export const TRANSITIONS: {
     hint: "The next moment comes in sideways.",
   },
 ];
-/** Seconds that a change takes before the jump and after it. */
+/** Seconds of the finished clip that a change takes, up to a jump and after it. */
 const LENGTHS = {
   flash: { before: 0.08, after: 0.32 },
   fade: { before: 0.24, after: 0.28 },
@@ -35,7 +35,6 @@ export type PictureChange = {
 };
 const UNCHANGED: PictureChange = { zoom: 1, shift: 0 };
 
-type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
 /** Rendering asks for the same clip every frame; clips update immutably. */
 const known = new WeakMap<ClipRange, ReturnType<typeof momentsOf>>();
 function cachedMoments(clip: ClipRange) {
@@ -58,8 +57,9 @@ export function changeAt(
   if (index < 0) return UNCHANGED;
   const { start, end } = moments[index];
   const most = (end - start) / 2;
-  const before = Math.min(most, LENGTHS[transition].before);
-  const after = Math.min(most, LENGTHS[transition].after);
+  const speed = speedOf(clip);
+  const before = Math.min(most, LENGTHS[transition].before * speed);
+  const after = Math.min(most, LENGTHS[transition].after * speed);
   /** From 0 to 1 while this moment leaves. */
   const leaving =
     index < moments.length - 1 ? Math.max(0, 1 - (end - time) / before) : 0;

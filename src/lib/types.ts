@@ -70,6 +70,8 @@ export type Clip = {
   cuts?: Cut[];
   /** Auto-tighten settings; cuts are recomputed when the clip range changes. */
   tighten?: { fillers: boolean; pauses: boolean; maxPause: number };
+  /** How fast the clip plays; absent for as fast as it was recorded. */
+  speed?: number;
   appearance?: Partial<VisualSettings>;
   /** On-screen title burned into this clip; empty means no title. */
   headline?: string;

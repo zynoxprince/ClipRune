@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AudioReader } from "@/lib/audio-reader";
 import { createLimiter } from "@/lib/limiter";
-import { mixAudio, MIX_RATE, type LoadedMusic } from "@/lib/mix-audio";
+import {
+  finishedSound,
+  mixAudio,
+  MIX_RATE,
+  type LoadedMusic,
+} from "@/lib/mix-audio";
 import { GAIN_STEP, type SoundMix } from "@/lib/sound-mix";
 
 const CEILING = 10 ** (-1.5 / 20);
@@ -194,6 +199,51 @@ describe("a finished mix", () => {
     // Before it and a while after it, everything is as loud as ever.
     expect(peakOf(samples.slice(0, MIX_RATE - 400))).toBeCloseTo(0.3, 3);
     expect(peakOf(samples.slice(-MIX_RATE / 10))).toBeCloseTo(0.3, 2);
+  });
+});
+
+describe("sound for a clip at another speed", () => {
+  const passes = (samples: readonly number[]) =>
+    samples.filter((value, at) => at && samples[at - 1] < 0 && value >= 0)
+      .length;
+  it("is shorter, and as high as before", async () => {
+    // Recorded at another rate, with a part left out.
+    const voice = tone(200, 0.5, 44_100 * 4, 44_100);
+    const parts = [
+      [0, 1],
+      [2, 4],
+    ] as const;
+    const [heard] = await render(
+      finishedSound(reader([voice], 44_100), parts, {}, 1.5)!,
+    );
+    expect(heard).toHaveLength(MIX_RATE * 2);
+    expect(Math.abs(passes(heard) - 400)).toBeLessThanOrEqual(3);
+  });
+  it("has its gains at the right time, over music at its own speed", async () => {
+    const seconds = 2;
+    const gains = constant(1, seconds);
+    // The second half of the finished clip is silent.
+    gains.fill(0, 1 / GAIN_STEP + 1);
+    const beat = tone(100, 0.25, MIX_RATE);
+    const music = { planes: [beat, beat], from: 0, to: MIX_RATE, gain: 1 };
+    const mix = mixOf(seconds, {
+      voice: gains,
+      music: {
+        choice: { id: "song", name: "Song" },
+        start: 0,
+        gains: constant(1, seconds),
+      },
+    });
+    const voice = new Float32Array(MIX_RATE * 4).fill(0.5);
+    const [left] = await render(
+      finishedSound(reader([voice]), [[0, 4]], { mix, music }, 2)!,
+    );
+    expect(left).toHaveLength(MIX_RATE * seconds);
+    const without = left.map((value, at) => value - beat[at % MIX_RATE]);
+    expect(without[MIX_RATE * 0.5]).toBeCloseTo(0.5, 3);
+    expect(without[MIX_RATE * 0.99]).toBeCloseTo(0.5, 3);
+    expect(without[MIX_RATE * 1.05]).toBeCloseTo(0, 3);
+    expect(without[MIX_RATE * 1.9]).toBeCloseTo(0, 3);
   });
 });
 

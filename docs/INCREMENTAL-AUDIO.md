@@ -41,7 +41,21 @@ Browsers without a streaming decoder (`AudioDecoder`) fall back to Web Audio, wh
 
 1. `splice.ts` joins the kept parts. Both sides overlap for 10 ms at every joint, taken from the sound that was cut, so a hum or the noise of a room goes on without a click.
 2. `resample.ts` folds surround sound to stereo and changes the sample rate.
-3. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech, and holds peaks below −1.5 dB with a limiter that sees them coming.
+3. `stretch.ts`, for a clip with a speed of its own, takes more or less time for the same sound without changing how high it is.
+4. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech, and holds peaks below −1.5 dB with a limiter that sees them coming.
+
+**Another speed, the same voice.** `stretch.ts` puts the sound together from pieces of 10 ms (WSOLA). It goes on as recorded for as long as the sound stays within 25 ms of its picture, and then jumps to a place nearby that continues it best, such as the next period of a vowel, found by comparing 15 ms of all channels together. Two more things decide where it jumps: it pays to get far, because then the next seam comes later, and it costs a lot to jump over a sudden sound, which would be lost, or back behind one, which would be heard twice. If there is no other way, the sound may get 45 ms away from its picture to save one.
+
+Compared with FFmpeg's `atempo`, on generated speech and on 132 short bursts of noise in a quiet room:
+
+| Speed | Distance of the spectrum from the original (`atempo`) | Bursts lost or doubled (`atempo`) |
+| ----- | ----------------------------------------------------- | --------------------------------- |
+| 0.5×  | 0.52 dB (0.81)                                        | 0 (117)                           |
+| 0.75× | 0.36 dB (0.58)                                        | 0 (17)                            |
+| 1.1×  | 0.25 dB (0.35)                                        | 0 (1)                             |
+| 1.25× | 0.36 dB (0.64)                                        | 0 (6)                             |
+| 1.5×  | 0.55 dB (0.93)                                        | 0 (9)                             |
+| 2×    | 0.84 dB (1.36)                                        | 0 (27)                            |
 
 The preview plays the same plan through Web Audio (`sound-player.ts`), so both sound alike.
 
@@ -58,7 +72,8 @@ npx vitest run \
   tests/audio-packet-clock.test.ts tests/audio-reader.test.ts \
   tests/native-audio-source.test.ts tests/mp4-presentation.test.ts \
   tests/audio-resampler.test.ts tests/resample.test.ts tests/splice.test.ts \
-  tests/mix-audio.test.ts tests/sound-mix.test.ts tests/loudness.test.ts \
+  tests/stretch.test.ts tests/mix-audio.test.ts tests/sound-mix.test.ts \
+  tests/loudness.test.ts \
   tests/quiet.test.ts tests/listen.test.ts tests/export-audio-pump.test.ts \
   tests/aac-sound.test.ts
 ```

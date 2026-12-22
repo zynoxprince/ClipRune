@@ -29,6 +29,14 @@ const withCue = (changes: Partial<Cue>, from: Project = project) => ({
 });
 
 describe("undo grouping", () => {
+  it("keeps dragging the speed of a clip together", () => {
+    const [clip] = project.clips;
+    const slower = withClip({ speed: 1.2 });
+    expect(editSignature(project, slower)).toBe(`clip:${clip.id}:speed`);
+    expect(editSignature(slower, withClip({ speed: 1.25 }, slower))).toBe(
+      `clip:${clip.id}:speed`,
+    );
+  });
   it("names every kind of gradual edit after what it changes", () => {
     const id = project.clips[0].id;
     expect(editSignature(project, { ...project, name: "New" })).toBe("name");

@@ -3,8 +3,9 @@ import {
   outputClock,
   outputDuration,
   outputTimeAt,
+  type ClipRange,
 } from "./cuts";
-import type { Clip, Cue, Project } from "./types";
+import type { Cue, Project } from "./types";
 
 const PUSH_ZOOM = 0.12;
 const PUNCH_ZOOM = 0.14;
@@ -13,8 +14,6 @@ const MIN_SHOT_SECONDS = 1.6;
 /** Used between captions when a transcript has no sentence punctuation. */
 const UNPUNCTUATED_SHOT_SECONDS = 3;
 const SENTENCE_END = /[.!?…。！？]["'”’)\]]*\s*$/u;
-
-type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
 
 /**
  * Source times where a punch-in changes: after each cut, which also disguises

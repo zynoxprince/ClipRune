@@ -1,11 +1,10 @@
 import { captionWords } from "./caption-words";
-import { normalizeCuts, outputClock } from "./cuts";
+import { normalizeCuts, outputClock, speedOf, type ClipRange } from "./cuts";
 import { serializeSubtitles } from "./transcript";
-import type { Clip, Cue, Project } from "./types";
+import type { Cue, Project } from "./types";
 
 /** Shorter than one 60 fps frame: a cut leaves nothing a viewer could read. */
 const MIN_VISIBLE_SECONDS = 1 / 60;
-type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
 
 /**
  * Captions on the exported clip's own timeline: they start at zero, follow the
@@ -30,13 +29,13 @@ export function clipCues(
   });
 }
 
-/** SRT or WebVTT that stays in sync with the exported video, cuts included. */
+/** SRT or WebVTT that stays in sync with the exported video, cuts and speed included. */
 export function serializeClipSubtitles(
   project: Pick<Project, "cues" | "words">,
   clip: ClipRange,
   vtt = false,
 ): string {
-  if (!normalizeCuts(clip.cuts ?? [], clip).length)
+  if (!normalizeCuts(clip.cuts ?? [], clip).length && speedOf(clip) === 1)
     return serializeSubtitles(project.cues, clip.start, clip.end, vtt);
   return serializeSubtitles(clipCues(project, clip), 0, Infinity, vtt);
 }

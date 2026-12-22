@@ -82,6 +82,15 @@ describe("the sound of an export", () => {
     expect(state.loadMusic).not.toHaveBeenCalled();
   });
 
+  it("is as fast as its clip, and planned for the time that takes", async () => {
+    const { sound } = await run(
+      { evenLoudness: true, waveform: quietVoice },
+      { clip: { speed: 2 } },
+    );
+    expect(state.native.mock.lastCall![0].speed).toBe(2);
+    expect(sound!.mix.duration).toBe(5);
+  });
+
   it("uses what is already known about the loudness", async () => {
     const { sound } = await run({ evenLoudness: true, waveform: quietVoice });
     expect(state.listen).not.toHaveBeenCalled();

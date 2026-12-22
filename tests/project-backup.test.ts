@@ -145,6 +145,26 @@ describe("portable project backups", () => {
     expect(await parseProjectBackup(backup)).toEqual(project);
   });
 
+  it("keeps the speed of a clip, and none where there was none", async () => {
+    const [clip, ...others] = demoProject().clips;
+    const project = { ...demoProject(), clips: [{ ...clip, speed: 1.25 }] };
+    const back = async (from: Project) =>
+      parseProjectBackup(new Blob([serializeProjectBackup(from)]));
+    expect(await back(project)).toEqual(project);
+    expect("speed" in (await back(demoProject())).clips[0]).toBe(false);
+    for (const speed of [0, 0.4, 2.5, -1, "fast", null])
+      await expect(
+        parseProjectBackup(
+          new Blob([
+            JSON.stringify({
+              ...project,
+              clips: [{ ...clip, speed }, ...others],
+            }),
+          ]),
+        ),
+      ).rejects.toThrow();
+  });
+
   it.each<[string, Record<string, unknown>]>([
     ["a picture from elsewhere", { artwork: "https://example.com/a.jpg" }],
     ["a picture that is a page", { artwork: "data:text/html;base64,AAAA" }],

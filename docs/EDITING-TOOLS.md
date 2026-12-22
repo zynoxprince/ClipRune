@@ -34,6 +34,7 @@ Files that don't say where each moment is, such as most MP3 files, are written a
 - **Edit by text** shows what is said. Press a word to cut it from the video, press it again to bring it back. Drag, hold Shift or use the arrow keys for longer passages. Without the timing of single words (on-device transcripts and imported captions), it cuts by sentence.
 - **Shorten long pauses** needs no captions. ClipRune listens to the video once and finds silence by comparing it with the voice and the noise of the room. Pauses keep a short natural breath.
 - **Remove filler words** cuts "um", "uh", "er" and the like. Words that can mean something, such as "like", are never touched. This needs the timing of words from a cloud transcription.
+- **Clip speed** plays a clip at 0.5× to 2×. A little faster, such as 1.1×, makes a slow talk livelier without anybody noticing. Voices stay as high as they are, captions, pictures and subtitle files follow, and music, titles and transitions keep their own tempo. The speed next to the play button is another one: it is only for you, while you watch.
 
 Every cut is listed, can be listened to and restored. Cuts are kept in the time of the source, so captions, crop and pictures stay where they belong. At each joint the sound crossfades for 10 ms, so it neither clicks nor drops.
 

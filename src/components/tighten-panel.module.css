@@ -67,3 +67,20 @@
 .summary > :global(.text-link) {
   margin: 10px 13px 12px;
 }
+
+.speed {
+  margin: 8px 0;
+}
+
+.speed > :global(.segmented) {
+  margin: 12px 0 0;
+}
+
+/* The buttons and the slider set the same number. */
+.speed > :global(.range-heading) {
+  margin-top: 14px;
+}
+
+.speed > :global(.hint) {
+  margin: 12px 0 0;
+}

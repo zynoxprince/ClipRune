@@ -1,12 +1,16 @@
-import { outputDuration, outputTimeAt, sourceClock } from "./cuts";
+import {
+  outputDuration,
+  outputTimeAt,
+  sourceClock,
+  type ClipRange,
+} from "./cuts";
 import { captionSpan } from "./caption-render";
 import { headlineSpan, type OverlayBox, type Span } from "./overlay-render";
 import { coveredArea, GAP, isBeside, textColumn } from "./picture-area";
 import { levelAt, LEVELS_PER_SECOND, readLevels } from "./sound-levels";
-import { ASPECTS, type Clip, type Cue, type Project } from "./types";
+import { ASPECTS, type Cue, type Project } from "./types";
 import { WAVE_SIZE, waveColor, waveHeight, waveStyle } from "./wave-settings";
 
-type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
 /** How wide a wave is, in its own heights. */
 const PROPORTION = 5;
 /** Apps cover the end of vertical videos, so captions go below the wave. */
@@ -83,7 +87,7 @@ type Hear = (seconds: number) => number | undefined;
 let clock: { key: unknown[]; at: (played: number) => number } | undefined;
 /** A clip can have thousands of cuts, and they are the same for every frame. */
 function clockOf(range: ClipRange) {
-  const key = [range.start, range.end, range.cuts];
+  const key = [range.start, range.end, range.cuts, range.speed];
   if (!clock || key.some((value, index) => value !== clock!.key[index]))
     clock = { key, at: sourceClock(range) };
   return clock.at;

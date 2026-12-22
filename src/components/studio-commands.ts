@@ -2,7 +2,9 @@ import type { Command } from "@/lib/commands";
 import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
 import { STYLE_TEMPLATES, type StyleTemplate } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
+import { speedLabel } from "@/lib/cuts";
 import type { Aspect, Clip, Project } from "@/lib/types";
+import { COMMON_SPEEDS } from "./clip-speed";
 import { INSPECTOR_TABS, type InspectorTab } from "./inspector";
 import type { ThemeSwitch } from "./use-theme";
 
@@ -26,7 +28,8 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   frame: "crop reframe zoom split screen aspect face",
   effects: "look filter color title progress bar handle watermark logo",
   sound: "volume loudness music level audio mono fade mix song",
-  tighten: "cut words edit by text filler um uh pause silence dead air remove",
+  tighten:
+    "cut words edit by text filler um uh pause silence dead air remove speed",
   broll: "images cutaway pictures photos screenshot slide insert overlay",
   post: "write title caption hashtags description social copy publish cover thumbnail image picture",
 };
@@ -105,6 +108,7 @@ export function editorCommands({
   onSuggestFraming,
   onFollowFaces,
   onEvenLoudness,
+  onSpeed,
   onClip,
   onTranscriptTab,
   onBackup,
@@ -127,6 +131,8 @@ export function editorCommands({
   onSuggestFraming?: () => void;
   onFollowFaces?: () => void;
   onEvenLoudness: () => void;
+  /** Absent without a selected clip. */
+  onSpeed?: (speed: number) => void;
   onClip: (clip: Clip) => void;
   onTranscriptTab: () => void;
   onBackup: () => void;
@@ -287,6 +293,18 @@ export function editorCommands({
             run: onEvenLoudness,
           },
         ]),
+    ...(onSpeed
+      ? COMMON_SPEEDS.map((speed) => ({
+          id: `speed-${speed}`,
+          label:
+            speed === 1
+              ? "Play this clip as fast as recorded"
+              : `Play this clip at ${speedLabel(speed)} speed`,
+          group: "Clip speed",
+          keywords: `tempo ${speed < 1 ? "slower slow motion" : speed > 1 ? "faster quick" : "normal reset"}`,
+          run: () => onSpeed(speed),
+        }))
+      : []),
     ...SHAPES.map(([aspect, words]) => ({
       id: `shape-${aspect}`,
       label: `Change shape to ${aspect}`,

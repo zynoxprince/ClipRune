@@ -35,6 +35,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Cut and arrange**
 
 - **Tighten** shows what is said in a clip. Press a word to cut it from the video, or remove all pauses and filler words at once.
+- **Clip speed** from 0.5× to 2×, with voices as high as they were, captions in step and music at its own tempo.
 - A timeline with pictures from the video, waveform, zoom, trim handles and snapping to words.
 - Shortcuts for everything (press `?`), and a command menu that finds tools, clips and captions (`Ctrl` or `⌘` `K`).
 

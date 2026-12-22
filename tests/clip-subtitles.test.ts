@@ -171,3 +171,23 @@ describe("captions in short bursts", () => {
     });
   });
 });
+
+describe("subtitles for a faster clip", () => {
+  it("follow it, with and without cuts", () => {
+    const project = {
+      cues: [cue("a", 10, 12, "Hello there"), cue("b", 15, 17.5, "Goodbye")],
+    };
+    const fast = clip({ start: 10, end: 20, speed: 1.25 });
+    expect(clipCues(project, fast)).toMatchObject([
+      { start: 0, end: 1.6 },
+      { start: 4, end: 6 },
+    ]);
+    const srt = serializeClipSubtitles(project, fast);
+    expect(srt).toContain("00:00:00,000 --> 00:00:01,600\nHello there");
+    expect(srt).toContain("00:00:04,000 --> 00:00:06,000\nGoodbye");
+    const cuts = [{ start: 12.5, end: 15, kind: "manual" as const }];
+    expect(serializeClipSubtitles(project, { ...fast, cuts })).toContain(
+      "00:00:02,000 --> 00:00:04,000\nGoodbye",
+    );
+  });
+});

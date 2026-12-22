@@ -18,7 +18,7 @@ import {
   Scissors,
 } from "lucide-react";
 import { canSplit } from "@/lib/clip-edits";
-import { outputDuration } from "@/lib/cuts";
+import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { dragCutaway } from "@/lib/cutaways";
 import { FRAME_STEP } from "@/lib/shortcuts";
 import {
@@ -412,6 +412,7 @@ export function EditorTimeline({
             </button>
             <span className={styles.length}>
               {formatTime(outputDuration(shown), true)}
+              {speedOf(shown) !== 1 && ` · ${speedLabel(speedOf(shown))}`}
             </span>
             <button
               className="text-link"

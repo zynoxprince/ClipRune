@@ -5,6 +5,7 @@ import {
 } from "./caption-layout";
 import { captionFontSpec } from "./caption-fonts";
 import { activeWordIndex, captionGroup, captionWords } from "./caption-words";
+import { speedOf } from "./cuts";
 import { isKeyword } from "./emphasis";
 import {
   contrastInk,
@@ -98,13 +99,14 @@ function drawEmoji(
   ctx: CanvasRenderingContext2D,
   project: Project,
   cue: Cue,
-  time: number,
+  /** Seconds that the caption has been there in the finished clip. */
+  elapsed: number,
   width: number,
   centerY: number,
   size: number,
 ) {
   if (!project.captionEmoji || !cue.emoji) return;
-  const progress = Math.min(1, Math.max(0, (time - cue.start) / 0.28));
+  const progress = Math.min(1, Math.max(0, elapsed / 0.28));
   const scale = 0.4 + 0.6 * easeOutBack(progress);
   ctx.save();
   ctx.translate(width / 2, centerY);
@@ -129,10 +131,13 @@ export function drawCaption(
   time: number,
   width: number,
   height: number,
-  clip?: Pick<Clip, "cuts">,
+  clip?: Pick<Clip, "cuts" | "speed">,
 ): OverlayBox | undefined {
   const cue = activeCue(project.cues, time);
   if (!cue || project.captionStyle === "none") return;
+  // Things move as fast as ever, however fast the clip plays.
+  const speed = clip ? speedOf(clip) : 1;
+  const since = (start: number) => (time - start) / speed;
   const style = project.captionStyle;
   const words = captionWords(project, cue, clip?.cuts);
   if (!words.tokens.length) return;
@@ -165,7 +170,7 @@ export function drawCaption(
     const wordStart = words.timings
       ? words.timings[spoken][0]
       : cue.start + ((cue.end - cue.start) * spoken) / count;
-    const pop = 1 + 0.3 * Math.max(0, 1 - Math.max(0, time - wordStart) / 0.16);
+    const pop = 1 + 0.3 * Math.max(0, 1 - Math.max(0, since(wordStart)) / 0.16);
     const half = size * 0.62;
     const y = Math.max(
       height * 0.04 + half,
@@ -184,7 +189,15 @@ export function drawCaption(
     ctx.fillText(text, 0, 0);
     ctx.restore();
     const measured = ctx.measureText(text).width;
-    drawEmoji(ctx, project, cue, time, width, y - size * 1.25, size * 0.7);
+    drawEmoji(
+      ctx,
+      project,
+      cue,
+      since(cue.start),
+      width,
+      y - size * 1.25,
+      size * 0.7,
+    );
     return {
       x: (width - measured) / 2,
       y: y - half,
@@ -218,7 +231,7 @@ export function drawCaption(
   const startY = top + lineHeight / 2;
   const entrance = captionEntrance(
     project.captionAnimation,
-    time - group.start,
+    since(group.start),
   );
   if (entrance) {
     const middle = top + blockHeight / 2;
@@ -357,7 +370,15 @@ export function drawCaption(
     if (revealed) ctx.restore();
   }
   if (entrance) ctx.restore();
-  drawEmoji(ctx, project, cue, time, width, top - size * 0.95, size);
+  drawEmoji(
+    ctx,
+    project,
+    cue,
+    since(cue.start),
+    width,
+    top - size * 0.95,
+    size,
+  );
   return {
     x: (width - widest) / 2,
     y: top,

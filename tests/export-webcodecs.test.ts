@@ -625,6 +625,27 @@ describe("native export adapter contract", () => {
     expect(state.pictureAdded.mock.lastCall![0]).toBeCloseTo(32 / 30, 9);
   });
 
+  it.each([
+    { speed: 1.5, pictures: 38 },
+    { speed: 0.5, pictures: 114 },
+  ])(
+    "plays a clip at $speed times its speed, still with 30 pictures a second",
+    async ({ speed, pictures }) => {
+      const request = options({ speed });
+      await exportWithWebCodecs(request);
+      const times = vi
+        .mocked(request.renderFrame)
+        .mock.calls.map(([, , time]) => time);
+      expect(times).toHaveLength(pictures);
+      for (const [index, time] of times.entries())
+        expect(time).toBeCloseTo(10.2 + (index / 30) * speed, 9);
+      const [timestamp, duration] = state.pictureAdded.mock.lastCall!;
+      expect(timestamp).toBeCloseTo((pictures - 1) / 30, 9);
+      expect(timestamp + duration).toBeCloseTo(1.9 / speed, 9);
+      expect(encoded().frames).toBe(Math.round((1.9 * 48_000) / speed));
+    },
+  );
+
   it("prefers direct AAC and does not probe the hybrid codec when AAC is supported", async () => {
     const result = await exportWithWebCodecs(options({ format: "mp4" }));
     expect(result).toMatchObject({ extension: "mp4" });
