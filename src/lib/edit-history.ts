@@ -43,6 +43,8 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "captionOutline",
   "captionPosition",
   "captionWordLimit",
+  "cardPosition",
+  "cardSize",
   "contrast",
   "cropX",
   "cropY",
@@ -63,6 +65,9 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "splitY2",
   "vignette",
   "volume",
+  "waveColor",
+  "wavePosition",
+  "waveSize",
 ]);
 const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
   "end",
@@ -132,25 +137,35 @@ function focusPointEdit(
   return `focus@${edited.map(({ time }) => time).join()}`;
 }
 
-/** Zooming takes along what the picture is aimed at. */
-const AIMS: ReadonlySet<string> = new Set<keyof VisualSettings>([
-  "cropKeyframes",
-  "cropX",
-  "cropY",
-  "splitX",
-  "splitX2",
-  "splitY",
-  "splitY2",
-]);
+type Settings = readonly (keyof VisualSettings)[];
+/** Settings that others take along, which is no edit of its own. */
+const TAKEN_ALONG: [by: keyof VisualSettings, Settings][] = [
+  // Zooming keeps what the picture is aimed at.
+  [
+    "cropZoom",
+    [
+      "cropKeyframes",
+      "cropX",
+      "cropY",
+      "splitX",
+      "splitX2",
+      "splitY",
+      "splitY2",
+    ],
+  ],
+  // The first step also keeps the size that a card has by itself.
+  ["cardPosition", ["cardSize"]],
+];
 
 function styleSignature(
   before: Partial<VisualSettings>,
   after: Partial<VisualSettings>,
   changed: string[],
 ): string | null {
-  const keys = changed.includes("cropZoom")
-    ? changed.filter((key) => !AIMS.has(key))
-    : changed;
+  const along = TAKEN_ALONG.flatMap(([by, settings]): readonly string[] =>
+    changed.includes(by) ? settings : [],
+  );
+  const keys = changed.filter((key) => !along.includes(key));
   const names = keys.map((key) =>
     key === "cropKeyframes"
       ? focusPointEdit(before.cropKeyframes, after.cropKeyframes)

@@ -57,6 +57,36 @@ async function openBatch(page: Page) {
   await dialog(page).getByLabel("Format", { exact: true }).selectOption("webm");
 }
 
+test("texts look as big as before when clips get another shape", async ({
+  page,
+}) => {
+  const own = clip(2, { appearance: { fontSize: 9 } });
+  await open(page, talk([clip(1), own]));
+  const tool = (name: string) =>
+    page
+      .getByRole("group", { name: "Clip tools" })
+      .getByRole("button", { name, exact: true })
+      .click();
+  const size = page.getByLabel("Text size", { exact: true });
+  const choose = async (name: string) => {
+    await tool("Layout");
+    await page.getByRole("button", { name }).click();
+    await tool("Captions");
+  };
+  await page.getByRole("button", { name: /CLIP 01/ }).click();
+  await button(page, "All clips").click();
+  await choose("16:9 YouTube");
+  await expect(size).toHaveValue("3.6");
+  // This one is bigger than the others, and stays so.
+  await page.getByRole("button", { name: /CLIP 02/ }).click();
+  await expect(size).toHaveValue("5.4");
+  await button(page, "Undo").click();
+  await expect(size).toHaveValue("9");
+  await button(page, "Redo").click();
+  await choose("1:1 Square");
+  await expect(size).toHaveValue("9");
+});
+
 const sizeOf = (file: string) =>
   execFileSync("ffprobe", [
     ...["-v", "error", "-select_streams", "v:0"],

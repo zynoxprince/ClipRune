@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { captionSpan } from "@/lib/caption-render";
 import { demoProject } from "@/lib/demo";
 import { coveredArea } from "@/lib/picture-area";
 import { STYLE_TEMPLATES } from "@/lib/style-templates";
@@ -12,12 +13,10 @@ import {
 import {
   drawWave,
   hearAround,
-  lacksLevels,
   waveArea,
-  waveColor,
   wavePosition,
-  waveStyle,
 } from "@/lib/wave-render";
+import { lacksLevels, waveColor, waveStyle } from "@/lib/wave-settings";
 
 const SHAPES = Object.keys(ASPECTS) as Aspect[];
 /** Loud at first, and quiet after ten seconds. */
@@ -64,11 +63,6 @@ describe("whether there is a wave", () => {
 });
 
 describe("where a wave goes", () => {
-  /** What is above and below something, in percent of the height. */
-  const span = (middle: number, size: number) => [
-    middle - size / 2,
-    middle + size / 2,
-  ];
   const waveOf = (project: Project) => {
     const { y, height } = waveArea(
       project,
@@ -77,8 +71,6 @@ describe("where a wave goes", () => {
     );
     return [y / 10, (y + height) / 10];
   };
-  const captionsOf = ({ captionPosition, fontSize, aspect }: Project) =>
-    span(captionPosition, fontSize * ASPECTS[aspect] * 2.5);
   const apart = (a: number[], b: number[]) => a[1] <= b[0] || b[1] <= a[0];
 
   it("is between a card and its captions in a new podcast", () => {
@@ -86,15 +78,14 @@ describe("where a wave goes", () => {
     const wave = waveOf(project);
     const card = coveredArea(project, 562.5, 1000);
     expect(wave[0]).toBeGreaterThan((card.y + card.height) / 10);
-    expect(wave[1]).toBeLessThan(captionsOf(project)[0]);
+    expect(wave[1]).toBeLessThan(captionSpan(project)![0]);
   });
 
   it("stays clear of captions wherever a template puts them", () => {
     for (const { id, style } of STYLE_TEMPLATES)
       for (const frameMode of ["card", "fit", "fill"] as const) {
         const project = podcast({ ...style, frameMode });
-        if (project.captionStyle === "none") continue;
-        expect(apart(waveOf(project), captionsOf(project)), id).toBe(true);
+        expect(apart(waveOf(project), captionSpan(project)!), id).toBe(true);
       }
   });
 
@@ -110,6 +101,8 @@ describe("where a wave goes", () => {
 
   it("is where somebody puts it, and always inside of the frame", () => {
     expect(wavePosition(podcast({ wavePosition: 30 }))).toBe(30);
+    const usual = wavePosition(podcast());
+    expect(wavePosition(podcast({ wavePosition: "auto" }))).toBe(usual);
     for (const aspect of SHAPES)
       for (const waveSize of [undefined, 6, 30])
         for (const at of [undefined, 0, 50, 100]) {

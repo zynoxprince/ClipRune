@@ -6,9 +6,15 @@ import {
 import { captionFontSpec } from "./caption-fonts";
 import { activeWordIndex, captionGroup, captionWords } from "./caption-words";
 import { isKeyword } from "./emphasis";
-import { contrastInk, roundedRect, type OverlayBox } from "./overlay-render";
+import {
+  contrastInk,
+  roundedRect,
+  spanAround,
+  type OverlayBox,
+  type Span,
+} from "./overlay-render";
 import { activeCue } from "./transcript";
-import type { Clip, Cue, Project } from "./types";
+import { ASPECTS, type Clip, type Cue, type Project } from "./types";
 
 const EMOJI_FONT =
   '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
@@ -27,6 +33,28 @@ function fontFor(
     return `900 ${size}px ${IMPACT_FONT}`;
   return `800 ${size}px Arial, sans-serif`;
 }
+/** How far lines are apart, in letters. */
+const LINE = 1.25;
+/** Styles that are louder than their text size says. */
+const LOUDER: Partial<Record<Project["captionStyle"], number>> = {
+  impact: 1.12,
+  // One word at a time.
+  wordpop: 1.55,
+};
+/** The place of captions with two lines, or of one loud word. */
+export function captionSpan({
+  aspect,
+  captionPosition,
+  captionStyle,
+  fontSize,
+}: Pick<Project, "aspect" | "captionPosition" | "captionStyle" | "fontSize">):
+  Span | undefined {
+  if (captionStyle === "none") return;
+  const letters = fontSize * ASPECTS[aspect] * (LOUDER[captionStyle] ?? 1);
+  const lines = captionStyle === "wordpop" ? 1 : 2;
+  return spanAround(captionPosition, letters * LINE * lines, 4);
+}
+
 const easeOutBack = (t: number) => {
   const c = 1.70158;
   return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
@@ -112,7 +140,7 @@ export function drawCaption(
   const group = captionGroup(words, cue, spoken, project.captionWordLimit);
   const { tokens } = group;
   const active = spoken - group.from;
-  let size = (width * project.fontSize) / 100;
+  let size = ((width * project.fontSize) / 100) * (LOUDER[style] ?? 1);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const outline = (project.captionOutline ?? 100) / 100;
@@ -125,7 +153,6 @@ export function drawCaption(
 
   if (style === "wordpop") {
     // One word at a time, big, with a quick pop as each word lands.
-    size *= 1.55;
     const raw = tokens[active] ?? "";
     const text = applyCase(raw.replace(/[.,;:!?…]+$/u, "") || raw, project);
     ctx.direction = direction;
@@ -139,7 +166,11 @@ export function drawCaption(
       ? words.timings[spoken][0]
       : cue.start + ((cue.end - cue.start) * spoken) / count;
     const pop = 1 + 0.3 * Math.max(0, 1 - Math.max(0, time - wordStart) / 0.16);
-    const y = (height * project.captionPosition) / 100;
+    const half = size * 0.62;
+    const y = Math.max(
+      height * 0.04 + half,
+      Math.min((height * project.captionPosition) / 100, height * 0.96 - half),
+    );
     ctx.save();
     ctx.translate(width / 2, y);
     ctx.scale(pop, pop);
@@ -156,14 +187,13 @@ export function drawCaption(
     drawEmoji(ctx, project, cue, time, width, y - size * 1.25, size * 0.7);
     return {
       x: (width - measured) / 2,
-      y: y - size * 0.62,
+      y: y - half,
       width: measured,
-      height: size * 1.24,
+      height: half * 2,
     };
   }
 
   const impact = style === "impact";
-  if (impact) size *= 1.12;
   const shown = applyCase(tokens.join(" "), project);
   ctx.font = fontFor(project, size);
   ctx.direction = direction;
@@ -171,12 +201,12 @@ export function drawCaption(
     wrapCaption(shown, width * 0.85, (text) => ctx.measureText(text).width);
   let lines = wrap();
   // Fit unusually long imported captions and keep their block inside the frame.
-  while (lines.length * size * 1.25 > height * 0.75 && size > width * 0.015) {
+  while (lines.length * size * LINE > height * 0.75 && size > width * 0.015) {
     size *= 0.9;
     ctx.font = fontFor(project, size);
     lines = wrap();
   }
-  const lineHeight = size * 1.25;
+  const lineHeight = size * LINE;
   const blockHeight = lines.length * lineHeight;
   const top = Math.max(
     height * 0.04,

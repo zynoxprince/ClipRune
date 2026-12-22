@@ -4,6 +4,7 @@ import {
   clipProgress,
   contrastInk,
   headlineAlpha,
+  headlineSpan,
 } from "../src/lib/overlay-render";
 import { captionEntrance } from "../src/lib/caption-render";
 
@@ -54,6 +55,17 @@ describe("clip title timing", () => {
       cuts: [{ start: 11, end: 16, kind: "manual" as const }],
     };
     expect(headlineAlpha({}, cut, 17)).toBe(1);
+  });
+});
+
+describe("the place of a title", () => {
+  it("has room for two lines, inside of the frame", () => {
+    const usual = headlineSpan({ aspect: "1:1" });
+    expect(usual[1] - usual[0]).toBeCloseTo(6 * 1.42 * 2);
+    expect((usual[0] + usual[1]) / 2).toBeCloseTo(16);
+    const bigger = { aspect: "16:9", headlineSize: 9 } as const;
+    expect(headlineSpan({ ...bigger, headlinePosition: 5 })[0]).toBe(3);
+    expect(headlineSpan({ ...bigger, headlinePosition: 90 })[1]).toBe(97);
   });
 });
 

@@ -11,16 +11,19 @@ import {
 } from "@/lib/types";
 import { SPLIT_FOCUS } from "@/lib/framing";
 import {
-  CARD_DEFAULTS,
+  CARD_SHAPE,
   cardPosition,
+  cardSize,
   frameBackground,
   showsAll,
 } from "@/lib/picture-area";
 import { readArtwork } from "@/lib/picture-file";
+import { moveCard } from "@/lib/reframe";
 import { formatTime } from "@/lib/transcript";
 import { Choice, Slider } from "./controls";
 import { FocusPoints } from "./focus-points";
 import { PictureField } from "./picture-field";
+import { PlaceByItself } from "./place-by-itself";
 import styles from "./framing-controls.module.css";
 
 type Artwork = Pick<Project, "artwork" | "width" | "height">;
@@ -226,13 +229,13 @@ function CardControls({
       <span className="field-label">Shape of the card</span>
       <Choice<CardShape>
         label="Shape of the card"
-        value={project.cardShape ?? CARD_DEFAULTS.shape}
+        value={project.cardShape ?? CARD_SHAPE}
         options={CARD_SHAPES}
         onChange={(cardShape) => update({ cardShape })}
       />
       <Slider
         label="Card size"
-        value={project.cardSize ?? CARD_DEFAULTS.size}
+        value={cardSize(project)}
         min={50}
         max={160}
         onChange={(cardSize) => update({ cardSize })}
@@ -242,7 +245,11 @@ function CardControls({
         value={cardPosition(project)}
         min={10}
         max={90}
-        onChange={(cardPosition) => update({ cardPosition })}
+        onChange={(place) => update(moveCard(project, place))}
+      />
+      <PlaceByItself
+        places={[project.cardPosition, project.cardSize]}
+        onChoose={() => update({ cardPosition: "auto", cardSize: "auto" })}
       />
       <Background project={project} update={update} />
     </>

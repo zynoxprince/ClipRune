@@ -65,15 +65,24 @@ function share(
     if (is([pixels[at], pixels[at + 1], pixels[at + 2]])) count++;
   return count / (pixels.length / step);
 }
-async function inPreview(page: Page, is: (color: number[]) => boolean) {
-  const pixels = await page
-    .locator(".preview-canvas")
-    .evaluate((canvas: HTMLCanvasElement) => [
-      ...canvas
+async function inPreview(
+  page: Page,
+  is: (color: number[]) => boolean,
+  /** From which share of the width to which. */
+  [from, to] = [0, 1],
+) {
+  const pixels = await page.locator(".preview-canvas").evaluate(
+    (canvas: HTMLCanvasElement, [from, to]) => {
+      const [left, right] = [from, to].map((at) =>
+        Math.round(at * canvas.width),
+      );
+      const { data } = canvas
         .getContext("2d")!
-        .getImageData(0, 0, canvas.width, canvas.height)
-        .data.filter((_, index) => Math.floor(index / 4) % 5 === 0),
-    ]);
+        .getImageData(left, 0, right - left, canvas.height);
+      return [...data.filter((_, index) => Math.floor(index / 4) % 5 === 0)];
+    },
+    [from, to],
+  );
   return share(pixels, 4, is);
 }
 
@@ -222,6 +231,23 @@ test("cover art, the card and the wave can be changed, and changed back", async 
   await expect.poll(() => inPreview(page, isAccent)).toBeLessThan(0.001);
   await button(page, "Use the accent color").click();
   await expect.poll(() => inPreview(page, isAccent)).toBeGreaterThan(0.006);
+
+  // Everything finds a place by itself again, and in a wide video another one.
+  await button(page, "Place it automatically").click();
+  await expect(wavePosition).toHaveValue(String(usual));
+  await expect(button(page, "Place it automatically")).toHaveCount(0);
+  await openTool(page, "Layout");
+  await page.getByRole("button", { name: "16:9 YouTube" }).click();
+  const left: [number, number] = [0, 0.5];
+  const right: [number, number] = [0.5, 1];
+  await expect.poll(() => inPreview(page, isRed, left)).toBeGreaterThan(0.4);
+  await expect
+    .poll(() => inPreview(page, isAccent, right))
+    .toBeGreaterThan(0.01);
+  expect(await inPreview(page, isRed, right)).toBeLessThan(0.01);
+  expect(await inPreview(page, isAccent, left)).toBeLessThan(0.001);
+
+  await openTool(page, "Effects");
   await styles.getByRole("button", { name: "Off" }).click();
   await expect(handle).toHaveCount(0);
   await expect(wavePosition).toHaveCount(0);

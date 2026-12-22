@@ -33,10 +33,11 @@ import {
   drawHeadline,
   drawProgressBar,
   drawVignette,
+  HEADLINE_DEFAULTS,
   roundedRect,
   type OverlayBox,
 } from "./overlay-render";
-import { frameBackground, pictureArea } from "./picture-area";
+import { frameBackground, pictureArea, textColumn } from "./picture-area";
 import { shownSince } from "./picture-time";
 import { changeAt } from "./transitions";
 import { drawWave } from "./wave-render";
@@ -419,11 +420,47 @@ export function drawFrame(
   const marks = [logo, handle].filter((mark) => mark !== undefined);
   drawProgressBar(ctx, project, range, time, width, height);
   const wave = drawWave(ctx, project, range, time, width, height);
+  const column = textColumn(project, width, height);
   const headline =
-    clip && drawHeadline(ctx, project, clip, time, width, height, marks);
+    clip &&
+    inColumn(ctx, project, column, width, (words) =>
+      drawHeadline(
+        ctx,
+        words,
+        clip,
+        time,
+        column.width,
+        height,
+        marks.map((mark) => ({ ...mark, x: mark.x - column.x })),
+      ),
+    );
   const seam = captionSeam(project, cutaway, width, height);
   const captioned =
     seam === undefined ? project : { ...project, captionPosition: seam };
-  const caption = drawCaption(ctx, captioned, time, width, height, clip);
+  const caption = inColumn(ctx, captioned, column, width, (words) =>
+    drawCaption(ctx, words, time, column.width, height, clip),
+  );
   return { headline, caption, wave };
+}
+
+/** Words in a part of the frame, with letters as big as in all of it. */
+function inColumn(
+  ctx: CanvasRenderingContext2D,
+  project: Project,
+  column: ReturnType<typeof textColumn>,
+  width: number,
+  draw: (words: Project) => OverlayBox | undefined,
+): OverlayBox | undefined {
+  if (column.width === width) return draw(project);
+  const { fontSize, headlineSize = HEADLINE_DEFAULTS.size } = project;
+  const scale = width / column.width;
+  ctx.save();
+  ctx.translate(column.x, 0);
+  const box = draw({
+    ...project,
+    fontSize: fontSize * scale,
+    headlineSize: headlineSize * scale,
+  });
+  ctx.restore();
+  return box && { ...box, x: box.x + column.x };
 }

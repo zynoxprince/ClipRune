@@ -13,6 +13,7 @@ import {
   captionsFixed,
   cardPlace,
   cutawayAxis,
+  moveCard,
   moveCutaway,
   movePicture,
   panelAt,
@@ -176,7 +177,7 @@ export function PreviewHandles({
         max,
       });
       setGuide(placed.guide);
-      return { cardPosition: placed.position };
+      return moveCard(start, placed.position);
     });
   }
   function grabPicture(event: ReactPointerEvent<HTMLElement>) {

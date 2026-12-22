@@ -1,5 +1,6 @@
 import { HEADLINE_DEFAULTS } from "./overlay-render";
-import type { BrandPreset, Project, VisualSettings } from "./types";
+import { sizesIn, UPRIGHT } from "./text-sizes";
+import type { Aspect, BrandPreset, VisualSettings } from "./types";
 
 /** Every setting that makes up a "look", but not the crop or aspect ratio. */
 type StyleKey =
@@ -207,15 +208,21 @@ export const STYLE_TEMPLATES: readonly StyleTemplate[] = [
   }),
 ];
 
-type Styled = Pick<Project, "captionStyle" | "accent"> &
-  Partial<VisualSettings>;
+/** What a template looks like in a shape. */
+export const styleIn = (
+  aspect: Aspect,
+  { style }: StyleTemplate,
+): StyleSettings => ({ ...style, ...sizesIn(aspect, style, UPRIGHT) });
 /** The template these settings match exactly, if any. */
-export function matchingTemplate(settings: Styled): StyleTemplate | undefined {
-  return STYLE_TEMPLATES.find(({ style }) =>
-    STYLE_KEYS.every(
+export function matchingTemplate(
+  settings: VisualSettings,
+): StyleTemplate | undefined {
+  return STYLE_TEMPLATES.find((template) => {
+    const style = styleIn(settings.aspect, template);
+    return STYLE_KEYS.every(
       (key) => (settings[key] ?? DEFAULT_STYLE[key]) === style[key],
-    ),
-  );
+    );
+  });
 }
 
 /** Settings a saved preset carries: the look plus the creator's own marks. */
@@ -239,7 +246,8 @@ export function presetFromSettings(
     settings[key] ??
       (key in DEFAULT_STYLE ? DEFAULT_STYLE[key as StyleKey] : undefined),
   ]).filter(([, value]) => value !== undefined);
-  return Object.fromEntries(entries);
+  // The shape is not a part of a style, but tells what its text sizes mean.
+  return { ...Object.fromEntries(entries), aspect: settings.aspect };
 }
 /** Only what the preset stored: older ones hold four caption settings. */
 export function settingsFromPreset(

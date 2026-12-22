@@ -2,11 +2,10 @@ import { projectForClip } from "./appearance";
 import { HEAD_HEIGHT } from "./crop-motion";
 import { followAgain } from "./follow-faces";
 import { safeName } from "./media";
-import { HEADLINE_DEFAULTS } from "./overlay-render";
 import type { People } from "./people";
-import { cardPosition } from "./picture-area";
-import { ASPECTS, type Aspect, type Clip, type Project } from "./types";
-import { wavePosition } from "./wave-render";
+import { cardSize } from "./picture-area";
+import { textsIn } from "./text-sizes";
+import { ASPECTS, isWide, type Aspect, type Clip, type Project } from "./types";
 
 export const SHAPES: readonly { aspect: Aspect; label: string }[] = [
   { aspect: "9:16", label: "Vertical" },
@@ -17,13 +16,6 @@ export const SHAPES: readonly { aspect: Aspect; label: string }[] = [
 /** "own" is the shape that a clip was edited in. */
 export type ShapeChoice = "own" | Aspect;
 
-const isWide = (aspect: Aspect) => ASPECTS[aspect] > 1;
-/** Text sizes are shares of the width, so wide videos need smaller ones. */
-const WIDE_TEXT = 0.6;
-/** Stays within the limits of the sliders for it. */
-const textSize = (percent: number) =>
-  Math.round(Math.max(3, Math.min(12, percent)) * 10) / 10;
-
 /** The same clip in another shape, changed only where it would look wrong. */
 export function clipInShape(
   project: Project,
@@ -32,30 +24,31 @@ export function clipInShape(
 ): Clip {
   const styled = projectForClip(project, clip);
   if (styled.aspect === aspect) return clip;
-  const appearance: Clip["appearance"] = { ...clip.appearance, aspect };
-  const wide = isWide(aspect);
-  if (wide !== isWide(styled.aspect)) {
-    const scale = wide ? WIDE_TEXT : 1 / WIDE_TEXT;
-    const { fontSize, headlineSize = HEADLINE_DEFAULTS.size } = styled;
-    appearance.fontSize = textSize(fontSize * scale);
-    appearance.headlineSize = textSize(headlineSize * scale);
-  }
+  const appearance: Clip["appearance"] = {
+    ...clip.appearance,
+    aspect,
+    ...textsIn(aspect, styled),
+  };
   const fills = (styled.frameMode ?? "fill") === "fill";
   if (fills && project.height > project.width) {
     const aimed = styled.cropY !== undefined || styled.cropKeyframes?.length;
     // A wide frame has room for a strip of a tall video, hardly for a face.
-    if (wide) {
+    if (isWide(aspect)) {
       appearance.frameMode = "fit";
       appearance.frameBackground = "blur";
     } else if (!aimed && ASPECTS[aspect] > project.width / project.height)
       appearance.cropY = HEAD_HEIGHT;
   }
   // Where somebody put these fits one shape. The others have their own places.
-  if (styled.cardPosition !== undefined || styled.wavePosition !== undefined) {
+  for (const place of ["cardPosition", "wavePosition"] as const)
+    if (typeof styled[place] === "number") appearance[place] = "auto";
+  if (typeof styled.cardSize === "number") {
+    // As much bigger or smaller than it would be by itself as it is here.
+    const byItself = (settings: Project) =>
+      cardSize({ ...settings, cardSize: "auto" });
     const placed = projectForClip(project, { ...clip, appearance });
-    placed.cardPosition = placed.wavePosition = undefined;
-    appearance.cardPosition = cardPosition(placed);
-    appearance.wavePosition = wavePosition(placed);
+    const size = (byItself(placed) * styled.cardSize) / byItself(styled);
+    appearance.cardSize = Math.round(Math.max(40, Math.min(200, size)));
   }
   return { ...clip, appearance };
 }

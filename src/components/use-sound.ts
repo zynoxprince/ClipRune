@@ -5,7 +5,7 @@ import { loadMusic, type DecodedMusic } from "@/lib/music-store";
 import { soundMix } from "@/lib/sound-mix";
 import { createSoundPlayer, type SoundPlayer } from "@/lib/sound-player";
 import type { Clip, Project } from "@/lib/types";
-import { lacksLevels } from "@/lib/wave-render";
+import { lacksLevels } from "@/lib/wave-settings";
 import type { Listening } from "./use-listening";
 import type { MusicLibrary } from "./use-music";
 

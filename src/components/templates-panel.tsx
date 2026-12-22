@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import {
   matchingTemplate,
   STYLE_TEMPLATES,
+  styleIn,
   type StyleTemplate,
 } from "@/lib/style-templates";
 import type { Clip, Project } from "@/lib/types";
@@ -36,7 +37,7 @@ export function TemplatesPanel({
       ...sample,
       project: {
         ...sample.project,
-        ...template.style,
+        ...styleIn(sample.project.aspect, template),
         motion: "none" as const,
       },
     }));

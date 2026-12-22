@@ -116,6 +116,8 @@ export type WaveStyle = "auto" | "none" | "bars" | "memo" | "ribbon" | "blocks";
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
 /** "source" keeps the shape of the picture, so that all of it is there. */
+/** As somebody wants it, or "auto", as when absent, to go where there is room. */
+export type Placed = number | "auto";
 export type CardShape = "source" | Aspect;
 export type AnalysisRun = {
   id: string;
@@ -199,10 +201,10 @@ export type VisualSettings = SoundSettings & {
   frameBackground?: "blur" | "solid";
   backgroundColor?: string;
   cardShape?: CardShape;
-  /** Percent of the size that leaves room for a title and captions. */
-  cardSize?: number;
-  /** Where its middle is, in percent from the top; absent fits the shape. */
-  cardPosition?: number;
+  /** In percent of its usual size. */
+  cardSize?: Placed;
+  /** Where its middle is, in percent from the top. */
+  cardPosition?: Placed;
   look?: LookId;
   /** Percentages where 100 leaves the picture unchanged. */
   brightness?: number;
@@ -218,8 +220,8 @@ export type VisualSettings = SoundSettings & {
   waveColor?: string;
   /** Height in percent of the frame's short side; its width goes with it. */
   waveSize?: number;
-  /** Where its middle is, in percent from the top; absent fits the shape. */
-  wavePosition?: number;
+  /** Where its middle is, in percent from the top. */
+  wavePosition?: Placed;
   headlineStyle?: HeadlineStyle;
   headlinePosition?: number;
   headlineSize?: number;
@@ -273,6 +275,7 @@ export const ASPECTS: Record<Aspect, number> = {
   "16:9": 16 / 9,
   "4:5": 4 / 5,
 };
+export const isWide = (aspect: Aspect) => ASPECTS[aspect] > 1;
 /** Whether pictures are there without the source, because they are drawn. */
 export const isDrawn = ({
   demo,

@@ -11,6 +11,7 @@ import { fillEmphasis } from "./emphasis";
 import { shorten } from "./local-suggestions";
 import { draftPost, isUntitled } from "./social-post";
 import { STYLE_TEMPLATES } from "./style-templates";
+import { applyStyle, sizesIn, UPRIGHT } from "./text-sizes";
 import type { Clip, Project, VisualSettings } from "./types";
 
 /** What to do with clips so that they are ready to post. */
@@ -61,7 +62,7 @@ export function finishClips(
   let next = project;
   if (Object.keys(style).length)
     next = project.clips.every((clip) => chosen.has(clip.id))
-      ? applyAppearance(project, style)
+      ? applyStyle(project, style, UPRIGHT)
       : project.clips.reduce((styled, clip) => {
           const own = chosen.has(clip.id) && missing(project, clip, style);
           return own ? applyAppearance(styled, own, clip.id) : styled;
@@ -102,7 +103,8 @@ function missing(
   style: Partial<VisualSettings>,
 ): Partial<VisualSettings> | undefined {
   const current = projectForClip(project, clip);
-  const changes = Object.entries(style).filter(
+  const fitted = { ...style, ...sizesIn(current.aspect, style, UPRIGHT) };
+  const changes = Object.entries(fitted).filter(
     ([key, value]) => current[key as keyof VisualSettings] !== value,
   );
   return changes.length ? Object.fromEntries(changes) : undefined;

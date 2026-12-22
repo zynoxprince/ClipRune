@@ -15,6 +15,7 @@ import {
 import {
   type Project,
   type AnalysisRun,
+  type BrandPreset,
   type Broll,
   type Clip,
   type Cue,
@@ -102,7 +103,7 @@ import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
 import { peopleIn } from "@/lib/people";
 import { zoomTo } from "@/lib/reframe";
-import type { StyleTemplate } from "@/lib/style-templates";
+import { settingsFromPreset, type StyleTemplate } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
 import { momentOf, sortCutaways } from "@/lib/cutaways";
@@ -151,6 +152,7 @@ import {
   projectForClip,
   type SettingsKind,
 } from "@/lib/appearance";
+import { applyStyle, changeShape, UPRIGHT } from "@/lib/text-sizes";
 import {
   PROJECT_LIMITS,
   projectLimitError,
@@ -1134,11 +1136,10 @@ export function Studio() {
   ) {
     const current = projectRef.current;
     if (!current) return;
-    const { cropZoom, ...others } = changes;
-    const next =
-      cropZoom === undefined
-        ? applyAppearance(current, changes, clipId)
-        : zoomTo(applyAppearance(current, others, clipId), cropZoom, clipId);
+    const { aspect, cropZoom, ...others } = changes;
+    let next = applyAppearance(current, others, clipId);
+    if (aspect) next = changeShape(next, aspect, clipId);
+    if (cropZoom !== undefined) next = zoomTo(next, cropZoom, clipId);
     update(followAgain(current, next, people));
   }
   /**
@@ -1181,13 +1182,21 @@ export function Studio() {
     const current = projectRef.current;
     if (!current) return;
     const target = scope === "clip" ? selected : undefined;
-    const next = applyAppearance(current, template.style, target?.id);
+    const next = applyStyle(current, template.style, UPRIGHT, target?.id);
     if (template.style.captionKeywords || template.style.captionEmoji)
       next.cues = fillEmphasis(
         current.cues,
         target ? heardIn(target) : () => true,
       );
     if (update(next)) notify(`${template.name} applied. Undo to go back.`);
+  }
+  function applyPreset(preset: BrandPreset) {
+    const current = projectRef.current;
+    if (!current) return;
+    const style = settingsFromPreset(preset);
+    const clipId = scope === "clip" ? selected?.id : undefined;
+    if (update(applyStyle(current, style, preset.aspect, clipId)))
+      notify(`Applied ${preset.name}.`);
   }
   function copyStyleToAll(kind: SettingsKind) {
     const current = projectRef.current;
@@ -2111,6 +2120,7 @@ export function Studio() {
                 updateFocus={updateFocus}
                 updateClip={updateClip}
                 onTemplate={applyTemplate}
+                onPreset={applyPreset}
                 onStyleToAll={copyStyleToAll}
                 onDeleteClip={deleteSelectedClip}
                 onTranscribe={() => setModal("transcript")}

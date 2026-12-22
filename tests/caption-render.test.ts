@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { drawCaption } from "../src/lib/caption-render";
+import { captionSpan, drawCaption } from "../src/lib/caption-render";
 import { demoProject } from "../src/lib/demo";
 import { drawFrame } from "../src/lib/render";
-import type { Clip, Project, Word } from "../src/lib/types";
+import {
+  ASPECTS,
+  type Aspect,
+  type Clip,
+  type Project,
+  type Word,
+} from "../src/lib/types";
 
 /** Records drawn text with 10 px per character, whatever the font. */
 function canvas() {
@@ -59,6 +65,32 @@ const draw = (p: Project, time: number, clip?: Pick<Clip, "cuts">) => {
   const box = drawCaption(context, p, time, 1000, 1000, clip);
   return { calls, context, box, shown: calls.map((call) => call.text) };
 };
+
+describe("where captions are", () => {
+  it("is known before they are drawn, for two lines or a loud word", () => {
+    const styles = ["clean", "impact", "wordpop"] as const;
+    for (const captionStyle of styles)
+      for (const aspect of Object.keys(ASPECTS) as Aspect[])
+        for (const captionPosition of [10, 45, 90]) {
+          const what = `${captionStyle} in ${aspect} at ${captionPosition}`;
+          const settings = { captionStyle, aspect, captionPosition };
+          const { context } = canvas();
+          const [width, height] = [ASPECTS[aspect] * 1000, 1000];
+          // Just enough text for two lines.
+          const letters = Math.round((width * 0.85) / 10);
+          const word = "x".repeat(Math.ceil(letters * 0.7));
+          const cue = { id: "cue", start: 0, end: 5, text: `${word} ${word}` };
+          const styled = project({ ...settings, cues: [cue], words: [] });
+          const box = drawCaption(context, styled, 1, width, height)!;
+          const [from, to] = captionSpan(styled)!;
+          // Outlines reach a little further than lines are high.
+          expect(box.y / 10, what).toBeGreaterThan(from - 0.6);
+          expect((box.y + box.height) / 10, what).toBeLessThan(to + 0.6);
+          expect(box.height / 10 / (to - from), what).toBeGreaterThan(0.85);
+        }
+    expect(captionSpan(project({ captionStyle: "none" }))).toBeUndefined();
+  });
+});
 
 describe("caption drawing", () => {
   it("shows the whole caption, or only the current burst of words", () => {

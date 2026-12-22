@@ -1,6 +1,11 @@
 "use client";
 import { Check, Sparkles, Wand2 } from "lucide-react";
-import type { Project, VisualSettings, CaptionStyle } from "@/lib/types";
+import type {
+  BrandPreset,
+  CaptionStyle,
+  Project,
+  VisualSettings,
+} from "@/lib/types";
 import { BrandPresets } from "./brand-presets";
 import { CaptionDetails } from "./caption-details";
 import { CaptionSample } from "./caption-sample";
@@ -29,11 +34,13 @@ export type EmphasisControls = {
 export function CaptionControls({
   project,
   update,
+  onPreset,
   notify,
   emphasis,
 }: {
   project: Project;
   update: (changes: Partial<VisualSettings>) => void;
+  onPreset: (preset: BrandPreset) => void;
   notify: (message: string) => void;
   emphasis?: EmphasisControls;
 }) {
@@ -111,7 +118,7 @@ export function CaptionControls({
         type="range"
         min={3}
         max={12}
-        step={0.5}
+        step={0.1}
         value={project.fontSize}
         onChange={(e) => update({ fontSize: Number(e.target.value) })}
       />
@@ -207,7 +214,7 @@ export function CaptionControls({
           </p>
         </div>
       )}
-      <BrandPresets project={project} onApply={update} onNotify={notify} />
+      <BrandPresets project={project} onApply={onPreset} onNotify={notify} />
     </>
   );
 }

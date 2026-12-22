@@ -262,7 +262,7 @@ export function EffectsPanel({
                 value={project.headlineSize ?? HEADLINE_DEFAULTS.size}
                 min={3}
                 max={12}
-                step={0.5}
+                step={0.1}
                 onChange={(headlineSize) => update({ headlineSize })}
               />
               <Slider

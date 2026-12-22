@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { projectForClip } from "@/lib/appearance";
 import { demoProject } from "@/lib/demo";
 import { clipInShape, shapeChoices, videosOf } from "@/lib/export-shapes";
-import { cardPosition } from "@/lib/picture-area";
+import { cardSize } from "@/lib/picture-area";
 import { projectSchema } from "@/lib/project-schema";
+import { moveCard } from "@/lib/reframe";
 import type { Aspect, Clip, Project } from "@/lib/types";
-import { wavePosition } from "@/lib/wave-render";
 
 const project: Project = { ...demoProject(), aspect: "9:16", fontSize: 6 };
 const clip: Clip = {
@@ -47,22 +47,46 @@ describe("a clip in other shapes", () => {
     const podcast: Project = {
       ...project,
       frameMode: "card",
-      cardPosition: 30,
-      cardSize: 120,
+      captionPosition: 66,
     };
-    const square = projectForClip(podcast, clipInShape(podcast, moved, "1:1"));
-    expect(square).toMatchObject({ frameMode: "card", cardSize: 120 });
-    // The same places as if nobody had moved anything.
-    const plain = projectForClip(
-      { ...podcast, cardPosition: undefined },
-      clipInShape(podcast, clip, "1:1"),
-    );
-    expect(square.cardPosition).toBe(cardPosition(plain));
-    expect(square.wavePosition).toBe(wavePosition(plain));
-    expect(square.cardPosition).not.toBe(30);
-    expect(square.wavePosition).not.toBe(40);
-    expect(clipInShape(podcast, moved, "9:16")).toBe(moved);
+    const placed: Project = { ...podcast, cardPosition: 30 };
+    const square = projectForClip(placed, clipInShape(placed, moved, "1:1"));
+    expect(square).toMatchObject({
+      frameMode: "card",
+      cardPosition: "auto",
+      wavePosition: "auto",
+    });
+    expect(clipInShape(placed, moved, "9:16")).toBe(moved);
     expect(inShape("1:1")).not.toHaveProperty("cardPosition");
+  });
+
+  it("has a card that is as much bigger as somebody made it", () => {
+    const podcast: Project = {
+      ...project,
+      frameMode: "card",
+      captionPosition: 66,
+    };
+    const byItself = (settings: Project) =>
+      cardSize({ ...settings, cardSize: "auto" });
+    const inSquare = (from: Project) =>
+      projectForClip(from, clipInShape(from, clip, "1:1"));
+    // Captions need more of a square, so its cards are smaller by themselves.
+    const usual = byItself(inSquare(podcast));
+    expect(usual).toBeLessThan(byItself(projectForClip(podcast, clip)));
+    // Just moving one does not make it bigger or smaller.
+    const moved = {
+      ...podcast,
+      ...moveCard(projectForClip(podcast, clip), 40),
+    };
+    expect(typeof moved.cardSize).toBe("number");
+    expect(inSquare(moved).cardSize).toBe(usual);
+    const twice = inSquare({
+      ...podcast,
+      cardSize: byItself(projectForClip(podcast, clip)) * 1.5,
+    });
+    expect(Number(twice.cardSize) / usual).toBeCloseTo(1.5, 1);
+    // And never more than a project may contain.
+    expect(inSquare({ ...podcast, cardSize: 40 }).cardSize).toBe(40);
   });
 
   it("stays within what a project may contain", () => {

@@ -9,7 +9,7 @@ import {
 } from "./crop-motion";
 import { frameRect, SPLIT_FOCUS, splitPanels, zoomFrameRect } from "./framing";
 import { motionZoom } from "./motion";
-import { pictureArea } from "./picture-area";
+import { cardSize, pictureArea } from "./picture-area";
 import {
   ASPECTS,
   type Broll,
@@ -165,6 +165,12 @@ export function cardPlace(project: Project) {
     max: share(height - card.height / 2),
   };
 }
+
+/** A card that somebody puts somewhere keeps its size, whatever moves later. */
+export const moveCard = (
+  project: Project,
+  cardPosition: number,
+): Partial<VisualSettings> => ({ cardPosition, cardSize: cardSize(project) });
 
 /** Which part of a cutaway is seen after dragging it. */
 export function moveCutaway(

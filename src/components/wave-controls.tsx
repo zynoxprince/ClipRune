@@ -1,16 +1,17 @@
 "use client";
 import { RotateCcw } from "lucide-react";
 import { sourceWord, type Project, type VisualSettings } from "@/lib/types";
+import { wavePosition } from "@/lib/wave-render";
 import {
   ACCENT,
   lacksLevels,
   WAVE_SIZE,
   waveColor,
-  wavePosition,
   waveStyle,
   type ShownWave,
-} from "@/lib/wave-render";
+} from "@/lib/wave-settings";
 import { Choice, Slider } from "./controls";
+import { PlaceByItself } from "./place-by-itself";
 import type { ListeningControls } from "./tighten-panel";
 import styles from "./inspector.module.css";
 
@@ -83,6 +84,10 @@ export function WaveControls({
             min={5}
             max={95}
             onChange={(wavePosition) => update({ wavePosition })}
+          />
+          <PlaceByItself
+            places={[project.wavePosition]}
+            onChoose={() => update({ wavePosition: "auto" })}
           />
           <div className="background-color">
             <label htmlFor="wave-color">Wave color</label>

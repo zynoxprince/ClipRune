@@ -9,7 +9,7 @@ import { loadLogo } from "./logo";
 import { soundMix } from "./sound-mix";
 import type { SoundStage, StagedMix } from "./sound-stage";
 import { loadArtwork } from "./artwork";
-import { lacksLevels } from "./wave-render";
+import { lacksLevels } from "./wave-settings";
 import {
   AUDIO_BITRATE,
   exportSize,

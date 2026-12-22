@@ -63,6 +63,7 @@ const cropKeyframes = z
   );
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i);
 const percent = z.number().min(0).max(100);
+const auto = z.literal("auto");
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
 const PICTURE = /^(data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2})?$/;
 const picture = (characters: number) =>
@@ -120,8 +121,8 @@ const visualSchema = z.object({
   frameBackground: z.enum(["blur", "solid"]).optional(),
   backgroundColor: hexColor.optional(),
   cardShape: z.enum(["source", "9:16", "1:1", "16:9", "4:5"]).optional(),
-  cardSize: z.number().min(40).max(200).optional(),
-  cardPosition: percent.optional(),
+  cardSize: z.number().min(40).max(200).or(auto).optional(),
+  cardPosition: percent.or(auto).optional(),
   look: z
     .enum([
       "none",
@@ -147,7 +148,7 @@ const visualSchema = z.object({
     .optional(),
   waveColor: hexColor.or(z.literal("accent")).optional(),
   waveSize: z.number().min(4).max(40).optional(),
-  wavePosition: percent.optional(),
+  wavePosition: percent.or(auto).optional(),
   headlineStyle: z.enum(["banner", "accent", "outline"]).optional(),
   headlinePosition: z.number().min(5).max(90).optional(),
   headlineSize: z.number().min(3).max(12).optional(),

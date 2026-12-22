@@ -1,7 +1,7 @@
 import { captionFontSpec } from "./caption-fonts";
 import { captionDirection, wrapCaption } from "./caption-layout";
 import { outputDuration, outputTimeAt } from "./cuts";
-import type { Clip, Corner, Project } from "./types";
+import { ASPECTS, type Clip, type Corner, type Project } from "./types";
 
 type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
 /** Where something was drawn, in canvas pixels, so the editor can grab it. */
@@ -11,6 +11,16 @@ export type OverlayBox = {
   width: number;
   height: number;
 };
+/** From where to where something reaches, in percent of the frame's height. */
+export type Span = [from: number, to: number];
+/** Something around a place, moved if it would leave the frame. */
+export function spanAround(place: number, size: number, margin: number): Span {
+  const from = Math.max(
+    margin,
+    Math.min(place - size / 2, 100 - margin - size),
+  );
+  return [from, from + size];
+}
 export const HEADLINE_DEFAULTS = {
   style: "banner",
   position: 16,
@@ -18,6 +28,8 @@ export const HEADLINE_DEFAULTS = {
   seconds: 4,
 } as const;
 const HEADLINE_FADE = 0.28;
+/** How far lines of a title are apart, in its letters. */
+const HEADLINE_LINE = 1.42;
 const INK = "#12180f";
 
 /** Dark or white text, whichever reads better on this background. */
@@ -101,6 +113,18 @@ export function clearOfMarks(
   return place;
 }
 
+/** The place of a title with two lines. */
+export const headlineSpan = ({
+  aspect,
+  headlinePosition = HEADLINE_DEFAULTS.position,
+  headlineSize = HEADLINE_DEFAULTS.size,
+}: Pick<Project, "aspect" | "headlinePosition" | "headlineSize">): Span =>
+  spanAround(
+    headlinePosition,
+    headlineSize * ASPECTS[aspect] * HEADLINE_LINE * 2,
+    3,
+  );
+
 export function drawHeadline(
   ctx: CanvasRenderingContext2D,
   project: Project,
@@ -134,11 +158,14 @@ export function drawHeadline(
     );
   };
   let lines = layout();
-  while (lines.length * size * 1.42 > height * 0.4 && size > width * 0.02) {
+  while (
+    lines.length * size * HEADLINE_LINE > height * 0.4 &&
+    size > width * 0.02
+  ) {
     size *= 0.92;
     lines = layout();
   }
-  const lineHeight = size * 1.42;
+  const lineHeight = size * HEADLINE_LINE;
   const block = lines.length * lineHeight;
   const center =
     (height * (project.headlinePosition ?? HEADLINE_DEFAULTS.position)) / 100;

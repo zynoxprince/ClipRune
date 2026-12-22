@@ -7,7 +7,7 @@ import {
   EDIT_BURST_MS,
   selectionAfter,
 } from "../src/lib/edit-history";
-import { zoomTo } from "../src/lib/reframe";
+import { moveCard, zoomTo } from "../src/lib/reframe";
 import type { Clip, Cue, Project } from "../src/lib/types";
 
 const project = demoProject();
@@ -87,6 +87,28 @@ describe("undo grouping", () => {
     expect(editSignature(own, zoomTo(own, 120, id))).toBe(
       `clip:${id}:cropZoom`,
     );
+  });
+  it("keeps moving a card together, which has its size from then on", () => {
+    const { id } = project.clips[0];
+    const card = applyAppearance(project, { frameMode: "card" });
+    for (const clipId of [undefined, id]) {
+      const steps = [card];
+      for (const place of [40, 41])
+        steps.push(
+          applyAppearance(
+            steps.at(-1)!,
+            moveCard(steps.at(-1)!, place),
+            clipId,
+          ),
+        );
+      const signature = clipId ? `clip:${id}:cardPosition` : "cardPosition";
+      expect(editSignature(steps[0], steps[1])).toBe(signature);
+      expect(editSignature(steps[1], steps[2])).toBe(signature);
+    }
+    for (const setting of ["cardSize", "waveSize", "wavePosition"] as const)
+      expect(
+        editSignature(card, applyAppearance(card, { [setting]: 30 })),
+      ).toBe(setting);
   });
   it("keeps moving a still stretch together, but not a new movement", () => {
     const at = (x: number, ...others: number[]) =>

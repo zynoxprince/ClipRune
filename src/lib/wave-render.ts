@@ -1,105 +1,81 @@
 import { outputDuration, outputTimeAt, sourceClock } from "./cuts";
-import type { OverlayBox } from "./overlay-render";
-import { coveredArea } from "./picture-area";
+import { captionSpan } from "./caption-render";
+import { headlineSpan, type OverlayBox, type Span } from "./overlay-render";
+import { coveredArea, GAP, isBeside, textColumn } from "./picture-area";
 import { levelAt, LEVELS_PER_SECOND, readLevels } from "./sound-levels";
-import {
-  ASPECTS,
-  type Clip,
-  type Cue,
-  type Project,
-  type WaveStyle,
-} from "./types";
+import { ASPECTS, type Clip, type Cue, type Project } from "./types";
+import { WAVE_SIZE, waveColor, waveHeight, waveStyle } from "./wave-settings";
 
 type ClipRange = Pick<Clip, "start" | "end" | "cuts">;
-export type ShownWave = Exclude<WaveStyle, "auto">;
-export const WAVE_SIZE = 14;
 /** How wide a wave is, in its own heights. */
 const PROPORTION = 5;
 /** Apps cover the end of vertical videos, so captions go below the wave. */
 const VERTICAL_POSITION = 67;
 const POSITION = 91;
 
-/** Recordings without video have a wave unless somebody turns it off. */
-export const waveStyle = ({
-  waveStyle = "auto",
-  audioOnly,
-}: Pick<Project, "waveStyle" | "audioOnly">): ShownWave =>
-  waveStyle === "auto" ? (audioOnly ? "bars" : "none") : waveStyle;
-
-/** Whether a wave has to stay flat until somebody has listened to the sound. */
-export const lacksLevels = (
-  project: Pick<Project, "waveStyle" | "audioOnly" | "waveform" | "demo">,
-) =>
-  waveStyle(project) !== "none" && !project.waveform?.levels && !project.demo;
-
-/** Two lines of captions, in letters. */
-const CAPTION_LINES = 2.5;
-/** Between a wave and what is above or below it, in percent of the height. */
-const GAP = 1;
-/** Shares of a height that two things cover together. */
-const overlap = (a: number, aSize: number, b: number, bSize: number) =>
-  Math.max(0, Math.min((aSize + bSize) / 2 - Math.abs(a - b), aSize, bSize));
-
 /** The middle of a wave, in percent from the top. */
 export function wavePosition(project: Project): number {
-  if (project.wavePosition !== undefined) return project.wavePosition;
-  const { aspect, captionPosition, captionStyle, fontSize } = project;
-  const usual = aspect === "9:16" ? VERTICAL_POSITION : POSITION;
+  const { aspect, wavePosition = "auto" } = project;
+  if (wavePosition !== "auto") return wavePosition;
+  const height = waveHeight(project);
+  const words = captionSpan(project);
+  const away = height / 2 + GAP;
   // Captions can be anywhere, so a wave goes where they leave some room.
-  const ratio = ASPECTS[aspect];
-  const height = waveHeight(project) * Math.min(1, ratio);
-  const words = captionStyle === "none" ? 0 : fontSize * ratio * CAPTION_LINES;
-  const away = (words + height) / 2 + GAP;
-  // Areas are in whole pixels, so this is a frame with enough of them.
-  const picture = coveredArea(project, ratio * 1000, 1000);
-  const [middle, size] = [
-    (picture.y + picture.height / 2) / 10,
-    picture.height / 10,
-  ];
-  const covered = (place: number) =>
-    overlap(place, height, captionPosition, words) +
+  const places = words ? [words[1] + away, words[0] - away] : [];
+  /** What it should not cover, and how bad that would be. */
+  const others: [Span, number][] = words ? [[words, 1]] : [];
+  if (isBeside(project)) {
+    const title = headlineSpan(project);
+    places.unshift(words ? (title[1] + words[0]) / 2 : 50);
+    others.push([title, 1]);
+  } else {
+    // Areas are in whole pixels, so this is a frame with enough of them.
+    const picture = coveredArea(project, ASPECTS[aspect] * 1000, 1000);
+    const bottom = (picture.y + picture.height) / 10;
+    places.unshift(
+      aspect === "9:16" ? VERTICAL_POSITION : POSITION,
+      bottom + away,
+    );
     // What hides the end of a picture is better than what hides words.
-    overlap(place, height, middle, size) / 4;
-  return [
-    usual,
-    middle + (size + height) / 2 + GAP,
-    captionPosition + away,
-    captionPosition - away,
-  ]
+    others.push([[picture.y / 10, bottom], 1 / 4]);
+  }
+  const covered = (place: number) =>
+    others.reduce(
+      (sum, [[from, to], weight]) =>
+        sum +
+        weight *
+          Math.max(
+            0,
+            Math.min(place + height / 2, to) -
+              Math.max(place - height / 2, from),
+          ),
+      0,
+    );
+  return places
     .map((place) => inFrame(place, height))
     .reduce((best, other) => (covered(other) < covered(best) ? other : best));
 }
 /** Stays away from the edges a little. */
 const inFrame = (middle: number, height: number) =>
   Math.max(height / 2 + 1.5, Math.min(98.5 - height / 2, middle));
-/** In percent of the frame's short side. */
-const waveHeight = ({ waveSize }: Pick<Project, "waveSize">) =>
-  waveSize ?? WAVE_SIZE;
-
 /** The place that a wave takes, however loud it is. */
 export function waveArea(
   project: Project,
   width: number,
   height: number,
 ): OverlayBox {
-  const size = (Math.min(width, height) * waveHeight(project)) / 100;
-  const length = Math.min(width * 0.92, size * PROPORTION);
+  const { waveSize = WAVE_SIZE } = project;
+  const size = (Math.min(width, height) * waveSize) / 100;
+  const column = textColumn(project, width, height);
+  const length = Math.min(column.width * 0.92, size * PROPORTION);
   const middle = inFrame(wavePosition(project), (size / height) * 100);
   return {
-    x: (width - length) / 2,
+    x: column.x + (column.width - length) / 2,
     y: (height * middle) / 100 - size / 2,
     width: length,
     height: size,
   };
 }
-
-/** A wave has the color of the captions unless somebody picks another. */
-export const ACCENT = "accent";
-export const waveColor = ({
-  waveColor = ACCENT,
-  accent,
-}: Pick<Project, "waveColor" | "accent">) =>
-  waveColor === ACCENT ? accent : waveColor;
 
 /** How loud it is some seconds before or after now; nothing past the end. */
 type Hear = (seconds: number) => number | undefined;

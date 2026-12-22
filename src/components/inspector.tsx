@@ -14,6 +14,7 @@ import { hasOwnStyle, ownSettings, type SettingsKind } from "@/lib/appearance";
 import type { StyleTemplate } from "@/lib/style-templates";
 import {
   isDrawn,
+  type BrandPreset,
   type Clip,
   type Project,
   type VisualSettings,
@@ -82,6 +83,7 @@ export function Inspector({
   updateFocus,
   updateClip,
   onTemplate,
+  onPreset,
   onStyleToAll,
   onDeleteClip,
   onTranscribe,
@@ -112,6 +114,7 @@ export function Inspector({
   updateFocus: (changes: Partial<VisualSettings>) => void;
   updateClip: (changes: Partial<Clip>) => void;
   onTemplate: (template: StyleTemplate) => void;
+  onPreset: (preset: BrandPreset) => void;
   /** Gives every clip what this one has decided for itself. */
   onStyleToAll: (kind: SettingsKind) => void;
   onDeleteClip: () => void;
@@ -203,6 +206,7 @@ export function Inspector({
           <CaptionControls
             project={styled}
             update={updateStyle}
+            onPreset={onPreset}
             notify={notify}
             emphasis={emphasis}
           />

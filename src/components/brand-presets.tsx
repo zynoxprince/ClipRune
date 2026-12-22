@@ -2,20 +2,15 @@
 import { useEffect, useState } from "react";
 import { BookmarkPlus, Check, RotateCcw, Trash2, X } from "lucide-react";
 import { listBrands, saveBrand, deleteBrand } from "@/lib/storage";
-import { presetFromSettings, settingsFromPreset } from "@/lib/style-templates";
-import {
-  type BrandPreset,
-  type Project,
-  type VisualSettings,
-  uid,
-} from "@/lib/types";
+import { presetFromSettings } from "@/lib/style-templates";
+import { type BrandPreset, type Project, uid } from "@/lib/types";
 export function BrandPresets({
   project,
   onApply,
   onNotify,
 }: {
   project: Project;
-  onApply: (changes: Partial<VisualSettings>) => void;
+  onApply: (preset: BrandPreset) => void;
   onNotify: (message: string) => void;
 }) {
   const [presets, setPresets] = useState<BrandPreset[]>([]),
@@ -57,9 +52,7 @@ export function BrandPresets({
   }
   function apply(id: string) {
     const preset = presets.find((p) => p.id === id);
-    if (!preset) return;
-    onApply(settingsFromPreset(preset));
-    onNotify(`Applied ${preset.name}.`);
+    if (preset) onApply(preset);
   }
   return (
     <div className="brand-presets">
