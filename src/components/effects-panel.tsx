@@ -1,11 +1,11 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
-import { ImagePlus, LoaderCircle, RotateCcw, Trash2 } from "lucide-react";
+import { useMemo } from "react";
+import { RotateCcw } from "lucide-react";
 import { LOGO_DEFAULTS } from "@/lib/logo";
 import { LOOKS } from "@/lib/looks";
 import { HEADLINE_DEFAULTS } from "@/lib/overlay-render";
 import { momentsOf } from "@/lib/cuts";
-import { PICTURE_TYPES, readLogo } from "@/lib/picture-file";
+import { readLogo } from "@/lib/picture-file";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { TRANSITIONS } from "@/lib/transitions";
 import type {
@@ -19,6 +19,9 @@ import type {
 } from "@/lib/types";
 import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
 import { Choice, Slider } from "./controls";
+import { PictureField } from "./picture-field";
+import type { ListeningControls } from "./tighten-panel";
+import { WaveControls } from "./wave-controls";
 import styles from "./inspector.module.css";
 
 const CORNERS: { value: Corner; label: string }[] = [
@@ -38,12 +41,14 @@ export function EffectsPanel({
   project,
   clip,
   source,
+  listening,
   update,
   updateClip,
 }: {
   project: Project;
   clip?: Clip;
   source: FrameSource;
+  listening: ListeningControls;
   update: (changes: Partial<VisualSettings>) => void;
   updateClip: (changes: Partial<Clip>) => void;
 }) {
@@ -54,6 +59,7 @@ export function EffectsPanel({
       captionStyle: "none",
       motion: "none",
       progressBar: "none",
+      waveStyle: "none",
       handle: undefined,
       logo: undefined,
     };
@@ -183,6 +189,8 @@ export function EffectsPanel({
           </p>
         </>
       )}
+
+      <WaveControls project={project} listening={listening} update={update} />
 
       <h4 className={styles.section}>On-screen title</h4>
       {clip ? (
@@ -327,62 +335,18 @@ function LogoControls({
   project: Project;
   update: (changes: Partial<VisualSettings>) => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [reading, setReading] = useState(false);
-  const [error, setError] = useState("");
-  async function choose(file: File) {
-    setReading(true);
-    setError("");
-    try {
-      update({ logo: await readLogo(file) });
-    } catch (error) {
-      setError(
-        error instanceof Error ? error.message : "This logo could not be read.",
-      );
-    } finally {
-      setReading(false);
-    }
-  }
   return (
     <>
       <h4 className={styles.section}>Your logo</h4>
-      <div className={styles.logo}>
-        {project.logo && (
-          // A data URL that is this small gains nothing from an image service.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={project.logo} alt="Your logo" />
-        )}
-        <button
-          className="button secondary compact"
-          disabled={reading}
-          onClick={() => input.current?.click()}
-        >
-          {reading ? (
-            <LoaderCircle size={14} className="spin" aria-hidden="true" />
-          ) : (
-            <ImagePlus size={14} aria-hidden="true" />
-          )}{" "}
-          {project.logo ? "Use another logo" : "Add your logo"}
-        </button>
-        {project.logo && (
-          <button className="text-link" onClick={() => update({ logo: "" })}>
-            <Trash2 size={12} aria-hidden="true" /> Remove
-          </button>
-        )}
-        <input
-          ref={input}
-          type="file"
-          aria-label="Logo file"
-          accept={PICTURE_TYPES}
-          hidden
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) void choose(file);
-          }}
-        />
-      </div>
-      {error && <p className="error-text">{error}</p>}
+      <PictureField
+        picture={project.logo}
+        alt="Your logo"
+        fileLabel="Logo file"
+        choose={project.logo ? "Use another logo" : "Add your logo"}
+        failure="This logo could not be read."
+        onChoose={async (file) => update({ logo: await readLogo(file) })}
+        onRemove={() => update({ logo: "" })}
+      />
       {project.logo ? (
         <>
           <label className="field-label" htmlFor="logo-corner">

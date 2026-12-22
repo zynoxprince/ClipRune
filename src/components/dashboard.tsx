@@ -100,7 +100,10 @@ function QuickStart(actions: { onImport: () => void; onDemo: () => void }) {
     <section className="quick-start" aria-label="Start a project">
       <div>
         <h2>Got another one?</h2>
-        <p>Drop a video anywhere on this page to start a new project.</p>
+        <p>
+          Drop a video or a podcast anywhere on this page to start a new
+          project.
+        </p>
       </div>
       <StartButtons {...actions} />
     </section>

@@ -65,6 +65,9 @@ describe("brand presets", () => {
       handlePosition: "bottom-right" as const,
       logo: "data:image/png;base64,AAAA",
       logoSize: 24,
+      waveStyle: "ribbon" as const,
+      waveColor: "#ff8800",
+      wavePosition: 30,
       cropX: 12,
     };
     const preset = { id: "p", name: "Mine", ...presetFromSettings(source) };
@@ -75,8 +78,12 @@ describe("brand presets", () => {
       handlePosition: "bottom-right",
       logo: "data:image/png;base64,AAAA",
       logoSize: 24,
+      waveStyle: "ribbon",
+      waveColor: "#ff8800",
       cropX: 50,
     });
+    // This depends on what else is in the frame.
+    expect(target.wavePosition).toBeUndefined();
   });
   it("from older versions still change only what they stored", () => {
     expect(

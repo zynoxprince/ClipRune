@@ -9,6 +9,8 @@ const CUTAWAY_PIXELS = 4_000_000;
 const LONGEST_SIDE = 4096;
 /** More than a logo in the corner of a full HD video can show. */
 const LOGO_SIDE = 512;
+/** From sharp in full HD down to what surely fits into a project. */
+const ARTWORK_SIDES = [1400, 1120, 900, 720, 540];
 
 type Size = { width: number; height: number };
 const UNREADABLE =
@@ -30,8 +32,9 @@ export function fitWithin(
   };
 }
 
-const isSvg = (file: File) =>
-  file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
+type PictureFile = Blob & Partial<Pick<File, "name">>;
+const isSvg = (file: PictureFile) =>
+  file.type === "image/svg+xml" || /\.svg$/i.test(file.name ?? "");
 
 /** The width and height that a drawing asks for, or the shape of its content. */
 export function svgSize(attributes: {
@@ -53,7 +56,7 @@ export function svgSize(attributes: {
 }
 
 /** Drawings have no pixels of their own, so they are drawn at a chosen size. */
-async function drawSvg(file: File, side: number): Promise<HTMLCanvasElement> {
+async function drawSvg(file: Blob, side: number): Promise<HTMLCanvasElement> {
   const text = await file.text();
   const root = new DOMParser().parseFromString(
     text,
@@ -82,12 +85,21 @@ async function drawSvg(file: File, side: number): Promise<HTMLCanvasElement> {
   return drawn(image, { width, height });
 }
 
-function drawn(image: CanvasImageSource, { width, height }: Size) {
+function drawn(
+  image: CanvasImageSource,
+  { width, height }: Size,
+  /** What is behind transparent parts. */
+  ground?: string,
+) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas is unavailable.");
+  if (ground) {
+    context.fillStyle = ground;
+    context.fillRect(0, 0, width, height);
+  }
   context.imageSmoothingQuality = "high";
   context.drawImage(image, 0, 0, width, height);
   return canvas;
@@ -106,7 +118,7 @@ async function encode(
   canvas.width = canvas.height = 1;
   return image;
 }
-function checkFile(file: File) {
+function checkFile(file: Blob) {
   if (file.size > MAX_BYTES)
     throw new Error("Choose a picture of up to 50 MB.");
 }
@@ -184,6 +196,28 @@ export async function readLogo(file: File): Promise<string> {
       if (url.length <= PROJECT_LIMITS.logoCharacters) return url;
     }
     throw new Error("This logo is too detailed. Choose a simpler picture.");
+  } finally {
+    if ("close" in source) source.close();
+  }
+}
+
+/** Cover art as a data URL that is small enough to be a part of a project. */
+export async function readArtwork(
+  file: PictureFile,
+): Promise<{ artwork: string; width: number; height: number }> {
+  checkFile(file);
+  const source = isSvg(file)
+    ? await drawSvg(file, ARTWORK_SIDES[0]).catch(unreadable)
+    : await decode(file);
+  try {
+    for (const side of ARTWORK_SIDES) {
+      const size = fitWithin(source, { side });
+      const picture = drawn(source, size, "#ffffff");
+      const artwork = await dataUrl(await encode(picture, true));
+      if (artwork.length <= PROJECT_LIMITS.artworkCharacters)
+        return { artwork, ...size };
+    }
+    throw new Error("This picture is too detailed. Choose a simpler one.");
   } finally {
     if ("close" in source) source.close();
   }

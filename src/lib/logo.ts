@@ -1,28 +1,14 @@
-import { dataUrlToBlob } from "./broll";
+import { loadDataPicture } from "./data-picture";
 import { cornerPlace, type OverlayBox } from "./overlay-render";
-import { getPicture, setPicture } from "./picture-registry";
+import { getPicture } from "./picture-registry";
 import type { Corner, Project } from "./types";
 
-const loading = new Map<string, Promise<void>>();
 /** Decodes a logo for the renderer, which draws it from then on. */
-export function loadLogo(url: string | undefined): Promise<void> {
-  if (!url || getPicture(url)) return Promise.resolve();
-  const started = loading.get(url);
-  if (started) return started;
-  const job = Promise.resolve()
-    .then(() => createImageBitmap(dataUrlToBlob(url)))
-    .then(
-      (picture) => setPicture(url, picture),
-      () => {
-        throw new Error(
-          "Your logo could not be read. Choose its file again under Effects.",
-        );
-      },
-    )
-    .finally(() => loading.delete(url));
-  loading.set(url, job);
-  return job;
-}
+export const loadLogo = (url: string | undefined) =>
+  loadDataPicture(
+    url,
+    "Your logo could not be read. Choose its file again under Effects.",
+  );
 
 export const LOGO_DEFAULTS = {
   corner: "top-right",

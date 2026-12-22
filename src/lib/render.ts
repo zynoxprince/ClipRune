@@ -1,4 +1,5 @@
 import { ASPECTS, type Clip, type Project } from "./types";
+import { artworkOf, behindArtwork } from "./artwork";
 import {
   frameRect,
   SPLIT_FOCUS,
@@ -6,7 +7,11 @@ import {
   zoomFrameRect,
   type FrameRect,
 } from "./framing";
-import { drawBlurredBackdrop, gradeRegion } from "./backdrop";
+import {
+  drawBlurredBackdrop,
+  drawStillBackdrop,
+  gradeRegion,
+} from "./backdrop";
 import {
   captionSeam,
   drawCutaway,
@@ -28,15 +33,18 @@ import {
   drawHeadline,
   drawProgressBar,
   drawVignette,
+  roundedRect,
   type OverlayBox,
 } from "./overlay-render";
+import { frameBackground, pictureArea } from "./picture-area";
 import { shownSince } from "./picture-time";
 import { changeAt } from "./transitions";
+import { drawWave } from "./wave-render";
 export function outputSize(project: Project, height = 1280) {
   const ratio = ASPECTS[project.aspect];
   return { width: Math.round((height * ratio) / 2) * 2, height };
 }
-type Source = HTMLVideoElement | HTMLCanvasElement;
+type Source = HTMLVideoElement | HTMLCanvasElement | ImageBitmap;
 
 function drawRect(ctx: CanvasRenderingContext2D, source: Source, r: FrameRect) {
   ctx.drawImage(source, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
@@ -98,10 +106,13 @@ function sourceRange(project: Project) {
 type Size = { width: number; height: number };
 type Drawn = {
   /** What shows a picture, and not a plain background around it. */
-  picture: OverlayBox;
+  picture: OverlayBox & { radius?: number };
   /** The part of it that still needs the project's look. */
-  ungraded: OverlayBox;
+  ungraded?: OverlayBox;
 };
+/** Shares of a card's short side. */
+const CARD_CORNERS = 0.055;
+const CARD_SHADOW = 0.09;
 type Moment = {
   time: number;
   /** When the picture that is shown began, if the source cannot tell. */
@@ -141,12 +152,18 @@ function drawVideo(
 ): Drawn {
   const area = { x: 0, y: 0, width, height };
   const mode = project.frameMode ?? "fill";
-  const blurred = mode === "fit" && project.frameBackground === "blur";
+  // Beside a picture there is no room for a card and what is around it.
+  const card =
+    mode === "card" && !half ? pictureArea(project, width, height) : undefined;
+  const blurred =
+    (mode === "fit" || !!card) && frameBackground(project) === "blur";
   if (blurred) {
     const back = frameRect(source.width, source.height, width, height, "fill");
-    drawBlurredBackdrop(ctx, video, back, width, height, steps);
+    if (project.audioOnly)
+      drawStillBackdrop(ctx, behindArtwork(video), back, width, height, steps);
+    else drawBlurredBackdrop(ctx, video, back, width, height, steps);
   }
-  if (filter) {
+  if (filter && !card) {
     ctx.save();
     ctx.filter = filter;
   }
@@ -193,25 +210,71 @@ function drawVideo(
       project,
       focusTime(project, time, began),
     );
+    const place = card ?? area;
     const r = zoomFrameRect(
       frameRect(
         source.width,
         source.height,
-        width,
-        height,
-        mode,
+        place.width,
+        place.height,
+        mode === "fit" ? "fit" : "fill",
         focus.x,
         focus.y,
         zoom,
       ),
       motion,
     );
-    r.dx += shift;
+    r.dx += place.x + shift;
+    r.dy += place.y;
+    if (card) {
+      const picture = drawCard(ctx, video, r, steps, filter);
+      return { picture: blurred ? area : picture };
+    }
     drawRect(ctx, video, r);
     drawn = { x: r.dx, y: r.dy, width: r.dw, height: r.dh };
   }
   if (filter) ctx.restore();
   return { picture: blurred ? area : drawn, ungraded: drawn };
+}
+
+let cardCanvas: HTMLCanvasElement | undefined;
+/** The video with round corners and a shadow, in its final colors. */
+function drawCard(
+  ctx: CanvasRenderingContext2D,
+  video: Source,
+  r: FrameRect,
+  steps: ReturnType<typeof lookSteps>,
+  filter?: string,
+): Drawn["picture"] {
+  const short = Math.min(r.dw, r.dh);
+  const radius = short * CARD_CORNERS;
+  const shape = () => roundedRect(ctx, r.dx, r.dy, r.dw, r.dh, radius);
+  ctx.save();
+  ctx.shadowColor = "#0000008c";
+  ctx.shadowBlur = short * CARD_SHADOW;
+  ctx.shadowOffsetY = (short * CARD_SHADOW) / 3;
+  ctx.fillStyle = "#000000";
+  shape();
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  shape();
+  ctx.clip();
+  if (filter) ctx.filter = filter;
+  if (steps.length && !filter) {
+    // Only the card itself may change its colors, not what its corners show.
+    cardCanvas ??= document.createElement("canvas");
+    cardCanvas.width = r.dw;
+    cardCanvas.height = r.dh;
+    const layer = cardCanvas.getContext("2d", { willReadFrequently: true });
+    if (layer) {
+      drawRect(layer, video, { ...r, dx: 0, dy: 0 });
+      gradeRegion(layer, steps, { x: 0, y: 0, width: r.dw, height: r.dh });
+      ctx.drawImage(cardCanvas, r.dx, r.dy);
+    }
+  } else drawRect(ctx, video, r);
+  ctx.restore();
+  return { x: r.dx, y: r.dy, width: r.dw, height: r.dh, radius };
 }
 
 /** The animated stand-in for the video of the sample project. */
@@ -235,11 +298,18 @@ function drawDemo(
   return { picture: area, ungraded: area };
 }
 
+/** Where the things are that can be dragged, in canvas pixels. */
+export type FrameTexts = {
+  headline?: OverlayBox;
+  caption?: OverlayBox;
+  wave?: OverlayBox;
+};
+
 /**
  * Paint one finished frame. Preview, direct export, compatibility recording and
  * cover images all call this, so what you see is what is written to the file.
  * Pass the clip for anything tied to it: its title, progress bar and cuts.
- * Returns where the text landed, so the editor can let people drag it.
+ * Returns where text and the wave landed, so that people can drag them.
  */
 export function drawFrame(
   ctx: CanvasRenderingContext2D,
@@ -251,7 +321,7 @@ export function drawFrame(
   clip?: Clip,
   /** When the current picture began, for a source that is not a video element. */
   pictureTime?: number,
-): { headline?: OverlayBox; caption?: OverlayBox } {
+): FrameTexts {
   ctx.direction = "ltr";
   ctx.fillStyle = project.backgroundColor ?? "#111817";
   ctx.fillRect(0, 0, width, height);
@@ -279,11 +349,12 @@ export function drawFrame(
     ctx.clip();
     ctx.translate(half.x, half.y);
   }
-  const source = sizeOf(video);
+  const shown = project.audioOnly ? (artworkOf(project) ?? null) : video;
+  const source = sizeOf(shown);
   let drawn: Drawn[] = [];
-  if (video && source)
+  if (shown && source)
     drawn = [
-      drawVideo(ctx, video, source, project, moment, area, {
+      drawVideo(ctx, shown, source, project, moment, area, {
         half: !!half,
         // Under a picture that fades, all of it gets its look at the end.
         steps: cutaway && !half && !filter ? [] : steps,
@@ -300,7 +371,7 @@ export function drawFrame(
     });
     drawn = drawn.map(({ picture, ungraded }) => ({
       picture: move(picture),
-      ungraded: move(ungraded),
+      ungraded: ungraded && move(ungraded),
     }));
   }
   if (filter && !source && project.demo) {
@@ -317,14 +388,21 @@ export function drawFrame(
   }
   if (drawn.length) {
     if (steps.length && !filter)
-      for (const { ungraded } of drawn) gradeRegion(ctx, steps, ungraded);
+      for (const { ungraded } of drawn)
+        if (ungraded) gradeRegion(ctx, steps, ungraded);
     for (const tint of lookTints(project)) {
       ctx.save();
       ctx.globalCompositeOperation = tint.mode;
       ctx.globalAlpha = tint.alpha;
       ctx.fillStyle = tint.color;
-      for (const { picture } of drawn)
-        ctx.fillRect(picture.x, picture.y, picture.width, picture.height);
+      for (const { picture } of drawn) {
+        const { x, y, width, height, radius } = picture;
+        if (!radius) ctx.fillRect(x, y, width, height);
+        else {
+          roundedRect(ctx, x, y, width, height, radius);
+          ctx.fill();
+        }
+      }
       ctx.restore();
     }
     drawVignette(ctx, project.vignette, width, height);
@@ -340,11 +418,12 @@ export function drawFrame(
   const handle = drawHandle(ctx, project, width, height, logo);
   const marks = [logo, handle].filter((mark) => mark !== undefined);
   drawProgressBar(ctx, project, range, time, width, height);
+  const wave = drawWave(ctx, project, range, time, width, height);
   const headline =
     clip && drawHeadline(ctx, project, clip, time, width, height, marks);
   const seam = captionSeam(project, cutaway, width, height);
   const captioned =
     seam === undefined ? project : { ...project, captionPosition: seam };
   const caption = drawCaption(ctx, captioned, time, width, height, clip);
-  return { headline, caption };
+  return { headline, caption, wave };
 }

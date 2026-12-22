@@ -4,7 +4,9 @@ import { followAgain } from "./follow-faces";
 import { safeName } from "./media";
 import { HEADLINE_DEFAULTS } from "./overlay-render";
 import type { People } from "./people";
+import { cardPosition } from "./picture-area";
 import { ASPECTS, type Aspect, type Clip, type Project } from "./types";
+import { wavePosition } from "./wave-render";
 
 export const SHAPES: readonly { aspect: Aspect; label: string }[] = [
   { aspect: "9:16", label: "Vertical" },
@@ -47,6 +49,13 @@ export function clipInShape(
       appearance.frameBackground = "blur";
     } else if (!aimed && ASPECTS[aspect] > project.width / project.height)
       appearance.cropY = HEAD_HEIGHT;
+  }
+  // Where somebody put these fits one shape. The others have their own places.
+  if (styled.cardPosition !== undefined || styled.wavePosition !== undefined) {
+    const placed = projectForClip(project, { ...clip, appearance });
+    placed.cardPosition = placed.wavePosition = undefined;
+    appearance.cardPosition = cardPosition(placed);
+    appearance.wavePosition = wavePosition(placed);
   }
   return { ...clip, appearance };
 }

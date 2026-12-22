@@ -1,5 +1,6 @@
 import { createLoudnessMeter } from "./loudness";
 import { createQuietDetector, type QuietRange } from "./quiet";
+import { createLevelMeter } from "./sound-levels";
 
 export type Waveform = {
   peaks: number[];
@@ -11,6 +12,8 @@ export type Waveform = {
    * Absent when it was not measured.
    */
   loudness?: number[];
+  /** Twenty levels for each second, for pictures that move with the sound. */
+  levels?: string;
 };
 /** Normalized peak envelope. The waveform shows relative level, not loudness units. */
 export function buildWaveform(
@@ -128,7 +131,7 @@ const SOUND_RATE = 16_000;
 const peakCount = (seconds: number) =>
   Math.min(4096, Math.max(1200, Math.round(seconds * 2)));
 
-/** Hears 16 kHz audio once for the timeline's peaks, silences and loudness. */
+/** Hears 16 kHz audio once for everything that somebody may want to know. */
 export function createSoundProfile(totalFrames: number) {
   const waveform = createWaveformAccumulator(
     totalFrames,
@@ -137,16 +140,19 @@ export function createSoundProfile(totalFrames: number) {
   );
   const quiet = createQuietDetector(SOUND_RATE);
   const loudness = createLoudnessMeter(totalFrames, SOUND_RATE);
+  const levels = createLevelMeter(SOUND_RATE);
   return {
     add(samples: Float32Array, startFrame: number) {
       waveform.add(samples, startFrame);
       quiet.add(samples);
       loudness.add(samples);
+      levels.add(samples);
     },
     finish: (): Waveform => ({
       ...waveform.finish(),
       quiet: quiet.finish(),
       loudness: loudness.finish(),
+      levels: levels.finish(),
     }),
   };
 }
@@ -158,12 +164,21 @@ export function profileSound(samples: Float32Array): Waveform {
   quiet.add(samples);
   loudness.add(samples);
   return {
+    ...sketchSound(samples),
+    quiet: quiet.finish(),
+    loudness: loudness.finish(),
+  };
+}
+/** Only what is good enough to look at, for sound that is not placed exactly. */
+export function sketchSound(samples: Float32Array): Waveform {
+  const levels = createLevelMeter(SOUND_RATE);
+  levels.add(samples);
+  return {
     ...buildWaveform(
       samples,
       SOUND_RATE,
       peakCount(samples.length / SOUND_RATE),
     ),
-    quiet: quiet.finish(),
-    loudness: loudness.finish(),
+    levels: levels.finish(),
   };
 }

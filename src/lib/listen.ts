@@ -1,7 +1,7 @@
 import { prepareAudioSamples } from "./audio-preparation";
 import { NoAudioError } from "./no-audio-error";
 import { fitsInMemory } from "./speech-limits";
-import { buildWaveform, profileSound, type Waveform } from "./waveform";
+import { profileSound, sketchSound, type Waveform } from "./waveform";
 
 export type ListenRequest = { source: Blob; duration: number };
 export type ListenResponse =
@@ -32,13 +32,22 @@ class ListenError extends Error {
   }
 }
 
+/** What was heard before, so that a batch listens to its source only once. */
+const known = new WeakMap<Blob, Waveform>();
+
 /** Hear a whole source once, for the timeline's peaks and for its silences. */
 export async function listen(
   source: Blob,
   options: ListenOptions,
 ): Promise<Waveform> {
+  options.signal.throwIfAborted();
+  const waveform = known.get(source) ?? (await hear(source, options));
+  known.set(source, waveform);
+  return waveform;
+}
+
+async function hear(source: Blob, options: ListenOptions): Promise<Waveform> {
   const { duration, signal } = options;
-  signal.throwIfAborted();
   try {
     return await listenInWorker(source, options);
   } catch (error) {
@@ -57,7 +66,7 @@ export async function listen(
         "This browser could not decode an audio track. Try an MP4 with AAC audio.",
       );
     });
-    return error.untimed ? buildWaveform(samples) : profileSound(samples);
+    return error.untimed ? sketchSound(samples) : profileSound(samples);
   }
 }
 

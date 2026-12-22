@@ -1,0 +1,239 @@
+import {
+  ALL_FORMATS,
+  BlobSource,
+  BufferTarget,
+  EncodedPacket,
+  EncodedPacketSink,
+  EncodedVideoPacketSource,
+  Input,
+  Mp4OutputFormat,
+  Output,
+} from "mediabunny";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { projectSchema } from "../src/lib/project-schema";
+
+const inspectMedia = vi.hoisted(() => vi.fn());
+const readArtwork = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/media", () => ({ inspectMedia }));
+vi.mock("../src/lib/picture-file", () => ({ readArtwork }));
+
+import { projectFrom, readSourceFile } from "../src/lib/source-file";
+
+const ascii = (text: string) => [...text].map((letter) => letter.charCodeAt(0));
+const u32 = (value: number) =>
+  [24, 16, 8, 0].map((shift) => (value >>> shift) & 255);
+/** A size in a tag, of which no byte may look like the start of a frame. */
+const safe32 = (value: number) =>
+  [21, 14, 7, 0].map((shift) => (value >>> shift) & 127);
+const tagFrame = (name: string, body: number[]) => [
+  ...ascii(name),
+  ...u32(body.length),
+  0,
+  0,
+  ...body,
+];
+const picture = (kind: number, data: number[]) =>
+  tagFrame("APIC", [0, ...ascii("image/png"), 0, kind, 0, ...data]);
+function tags(...frames: number[][]) {
+  const body = frames.flat();
+  return [...ascii("ID3"), 3, 0, 0, ...safe32(body.length), ...body];
+}
+
+const FRAMES = 100;
+const SECONDS = (FRAMES * 1152) / 44_100;
+/** An MP3 of silence in which every frame can be told from the next. */
+function mp3(...tagged: number[]) {
+  const frames = Array.from({ length: FRAMES }, (_, index) => {
+    const frame = new Uint8Array(417);
+    frame.set([0xff, 0xfb, 0x90, 0]);
+    frame[416] = index;
+    return frame;
+  });
+  return new Blob([new Uint8Array(tagged), ...frames], { type: "audio/mpeg" });
+}
+async function packetsOf(blob: Blob) {
+  const input = new Input({
+    source: new BlobSource(blob),
+    formats: ALL_FORMATS,
+  });
+  const track = await input.getPrimaryAudioTrack();
+  const packets: EncodedPacket[] = [];
+  for await (const packet of new EncodedPacketSink(track!).packets())
+    packets.push(packet);
+  return { packets, codec: await track!.getCodec() };
+}
+/** A film whose picture is in a format of its own. */
+async function film(type = "video/mp4") {
+  const target = new BufferTarget();
+  const output = new Output({
+    format: new Mp4OutputFormat({ fastStart: false }),
+    target,
+  });
+  const video = new EncodedVideoPacketSource("vp9");
+  output.addVideoTrack(video, { frameRate: 10 });
+  await output.start();
+  for (let i = 0; i < 10; i++)
+    await video.add(
+      new EncodedPacket(new Uint8Array(50).fill(i), "key", i / 10, 0.1),
+      {
+        decoderConfig: {
+          codec: "vp09.00.10.08",
+          codedWidth: 320,
+          codedHeight: 180,
+        },
+      },
+    );
+  await output.finalize();
+  return new Blob([target.buffer!], { type });
+}
+
+const sound = (duration: number) => ({ duration, width: 0, height: 0 });
+beforeEach(() => {
+  inspectMedia.mockReset().mockResolvedValue(sound(SECONDS));
+  readArtwork.mockReset().mockResolvedValue({
+    artwork: "data:image/jpeg;base64,AAAA",
+    width: 900,
+    height: 600,
+  });
+});
+
+describe("opening a file", () => {
+  it("leaves a video alone that this browser can play", async () => {
+    const seen = { duration: 12, width: 640, height: 360 };
+    inspectMedia.mockResolvedValue(seen);
+    const file = new Blob(["whatever is in it"]);
+    const source = await readSourceFile(file);
+    expect(source).toEqual({ media: file, ...seen });
+    expect(source.media).toBe(file);
+  });
+
+  it("makes every moment of an MP3 exact, without touching its sound", async () => {
+    const file = mp3();
+    // Browsers guess from the size of the file, and guess wrong.
+    inspectMedia.mockResolvedValueOnce(sound(3.1));
+    const source = await readSourceFile(file);
+    expect(source).toMatchObject({
+      duration: SECONDS,
+      audioOnly: true,
+      width: 1080,
+      height: 1080,
+    });
+    expect(source.media).not.toBe(file);
+    expect(inspectMedia).toHaveBeenLastCalledWith(source.media);
+    const [before, after] = await Promise.all(
+      [file, source.media].map(packetsOf),
+    );
+    expect(after.codec).toBe("mp3");
+    expect(after.packets).toHaveLength(FRAMES);
+    after.packets.forEach(({ data, timestamp }, index) => {
+      expect(data).toEqual(before.packets[index].data);
+      expect(timestamp).toBeCloseTo((index * 1152) / 44_100, 4);
+    });
+  });
+
+  it("reads the title and the cover of a podcast", async () => {
+    const file = mp3(
+      ...tags(
+        tagFrame("TIT2", [0, ...ascii(" Ep. 12: Night people ")]),
+        picture(4, [1, 1, 1]),
+        picture(3, [7, 8, 9]),
+      ),
+    );
+    expect(await readSourceFile(file)).toMatchObject({
+      title: "Ep. 12: Night people",
+      artwork: "data:image/jpeg;base64,AAAA",
+      width: 900,
+      height: 600,
+    });
+    const [cover] = readArtwork.mock.calls[0] as [Blob];
+    expect(cover.type).toBe("image/png");
+    expect([...new Uint8Array(await cover.arrayBuffer())]).toEqual([7, 8, 9]);
+    expect(readArtwork).toHaveBeenCalledOnce();
+  });
+
+  it("takes a podcast whose cover cannot be read", async () => {
+    readArtwork.mockRejectedValue(new Error("Broken"));
+    const source = await readSourceFile(mp3(...tags(picture(3, [1]))));
+    expect(source.artwork).toBeUndefined();
+    expect(source).toMatchObject({ audioOnly: true, width: 1080 });
+  });
+
+  it("keeps a recording as it is where that is all there is", async () => {
+    const file = mp3();
+    inspectMedia.mockImplementation(async (media: Blob) => {
+      if (media === file) return sound(SECONDS);
+      throw new Error("This browser cannot play the new file.");
+    });
+    expect((await readSourceFile(file)).media).toBe(file);
+    // Not even a container that anybody knows, but the browser plays it.
+    inspectMedia.mockReset().mockResolvedValue(sound(4));
+    const strange = new Blob(["something else"]);
+    expect(await readSourceFile(strange)).toMatchObject({
+      media: strange,
+      duration: 4,
+      audioOnly: true,
+    });
+  });
+
+  it("does not take a video for a podcast because its picture is unknown", async () => {
+    inspectMedia.mockResolvedValue(sound(1));
+    await expect(readSourceFile(await film())).rejects.toThrow(
+      /sound of this video, but not its picture/,
+    );
+    // Some podcasts have a picture for each chapter.
+    expect(await readSourceFile(await film("audio/mp4"))).toMatchObject({
+      audioOnly: true,
+    });
+  });
+
+  it("needs to know how long a file is", async () => {
+    inspectMedia.mockResolvedValue(sound(Infinity));
+    await expect(readSourceFile(mp3())).rejects.toThrow(/how long it is/);
+  });
+
+  it("finds that out for videos that do not say it", async () => {
+    const file = await film();
+    inspectMedia
+      .mockResolvedValueOnce({ duration: Infinity, width: 320, height: 180 })
+      .mockResolvedValueOnce({ duration: 1, width: 320, height: 180 });
+    const source = await readSourceFile(file);
+    expect(source).toMatchObject({ duration: 1, width: 320, height: 180 });
+    expect(source.audioOnly).toBeUndefined();
+    expect(source.media).not.toBe(file);
+  });
+
+  it("passes on why a file cannot be played", async () => {
+    inspectMedia.mockRejectedValue(new Error("Your browser cannot read this."));
+    await expect(readSourceFile(new Blob(["?"]))).rejects.toThrow(
+      "Your browser cannot read this.",
+    );
+  });
+});
+
+describe("a project for a file", () => {
+  const names = { name: "Night people", fileName: "show.mp3" };
+  it("is the same as ever for a video", () => {
+    const project = projectFrom(
+      { duration: 12, width: 640, height: 360 },
+      { ...names, fileName: "talk.mp4" },
+    );
+    expect(project).toMatchObject({ width: 640, fileName: "talk.mp4" });
+    for (const key of ["audioOnly", "artwork", "frameMode"])
+      expect(project).not.toHaveProperty(key);
+  });
+
+  it("shows the cover of a recording as a card", () => {
+    const artwork = "data:image/jpeg;base64,AAAA";
+    const source = { duration: 60, width: 900, height: 600, audioOnly: true };
+    const project = projectFrom({ ...source, artwork }, names);
+    expect(project).toMatchObject({ frameMode: "card", artwork, ...source });
+    expect(projectSchema.safeParse(project).data).toEqual(project);
+    expect(projectFrom(source, names)).not.toHaveProperty("artwork");
+  });
+
+  it("has a name that fits, however long a title is", () => {
+    const source = { duration: 60, width: 1080, height: 1080 };
+    const project = projectFrom(source, { ...names, name: "x".repeat(900) });
+    expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+});

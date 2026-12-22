@@ -21,7 +21,7 @@ import { hasOwnStyle, projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration } from "@/lib/cuts";
 import { formatTime } from "@/lib/transcript";
-import type { Clip, Project } from "@/lib/types";
+import { isDrawn, sourceWord, type Clip, type Project } from "@/lib/types";
 import { FrameThumb } from "./frame-thumb";
 import { useShortcutHint } from "./shortcut-keys";
 import { stillTime, type SourceStills } from "./use-source-stills";
@@ -30,7 +30,7 @@ import styles from "./clip-list.module.css";
 const ORDERS = {
   made: { label: "In order added", compare: null },
   time: {
-    label: "By time in the video",
+    label: "In order of time",
     compare: (a: Clip, b: Clip) => a.start - b.start || a.end - b.end,
   },
   score: {
@@ -156,7 +156,7 @@ export function ClipList({
             <p>
               {canFind
                 ? "Let ClipRune find the best moments for you, or set your own in and out points."
-                : "Attach the video or add a transcript to find clips, or create one manually."}
+                : `Attach the ${sourceWord(project)} or add a transcript to find clips, or create one manually.`}
             </p>
             {!project.cues.length && (
               <button
@@ -226,7 +226,7 @@ function ClipCard({
         onClick={() => actions.onSelect(clip)}
       >
         <span className={styles.picture}>
-          {(picture || project.demo) && (
+          {(picture || isDrawn(project)) && (
             <FrameThumb
               project={styled}
               clip={clip}

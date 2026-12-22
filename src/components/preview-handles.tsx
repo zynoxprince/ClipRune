@@ -11,6 +11,7 @@ import type { OverlayBox } from "@/lib/overlay-render";
 import {
   canReframe,
   captionsFixed,
+  cardPlace,
   cutawayAxis,
   moveCutaway,
   movePicture,
@@ -31,6 +32,13 @@ export type PictureDraft = Style & Pick<Project, "broll">;
 /** What can be grabbed, with the limits of its setting. */
 const TEXTS = [
   {
+    id: "wave",
+    label: "Sound wave",
+    setting: "wavePosition",
+    min: 4,
+    max: 96,
+  },
+  {
     id: "headline",
     label: "Title",
     setting: "headlinePosition",
@@ -48,9 +56,10 @@ const TEXTS = [
 type TextId = (typeof TEXTS)[number]["id"];
 
 /**
- * Lets people grab what they see: drag captions and the title up or down, and
- * the picture to aim the crop. Everything here is also a slider in the
- * inspector, so this layer stays hidden from assistive technology.
+ * Lets people grab what they see: drag captions, the title and a sound wave up
+ * or down, and the picture to aim the crop or to move its card. Everything here
+ * is also a slider in the inspector, so this layer stays hidden from assistive
+ * technology.
  */
 export function PreviewHandles({
   project,
@@ -97,6 +106,7 @@ export function PreviewHandles({
     (!cutaway || half) &&
     canReframe(project, { time, clip, half }) &&
     !(playing && project.cropKeyframes?.length);
+  const card = !cutaway && project.frameMode === "card" && cardPlace(project);
 
   useWheel(layer, (event) => {
     if (!event.ctrlKey && !event.metaKey) return;
@@ -147,7 +157,30 @@ export function PreviewHandles({
       cancel: stop,
     });
   }
+  /** Up and down moves a card, and sideways chooses what is seen on it. */
+  function grabCard(
+    event: ReactPointerEvent<HTMLElement>,
+    { middle, height, min, max }: ReturnType<typeof cardPlace>,
+  ) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const start = project;
+    let aiming: boolean | undefined;
+    drag(event, "picture", (by) => {
+      // Hands do not move in straight lines, so the first few pixels decide.
+      aiming ??=
+        movable && Math.abs(by.x * box.width) > Math.abs(by.y * box.height);
+      if (aiming) return movePicture(start, { time, clip }, { x: by.x, y: 0 });
+      const placed = placeText(middle + by.y * 100, height, {
+        vertical,
+        min,
+        max,
+      });
+      setGuide(placed.guide);
+      return { cardPosition: placed.position };
+    });
+  }
   function grabPicture(event: ReactPointerEvent<HTMLElement>) {
+    if (card) return grabCard(event, card);
     const box = event.currentTarget.getBoundingClientRect();
     const panel = panelAt(project, {
       x: (event.clientX - box.left) / box.width,
@@ -195,7 +228,7 @@ export function PreviewHandles({
     <div
       ref={layer}
       aria-hidden="true"
-      className={`${styles.layer} ${movable || aimable ? styles.movable : ""} ${grabbed ? styles.dragging : ""}`}
+      className={`${styles.layer} ${movable || aimable || card ? styles.movable : ""} ${grabbed ? styles.dragging : ""}`}
       onPointerDown={grabPicture}
       onClick={(event) => click(event, onClick)}
     >

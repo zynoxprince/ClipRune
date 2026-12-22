@@ -1,19 +1,34 @@
 "use client";
 import type { ReactNode } from "react";
 import { ArrowLeftRight } from "lucide-react";
+import { PLAIN_ARTWORK } from "@/lib/artwork";
 import {
   type Project,
   type Aspect,
+  type CardShape,
   type VisualSettings,
   ASPECTS,
 } from "@/lib/types";
 import { SPLIT_FOCUS } from "@/lib/framing";
+import {
+  CARD_DEFAULTS,
+  cardPosition,
+  frameBackground,
+  showsAll,
+} from "@/lib/picture-area";
+import { readArtwork } from "@/lib/picture-file";
 import { formatTime } from "@/lib/transcript";
-import { Slider } from "./controls";
+import { Choice, Slider } from "./controls";
 import { FocusPoints } from "./focus-points";
+import { PictureField } from "./picture-field";
+import styles from "./framing-controls.module.css";
+
+type Artwork = Pick<Project, "artwork" | "width" | "height">;
+
 export function FramingControls({
   project,
   update,
+  onArtwork,
   focus,
   time,
   playing,
@@ -22,6 +37,8 @@ export function FramingControls({
 }: {
   project: Project;
   update: (changes: Partial<VisualSettings>) => void;
+  /** Cover art belongs to a recording, and so to all of its clips. */
+  onArtwork: (changes: Artwork) => void;
   /** Where the crop is aimed, which can belong to one clip on its own. */
   focus: {
     project: Project;
@@ -35,7 +52,7 @@ export function FramingControls({
   children: ReactNode;
 }) {
   const mode = project.frameMode ?? "fill";
-  const sideBySide = ASPECTS[project.aspect] > 1;
+  const recording = !!project.audioOnly;
   const zoomSlider = (
     <Slider
       label="Zoom"
@@ -46,6 +63,10 @@ export function FramingControls({
       onChange={(cropZoom) => update({ cropZoom })}
     />
   );
+  const focusPoints = (
+    <FocusPoints {...focus} time={time} playing={playing} seek={seek} />
+  );
+  const cropped = !showsAll(project) || (project.cropZoom ?? 100) > 100;
   return (
     <>
       <div className="control-heading">
@@ -78,87 +99,50 @@ export function FramingControls({
           </button>
         ))}
       </div>
+      {recording && <ArtworkControls {...{ project, onArtwork }} />}
       {project.demo ? (
         <p className="hint">
           The animated sample fills its frame. Import a video to use crop focus
-          and fit layouts.
+          and other layouts.
         </p>
       ) : (
         <>
           <span className="field-label">Framing</span>
-          <div className="segmented wide">
-            <button
-              className={mode === "fill" ? "active" : ""}
-              aria-pressed={mode === "fill"}
-              onClick={() => update({ frameMode: "fill" })}
-            >
-              Fill frame
-            </button>
-            <button
-              className={mode === "fit" ? "active" : ""}
-              aria-pressed={mode === "fit"}
-              onClick={() => update({ frameMode: "fit" })}
-            >
-              Fit whole video
-            </button>
-            <button
-              className={mode === "split" ? "active" : ""}
-              aria-pressed={mode === "split"}
-              onClick={() => update({ frameMode: "split" })}
-            >
-              Split screen
-            </button>
-          </div>
+          <LayoutPicker
+            mode={mode}
+            recording={recording}
+            onChange={(frameMode) => update({ frameMode })}
+          />
           {mode === "fill" ? (
             <>
               {zoomSlider}
-              {children}
-              <div className="divider" />
-              <FocusPoints
-                {...focus}
-                time={time}
-                playing={playing}
-                seek={seek}
-              />
+              {!recording && (
+                <>
+                  {children}
+                  <div className="divider" />
+                </>
+              )}
+              {focusPoints}
             </>
           ) : mode === "split" ? (
             <SplitControls
               project={project}
               update={update}
-              sideBySide={sideBySide}
+              sideBySide={ASPECTS[project.aspect] > 1}
             >
               {zoomSlider}
             </SplitControls>
+          ) : mode === "card" ? (
+            <>
+              <CardControls project={project} update={update} />
+              <div className="divider" />
+              {zoomSlider}
+              {!recording && children}
+              {cropped && focusPoints}
+            </>
           ) : (
             <>
-              <label className="field-label" htmlFor="frame-background">
-                Background
-              </label>
-              <select
-                id="frame-background"
-                value={project.frameBackground ?? "solid"}
-                onChange={(e) =>
-                  update({
-                    frameBackground: e.target.value as "solid" | "blur",
-                  })
-                }
-              >
-                <option value="solid">Solid color</option>
-                <option value="blur">Blurred source video</option>
-              </select>
-              {project.frameBackground !== "blur" && (
-                <div className="background-color">
-                  <label htmlFor="background-color">Background color</label>
-                  <input
-                    id="background-color"
-                    type="color"
-                    value={project.backgroundColor ?? "#111817"}
-                    onChange={(e) =>
-                      update({ backgroundColor: e.target.value })
-                    }
-                  />
-                </div>
-              )}
+              <Background project={project} update={update} />
               <p className="hint">
                 Keep every edge of the source visible. Captions are placed over
                 the finished frame.
@@ -167,15 +151,172 @@ export function FramingControls({
           )}
         </>
       )}
-      {(project.demo || mode !== "fill") && children}
+      {(project.demo || (!recording && (mode === "fit" || mode === "split"))) &&
+        children}
       <div className="source-info">
-        <h4>Source video</h4>
-        <span>
-          {project.width} × {project.height}
-        </span>
+        <h4>Source {recording ? "recording" : "video"}</h4>
+        {!recording && (
+          <span>
+            {project.width} × {project.height}
+          </span>
+        )}
         <span>{formatTime(project.duration)} duration</span>
         <span>{project.fileName}</span>
       </div>
+    </>
+  );
+}
+
+type FrameMode = NonNullable<VisualSettings["frameMode"]>;
+function LayoutPicker({
+  mode,
+  recording,
+  onChange,
+}: {
+  mode: FrameMode;
+  recording: boolean;
+  onChange: (mode: FrameMode) => void;
+}) {
+  const layouts: { value: FrameMode; label: string }[] = [
+    { value: "fill", label: "Fill frame" },
+    {
+      value: "fit",
+      label: recording ? "Fit whole picture" : "Fit whole video",
+    },
+    { value: "card", label: "Card" },
+  ];
+  // Two views of one picture that never changes would show nothing new.
+  if (!recording) layouts.push({ value: "split", label: "Split screen" });
+  return (
+    <div className={styles.layouts} role="group" aria-label="Framing">
+      {layouts.map(({ value, label }) => (
+        <button
+          key={value}
+          aria-pressed={mode === value}
+          onClick={() => onChange(value)}
+        >
+          <i className={styles[value]} aria-hidden="true" />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const CARD_SHAPES: { value: CardShape; label: string }[] = [
+  { value: "source", label: "Original" },
+  { value: "1:1", label: "1:1" },
+  { value: "4:5", label: "4:5" },
+  { value: "9:16", label: "9:16" },
+  { value: "16:9", label: "16:9" },
+];
+function CardControls({
+  project,
+  update,
+}: {
+  project: Project;
+  update: (changes: Partial<VisualSettings>) => void;
+}) {
+  return (
+    <>
+      <p className="hint">
+        The picture on a calm background, with room for a title, captions and a
+        sound wave. Drag it up or down to move it.
+      </p>
+      <span className="field-label">Shape of the card</span>
+      <Choice<CardShape>
+        label="Shape of the card"
+        value={project.cardShape ?? CARD_DEFAULTS.shape}
+        options={CARD_SHAPES}
+        onChange={(cardShape) => update({ cardShape })}
+      />
+      <Slider
+        label="Card size"
+        value={project.cardSize ?? CARD_DEFAULTS.size}
+        min={50}
+        max={160}
+        onChange={(cardSize) => update({ cardSize })}
+      />
+      <Slider
+        label="Card position"
+        value={cardPosition(project)}
+        min={10}
+        max={90}
+        onChange={(cardPosition) => update({ cardPosition })}
+      />
+      <Background project={project} update={update} />
+    </>
+  );
+}
+
+/** What is around a picture that does not fill the frame. */
+function Background({
+  project,
+  update,
+}: {
+  project: Project;
+  update: (changes: Partial<VisualSettings>) => void;
+}) {
+  const background = frameBackground(project);
+  return (
+    <>
+      <label className="field-label" htmlFor="frame-background">
+        Background
+      </label>
+      <select
+        id="frame-background"
+        value={background}
+        onChange={(e) =>
+          update({ frameBackground: e.target.value as "solid" | "blur" })
+        }
+      >
+        <option value="solid">Solid color</option>
+        <option value="blur">
+          Blurred {project.audioOnly ? "cover art" : "source video"}
+        </option>
+      </select>
+      {background === "solid" && (
+        <div className="background-color">
+          <label htmlFor="background-color">Background color</label>
+          <input
+            id="background-color"
+            type="color"
+            value={project.backgroundColor ?? "#111817"}
+            onChange={(e) => update({ backgroundColor: e.target.value })}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** What a recording without video shows. */
+function ArtworkControls({
+  project,
+  onArtwork,
+}: {
+  project: Project;
+  onArtwork: (changes: Artwork) => void;
+}) {
+  return (
+    <>
+      <span className="field-label">Cover art</span>
+      <PictureField
+        picture={project.artwork}
+        alt="Cover art"
+        fills
+        fileLabel="Cover art file"
+        choose={project.artwork ? "Use another picture" : "Choose a picture"}
+        failure="This picture could not be read."
+        onChoose={async (file) => onArtwork(await readArtwork(file))}
+        onRemove={() => onArtwork({ artwork: undefined, ...PLAIN_ARTWORK })}
+      />
+      {!project.artwork && (
+        <p className="hint">
+          Without a picture, the cover shows the name of this project in your
+          accent color.
+        </p>
+      )}
     </>
   );
 }

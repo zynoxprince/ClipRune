@@ -2,10 +2,15 @@
 import { useRef } from "react";
 import { Music } from "lucide-react";
 import { keptRanges, outputDuration } from "@/lib/cuts";
-import { MUSIC_TYPES } from "@/lib/music-store";
+import { SOUND_FILES } from "@/lib/dropped-file";
 import { knowsSpeech, loudnessGain, SOUND_DEFAULTS } from "@/lib/sound-mix";
 import { formatTime } from "@/lib/transcript";
-import type { Clip, Project, SoundSettings } from "@/lib/types";
+import {
+  sourceWord,
+  type Clip,
+  type Project,
+  type SoundSettings,
+} from "@/lib/types";
 import { Slider } from "./controls";
 import type { ListeningControls } from "./tighten-panel";
 import type { MusicLibrary } from "./use-music";
@@ -125,18 +130,20 @@ export function SoundPanel({
 
 /** What leveling does to this clip, or what it still waits for. */
 function levelingNote(
-  { waveform }: Project,
+  project: Project,
   clip: Clip | undefined,
   { busy, share, available, error }: ListeningControls,
 ) {
+  const { waveform } = project;
+  const source = sourceWord(project);
   if (busy)
-    return `Listening to how loud this video is… ${Math.round(share * 100)}%`;
+    return `Listening to how loud this ${source} is… ${Math.round(share * 100)}%`;
   if (!waveform?.loudness)
     return error
       ? "Not evened out yet"
       : waveform && available
-        ? "The sound of this video could not be measured, so it stays as recorded"
-        : "Attach the source video, so ClipRune can measure how loud it is";
+        ? `The sound of this ${source} could not be measured, so it stays as recorded`
+        : `Attach the source ${source}, so ClipRune can measure how loud it is`;
   if (!clip) return "Every clip gets as loud as other posts";
   const gain = loudnessGain(waveform, clip);
   if (gain === undefined) return "This clip is silent";
@@ -203,7 +210,7 @@ function MusicControls({
         className="sr-only"
         type="file"
         tabIndex={-1}
-        accept={MUSIC_TYPES}
+        accept={SOUND_FILES}
         aria-label="Music file"
         onChange={(event) => {
           const file = event.target.files?.[0];

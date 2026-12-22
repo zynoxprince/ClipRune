@@ -9,7 +9,7 @@ import {
 } from "./face-tracks";
 import { frameRect } from "./framing";
 import { whoTalks, type Speech } from "./speaker-framing";
-import { ASPECTS, type Aspect, type CropKeyframe } from "./types";
+import type { CropKeyframe } from "./types";
 
 /** What there is to see in one stretch of the source. */
 export type Sight = {
@@ -23,7 +23,8 @@ export type Sight = {
 export type Crop = {
   sourceWidth: number;
   sourceHeight: number;
-  aspect: Aspect;
+  /** Width by height of what shows it. */
+  ratio: number;
   /** 1 shows as much of the source as fits. */
   zoom?: number;
   /** Where to look when there is nobody, in percent. */
@@ -323,13 +324,13 @@ function fitTogether(
 }
 
 function cropAt(
-  { sourceWidth, sourceHeight, aspect, zoom }: Crop,
+  { sourceWidth, sourceHeight, ratio, zoom }: Crop,
   focus: { x: number; y: number },
 ) {
   return frameRect(
     sourceWidth,
     sourceHeight,
-    ASPECTS[aspect] * 1000,
+    ratio * 1000,
     1000,
     "fill",
     focus.x,

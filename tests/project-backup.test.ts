@@ -7,10 +7,11 @@ import {
   projectBackupError,
   serializeProjectBackup,
 } from "../src/lib/project-backup";
-import type { Project } from "../src/lib/types";
+import { createProject, type Project } from "../src/lib/types";
 
 const actualBytes = (project: Project) =>
   new TextEncoder().encode(JSON.stringify(project)).byteLength;
+const wave = { peaks: [1], duration: 72 };
 
 describe("portable project backups", () => {
   it("counts JSON escaping, Unicode, lone surrogates, and optional fields exactly", () => {
@@ -117,6 +118,46 @@ describe("portable project backups", () => {
     expect(json).not.toContain("\n");
     expect(await parseProjectBackup(new Blob([json]))).toEqual(project);
     expect(project.analyses![0].usage!.cost).toBe(0.0001);
+  });
+
+  it("round-trips a recording with its cover art, card and wave", async () => {
+    const project: Project = {
+      ...createProject("Night shift", 72, "show.mp3", 900, 600),
+      audioOnly: true,
+      artwork: "data:image/jpeg;base64,/9j/4AAQ",
+      frameMode: "card",
+      cardShape: "source",
+      cardSize: 130,
+      cardPosition: 40,
+      waveStyle: "memo",
+      waveColor: "accent",
+      waveSize: 20,
+      wavePosition: 70.5,
+      waveform: { peaks: [1], duration: 72, levels: "A8/+z" },
+      clips: [
+        {
+          ...{ id: "one", title: "One", start: 0, end: 20 },
+          appearance: { waveStyle: "none", waveColor: "#ff0000" },
+        },
+      ],
+    };
+    const backup = new Blob([serializeProjectBackup(project)]);
+    expect(await parseProjectBackup(backup)).toEqual(project);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a picture from elsewhere", { artwork: "https://example.com/a.jpg" }],
+    ["a picture that is a page", { artwork: "data:text/html;base64,AAAA" }],
+    ["levels of something else", { waveform: { ...wave, levels: "a b" } }],
+    ["a color that is code", { waveColor: "url(#a)" }],
+    ["a wave of its own", { waveStyle: "fire" }],
+    ["a card that is too big", { cardSize: 900 }],
+    ["a card outside of the frame", { cardPosition: 120 }],
+  ])("does not take %s", async (_, changes) => {
+    const project = { ...demoProject(), ...changes };
+    await expect(
+      parseProjectBackup(new Blob([JSON.stringify(project)])),
+    ).rejects.toThrow();
   });
 
   it("continues to read pretty legacy JSON, including a text-editor BOM", async () => {

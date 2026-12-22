@@ -12,7 +12,12 @@ import {
 } from "lucide-react";
 import { hasOwnStyle, ownSettings, type SettingsKind } from "@/lib/appearance";
 import type { StyleTemplate } from "@/lib/style-templates";
-import type { Clip, Project, VisualSettings } from "@/lib/types";
+import {
+  isDrawn,
+  type Clip,
+  type Project,
+  type VisualSettings,
+} from "@/lib/types";
 import { BrollPanel } from "./broll-panel";
 import { CaptionControls, type EmphasisControls } from "./caption-controls";
 import { CoverMaker } from "./cover-maker";
@@ -165,7 +170,7 @@ export function Inspector({
             project={styled}
             clip={clip}
             source={source}
-            available={listening.available || !!project.demo}
+            available={listening.available || isDrawn(project)}
             notify={notify}
           />
         )}
@@ -207,6 +212,7 @@ export function Inspector({
             project={styled}
             clip={clip}
             source={source}
+            listening={listening}
             update={updateStyle}
             updateClip={updateClip}
           />
@@ -224,6 +230,7 @@ export function Inspector({
           <FramingControls
             project={scope === "clip" && clip ? styled : project}
             update={updateStyle}
+            onArtwork={update}
             focus={{
               project: scope === "clip" || aimed ? styled : project,
               update: updateFocus,

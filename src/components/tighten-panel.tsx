@@ -15,7 +15,7 @@ import {
 import { shorten } from "@/lib/local-suggestions";
 import { clipText, wordsInCut } from "@/lib/text-cuts";
 import { formatTime } from "@/lib/transcript";
-import type { Clip, Cut, Project } from "@/lib/types";
+import { sourceWord, type Clip, type Cut, type Project } from "@/lib/types";
 import { TextCuts } from "./text-cuts";
 import type { Listening } from "./use-listening";
 import styles from "./tighten-panel.module.css";
@@ -126,7 +126,7 @@ function AutomaticCuts({
   onTranscribe,
 }: {
   clip: Clip;
-  sound: Sound;
+  sound: Sound & Pick<Project, "audioOnly">;
   listening: ListeningControls;
   onChange: (changes: Partial<Clip>) => void;
   onTranscribe: () => void;
@@ -186,7 +186,7 @@ function AutomaticCuts({
                 ? `Listening for silence… ${Math.round(listening.share * 100)}%`
                 : listening.available
                   ? "ClipRune listens for silence first, on this device"
-                  : "Attach the source video, so ClipRune can listen for silence"}
+                  : `Attach the source ${sourceWord(sound)}, so ClipRune can listen for silence`}
           </small>
         </span>
       </label>

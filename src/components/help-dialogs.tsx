@@ -7,8 +7,8 @@ import styles from "./shortcuts.module.css";
 
 const STEPS = [
   {
-    title: "Bring your video",
-    text: "Drop a video anywhere, or import a file up to 8 GB. Your video and edits stay in this browser’s storage.",
+    title: "Bring your video or podcast",
+    text: "Drop a file anywhere, or import one of up to 8 GB. A podcast without video gets its cover art and a moving sound wave. Your files and edits stay in this browser’s storage.",
   },
   {
     title: "Find your story",

@@ -85,6 +85,21 @@ describe("whether a clip can follow somebody", () => {
       undefined,
     ],
     ["that is upright", [project, one, true], undefined],
+    [
+      "on a card that shows all of the video",
+      [{ ...project, frameMode: "card" }, one, true],
+      /Choose another shape/,
+    ],
+    [
+      "on a card with a shape of its own",
+      [{ ...project, frameMode: "card", cardShape: "1:1" }, one, true],
+      undefined,
+    ],
+    [
+      "without a picture",
+      [{ ...project, audioOnly: true }, one, true],
+      /nobody to follow/,
+    ],
   ])("%s", (_, given, reason) => {
     const said = cannotFollow(...given);
     if (reason) expect(said).toMatch(reason);
@@ -130,6 +145,7 @@ describe("whether two clips are framed alike", () => {
     ["focus", { cropX: 20 }, {}],
     ["movement", { cropKeyframes: [{ time: 0, x: 1, y: 50 }] }, {}],
     ["layout", { frameMode: "fit" }, {}],
+    ["card", { frameMode: "card", cardShape: "1:1" }, {}],
     ["video", { width: 1280 }, {}],
     ["id", {}, { id: "copy" }],
   ])("depends on their %s", (_, changes, own) => {
@@ -215,6 +231,20 @@ describe("following faces when the picture changes", () => {
     // And back again.
     const upright = applyAppearance(next, { aspect: "9:16" });
     expect(followAgain(next, upright, pair)).toEqual(followed);
+  });
+
+  it("goes by the shape of a card, not by what is around it", () => {
+    const card = applyAppearance(followed, {
+      frameMode: "card",
+      cardShape: "1:1",
+    });
+    const next = followAgain(followed, card, pair);
+    const [first] = clipOf(next, "one").appearance!.cropKeyframes!;
+    const { sx, sw } = frameRect(1920, 1080, 1000, 1000, "fill", first.x);
+    expect(sx + sw / 2).toBeCloseTo(950, 0);
+    // A card has the same shape in every frame, so its crop stays.
+    const wide = applyAppearance(next, { aspect: "16:9" });
+    expect(followAgain(next, wide, pair)).toBe(wide);
   });
 
   it("stays with a face that gets bigger", () => {

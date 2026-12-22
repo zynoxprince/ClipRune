@@ -4,7 +4,7 @@ import { Download, HardDrive, LoaderCircle, ShieldCheck } from "lucide-react";
 import { Dialog } from "./dialog";
 import { projectStorage, removeProjectMedia } from "@/lib/storage";
 import { download, safeName } from "@/lib/media";
-import type { Project } from "@/lib/types";
+import { sourceWord, type Project } from "@/lib/types";
 import { serializeProjectBackup } from "@/lib/project-backup";
 import { fileSize } from "@/lib/file-size";
 import { formatTime } from "@/lib/transcript";
@@ -136,8 +136,8 @@ export function StorageDialog({
       }}
     >
       <p className="muted">
-        Your projects and video copies live in this browser. Back up edits here,
-        or free space by removing a video copy while keeping its project.
+        Your projects and copies of their videos live in this browser. Back up
+        edits here, or free space by removing a copy while keeping its project.
       </p>
       <div className="storage-summary">
         <HardDrive size={24} />
@@ -203,16 +203,17 @@ export function StorageDialog({
               activeProject?.id === item.project.id
                 ? activeProject
                 : item.project;
+            const source = sourceWord(project);
             return (
               <article className="storage-project" key={project.id}>
                 <div>
                   <h3>{project.name}</h3>
                   <p>
                     {item.videoBytes
-                      ? `${fileSize(item.videoBytes)} video copy`
+                      ? `${fileSize(item.videoBytes)} ${source} copy`
                       : project.demo
                         ? "Animated sample · no source video"
-                        : "No video copy stored"}{" "}
+                        : `No ${source} copy stored`}{" "}
                     · {project.clips.length} clips
                   </p>
                 </div>
@@ -250,15 +251,15 @@ export function StorageDialog({
                         setMessage("");
                       }}
                     >
-                      Remove video copy
+                      Remove {source} copy
                     </button>
                   )}
                 </div>
                 {confirm === project.id && (
                   <div className="storage-confirm">
                     <p>
-                      Remove this browser’s video copy? Keep the original file
-                      so you can reattach it later. Project edits will stay
+                      Remove this browser’s {source} copy? Keep the original
+                      file so you can reattach it later. Project edits will stay
                       saved.
                     </p>
                     <button
@@ -266,14 +267,14 @@ export function StorageDialog({
                       disabled={busy}
                       onClick={() => setConfirm(undefined)}
                     >
-                      Keep video
+                      Keep {source}
                     </button>
                     <button
                       className="button danger"
                       disabled={busy}
                       onClick={() => void remove(project.id)}
                     >
-                      {busy ? "Removing…" : "Remove stored video"}
+                      {busy ? "Removing…" : `Remove stored ${source}`}
                     </button>
                   </div>
                 )}

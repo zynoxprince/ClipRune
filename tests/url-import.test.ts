@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { fileKind } from "@/lib/dropped-file";
 import {
   UrlImportError,
   downloadVideo,
@@ -58,6 +59,16 @@ describe("link validation", () => {
     expect(
       fileNameFromUrl(new URL("https://cdn.example.com/a%2F..%2Fb.mp4")),
     ).not.toContain("/");
+  });
+
+  it("names recordings without video as what they are", () => {
+    const named = (path: string, type?: string) =>
+      fileNameFromUrl(new URL(path, "https://cdn.example.com"), type);
+    expect(named("/shows/Night%20people.MP3")).toBe("Night people.MP3");
+    expect(named("/shows/12", "audio/mpeg")).toBe("12.mp3");
+    expect(named("/shows/12", "audio/x-m4a")).toBe("12.m4a");
+    expect(named("/", "audio/mpeg")).toBe("recording.mp3");
+    expect(fileKind({ name: named("/", "audio/ogg"), type: "" })).toBe("music");
   });
 });
 

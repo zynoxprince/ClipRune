@@ -19,7 +19,7 @@ import {
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { STYLE_TEMPLATES } from "@/lib/style-templates";
-import type { Project } from "@/lib/types";
+import { sourceWord, type Project } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
@@ -73,12 +73,13 @@ export function FindClipsDialog({
 
   // Without captions, listening comes first. Start from a model that can.
   const silent = !project.cues.length;
+  const source = sourceWord(project);
   const [picked, setPicked] = useState<TranscriptionModelId>();
   const model = picked ?? workingSpeechModel(speech.model, hasKey);
   /** Why this video cannot be transcribed yet. */
   const obstacle = (() => {
     if (mediaBytes === undefined)
-      return "Attach the source video to transcribe it, or import captions.";
+      return `Attach the source ${source} to transcribe it, or import captions.`;
     const { duration } = project;
     const tooLarge = speechSizeProblem({ duration, bytes: mediaBytes });
     if (tooLarge) return `${tooLarge} You can still import captions.`;
@@ -105,8 +106,8 @@ export function FindClipsDialog({
         <section className={styles.first}>
           <h3>First, the words</h3>
           <p className="hint">
-            This video has no captions yet, so ClipRune listens to it before it
-            looks for clips. You can also{" "}
+            This {source} has no captions yet, so ClipRune listens to it before
+            it looks for clips. You can also{" "}
             <button className="text-link" onClick={onTranscript}>
               import captions
             </button>
@@ -265,8 +266,10 @@ export function FindClipsDialog({
               {canFollow
                 ? "The crop follows faces, and turns to whoever talks"
                 : mediaBytes === undefined
-                  ? "Attach the source video, so ClipRune can look for faces"
-                  : "This layout shows all of the video already"}
+                  ? `Attach the source ${source}, so ClipRune can look for faces`
+                  : project.audioOnly
+                    ? "For videos. A recording has nobody to follow"
+                    : "This layout shows all of the video already"}
             </small>
           </span>
         </label>
@@ -303,7 +306,7 @@ export function FindClipsDialog({
             {fillers ? "Cut filler words and long pauses" : "Cut long pauses"}
             <small>
               {!canTighten
-                ? "Attach the source video, so ClipRune can listen for silence"
+                ? `Attach the source ${source}, so ClipRune can listen for silence`
                 : fillers
                   ? "Removes “um”, “uh” and dead air"
                   : "Removes dead air. Cutting “um” and “uh” needs a cloud speech model"}
@@ -322,7 +325,7 @@ export function FindClipsDialog({
             <small>
               {canLevel
                 ? "Quiet voices get louder, and clips as loud as other posts"
-                : "Attach the source video, so ClipRune can measure it"}
+                : `Attach the source ${source}, so ClipRune can measure it`}
             </small>
           </span>
         </label>

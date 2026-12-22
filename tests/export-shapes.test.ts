@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { projectForClip } from "@/lib/appearance";
 import { demoProject } from "@/lib/demo";
 import { clipInShape, shapeChoices, videosOf } from "@/lib/export-shapes";
+import { cardPosition } from "@/lib/picture-area";
 import { projectSchema } from "@/lib/project-schema";
 import type { Aspect, Clip, Project } from "@/lib/types";
+import { wavePosition } from "@/lib/wave-render";
 
 const project: Project = { ...demoProject(), aspect: "9:16", fontSize: 6 };
 const clip: Clip = {
@@ -38,6 +40,29 @@ describe("a clip in other shapes", () => {
     const tall = clipInShape(landscape, project.clips[0], "9:16");
     expect(tall.appearance?.fontSize).toBeCloseTo(6.7);
     expect(tall.appearance?.headlineSize).toBeCloseTo(10);
+  });
+
+  it("finds a new place for a card and a wave that somebody moved", () => {
+    const moved = { ...clip, appearance: { wavePosition: 40 } } as Clip;
+    const podcast: Project = {
+      ...project,
+      frameMode: "card",
+      cardPosition: 30,
+      cardSize: 120,
+    };
+    const square = projectForClip(podcast, clipInShape(podcast, moved, "1:1"));
+    expect(square).toMatchObject({ frameMode: "card", cardSize: 120 });
+    // The same places as if nobody had moved anything.
+    const plain = projectForClip(
+      { ...podcast, cardPosition: undefined },
+      clipInShape(podcast, clip, "1:1"),
+    );
+    expect(square.cardPosition).toBe(cardPosition(plain));
+    expect(square.wavePosition).toBe(wavePosition(plain));
+    expect(square.cardPosition).not.toBe(30);
+    expect(square.wavePosition).not.toBe(40);
+    expect(clipInShape(podcast, moved, "9:16")).toBe(moved);
+    expect(inShape("1:1")).not.toHaveProperty("cardPosition");
   });
 
   it("stays within what a project may contain", () => {

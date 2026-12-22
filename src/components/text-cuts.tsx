@@ -214,8 +214,8 @@ export function TextCuts({
     <>
       <p id={hint} className="hint">
         {exact
-          ? "Press a word to cut it from the video, and again to bring it back. Drag across words to cut a whole phrase."
-          : "Press a sentence to cut it from the video, and again to bring it back. Cutting single words needs a cloud transcription."}
+          ? "Press a word to cut it from the clip, and again to bring it back. Drag across words to cut a whole phrase."
+          : "Press a sentence to cut it from the clip, and again to bring it back. Cutting single words needs a cloud transcription."}
       </p>
       <div
         ref={area}

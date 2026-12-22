@@ -5,6 +5,7 @@ import { loadMusic, type DecodedMusic } from "@/lib/music-store";
 import { soundMix } from "@/lib/sound-mix";
 import { createSoundPlayer, type SoundPlayer } from "@/lib/sound-player";
 import type { Clip, Project } from "@/lib/types";
+import { lacksLevels } from "@/lib/wave-render";
 import type { Listening } from "./use-listening";
 import type { MusicLibrary } from "./use-music";
 
@@ -67,14 +68,14 @@ export function useSound({
   useEffect(() => player.set(mix && { mix, music }), [player, mix, music]);
   useEffect(() => player.mute(muted), [player, muted]);
 
-  // Leveling, and music that fits the voice, need to know how loud it is.
+  // Leveling, and music that fits the voice, need to know how loud it is. A
+  // wave shows it.
   const wanted = project && projectForClip(project, clip);
-  const ready =
-    !!media &&
-    !!(wanted?.evenLoudness || wanted?.music) &&
-    !wanted.waveform?.loudness &&
-    !busy &&
-    !blocked;
+  const unknown =
+    !!wanted &&
+    ((!!(wanted.evenLoudness || wanted.music) && !wanted.waveform?.loudness) ||
+      lacksLevels(wanted));
+  const ready = !!media && unknown && !busy && !blocked;
   const asked = useRef<Blob | undefined>(undefined);
   const listen = useRef(start);
   useEffect(() => {

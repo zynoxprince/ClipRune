@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { captionFontText, loadCaptionFont } from "@/lib/caption-fonts";
-import { drawFrame, outputSize } from "@/lib/render";
+import { drawFrame, outputSize, type FrameTexts } from "@/lib/render";
 import type { OverlayBox } from "@/lib/overlay-render";
 import type { Clip, Project } from "@/lib/types";
 
-export type TextPlacement = { headline?: OverlayBox; caption?: OverlayBox };
+/** Where the parts of a resting frame are, as shares of it. */
+export type TextPlacement = FrameTexts;
 const NO_TEXT: TextPlacement = {};
 /** Canvas pixels to shares of the frame, whatever size it is shown at. */
 const asShares = (
@@ -37,7 +38,7 @@ export function Preview({
   playing?: boolean;
   speed?: number;
   mediaFrame?: number;
-  /** Where the title and caption of a resting frame are, as shares of it. */
+  /** Tells what can be grabbed, whenever the picture rests. */
   onText?: (text: TextPlacement) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -93,6 +94,7 @@ export function Preview({
         report.current?.({
           headline: asShares(text.headline, size),
           caption: asShares(text.caption, size),
+          wave: asShares(text.wave, size),
         });
     };
     if (playing) report.current?.(NO_TEXT);

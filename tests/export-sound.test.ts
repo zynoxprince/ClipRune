@@ -16,11 +16,12 @@ vi.mock("../src/lib/render", () => ({ drawFrame: vi.fn() }));
 import { exportClip } from "../src/lib/export";
 import type { LoadedMix } from "../src/lib/mix-audio";
 import { NoAudioError } from "../src/lib/no-audio-error";
+import { drawFrame } from "../src/lib/render";
 import {
   createProject,
   type Clip,
   type Project,
-  type SoundSettings,
+  type VisualSettings,
 } from "../src/lib/types";
 
 /** Ten seconds that are 6 dB quieter than the target. */
@@ -46,7 +47,7 @@ beforeEach(() => {
 });
 
 async function run(
-  settings: SoundSettings & Pick<Project, "waveform">,
+  settings: Partial<VisualSettings> & Pick<Project, "waveform" | "audioOnly">,
   {
     clip = {},
     signal = new AbortController().signal,
@@ -67,6 +68,11 @@ async function run(
   const sound = state.native.mock.calls[0][0].sound as LoadedMix | undefined;
   return { sound, stages };
 }
+/** Draws what the encoder would ask for. */
+const drawFrameOf = () => {
+  const [{ renderFrame }] = state.native.mock.lastCall!;
+  renderFrame({}, {}, 1, 720, 1280);
+};
 
 describe("the sound of an export", () => {
   it("stays as recorded without looking at the video or any music", async () => {
@@ -128,6 +134,36 @@ describe("the sound of an export", () => {
     expect(state.loadMusic).not.toHaveBeenCalled();
     expect(sound!.music).toBeUndefined();
     expect(sound!.mix.voice[10]).toBeCloseTo(0.8);
+  });
+
+  it("listens for a wave that moves with it", async () => {
+    const heard = { ...quietVoice, levels: "8888" };
+    state.listen.mockResolvedValue(heard);
+    const { sound, stages } = await run({ waveStyle: "bars" });
+    expect(stages).toContain("Listening to how loud this video is");
+    // Its sound stays as recorded.
+    expect(sound).toBeUndefined();
+    drawFrameOf();
+    expect(vi.mocked(drawFrame).mock.lastCall![2].waveform).toBe(heard);
+
+    state.listen.mockClear();
+    await run({ waveStyle: "bars", waveform: heard });
+    await run({ waveStyle: "none", audioOnly: true });
+    expect(state.listen).not.toHaveBeenCalled();
+    const recording = await run({ audioOnly: true });
+    expect(recording.stages).toContain("Listening to this recording");
+  });
+
+  it("does not export a wave that stands still", async () => {
+    state.listen.mockRejectedValue(new Error("Unsupported"));
+    await expect(run({ audioOnly: true })).rejects.toThrow(
+      /Turn off “Sound wave” under Effects/,
+    );
+    expect(state.native).not.toHaveBeenCalled();
+    // Without any sound, that is what it does.
+    state.listen.mockRejectedValue(new NoAudioError());
+    await run({ waveStyle: "bars" });
+    expect(state.native).toHaveBeenCalledOnce();
   });
 
   it("stops listening when the export is cancelled", async () => {

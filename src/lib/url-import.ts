@@ -24,17 +24,36 @@ const PAGE_SITES = [
   "reddit.com",
   "loom.com",
 ];
-const VIDEO_EXTENSIONS: Record<string, string> = {
+/** The first with a type names files that have only that. */
+const TYPES: Record<string, string> = {
   mp4: "video/mp4",
   m4v: "video/mp4",
   mov: "video/quicktime",
   webm: "video/webm",
   mkv: "video/x-matroska",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  m4b: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
+};
+/** Other names that servers use for the same. */
+const ALIASES: Record<string, string> = {
+  "audio/mp3": "audio/mpeg",
+  "audio/x-m4a": "audio/mp4",
+  "audio/x-wav": "audio/wav",
+  "audio/wave": "audio/wav",
+  "audio/x-flac": "audio/flac",
+  "video/x-m4v": "video/mp4",
 };
 
 function toUrl(input: string): URL {
   let text = input.trim();
-  if (!text) throw new UrlImportError("Paste a link to a video file.");
+  if (!text) throw new UrlImportError("Paste a link to a video or sound file.");
   if (!/^[a-z][a-z0-9+.-]*:/i.test(text)) text = `https://${text}`;
   let url: URL;
   try {
@@ -96,17 +115,18 @@ export function fileNameFromUrl(url: URL, contentType?: string | null): string {
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
     .slice(0, 120);
   const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  const known = ALIASES[type] ?? type;
   const extension =
-    Object.entries(VIDEO_EXTENSIONS).find(([, mime]) => mime === type)?.[0] ??
-    "mp4";
-  if (!last) return `video.${extension}`;
+    Object.entries(TYPES).find(([, mime]) => mime === known)?.[0] ?? "mp4";
+  if (!last)
+    return `${known.startsWith("audio/") ? "recording" : "video"}.${extension}`;
   return /\.[a-z0-9]{2,5}$/i.test(last) ? last : `${last}.${extension}`;
 }
 
 function mimeFor(name: string, contentType: string): string {
-  if (contentType.startsWith("video/")) return contentType;
+  if (/^(video|audio)\//.test(contentType)) return contentType;
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
-  return VIDEO_EXTENSIONS[extension] ?? "video/mp4";
+  return TYPES[extension] ?? "video/mp4";
 }
 
 type FetchOptions = {
@@ -116,7 +136,7 @@ type FetchOptions = {
   maxBytes?: number;
 };
 
-/** Download a video from a direct link the host allows browsers to read. */
+/** Download a file from a direct link the host allows browsers to read. */
 async function fetchVideoFile(
   url: URL,
   {
@@ -132,7 +152,7 @@ async function fetchVideoFile(
 ): Promise<File> {
   const tooBig = () =>
     new UrlImportError(
-      `That video is larger than ${Math.round(maxBytes / 1024 ** 3)} GB. Download it and upload the file instead.`,
+      `That file is larger than ${Math.round(maxBytes / 1024 ** 3)} GB. Download it and upload it here instead.`,
     );
   let response: Response;
   try {
@@ -151,14 +171,14 @@ async function fetchVideoFile(
   }
   if (!response.ok)
     throw new UrlImportError(
-      `The server answered ${response.status}. Check that the link opens a video file.`,
+      `The server answered ${response.status}. Check that the link opens a video or sound file.`,
     );
   const contentType = response.headers.get("content-type") ?? "";
   if (followJson && /json/i.test(contentType))
     return followJson(await response.json().catch(() => null));
   if (/^text\/|html|json/i.test(contentType))
     throw new UrlImportError(
-      "That link opens a web page, not a video file. Use the direct file link (often ending in .mp4).",
+      "That link opens a web page, not a video or sound file. Use the direct file link (often ending in .mp4 or .mp3).",
     );
   const declared = Number(response.headers.get("content-length"));
   const total =

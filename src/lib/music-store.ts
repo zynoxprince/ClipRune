@@ -20,7 +20,6 @@ export type Track = {
 /** A track that is decoded: for the mixer, and for the preview's player. */
 export type DecodedMusic = LoadedMusic & { id: string; buffer: AudioBuffer };
 
-export const MUSIC_TYPES = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac";
 const MAX_BYTES = 60 * 1024 * 1024;
 /** Decoded music takes 23 MB per minute, and it has to be in memory at once. */
 const MAX_SECONDS = 10 * 60;

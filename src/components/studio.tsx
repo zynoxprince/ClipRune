@@ -22,8 +22,8 @@ import {
   type Transition,
   type VisualSettings,
   type Word,
-  createProject,
   revise,
+  sourceWord,
   uid,
 } from "@/lib/types";
 import {
@@ -47,8 +47,8 @@ import {
 } from "@/lib/project-session";
 import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
-import { fileKind } from "@/lib/dropped-file";
-import { download, inspectVideo, safeName } from "@/lib/media";
+import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
+import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
 import { SettingsDialog, type Settings } from "./settings";
@@ -107,6 +107,8 @@ import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
 import { momentOf, sortCutaways } from "@/lib/cutaways";
 import { loadLogo } from "@/lib/logo";
+import { loadArtwork } from "@/lib/artwork";
+import { projectFrom, readSourceFile } from "@/lib/source-file";
 import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
@@ -289,11 +291,19 @@ export function Studio() {
     sound: player,
     onBlocked: useCallback(
       () =>
-        notify("Playback could not start. Check that the video is attached."),
+        notify(
+          "Playback could not start. Check that the source file is attached.",
+        ),
       [notify],
     ),
   });
   const { time, playing, seek, stop: stopPlayback, show: showTime } = playback;
+  const { artwork, audioOnly } = project ?? {};
+  useEffect(() => {
+    loadArtwork({ artwork, audioOnly }).catch((error: Error) =>
+      notify(error.message),
+    );
+  }, [artwork, audioOnly, notify]);
   const logos = [
     project?.logo,
     ...(project?.clips.map(({ appearance }) => appearance?.logo) ?? []),
@@ -525,10 +535,10 @@ export function Studio() {
   const { width, height, duration, demo } = project ?? {};
   const people = useMemo(
     () =>
-      media && width && height && duration && !demo
+      media && width && height && duration && !demo && !audioOnly
         ? peopleIn({ source: media, width, height, duration })
         : undefined,
-    [media, width, height, duration, demo],
+    [media, width, height, duration, demo, audioOnly],
   );
   const listening = useListening({
     media,
@@ -678,8 +688,11 @@ export function Studio() {
   function travel(target: HistoryEntry | undefined, forward: boolean) {
     if (!target || !project) return;
     const next = revise(target.project, {
-      width: project.width,
-      height: project.height,
+      // Those of a recording belong to its cover art, which is an edit.
+      ...(!project.audioOnly && {
+        width: project.width,
+        height: project.height,
+      }),
       fileName: project.fileName,
       duration: project.duration,
       demo: project.demo,
@@ -840,7 +853,7 @@ export function Studio() {
       });
       setLinkProgress(null);
       linkController.current = null;
-      await importVideo(file);
+      await importSource(file);
     } catch (error) {
       if (!controller.signal.aborted)
         notify(
@@ -853,40 +866,38 @@ export function Studio() {
       setLinkProgress(null);
     }
   }
-  async function importVideo(file: File) {
+  /** Starts a project with a video, or with sound alone. */
+  async function importSource(file: File) {
     if (file.size > MAX_IMPORT_BYTES) {
-      notify("Choose a video under 8 GB.");
+      notify("Choose a file under 8 GB.");
       return;
     }
     setBusy(true);
     try {
-      const info = await inspectVideo(file);
-      if (info.duration > 86400)
-        throw new Error("Please use a video shorter than 24 hours.");
-      const p = createProject(
-        file.name.replace(/\.[^.]+$/, ""),
-        info.duration,
-        file.name,
-        info.width,
-        info.height,
-      );
+      const { media, title, ...source } = await readSourceFile(file);
+      if (source.duration > 86400)
+        throw new Error("Please use a file shorter than 24 hours.");
+      const p = projectFrom(source, {
+        name: title ?? file.name.replace(/\.[^.]+$/, ""),
+        fileName: file.name,
+      });
       let saved = true;
       try {
-        await saveProject(p, file);
+        await saveProject(p, media);
       } catch {
         saved = false;
       }
-      await open(p, file);
+      await open(p, media);
       if (!saved && projectRef.current?.id === p.id) {
         mediaNeedsSave.current = true;
         unsaved.current = true;
         setSaveState("Save failed");
         notify(
-          "Video could not be saved to browser storage. You can still edit it; download a project backup before leaving.",
+          `${source.audioOnly ? "Recording" : "Video"} could not be saved to browser storage. You can still edit it; download a project backup before leaving.`,
         );
       }
     } catch (e) {
-      notify(e instanceof Error ? e.message : "Could not import this video.");
+      notify(e instanceof Error ? e.message : "Could not import this file.");
     } finally {
       setBusy(false);
     }
@@ -900,7 +911,7 @@ export function Studio() {
       await saveProject(p);
       await open(p);
       notify(
-        "Project restored. Reattach its source video to preview and export.",
+        `Project restored. Reattach its ${p.audioOnly ? "recording" : "source video"} to preview and export.`,
       );
     } catch (error) {
       notify(
@@ -969,23 +980,30 @@ export function Studio() {
   async function attachSource(file: File) {
     if (!project) return;
     if (file.size > MAX_IMPORT_BYTES) {
-      notify("Choose a video under 8 GB.");
+      notify("Choose a file under 8 GB.");
       return;
     }
+    const recording = !!project.audioOnly;
     const reservationId = `media:${uid()}`;
     try {
-      const info = await inspectVideo(file);
+      const info = await readSourceFile(file);
+      if (!!info.audioOnly !== recording)
+        throw new Error(
+          recording
+            ? "This project was made from a recording without video. Reattach that, or start a new project with this file."
+            : "There is no video in this file. Reattach the original source video.",
+        );
       if (Math.abs(info.duration - project.duration) > 1)
         throw new Error(
-          "This video has a different duration. Reattach the original source video.",
+          recording
+            ? "This recording has a different duration. Reattach the original one."
+            : "This video has a different duration. Reattach the original source video.",
         );
       if (projectRef.current?.id !== project.id) return;
-      const details = {
-        width: info.width,
-        height: info.height,
-        fileName: file.name,
-      };
       const before = projectRef.current;
+      // Somebody may have chosen other cover art for a recording since.
+      const { width, height } = recording ? before : info;
+      const details = { width, height, fileName: file.name };
       const attached = { ...details, demo: false, waveform: undefined };
       const proposed = revise(before, attached);
       const preflightError = mutationError(proposed);
@@ -995,7 +1013,7 @@ export function Studio() {
         encodedProjectBytes(proposed) - encodedProjectBytes(before),
       );
       reserveGeneration(reservationId, growth + 64);
-      await attachProjectMedia(project.id, file, details);
+      await attachProjectMedia(project.id, info.media, details);
       const current = projectRef.current;
       if (current?.id !== project.id) return;
       const next = revise(current, attached);
@@ -1003,15 +1021,15 @@ export function Studio() {
       if (error) throw new Error(error);
       commit(next);
       if (transcription.isRunning()) transcription.cancel();
-      setSourceMedia(file);
+      setSourceMedia(info.media);
       mediaNeedsSave.current = false;
-      setSourceUrl(URL.createObjectURL(file));
-      notify("Source video attached.");
+      setSourceUrl(URL.createObjectURL(info.media));
+      notify(recording ? "Recording attached." : "Source video attached.");
     } catch (e) {
       reportStorageError(
         e,
         project.id,
-        e instanceof Error ? e.message : "Could not attach video.",
+        e instanceof Error ? e.message : "Could not attach this file.",
       );
     } finally {
       releaseGeneration(reservationId);
@@ -1432,12 +1450,19 @@ export function Studio() {
     // Open dialogs keep their own drop zones.
     if (modal || deleteId || busy) return;
     const kind = fileKind(file);
+    // A project that lost its source gets it back.
+    const lost =
+      project &&
+      !project.demo &&
+      !sourceUrl &&
+      (file.name === project.fileName ||
+        kind === (project.audioOnly ? "music" : "video"));
     if (kind === "project") void restore(file);
-    else if (kind === "video") {
-      // A project that lost its video gets it back; otherwise start another.
-      if (project && !project.demo && !sourceUrl) relink(file);
-      else void importVideo(file);
-    } else if (kind === "captions" && project) {
+    else if (lost) relink(file);
+    // Clips of an open project use sound as music. Without one it is a podcast.
+    else if (kind === "video" || (kind === "music" && !project))
+      void importSource(file);
+    else if (kind === "captions" && project) {
       setDroppedCaptions(file);
       setModal("transcript");
     } else if (kind === "music" && project) {
@@ -1455,11 +1480,9 @@ export function Studio() {
       notify(
         kind === "captions"
           ? "Open a project first, then drop its captions."
-          : kind === "music"
-            ? "Open a project first, then drop music for its clips."
-            : kind === "picture"
-              ? "Open a project first, then drop pictures for its clips."
-              : "Drop a video, pictures, music, captions (SRT or VTT) or a project backup.",
+          : kind === "picture"
+            ? "Open a project first, then drop pictures for its clips."
+            : "Drop a video, a sound file, pictures, captions (SRT or VTT) or a project backup.",
       );
   });
   usePicturePaste((files) => {
@@ -1916,7 +1939,7 @@ export function Studio() {
                   className="text-link"
                   onClick={() => relinkRef.current?.click()}
                 >
-                  Attach video
+                  {project.audioOnly ? "Attach recording" : "Attach video"}
                 </button>
               </div>
             )}
@@ -1924,8 +1947,13 @@ export function Studio() {
               ref={relinkRef}
               className="sr-only"
               type="file"
-              accept="video/*"
-              aria-label="Reattach source video"
+              // A recording can be in the same kinds of files as a video.
+              accept={
+                project.audioOnly
+                  ? `${SOUND_FILES},${VIDEO_FILES}`
+                  : VIDEO_FILES
+              }
+              aria-label={`Reattach source ${sourceWord(project)}`}
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 // Choosing the same file again has to count as well.
@@ -1983,7 +2011,7 @@ export function Studio() {
                 onFrame={() => setMediaFrame((frame) => frame + 1)}
                 onError={() =>
                   notify(
-                    "The source video could not be decoded by this browser.",
+                    `The source ${project.audioOnly ? "recording" : "video"} could not be decoded by this browser.`,
                   )
                 }
                 onStyle={updateFromPicture}
@@ -2136,7 +2164,7 @@ export function Studio() {
             linkController.current?.abort();
             setModal(null);
           }}
-          onFile={importVideo}
+          onFile={(file) => void importSource(file)}
           onRestore={restore}
           onLink={importLink}
           onCancelLink={() => linkController.current?.abort()}

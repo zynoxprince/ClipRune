@@ -16,6 +16,7 @@ import {
   quietCuts,
   removedSeconds,
   retighten,
+  sourceClock,
   tightenedCuts,
 } from "@/lib/cuts";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
@@ -215,6 +216,16 @@ describe("moments of a clip", () => {
     for (const time of [0, 10, 20.5, 25, 31, 32, 60, 90, 95, 100, 120])
       expect(clock(time)).toBe(outputTimeAt(clip, time));
     expect(clock(95)).toBeCloseTo(outputDuration(clip) - 5, 9);
+  });
+
+  it("finds what is heard at any time of the finished clip", () => {
+    const source = sourceClock(clip);
+    for (const time of [10, 19, 21.5, 29, 33, 39, 91, 99.5])
+      expect(source(outputTimeAt(clip, time))).toBeCloseTo(time, 9);
+    // Right at a cut, the next part has begun.
+    expect(source(10)).toBeCloseTo(21, 9);
+    expect(source(outputDuration(clip))).toBeCloseTo(100, 9);
+    expect(sourceClock({ start: 3, end: 5 })(1.5)).toBeCloseTo(4.5, 9);
   });
 
   it("does not count pauses that nobody hears", () => {

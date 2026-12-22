@@ -10,7 +10,13 @@ import {
   type ShapeChoice,
 } from "@/lib/export-shapes";
 import { formatTime } from "@/lib/transcript";
-import { ASPECTS, type Aspect, type Clip, type Project } from "@/lib/types";
+import {
+  ASPECTS,
+  isDrawn,
+  type Aspect,
+  type Clip,
+  type Project,
+} from "@/lib/types";
 import { FrameThumb } from "./frame-thumb";
 import { stillTime } from "./use-source-stills";
 import styles from "./batch-export-dialog.module.css";
@@ -86,7 +92,7 @@ function VideoThumb({
       className={styles.picture}
       style={{ aspectRatio: ratio(video.aspect) }}
     >
-      {(still || project.demo) && (
+      {(still || isDrawn(project)) && (
         <FrameThumb
           project={styled}
           clip={video.clip}

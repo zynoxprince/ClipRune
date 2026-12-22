@@ -292,3 +292,16 @@ export const outputTimeAt = (
   clip: Pick<Clip, "start" | "end" | "cuts">,
   time: number,
 ) => outputClock(clip)(time);
+
+/** The other way around: which source time some moment of the export shows. */
+export function sourceClock(clip: Pick<Clip, "start" | "end" | "cuts">) {
+  const kept = keptRanges(clip);
+  return (played: number): number => {
+    let left = played;
+    for (const [start, end] of kept) {
+      if (left < end - start) return start + left;
+      left -= end - start;
+    }
+    return clip.end + left;
+  };
+}

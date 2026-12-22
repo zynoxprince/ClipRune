@@ -26,6 +26,56 @@ export function gradeRegion(
   ctx.putImageData(pixels, x, y);
 }
 
+/** Soft copies of pictures that never change, ready to be put in place. */
+const stills = new WeakMap<object, Map<string, HTMLCanvasElement>>();
+/** Nothing in them is sharp, so they can be blurred while they are small. */
+const STILL_HEIGHT = 480;
+/** Cover art often has big letters, which nobody should read twice. */
+const STILL_BLUR = 2.5;
+/** The preview, its thumbnails and an export need different ones. */
+const KEPT_STILLS = 6;
+/** The same for a picture that stays, which only has to be blurred once. */
+export function drawStillBackdrop(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  back: FrameRect,
+  width: number,
+  height: number,
+  steps: readonly LookStep[],
+) {
+  const made = stills.get(source) ?? new Map<string, HTMLCanvasElement>();
+  stills.set(source, made);
+  const key = [width, height, lookFilter(steps)].join();
+  let canvas = made.get(key);
+  if (!canvas) {
+    const scale = Math.min(1, STILL_HEIGHT / height);
+    const small = document.createElement("canvas");
+    small.width = Math.max(1, Math.round(width * scale));
+    small.height = Math.max(1, Math.round(height * scale));
+    canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const [soft, whole] = [small, canvas].map((layer) =>
+      layer.getContext("2d"),
+    );
+    if (!soft || !whole) return;
+    drawBlurredBackdrop(
+      soft,
+      source,
+      back,
+      small.width,
+      small.height,
+      steps,
+      STILL_BLUR,
+    );
+    whole.imageSmoothingQuality = "high";
+    whole.drawImage(small, 0, 0, width, height);
+    if (made.size >= KEPT_STILLS) made.delete([...made.keys()][0]);
+    made.set(key, canvas);
+  }
+  ctx.drawImage(canvas, 0, 0);
+}
+
 let blurCanvas: HTMLCanvasElement | undefined;
 /** Fill the frame with a soft, darkened copy of the source. */
 export function drawBlurredBackdrop(
@@ -35,8 +85,10 @@ export function drawBlurredBackdrop(
   width: number,
   height: number,
   steps: readonly LookStep[],
+  /** How many times softer than usual. */
+  softer = 1,
 ) {
-  const bleed = Math.max(width, height) * 0.035;
+  const bleed = Math.max(width, height) * 0.035 * softer;
   const target = [
     -bleed,
     -bleed,

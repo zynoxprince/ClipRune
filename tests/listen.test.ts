@@ -21,9 +21,10 @@ const waveform = {
   duration: 2,
   quiet: [[0, 1]] as [number, number][],
 };
-const source = new Blob(["video"]);
+let source: Blob;
 
 beforeEach(() => {
+  source = new Blob(["video"]);
   state.prepare.mockReset().mockResolvedValue(new Float32Array(32_000));
   vi.stubGlobal(
     "Worker",
@@ -70,15 +71,35 @@ describe("listening to a source", () => {
     const exact = start();
     reply({ type: "failed", message: "Unknown format.", untimed: false });
     expect((await exact.work).quiet).toEqual([]);
-    const shifted = start();
+    const shifted = start(new Blob(["shifted"]));
     reply({ type: "failed", message: "Odd edit list.", untimed: true });
     const heard = await shifted.work;
     expect(heard.peaks).toHaveLength(1200);
     expect(heard.quiet).toBeUndefined();
-    const broken = start();
+    // What only has to look right does not need exact timing.
+    expect(heard.levels).toHaveLength(40);
+    const broken = start(new Blob(["broken"]));
     worker.onerror!();
     await expect(broken.work).resolves.toBeDefined();
     expect(state.prepare).toHaveBeenCalledTimes(3);
+  });
+
+  it("listens to a file only once, unless that did not work", async () => {
+    const failed = start();
+    reply({
+      type: "failed",
+      message: "This video has no sound.",
+      untimed: true,
+      silent: true,
+    });
+    await expect(failed.work).rejects.toThrow(NoAudioError);
+    const first = start();
+    reply({ type: "heard", waveform });
+    await first.work;
+    await expect(start().work).resolves.toBe(waveform);
+    expect(Worker).toHaveBeenCalledTimes(2);
+    void start(new Blob(["video"])).work;
+    expect(Worker).toHaveBeenCalledTimes(3);
   });
 
   it("explains why a long video cannot be read, without loading it", async () => {

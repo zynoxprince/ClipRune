@@ -8,6 +8,8 @@ import { cutAt, keptRanges, outputDuration, outputTimeAt } from "./cuts";
 import { loadLogo } from "./logo";
 import { soundMix } from "./sound-mix";
 import type { SoundStage, StagedMix } from "./sound-stage";
+import { loadArtwork } from "./artwork";
+import { lacksLevels } from "./wave-render";
 import {
   AUDIO_BITRATE,
   exportSize,
@@ -43,37 +45,53 @@ export function chooseRecordingMime(
       : webm;
   return candidates.find(supported);
 }
+/** The project with everything known about its sound that this clip needs. */
+async function hearSound(
+  project: Project,
+  source: Blob | undefined,
+  signal: AbortSignal,
+  onStage?: (stage: string) => void,
+): Promise<Project> {
+  const { evenLoudness, music, waveform, duration } = project;
+  const wave = lacksLevels(project);
+  // Music needs to know the voice's level as well, but can do without.
+  const level = (evenLoudness || music) && !waveform?.loudness;
+  if (!source || !(wave || level)) return project;
+  onStage?.(
+    project.audioOnly
+      ? "Listening to this recording"
+      : "Listening to how loud this video is",
+  );
+  const [{ listen }, { NoAudioError }] = await Promise.all([
+    import("./listen"),
+    import("./no-audio-error"),
+  ]);
+  const heard = await listen(source, { duration, signal }).catch(
+    (error: unknown) => {
+      // There is nothing to measure or to see in a video without sound.
+      if (error instanceof NoAudioError) return null;
+    },
+  );
+  signal.throwIfAborted();
+  if (heard === null) return project;
+  if (evenLoudness && !heard?.loudness)
+    throw new Error(
+      "The loudness of this video could not be measured. Turn off “Even out loudness” under Sound to export it as recorded.",
+    );
+  if (wave && !heard?.levels)
+    throw new Error(
+      "This sound could not be measured, so its wave cannot move. Turn off “Sound wave” under Effects to export without it.",
+    );
+  return heard ? { ...project, waveform: heard } : project;
+}
 /** How the finished clip has to sound, with all that takes loaded. */
 async function prepareSound(
   project: Project,
   clip: Clip,
-  source: Blob | undefined,
   signal: AbortSignal,
   onStage?: (stage: string) => void,
 ): Promise<StagedMix | undefined> {
-  const { evenLoudness, music: choice } = project;
-  let { waveform } = project;
-  // Music needs to know the voice's level as well, but can do without.
-  if ((evenLoudness || choice) && source && !waveform?.loudness) {
-    onStage?.("Listening to how loud this video is");
-    const [{ listen }, { NoAudioError }] = await Promise.all([
-      import("./listen"),
-      import("./no-audio-error"),
-    ]);
-    const { duration } = project;
-    const silent = await listen(source, { duration, signal }).then(
-      (heard) => {
-        waveform = heard;
-      },
-      (error) => error instanceof NoAudioError,
-    );
-    signal.throwIfAborted();
-    if (evenLoudness && !waveform?.loudness && !silent)
-      throw new Error(
-        "The loudness of this video could not be measured. Turn off “Even out loudness” under Sound to export it as recorded.",
-      );
-  }
-  const mix = soundMix({ ...project, waveform }, clip);
+  const mix = soundMix(project, clip);
   if (!mix?.music) return mix && { mix };
   onStage?.("Loading your music");
   const { loadMusic } = await import("./music-store");
@@ -128,7 +146,7 @@ async function renderClip(
     options = {},
   ]: ExportTask
 ): Promise<ExportedClip> {
-  const project = projectForClip(baseProject, clip);
+  const styled = projectForClip(baseProject, clip);
   signal.throwIfAborted();
   const captureLimit = boundedExportBytes(
     options.maxOutputBytes,
@@ -139,7 +157,7 @@ async function renderClip(
     !Number.isFinite(clip.end) ||
     clip.start < 0 ||
     clip.end <= clip.start ||
-    clip.end > project.duration + 0.1
+    clip.end > styled.duration + 0.1
   )
     throw new Error("Choose a valid clip range before exporting.");
   const kept = keptRanges(clip);
@@ -150,14 +168,19 @@ async function renderClip(
     throw new Error(
       `A video can be up to ${maxExportSeconds(resolution) / 60} minutes long at ${resolution}p. Shorten this clip.`,
     );
-  if (!sourceUrl && !project.demo)
-    throw new Error("Reattach the source video before exporting.");
-  const { width, height } = exportSize(project.aspect, resolution);
-  // A canvas never waits, so have the caption face and the logo ready first.
-  await loadCaptionFont(project.captionFont, captionFontText(project, clip));
-  await loadLogo(project.logo);
+  if (!sourceUrl && !styled.demo)
+    throw new Error(
+      styled.audioOnly
+        ? "Reattach the recording before exporting."
+        : "Reattach the source video before exporting.",
+    );
+  const { width, height } = exportSize(styled.aspect, resolution);
+  // A canvas never waits, so have the caption face and pictures ready first.
+  await loadCaptionFont(styled.captionFont, captionFontText(styled, clip));
+  await Promise.all([loadLogo(styled.logo), loadArtwork(styled)]);
   signal.throwIfAborted();
-  const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
+  const project = await hearSound(styled, sourceBlob, signal, onStage);
+  const sound = await prepareSound(project, clip, signal, onStage);
   if (engine === "auto" && sourceBlob && !project.demo) {
     const { exportWithWebCodecs } = await import("./export-webcodecs");
     signal.throwIfAborted();
@@ -168,6 +191,7 @@ async function renderClip(
       end: kept[kept.length - 1][1],
       parts: kept,
       sound,
+      audioOnly: project.audioOnly,
       width,
       height,
       format,

@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, type ComponentProps } from "react";
 import { FileText, Scissors } from "lucide-react";
-import type { Project } from "@/lib/types";
+import { isDrawn, type Project } from "@/lib/types";
 import { ClipList, type ClipActions } from "./clip-list";
 import { FollowStatus, type FaceSearchStatus } from "./follow-status";
 import { TranscriptPanel } from "./transcript-panel";
@@ -55,7 +55,11 @@ export function ClipPanel({
         : [stillTime({ start: 0, end: duration })],
     [clips, duration],
   );
-  const stills = useSourceStills(sourceUrl, moments, playing || busy);
+  const stills = useSourceStills(
+    isDrawn(project) ? undefined : sourceUrl,
+    moments,
+    playing || busy,
+  );
   useProjectCover(project, moments[0], stills.get(moments[0]));
   return (
     <section className="content-panel" aria-label="Clips and transcript">

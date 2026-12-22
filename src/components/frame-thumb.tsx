@@ -1,7 +1,14 @@
 "use client";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import { captionFontText, loadCaptionFont } from "@/lib/caption-fonts";
 import { heuristicEmphasis } from "@/lib/emphasis";
+import { getPicture, onPictureChange } from "@/lib/picture-registry";
 import { drawFrame, outputSize } from "@/lib/render";
 import { activeCue } from "@/lib/transcript";
 import type { CaptionFont, Clip, Project } from "@/lib/types";
@@ -74,6 +81,14 @@ export function useCaptionFont(font: CaptionFont | undefined, text: string) {
 }
 const hasFace = (font?: CaptionFont) => !!font && font !== "auto";
 
+/** Changes once the pictures that every frame of a project has can be drawn. */
+export function useFixedPictures({ logo, artwork }: Project) {
+  const loaded = () =>
+    (logo && getPicture(logo) ? 1 : 0) +
+    (artwork && getPicture(artwork) ? 2 : 0);
+  return useSyncExternalStore(onPictureChange, loaded, () => 0);
+}
+
 /** One frame drawn by the real renderer, so a thumbnail is never a mock-up. */
 export function FrameThumb({
   project,
@@ -100,6 +115,7 @@ export function FrameThumb({
     captionFont,
     hasFace(captionFont) ? captionFontText(project, clip) : "",
   );
+  const pictures = useFixedPictures(project);
   const videoRef = source?.videoRef;
   const mediaFrame = source?.mediaFrame;
   useEffect(() => {
@@ -126,6 +142,7 @@ export function FrameThumb({
     picture,
     videoRef,
     mediaFrame,
+    pictures,
     fontRevision,
   ]);
   return (

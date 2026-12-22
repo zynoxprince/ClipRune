@@ -111,8 +111,12 @@ export type Motion = "none" | "push" | "punch";
 /** How a clip changes to a moment from another part of the video. */
 export type Transition = "none" | "flash" | "fade" | "zoom" | "slide";
 export type HeadlineStyle = "banner" | "accent" | "outline";
+/** A wave that moves with the sound. "auto" shows one where there is no video. */
+export type WaveStyle = "auto" | "none" | "bars" | "memo" | "ribbon" | "blocks";
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
+/** "source" keeps the shape of the picture, so that all of it is there. */
+export type CardShape = "source" | Aspect;
 export type AnalysisRun = {
   id: string;
   createdAt: number;
@@ -189,9 +193,16 @@ export type VisualSettings = SoundSettings & {
   splitY2?: number;
   /** undefined inherits defaults; an empty clip track explicitly disables motion. */
   cropKeyframes?: CropKeyframe[];
-  frameMode?: "fill" | "fit" | "split";
+  /** A card is the picture with round corners, on a calm background. */
+  frameMode?: "fill" | "fit" | "split" | "card";
+  /** Absent means blurred behind cards and cover art, and solid otherwise. */
   frameBackground?: "blur" | "solid";
   backgroundColor?: string;
+  cardShape?: CardShape;
+  /** Percent of the size that leaves room for a title and captions. */
+  cardSize?: number;
+  /** Where its middle is, in percent from the top; absent fits the shape. */
+  cardPosition?: number;
   look?: LookId;
   /** Percentages where 100 leaves the picture unchanged. */
   brightness?: number;
@@ -202,6 +213,13 @@ export type VisualSettings = SoundSettings & {
   motion?: Motion;
   transition?: Transition;
   progressBar?: "none" | "top" | "bottom";
+  waveStyle?: WaveStyle;
+  /** A color, or "accent" for the one that captions have, as when absent. */
+  waveColor?: string;
+  /** Height in percent of the frame's short side; its width goes with it. */
+  waveSize?: number;
+  /** Where its middle is, in percent from the top; absent fits the shape. */
+  wavePosition?: number;
   headlineStyle?: HeadlineStyle;
   headlinePosition?: number;
   headlineSize?: number;
@@ -233,6 +251,10 @@ export type Project = VisualSettings & {
   broll?: Broll[];
   clips: Clip[];
   demo?: boolean;
+  /** The source is a recording without video; its artwork is the picture. */
+  audioOnly?: boolean;
+  /** That picture as a data URL; absent means one with the project's name. */
+  artwork?: string;
   analyses?: AnalysisRun[];
   translations?: TranslationRun[];
   /** What listening to the source once revealed. */
@@ -251,6 +273,14 @@ export const ASPECTS: Record<Aspect, number> = {
   "16:9": 16 / 9,
   "4:5": 4 / 5,
 };
+/** Whether pictures are there without the source, because they are drawn. */
+export const isDrawn = ({
+  demo,
+  audioOnly,
+}: Pick<Project, "demo" | "audioOnly">) => !!demo || !!audioOnly;
+/** What to call the source of a project where people read about it. */
+export const sourceWord = ({ audioOnly }: Pick<Project, "audioOnly">) =>
+  audioOnly ? "recording" : "video";
 export function uid() {
   return crypto.randomUUID();
 }

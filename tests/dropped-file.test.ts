@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileKind } from "../src/lib/dropped-file";
+import { fileKind, SOUND_FILES, VIDEO_FILES } from "../src/lib/dropped-file";
 
 describe("files dropped on the window", () => {
   it("recognizes videos, captions and project backups by name", () => {
@@ -22,6 +22,16 @@ describe("files dropped on the window", () => {
   it("falls back to the type for unusual video names", () => {
     expect(fileKind({ name: "capture", type: "video/mp4" })).toBe("video");
     expect(fileKind({ name: "clip.3gp", type: "video/3gpp" })).toBe("video");
+  });
+  it("knows everything that a file picker offers", () => {
+    const named = (list: string) =>
+      list.split(",").filter((entry) => entry.startsWith("."));
+    expect(named(VIDEO_FILES)).toContain(".mkv");
+    expect(named(SOUND_FILES)).toContain(".m4b");
+    for (const extension of named(VIDEO_FILES))
+      expect(fileKind({ name: `a${extension}`, type: "" })).toBe("video");
+    for (const extension of named(SOUND_FILES))
+      expect(fileKind({ name: `a${extension}`, type: "" })).toBe("music");
   });
   it("leaves everything else alone", () => {
     expect(fileKind({ name: "notes.pdf", type: "application/pdf" })).toBe(

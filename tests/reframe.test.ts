@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { frameRect, splitPanels } from "../src/lib/framing";
 import {
   canReframe,
+  cardPlace,
   movePicture,
   panelAt,
   placeText,
@@ -141,6 +142,51 @@ describe("dragging the picture", () => {
     expect(zoomPicture(wide(), 1.5)).toEqual({ cropZoom: 150 });
     expect(zoomPicture(wide(), 0.2)).toEqual({ cropZoom: 100 });
     expect(zoomPicture(wide({ cropZoom: 280 }), 2)).toEqual({ cropZoom: 300 });
+  });
+});
+
+describe("a picture on a card", () => {
+  const card = (changes: Partial<Project> = {}) =>
+    wide({ frameMode: "card", cardShape: "1:1", ...changes });
+  it("can only be aimed where the card cuts something off", () => {
+    expect(canReframe(card(), { time: 0 })).toBe(true);
+    const whole = card({ cardShape: "source" });
+    expect(canReframe(whole, { time: 0 })).toBe(false);
+    expect(canReframe({ ...whole, cropZoom: 150 }, { time: 0 })).toBe(true);
+    // The shape of the video itself has nothing to do with it.
+    const same = card({ aspect: "16:9" });
+    expect(canReframe(same, { time: 0 })).toBe(true);
+  });
+  it("stays under the pointer, as big as the card is", () => {
+    const share = { x: 0.1, y: 0 };
+    const travel = (cardSize: number) =>
+      50 - movePicture(card({ cardSize }), { time: 0 }, share).cropX!;
+    expect(travel(50) / travel(100)).toBeCloseTo(2, 1);
+  });
+  it("keeps its middle when it is zoomed", () => {
+    const place = (project: Project) => {
+      const { sx, sw } = frameRect(
+        ...([1920, 1080, 1000, 1000, "fill"] as const),
+        project.cropX,
+        project.cropY ?? 50,
+        (project.cropZoom ?? 100) / 100,
+      );
+      return sx + sw / 2;
+    };
+    const before = card({ cropX: 30 });
+    const closer = zoomTo(before, 180);
+    expect(closer.cropX).not.toBe(30);
+    expect(place(closer)).toBeCloseTo(place(before), -1);
+  });
+  it("knows where it is and how far it can go", () => {
+    const place = cardPlace(card({ cardPosition: 40 }));
+    expect(place.middle).toBeCloseTo(40, 0);
+    // A square as wide as the frame, but for its margins.
+    expect(place.height).toBeCloseTo(0.38 * 100, 0);
+    expect(place.min).toBeCloseTo(place.height / 2, 5);
+    expect(place.max).toBeCloseTo(100 - place.height / 2, 5);
+    const lowest = cardPlace(card({ cardPosition: 100 }));
+    expect(lowest.middle).toBeCloseTo(lowest.max, 5);
   });
 });
 

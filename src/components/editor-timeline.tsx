@@ -39,7 +39,13 @@ import {
   type TimelineView,
 } from "@/lib/timeline";
 import { formatTime } from "@/lib/transcript";
-import type { Broll, Clip, CropKeyframe, Project } from "@/lib/types";
+import {
+  sourceWord,
+  type Broll,
+  type Clip,
+  type CropKeyframe,
+  type Project,
+} from "@/lib/types";
 import { Thumb } from "./broll-panel";
 import { SecondsField } from "./controls";
 import { FilmStrip } from "./film-strip";
@@ -369,7 +375,7 @@ export function EditorTimeline({
     );
   }, [cues, view.start, view.end, length, width]);
   const ticks = useMemo(() => rulerTicks(view, width), [view, width]);
-  const filmed = !!sourceUrl || project.demo;
+  const filmed = project.demo || (!!sourceUrl && !project.audioOnly);
   const shown = selected && { ...selected, ...drag };
   const inView = ({ start, end }: ClipRange) =>
     end > view.start && start < view.end;
@@ -470,11 +476,14 @@ export function EditorTimeline({
           <button
             className={styles.tool}
             disabled={whole && !selected}
-            title={hint("Switch between the clip and the video", "zoom-clip")}
+            title={hint(
+              `Switch between the clip and the ${sourceWord(project)}`,
+              "zoom-clip",
+            )}
             onClick={toggleFit}
           >
             <MoveHorizontal size={14} aria-hidden="true" />
-            {whole ? "Fit clip" : "Whole video"}
+            {whole ? "Fit clip" : `Whole ${sourceWord(project)}`}
           </button>
         </div>
       </div>

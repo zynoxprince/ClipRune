@@ -1,4 +1,4 @@
-import type { Input, Output, VideoCodec, VideoSample } from "mediabunny";
+import type { Input, Output, VideoCodec } from "mediabunny";
 import type { AacSound, SoundTrack } from "./aac-sound";
 import { openAudioReader, type AudioReader } from "./audio-reader";
 import { createBlobFile } from "./blob-file";
@@ -9,16 +9,13 @@ import { AUDIO_BITRATE } from "./export-settings";
 import { fastStart } from "./fast-start";
 import { fileSize } from "./file-size";
 import { finishedSound, type LoadedMix } from "./mix-audio";
-import { untaggedColorSpace } from "./source-color";
+import { MAX_SOURCE_PIXELS, openFilm } from "./source-film";
 import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
 
 /** Many programs count positions in a file with 31 bits. */
 export const WEBCODECS_MAX_OUTPUT_BYTES = 2 * 1024 ** 3 - 1;
-const MAX_SOURCE_PIXELS = 4096 * 2160;
 const STALL_TIMEOUT_MS = 20_000;
 const FRAME_RATE = 30;
-/** Rounding must not show the frame before the one that starts right now. */
-const LOOK_AHEAD = 0.0005;
 /** Share of the work when the sound has to be converted before the rest. */
 const SOUND_FIRST = 0.1;
 
@@ -31,6 +28,8 @@ export type WebCodecsExportOptions = {
   parts?: KeptParts;
   /** How to change the sound; without this it stays as recorded. */
   sound?: LoadedMix;
+  /** The source is a recording without video, so there is nothing to decode. */
+  audioOnly?: boolean;
   width: number;
   height: number;
   format: "mp4" | "webm";
@@ -43,12 +42,13 @@ export type WebCodecsExportOptions = {
   prepareFrame?: (sourceTime: number) => Promise<void> | undefined;
   renderFrame: (
     context: CanvasRenderingContext2D,
-    source: HTMLCanvasElement,
+    /** Null for a recording without video. */
+    source: HTMLCanvasElement | null,
     sourceTime: number,
     width: number,
     height: number,
     /** When this picture begins in the source, which can be a bit earlier. */
-    pictureTime: number,
+    pictureTime?: number,
   ) => void;
 };
 
@@ -119,7 +119,7 @@ export async function exportWithWebCodecs(
   if (
     typeof document === "undefined" ||
     typeof VideoEncoder === "undefined" ||
-    typeof VideoDecoder === "undefined"
+    (typeof VideoDecoder === "undefined" && !options.audioOnly)
   )
     return null;
 
@@ -130,7 +130,6 @@ export async function exportWithWebCodecs(
   let aac: AacSound | undefined;
   let audioPump: ReturnType<typeof createWindowedAudioPump> | undefined;
   const nativeAudioController = new AbortController();
-  let sourceCanvas: HTMLCanvasElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   let stopReason: Error | undefined;
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
@@ -214,38 +213,14 @@ export async function exportWithWebCodecs(
     checkRunning();
     if (!readable) return null;
     const [videoTrack, audioTrack] = await Promise.all([
-      input.getPrimaryVideoTrack(),
+      options.audioOnly ? null : input.getPrimaryVideoTrack(),
       input.getPrimaryAudioTrack(),
     ]);
     checkRunning();
-    if (!videoTrack) return null;
-    const videoDecodable = await videoTrack.canDecode();
+    const film =
+      videoTrack && (await openFilm(bunny, videoTrack, checkRunning));
     checkRunning();
-    if (!videoDecodable) return null;
-    const [sourceWidth, sourceHeight, firstVideoTimestamp] = await Promise.all([
-      videoTrack.getDisplayWidth(),
-      videoTrack.getDisplayHeight(),
-      videoTrack.getFirstTimestamp(),
-    ]);
-    checkRunning();
-    if (
-      sourceWidth * sourceHeight > MAX_SOURCE_PIXELS ||
-      !Number.isFinite(firstVideoTimestamp)
-    )
-      return null;
-    const [decoderConfig, codedHeight] = await Promise.all([
-      videoTrack.getDecoderConfig(),
-      videoTrack.getCodedHeight(),
-    ]);
-    checkRunning();
-    const colorSpace =
-      decoderConfig && untaggedColorSpace(decoderConfig, codedHeight);
-    // Sinks read their decoder settings from the track itself.
-    if (colorSpace)
-      videoTrack.getDecoderConfig = async () => ({
-        ...decoderConfig,
-        colorSpace,
-      });
+    if (!film && !options.audioOnly) return null;
     if (
       (audioTrack || options.sound?.music) &&
       (typeof AudioEncoder === "undefined" ||
@@ -316,9 +291,7 @@ export async function exportWithWebCodecs(
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d");
-    sourceCanvas = document.createElement("canvas");
-    const sourceContext = sourceCanvas.getContext("2d");
-    if (!context || !sourceContext) throw new Error("Canvas is unavailable.");
+    if (!context) throw new Error("Canvas is unavailable.");
     const file = createBlobFile();
     const target = new bunny.StreamTarget(file.stream(), { chunked: true });
     target.on("write", ({ end: byteEnd }) => {
@@ -449,55 +422,28 @@ export async function exportWithWebCodecs(
 
     onStage?.("Encoding your clip on your device");
     const times = splicedFrameTimes(parts, FRAME_RATE);
-    // Like a player, this holds the first and the last picture where a clip
-    // starts before the one or goes on after the other.
-    const pictures = new bunny.VideoSampleSink(videoTrack).samplesAtTimestamps(
-      times.map((time) => Math.max(firstVideoTimestamp, time + LOOK_AHEAD)),
-    );
-    const paint = (sample: VideoSample, sourceTime: number) => {
-      checkRunning();
-      if (sample.displayWidth * sample.displayHeight > MAX_SOURCE_PIXELS)
-        throw new Error(
-          "This source changes to a frame size too large for browser encoding.",
-        );
-      if (sourceCanvas!.width !== sample.displayWidth)
-        sourceCanvas!.width = sample.displayWidth;
-      if (sourceCanvas!.height !== sample.displayHeight)
-        sourceCanvas!.height = sample.displayHeight;
-      sourceContext.clearRect(0, 0, sourceCanvas!.width, sourceCanvas!.height);
-      sample.draw(
-        sourceContext,
-        0,
-        0,
-        sample.displayWidth,
-        sample.displayHeight,
-      );
-      renderFrame(
-        context,
-        sourceCanvas!,
-        sourceTime,
-        width,
-        height,
-        sample.timestamp,
-      );
-      touch();
-    };
+    const pictures = film?.at(times);
     let next = 0;
     const encodePictures = async (until: number) => {
       for (; next < times.length && next / FRAME_RATE < until; next++) {
-        const { value: sample } = await pictures.next();
-        if (!sample) {
-          checkRunning();
+        const time = times[next];
+        const picture = await pictures?.next();
+        checkRunning();
+        if (pictures && !picture)
           throw new Error(
             "A part of this video could not be read. Choose compatibility recording and try again.",
           );
-        }
-        try {
-          await prepareFrame?.(times[next]);
-          paint(sample, times[next]);
-        } finally {
-          sample.close();
-        }
+        await prepareFrame?.(time);
+        checkRunning();
+        renderFrame(
+          context,
+          picture?.canvas ?? null,
+          time,
+          width,
+          height,
+          picture?.began,
+        );
+        touch();
         const timestamp = next / FRAME_RATE;
         await encoder.add(
           timestamp,
@@ -522,7 +468,7 @@ export async function exportWithWebCodecs(
       encoder.close();
       await output.finalize();
     } finally {
-      await pictures.return();
+      await pictures?.close();
     }
     checkRunning();
     let blob = file.finish(`video/${format}`);
@@ -548,7 +494,6 @@ export async function exportWithWebCodecs(
     clearTimeout(stallTimer);
     signal.removeEventListener("abort", onAbort);
     release();
-    if (sourceCanvas) sourceCanvas.width = sourceCanvas.height = 1;
     if (canvas) canvas.width = canvas.height = 1;
   }
 }

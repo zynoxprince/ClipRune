@@ -4,6 +4,7 @@ import { PROJECT_LIMITS } from "./project-limits";
 import { cropKeyframesError } from "./crop-motion";
 import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
 import { MAX_QUIET_RANGES } from "./quiet";
+import { LEVELS_PER_SECOND } from "./sound-levels";
 
 const seconds = z.number().finite().nonnegative();
 const cue = z
@@ -63,6 +64,9 @@ const cropKeyframes = z
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i);
 const percent = z.number().min(0).max(100);
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
+const PICTURE = /^(data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2})?$/;
+const picture = (characters: number) =>
+  z.string().max(characters).regex(PICTURE);
 // New fields must stay optional and without defaults: older projects and
 // backups have to round-trip byte for byte.
 const visualSchema = z.object({
@@ -112,9 +116,12 @@ const visualSchema = z.object({
   splitX2: percent.optional(),
   splitY2: percent.optional(),
   cropKeyframes: cropKeyframes.optional(),
-  frameMode: z.enum(["fill", "fit", "split"]).optional(),
+  frameMode: z.enum(["fill", "fit", "split", "card"]).optional(),
   frameBackground: z.enum(["blur", "solid"]).optional(),
   backgroundColor: hexColor.optional(),
+  cardShape: z.enum(["source", "9:16", "1:1", "16:9", "4:5"]).optional(),
+  cardSize: z.number().min(40).max(200).optional(),
+  cardPosition: percent.optional(),
   look: z
     .enum([
       "none",
@@ -135,17 +142,19 @@ const visualSchema = z.object({
   motion: z.enum(["none", "push", "punch"]).optional(),
   transition: z.enum(["none", "flash", "fade", "zoom", "slide"]).optional(),
   progressBar: z.enum(["none", "top", "bottom"]).optional(),
+  waveStyle: z
+    .enum(["auto", "none", "bars", "memo", "ribbon", "blocks"])
+    .optional(),
+  waveColor: hexColor.or(z.literal("accent")).optional(),
+  waveSize: z.number().min(4).max(40).optional(),
+  wavePosition: percent.optional(),
   headlineStyle: z.enum(["banner", "accent", "outline"]).optional(),
   headlinePosition: z.number().min(5).max(90).optional(),
   headlineSize: z.number().min(3).max(12).optional(),
   headlineSeconds: z.number().min(0).max(60).optional(),
   handle: z.string().max(PROJECT_LIMITS.handleCharacters).optional(),
   handlePosition: corner.optional(),
-  logo: z
-    .string()
-    .max(PROJECT_LIMITS.logoCharacters)
-    .regex(/^(data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2})?$/)
-    .optional(),
+  logo: picture(PROJECT_LIMITS.logoCharacters).optional(),
   logoPosition: corner.optional(),
   logoSize: z.number().min(5).max(50).optional(),
   logoOpacity: percent.optional(),
@@ -210,6 +219,8 @@ export const projectSchema = z
     clips: z.array(clip).max(PROJECT_LIMITS.clips),
     ...visualSchema.shape,
     demo: z.boolean().optional(),
+    audioOnly: z.boolean().optional(),
+    artwork: picture(PROJECT_LIMITS.artworkCharacters).optional(),
     waveform: z
       .object({
         peaks: z.array(z.number().min(0).max(1)).min(1).max(4096),
@@ -222,6 +233,11 @@ export const projectSchema = z
           .array(z.number().int().min(0).max(SILENT))
           .min(1)
           .max(MAX_LOUDNESS_WINDOWS)
+          .optional(),
+        levels: z
+          .string()
+          .max(86400 * LEVELS_PER_SECOND + 1)
+          .regex(/^[A-Za-z0-9+/]+$/)
           .optional(),
       })
       .optional(),

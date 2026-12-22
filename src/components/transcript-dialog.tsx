@@ -192,12 +192,12 @@ export function TranscriptDialog({
             rows={7}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Paste SRT / VTT captions, or the words spoken in your video…"
+            placeholder="Paste SRT / VTT captions, or the words that are spoken…"
             maxLength={MAX_PASTE}
           />
           <p className="hint">
-            Plain text is spread proportionally across the video. Review and
-            adjust its timing before exporting.
+            Plain text is spread evenly over the whole length. Review and adjust
+            its timing before exporting.
           </p>
           {error && (
             <p className="error-text" role="alert">
@@ -226,7 +226,7 @@ export function TranscriptDialog({
           <h3>{cloud ? "Accurate cloud captions." : "Private by design."}</h3>
           <p className="muted">
             {cloudModel
-              ? `${cloudModel.name} sends this video's audio to OpenRouter and ${cloudModel.vendor} using your OpenRouter key, and returns word-level timing. Choose on-device Whisper if the audio must stay on this device. Review generated captions and timing.`
+              ? `${cloudModel.name} sends the audio to OpenRouter and ${cloudModel.vendor} using your OpenRouter key, and returns word-level timing. Choose on-device Whisper if the audio must stay on this device. Review generated captions and timing.`
               : "Whisper transcribes on your device. First use downloads the model and speech engine; your audio stays local. Review generated captions and timing."}
           </p>
           <SpeechOptions
@@ -238,8 +238,8 @@ export function TranscriptDialog({
           />
           <p className="hint">
             {cloud
-              ? "Works for videos up to 4 hours, sent in two-minute pieces. Keep this tab open until it is done."
-              : "Works for videos up to 4 hours. Long ones take a while, so keep this tab open. You can go on editing, and if you stop early you can keep the captions made so far."}
+              ? "Works for up to 4 hours, sent in two-minute pieces. Keep this tab open until it is done."
+              : "Works for up to 4 hours. That takes a while, so keep this tab open. You can go on editing, and if you stop early you can keep the captions made so far."}
           </p>
           {!busy && (
             <button

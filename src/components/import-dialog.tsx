@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Link2,
 } from "lucide-react";
+import { SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { Dialog } from "./dialog";
 export function ImportDialog({
   onClose,
@@ -42,7 +43,8 @@ export function ImportDialog({
     >
       <p className="muted">
         Bring a conversation, a tutorial, a story. Make the best part impossible
-        to scroll past.
+        to scroll past. A podcast without video gets its cover art and a moving
+        sound wave.
       </p>
       <button
         className={`drop-zone ${drag ? "dragging" : ""}`}
@@ -64,9 +66,11 @@ export function ImportDialog({
           <Upload size={25} />
         </span>
         <strong>
-          {busy ? "Preparing your workspace…" : "Drop a video, or browse files"}
+          {busy
+            ? "Preparing your workspace…"
+            : "Drop a video or podcast, or browse files"}
         </strong>
-        <span>MP4, MOV, WebM · up to 8 GB</span>
+        <span>MP4, MOV, WebM, MP3, M4A, WAV · up to 8 GB</span>
         <span className="local-tag">
           <FileVideo size={13} /> Stays on your device
         </span>
@@ -74,7 +78,7 @@ export function ImportDialog({
       <input
         ref={video}
         type="file"
-        accept="video/*,.mp4,.mov,.webm,.m4v"
+        accept={`${VIDEO_FILES},${SOUND_FILES}`}
         className="sr-only"
         aria-label="Upload video"
         onChange={(e) => {
@@ -92,7 +96,7 @@ export function ImportDialog({
         }}
       >
         <label className="field-label" htmlFor="video-link">
-          Or paste a link to a video file
+          Or paste a link to a video or sound file
         </label>
         <div className="input-action">
           <Link2 size={16} />
@@ -140,7 +144,7 @@ export function ImportDialog({
           </div>
         ) : (
           <p className="hint">
-            Works with direct file links (ending in .mp4, .mov or .webm) from
+            Works with direct file links (ending in .mp4, .webm or .mp3) from
             hosts that allow downloads, up to 2 GB. YouTube and social links are
             web pages: download your own video from YouTube Studio and drop the
             file above, or add a download service you run in AI settings.

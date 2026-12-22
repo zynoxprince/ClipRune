@@ -1,3 +1,4 @@
+import { loadArtwork } from "./artwork";
 import { followBrollImages } from "./broll-store";
 import { captionFontText, loadCaptionFont } from "./caption-fonts";
 import { exportSize } from "./export-settings";
@@ -54,7 +55,7 @@ export async function saveCover(
 ): Promise<Blob> {
   const { project: styled, clip: titled } = coverOf(project, clip, time, text);
   await loadCaptionFont(project.captionFont, captionFontText(styled, titled));
-  await loadLogo(project.logo);
+  await Promise.all([loadLogo(project.logo), loadArtwork(project)]);
   const canvas = document.createElement("canvas");
   const { width, height } = exportSize(project.aspect, 1080);
   canvas.width = width;

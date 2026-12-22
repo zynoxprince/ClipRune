@@ -15,7 +15,7 @@ export function decodeSound(file: string) {
     /** How loud one pitch is on one side for a while, in decibels. */
     level(frequency: number, from: number, to: number, side = 0) {
       let [sine, cosine] = [0, 0];
-      const [first, last] = [from * 48_000, to * 48_000];
+      const [first, last] = [from, to].map((at) => Math.round(at * 48_000));
       for (let at = first; at < last; at++) {
         const angle = (2 * Math.PI * frequency * at) / 48_000;
         sine += samples[2 * at + side] * Math.sin(angle);

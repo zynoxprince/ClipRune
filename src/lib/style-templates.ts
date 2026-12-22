@@ -227,6 +227,9 @@ const PRESET_KEYS = [
   "logoPosition",
   "logoSize",
   "logoOpacity",
+  "waveStyle",
+  "waveColor",
+  "waveSize",
 ] as const;
 export function presetFromSettings(
   settings: VisualSettings,

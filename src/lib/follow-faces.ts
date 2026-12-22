@@ -3,8 +3,9 @@ import { momentsOf } from "./cuts";
 import { planFraming, type FramingPlan } from "./face-framing";
 import type { FaceFramingProgress } from "./face-framing-job";
 import type { People } from "./people";
+import { pictureRatio, showsAll } from "./picture-area";
 import { speechIn } from "./speaker-framing";
-import { ASPECTS, type Clip, type CropKeyframe, type Project } from "./types";
+import type { Clip, CropKeyframe, Project } from "./types";
 
 /** Focus points that were planned here, and not changed by hand since. */
 const planned = new WeakSet<readonly CropKeyframe[]>();
@@ -22,36 +23,33 @@ export function cannotFollow(
 }
 
 /** Why settings leave no room for a crop to move, if they do. */
-export function nothingToFollow({
-  aspect,
-  cropZoom = 100,
-  frameMode = "fill",
-  width,
-  height,
-}: Project): string | undefined {
-  if (frameMode !== "fill")
+export function nothingToFollow(project: Project): string | undefined {
+  const { audioOnly, cropZoom = 100, frameMode = "fill" } = project;
+  if (audioOnly) return "A recording without video has nobody to follow.";
+  if (frameMode !== "fill" && frameMode !== "card")
     return "Choose Fill frame for this clip to suggest a moving crop.";
-  if (cropZoom <= 100 && Math.abs(width / height - ASPECTS[aspect]) < 0.001)
-    return "This clip already shows the full source. Choose a different aspect ratio to crop it.";
+  if (cropZoom <= 100 && showsAll(project))
+    return frameMode === "card"
+      ? "This card shows the whole video. Choose another shape for it to crop it."
+      : "This clip already shows the full source. Choose a different aspect ratio to crop it.";
 }
 
 type Framed = { project: Project; clip: Clip };
 /** Whether two clips are framed the same way, whatever else is different. */
 export function framedAlike(a: Framed, b: Framed): boolean {
   const framing = ({ project, clip }: Framed) => {
+    const styled = projectForClip(project, clip);
     const {
-      aspect,
       cropKeyframes = [],
       cropX,
       cropY = 50,
       cropZoom = 100,
       frameMode = "fill",
-      ...styled
-    } = projectForClip(project, clip);
+    } = styled;
     return JSON.stringify([
       [styled.id, styled.width, styled.height, styled.duration],
       [clip.id, momentsOf(clip)],
-      [aspect, frameMode, cropZoom, cropX, cropY, cropKeyframes],
+      [pictureRatio(styled), frameMode, cropZoom, cropX, cropY, cropKeyframes],
     ]);
   };
   return framing(a) === framing(b);
@@ -66,13 +64,14 @@ export function framingFor(
   clip: Clip,
   people: Pick<People, "sights">,
 ): FramingPlan | undefined {
-  const { aspect, cropZoom, cropX, cropY } = projectForClip(project, clip);
+  const styled = projectForClip(project, clip);
+  const { cropZoom, cropX, cropY } = styled;
   const plan = planFraming(
     people.sights(momentsOf(clip)),
     {
       sourceWidth: project.width,
       sourceHeight: project.height,
-      aspect,
+      ratio: pictureRatio(styled),
       zoom: (cropZoom ?? 100) / 100,
       rest: { x: cropX, y: cropY ?? 50 },
     },
@@ -121,7 +120,7 @@ export function followAgain(
     return (
       was.cropKeyframes &&
       planned.has(was.cropKeyframes) &&
-      (was.aspect !== is.aspect ||
+      (pictureRatio(was) !== pictureRatio(is) ||
         was.cropZoom !== is.cropZoom ||
         was.frameMode !== is.frameMode) &&
       !cannotFollow(after, clip, true) &&

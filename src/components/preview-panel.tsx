@@ -26,6 +26,8 @@ import { LARGE_STEP } from "@/lib/shortcuts";
 import { formatTime } from "@/lib/transcript";
 import {
   ASPECTS,
+  isDrawn,
+  sourceWord,
   type Aspect,
   type Clip,
   type Project,
@@ -143,7 +145,7 @@ export function PreviewPanel({
                 Animated sample{!project.music && <span> · no audio</span>}
               </span>
             )}
-            {(sourceUrl || project.demo) && (
+            {(sourceUrl || isDrawn(project)) && (
               <PreviewHandles
                 project={shown}
                 clip={clip}
@@ -194,7 +196,7 @@ export function PreviewPanel({
 }
 
 const samePlaces = (a: TextPlacement, b: TextPlacement) =>
-  (["headline", "caption"] as const).every((key) => {
+  (["headline", "caption", "wave"] as const).every((key) => {
     const before = a[key],
       after = b[key];
     return (
@@ -308,7 +310,10 @@ function Transport({
           className="icon-button"
           aria-label="Repeat"
           aria-pressed={loop}
-          title={hint(clip ? "Repeat the clip" : "Repeat the video", "loop")}
+          title={hint(
+            clip ? "Repeat the clip" : `Repeat the ${sourceWord(project)}`,
+            "loop",
+          )}
           onClick={() => playback.setLoop(!loop)}
         >
           <Repeat size={15} />

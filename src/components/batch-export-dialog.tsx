@@ -29,7 +29,7 @@ import type { People } from "@/lib/people";
 import { canShare, shareVideo } from "@/lib/share";
 import { captionText } from "@/lib/social-post";
 import { formatTime } from "@/lib/transcript";
-import type { Project } from "@/lib/types";
+import { isDrawn, type Project } from "@/lib/types";
 import { BatchClip, ShapePicker, type VideoState } from "./batch-videos";
 import { Dialog } from "./dialog";
 import { FollowBeforeExport, type FaceSearchStatus } from "./follow-status";
@@ -133,7 +133,11 @@ export function BatchExportDialog({
     () => project.clips.slice(0, MAX_STILLS).map(stillTime),
     [project],
   );
-  const stills = useSourceStills(sourceUrl, moments, busy);
+  const stills = useSourceStills(
+    isDrawn(project) ? undefined : sourceUrl,
+    moments,
+    busy,
+  );
   const nameOf = ({ clip, aspect }: BatchVideo, extension: string) =>
     `${videoName(clip, several ? aspect : undefined)}.${extension}`;
   // Phones hand a video straight to the app it is meant for.

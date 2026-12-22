@@ -9,6 +9,7 @@ import {
 } from "./crop-motion";
 import { frameRect, SPLIT_FOCUS, splitPanels, zoomFrameRect } from "./framing";
 import { motionZoom } from "./motion";
+import { pictureArea } from "./picture-area";
 import {
   ASPECTS,
   type Broll,
@@ -65,6 +66,11 @@ export function panelAt(project: Project, point: Point): 0 | 1 {
     : 1;
 }
 
+/** Areas are in whole pixels, so this share of a picture can be cut off. */
+const ROUNDING = 0.005;
+const beyond = (all: number, seen: number) =>
+  all - seen < all * ROUNDING ? 0 : all - seen;
+
 /** What part of the source is visible, and how far it can still move. */
 function crop(project: Project, { time, clip, panel = 0, half }: FrameMoment) {
   const { width, height } = frameSize(project);
@@ -72,7 +78,7 @@ function crop(project: Project, { time, clip, panel = 0, half }: FrameMoment) {
   const area =
     split || half
       ? splitPanels(width, height)[half ? 1 : panel]
-      : { width, height };
+      : pictureArea(project, width, height);
   const focus = !split
     ? (half ? halfFocusAtTime : cropFocusAtTime)(project, time)
     : panel === 0
@@ -98,7 +104,10 @@ function crop(project: Project, { time, clip, panel = 0, half }: FrameMoment) {
   const moving = zoomFrameRect(rect, motionZoom(project, time, range));
   return {
     focus,
-    travel: { x: project.width - rect.sw, y: project.height - rect.sh },
+    travel: {
+      x: beyond(project.width, rect.sw),
+      y: beyond(project.height, rect.sh),
+    },
     /** Source pixels passed by dragging across the whole frame. */
     reach: {
       x: moving.sw * (width / area.width),
@@ -141,6 +150,19 @@ export function movePicture(
   const time = focusPointTime(points, moment.time, project.duration);
   return {
     cropKeyframes: upsertCropKeyframe(points, { time, x, y }, project.duration),
+  };
+}
+
+/** Where a card is and how far it can go, in percent of the frame's height. */
+export function cardPlace(project: Project) {
+  const { width, height } = frameSize(project);
+  const card = pictureArea(project, width, height);
+  const share = (pixels: number) => (pixels / height) * 100;
+  return {
+    middle: share(card.y + card.height / 2),
+    height: share(card.height),
+    min: share(card.height / 2),
+    max: share(height - card.height / 2),
   };
 }
 
@@ -236,7 +258,9 @@ function aimAgain(project: Project, zoom: number): Partial<VisualSettings> {
   } = project;
   const { width, height } = frameSize(project);
   const split = project.frameMode === "split";
-  const area = split ? splitPanels(width, height)[0] : { width, height };
+  const area = split
+    ? splitPanels(width, height)[0]
+    : pictureArea(project, width, height);
   const visible = (percent = MIN_ZOOM) =>
     frameRect(
       project.width,

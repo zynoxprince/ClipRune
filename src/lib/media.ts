@@ -14,51 +14,40 @@ export function safeName(name: string) {
       .slice(0, 100) || "cliprune"
   );
 }
-export async function inspectVideo(
-  file: Blob,
-): Promise<{ duration: number; width: number; height: number }> {
+/** Opens a file as a player would, and says what it finds there. */
+export function inspectMedia(file: Blob): Promise<{
+  /** Not finite where a file does not tell. */
+  duration: number;
+  /** Zero without a picture that this browser can show. */
+  width: number;
+  height: number;
+}> {
   return new Promise((resolve, reject) => {
     const video = document.createElement("video");
     const url = URL.createObjectURL(file);
     const timer = setTimeout(
-      () =>
-        finish(
-          new Error("Reading this video timed out. Try an MP4 or WebM file."),
-        ),
+      () => fail("Reading this file timed out. Try an MP4 or WebM file."),
       20000,
     );
-    const finish = (error?: Error) => {
+    const finish = () => {
       clearTimeout(timer);
       video.removeAttribute("src");
       video.load();
       URL.revokeObjectURL(url);
-      if (error) reject(error);
+    };
+    const fail = (message: string) => {
+      finish();
+      reject(new Error(message));
     };
     video.preload = "metadata";
     video.onloadedmetadata = () => {
-      if (
-        !Number.isFinite(video.duration) ||
-        video.duration <= 0 ||
-        !video.videoWidth
-      ) {
-        finish(
-          new Error("This video has no readable duration or video track."),
-        );
-        return;
-      }
-      const data = {
-        duration: video.duration,
-        width: video.videoWidth,
-        height: video.videoHeight,
-      };
+      const { duration, videoWidth: width, videoHeight: height } = video;
       finish();
-      resolve(data);
+      resolve({ duration, width, height });
     };
     video.onerror = () =>
-      finish(
-        new Error(
-          "Your browser cannot read this video. Try H.264 MP4 or WebM.",
-        ),
+      fail(
+        "Your browser cannot read this file. Try H.264 MP4 or WebM for video, and MP3, M4A or WAV for sound.",
       );
     video.src = url;
   });

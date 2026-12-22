@@ -18,7 +18,7 @@ import { looksAt, type Seen } from "./helpers/people";
 const crop: Crop = {
   sourceWidth: 1920,
   sourceHeight: 1080,
-  aspect: "9:16",
+  ratio: ASPECTS["9:16"],
   rest: { x: 50, y: 50 },
 };
 const silent = { starts: [] };
@@ -41,7 +41,7 @@ function shown(plan: FramingPlan, at: number, view = crop) {
   const { sx, sy, sw, sh } = frameRect(
     view.sourceWidth,
     view.sourceHeight,
-    ASPECTS[view.aspect] * 1000,
+    view.ratio * 1000,
     1000,
     "fill",
     x,
@@ -73,7 +73,7 @@ describe("keeping people in the picture", () => {
     ["9:16", 2],
     ["16:9", 1.4],
   ] as const)("works in %s at zoom %s, up to the edges", (aspect, zoom) => {
-    const view: Crop = { ...crop, aspect, zoom };
+    const view: Crop = { ...crop, ratio: ASPECTS[aspect], zoom };
     for (const [x, y] of [
       [70, 100],
       [960, 500],

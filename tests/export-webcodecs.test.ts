@@ -768,6 +768,32 @@ describe("native export adapter contract", () => {
     expect(state.outputs).toHaveLength(1);
   });
 
+  it("needs no picture for a recording without video", async () => {
+    // Browsers without a video decoder can export these as well.
+    vi.stubGlobal("VideoDecoder", undefined);
+    const prepared: number[] = [];
+    const request = options({
+      audioOnly: true,
+      prepareFrame: async (time) => void prepared.push(time),
+    });
+    const result = await exportWithWebCodecs(request);
+    expect(result).toMatchObject({ extension: "webm", width: 720 });
+    const frames = vi.mocked(request.renderFrame).mock.calls;
+    expect(frames).toHaveLength(57);
+    frames.forEach(([, source, time, , , pictureTime], index) => {
+      expect(source).toBeNull();
+      expect(time).toBeCloseTo(10.2 + index / 30, 9);
+      expect(time).toBe(prepared[index]);
+      expect(pictureTime).toBeUndefined();
+    });
+    expect(state.pictureAdded).toHaveBeenCalledTimes(57);
+    expect(state.audioAdded).toHaveBeenCalled();
+    expect(state.pictureClosed).not.toHaveBeenCalled();
+    expect(state.outputFinalized).toHaveBeenCalledOnce();
+    // Anything else has to have one that can be read.
+    expect(await exportWithWebCodecs(options())).toBeNull();
+  });
+
   it("surfaces rendering failures instead of silently retrying", async () => {
     const error = new Error("Unable to draw caption");
     await expect(

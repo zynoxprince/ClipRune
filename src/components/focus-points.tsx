@@ -10,12 +10,8 @@ import {
   type FocusStep,
 } from "@/lib/crop-motion";
 import { formatTime } from "@/lib/transcript";
-import {
-  ASPECTS,
-  type CropKeyframe,
-  type Project,
-  type VisualSettings,
-} from "@/lib/types";
+import { pictureRatio, showsAll } from "@/lib/picture-area";
+import type { CropKeyframe, Project, VisualSettings } from "@/lib/types";
 import styles from "./focus-points.module.css";
 
 function pointTime(time: number) {
@@ -40,13 +36,13 @@ export function FocusPoints({
   update: (changes: Partial<VisualSettings>) => void;
 }) {
   const [error, setError] = useState("");
-  const shape = project.width / project.height;
+  const wide = project.width / project.height > pictureRatio(project);
   const zoomed = (project.cropZoom ?? 100) > 100;
-  const needsCrop = zoomed || Math.abs(shape - ASPECTS[project.aspect]) > 0.001;
+  const needsCrop = zoomed || !showsAll(project);
   /** Directions the crop can move; zooming in frees the second one. */
   const axes = zoomed
     ? (["horizontal", "vertical"] as const)
-    : ([shape > ASPECTS[project.aspect] ? "horizontal" : "vertical"] as const);
+    : ([wide ? "horizontal" : "vertical"] as const);
   const points = project.cropKeyframes ?? [];
   const sourceTime = focusPointTime(points, time, project.duration);
   const focus = cropFocusAtTime(project, sourceTime);
@@ -119,64 +115,65 @@ export function FocusPoints({
           </Fragment>
         );
       })}
-      <p className="hint">
-        {!needsCrop
-          ? "Your source already matches this aspect ratio. Zoom in to reframe it."
-          : points.length
-            ? "Changing focus here adds or updates a point at the paused playhead. Dragging the picture does too, or moves the whole stretch where the crop stands still."
-            : "Drag the picture itself, or this slider, to keep your subject in frame. Add focus points to move the crop over time."}
-      </p>
+      <p className="hint">{hintFor(project, needsCrop)}</p>
       {note && needsCrop && <p className="hint">{note}</p>}
-      <div className={styles.heading}>
-        <h4>Focus movement</h4>
-        {points.length > 0 && (
-          <span>
-            {points.length} {points.length === 1 ? "point" : "points"}
-          </span>
-        )}
-      </div>
-      <div className={styles.actions}>
-        <button
-          className="button secondary"
-          disabled={!needsCrop || playing || atLimit || existingPoint}
-          onClick={() => savePoint()}
-        >
-          <Plus size={14} /> Add focus point
-        </button>
-        <span>Source {pointTime(sourceTime)}</span>
-      </div>
-      {playing && <p className="hint">Pause playback to edit focus points.</p>}
-      {atLimit && (
-        <p className="hint">
-          {MAX_CROP_KEYFRAMES.toLocaleString("en-US")} points are the most there
-          can be. Choose one of them, or remove one before adding another.
-        </p>
-      )}
-      {points.length > 0 ? (
+      {!project.audioOnly && (
         <>
-          <FocusList
-            points={points}
-            time={sourceTime}
-            playing={playing}
-            seek={seek}
-            onRemove={(removed) => {
-              setError("");
-              const cropKeyframes = points.filter(
-                (point) => !removed.includes(point),
-              );
-              if (cropKeyframes.length) update({ cropKeyframes });
-              else clear();
-            }}
-          />
-          <button className="text-link" disabled={playing} onClick={clear}>
-            Clear focus points
-          </button>
+          <div className={styles.heading}>
+            <h4>Focus movement</h4>
+            {points.length > 0 && (
+              <span>
+                {points.length} {points.length === 1 ? "point" : "points"}
+              </span>
+            )}
+          </div>
+          <div className={styles.actions}>
+            <button
+              className="button secondary"
+              disabled={!needsCrop || playing || atLimit || existingPoint}
+              onClick={() => savePoint()}
+            >
+              <Plus size={14} /> Add focus point
+            </button>
+            <span>Source {pointTime(sourceTime)}</span>
+          </div>
+          {playing && (
+            <p className="hint">Pause playback to edit focus points.</p>
+          )}
+          {atLimit && (
+            <p className="hint">
+              {MAX_CROP_KEYFRAMES.toLocaleString("en-US")} points are the most
+              there can be. Choose one of them, or remove one before adding
+              another.
+            </p>
+          )}
+          {points.length > 0 ? (
+            <>
+              <FocusList
+                points={points}
+                time={sourceTime}
+                playing={playing}
+                seek={seek}
+                onRemove={(removed) => {
+                  setError("");
+                  const cropKeyframes = points.filter(
+                    (point) => !removed.includes(point),
+                  );
+                  if (cropKeyframes.length) update({ cropKeyframes });
+                  else clear();
+                }}
+              />
+              <button className="text-link" disabled={playing} onClick={clear}>
+                Clear focus points
+              </button>
+            </>
+          ) : (
+            <p className="hint">
+              Set points manually at different moments. The first and last
+              positions hold outside their times.
+            </p>
+          )}
         </>
-      ) : (
-        <p className="hint">
-          Set points manually at different moments. The first and last positions
-          hold outside their times.
-        </p>
       )}
       {error && (
         <p className="error-text" role="alert">
@@ -185,6 +182,26 @@ export function FocusPoints({
       )}
     </section>
   );
+}
+
+/** What the sliders do right now. */
+function hintFor(
+  { audioOnly, cropKeyframes, frameMode }: Project,
+  needsCrop: boolean,
+) {
+  if (!needsCrop)
+    return audioOnly
+      ? "Your cover art already matches this aspect ratio. Zoom in to reframe it."
+      : "Your source already matches this aspect ratio. Zoom in to reframe it.";
+  if (cropKeyframes?.length)
+    return "Changing focus here adds or updates a point at the paused playhead. Dragging the picture does too, or moves the whole stretch where the crop stands still.";
+  const drag =
+    frameMode === "card"
+      ? "Drag the picture sideways, or a slider"
+      : "Drag the picture itself, or this slider";
+  return audioOnly
+    ? `${drag}, to choose which part of your cover art is in view.`
+    : `${drag}, to keep your subject in frame. Add focus points to move the crop over time.`;
 }
 
 /** Following people for minutes takes hundreds of points. */

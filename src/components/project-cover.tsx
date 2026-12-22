@@ -1,10 +1,30 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { artworkOf } from "@/lib/artwork";
 import { keepCovers, loadCovers, saveCover } from "@/lib/cover-store";
 import { drawFrame } from "@/lib/render";
-import type { Project } from "@/lib/types";
+import { isDrawn, type Project } from "@/lib/types";
+import { useFixedPictures } from "./frame-thumb";
 
 const COVER = { width: 480, height: 270 };
+
+/** Without anything that would be too small to read in a list. */
+const plain = (project: Project): Project => ({
+  ...project,
+  aspect: "16:9",
+  cues: [],
+  broll: undefined,
+  waveStyle: "none",
+  // A recording is known by its cover art.
+  ...(project.audioOnly && {
+    frameMode: "card",
+    frameBackground: "blur",
+    cardShape: "source",
+    cardSize: 160,
+    cardPosition: 50,
+    cropZoom: 100,
+  }),
+});
 
 /** Keep a picture of the open project for the project list. */
 export function useProjectCover(
@@ -12,27 +32,29 @@ export function useProjectCover(
   time: number,
   still: HTMLCanvasElement | null | undefined,
 ) {
-  const { id, demo } = project;
+  const { id } = project;
+  const pictures = useFixedPictures(project);
   // Only what the picture shows matters, not every edit of the project.
+  const art =
+    project.audioOnly &&
+    [project.artwork ?? project.name, project.accent].join(" ");
+  const drawn = isDrawn(project);
   const latest = useRef(project);
   useEffect(() => {
     latest.current = project;
   });
   useEffect(() => {
-    if (!still && !demo) return;
+    if (!still && !drawn) return;
+    // Cover art that is not there yet will be soon.
+    if (latest.current.audioOnly && !artworkOf(latest.current)) return;
     let canvas = still;
     if (!canvas) {
       canvas = document.createElement("canvas");
       Object.assign(canvas, COVER);
       const context = canvas.getContext("2d");
       if (!context) return;
-      const plain: Project = {
-        ...latest.current,
-        aspect: "16:9",
-        cues: [],
-        broll: undefined,
-      };
-      drawFrame(context, null, plain, time, COVER.width, COVER.height);
+      const { width, height } = COVER;
+      drawFrame(context, null, plain(latest.current), time, width, height);
     }
     const picture = canvas;
     const timer = setTimeout(
@@ -48,7 +70,7 @@ export function useProjectCover(
       400,
     );
     return () => clearTimeout(timer);
-  }, [id, demo, time, still]);
+  }, [id, drawn, art, pictures, time, still]);
 }
 
 /** Covers for the project list, by project id. */
