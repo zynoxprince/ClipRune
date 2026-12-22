@@ -38,8 +38,16 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      # The package lists are fresh, and the server that has them can be slow.
-      - run: sudo apt-get install -y --no-install-recommends ffmpeg
+      # The package lists are fresh. The server that has the packages can stop in
+      # the middle of a download, which goes on from there with the next try.
+      - name: Install FFmpeg
+        timeout-minutes: 10
+        run: |
+          get="apt-get install -y --no-install-recommends"
+          for try in 1 2 3 4; do
+            sudo timeout 90 $get --download-only ffmpeg && break
+          done
+          sudo $get ffmpeg
       - run: npm run test:e2e -- --shard=${{ matrix.part }}/4
         env:
           E2E_SERVER: npm run start
