@@ -6,15 +6,9 @@ import { projectStorage, removeProjectMedia } from "@/lib/storage";
 import { download, safeName } from "@/lib/media";
 import type { Project } from "@/lib/types";
 import { serializeProjectBackup } from "@/lib/project-backup";
+import { fileSize } from "@/lib/file-size";
 import { formatTime } from "@/lib/transcript";
 import type { MusicLibrary } from "./use-music";
-function bytes(value: number) {
-  return value >= 1024 ** 3
-    ? `${(value / 1024 ** 3).toFixed(1)} GB`
-    : value >= 1024 ** 2
-      ? `${(value / 1024 ** 2).toFixed(1)} MB`
-      : `${Math.ceil(value / 1024)} KB`;
-}
 export function StorageDialog({
   activeProject,
   music,
@@ -148,10 +142,10 @@ export function StorageDialog({
       <div className="storage-summary">
         <HardDrive size={24} />
         <div>
-          <strong>{bytes(videoBytes)} in stored videos</strong>
+          <strong>{fileSize(videoBytes)} in stored videos</strong>
           <span>
             {estimate?.usage !== undefined
-              ? `${bytes(estimate.usage)} total site storage${estimate.quota ? ` of ${bytes(estimate.quota)} estimated browser allowance` : ""}`
+              ? `${fileSize(estimate.usage)} total site storage${estimate.quota ? ` of ${fileSize(estimate.quota)} estimated browser allowance` : ""}`
               : "Storage estimates unavailable"}
           </span>
         </div>
@@ -215,7 +209,7 @@ export function StorageDialog({
                   <h3>{project.name}</h3>
                   <p>
                     {item.videoBytes
-                      ? `${bytes(item.videoBytes)} video copy`
+                      ? `${fileSize(item.videoBytes)} video copy`
                       : project.demo
                         ? "Animated sample · no source video"
                         : "No video copy stored"}{" "}
@@ -318,7 +312,7 @@ function StoredMusic({
           <div className="storage-track">
             <h3>{track.name}</h3>
             <span>
-              {formatTime(track.to - track.from)} · {bytes(track.bytes)}
+              {formatTime(track.to - track.from)} · {fileSize(track.bytes)}
             </span>
             <button
               className="text-link"

@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import { bundleExports, prepareExportBundle } from "../src/lib/export-bundle";
-import { BATCH_ARCHIVE_MAX_BYTES } from "../src/lib/export-budget";
+import {
+  BATCH_ARCHIVE_MAX_BYTES,
+  BATCH_MAX_CLIPS,
+} from "../src/lib/export-budget";
 import { demoProject } from "../src/lib/demo";
 describe("batch export packaging", () => {
   it("includes uniquely named videos, clip-relative captions, and a manifest", async () => {
@@ -70,7 +73,7 @@ describe("batch export packaging", () => {
       file: "01 - One 1x1.mp4",
     });
     // Clips are counted, not their videos.
-    const many = Array.from({ length: 10 }, (_, i) => ({
+    const many = Array.from({ length: BATCH_MAX_CLIPS }, (_, i) => ({
       ...first,
       id: `clip-${i}`,
     }));
@@ -82,10 +85,12 @@ describe("batch export packaging", () => {
           extension: "webm",
         })),
       );
-    expect(prepareExportBundle(project, videos(many)).entries).toHaveLength(51);
+    expect(prepareExportBundle(project, videos(many)).entries).toHaveLength(
+      BATCH_MAX_CLIPS * 5 + 1,
+    );
     expect(() =>
-      prepareExportBundle(project, videos([...many, { ...first, id: "11" }])),
-    ).toThrow("10 clips");
+      prepareExportBundle(project, videos([...many, { ...first, id: "51" }])),
+    ).toThrow("50 clips");
   });
   it("refuses an empty bundle and honors cancellation before packing", async () => {
     const project = demoProject();
@@ -148,12 +153,12 @@ describe("batch export packaging", () => {
     expect(() =>
       prepareExportBundle(
         project,
-        Array.from({ length: 11 }, (_, i) => ({
+        Array.from({ length: BATCH_MAX_CLIPS + 1 }, (_, i) => ({
           ...item,
           clip: { ...item.clip, id: `clip-${i}` },
         })),
       ),
-    ).toThrow("10 clips");
+    ).toThrow("50 clips");
     expect(() =>
       prepareExportBundle(project, [{ ...item, extension: "../mp4" }]),
     ).toThrow("Unsupported");

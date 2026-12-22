@@ -23,13 +23,16 @@ const video = () => {
   ]);
   return file;
 };
-const clip = (number: number, changes: Partial<Clip> = {}): Clip => ({
-  id: `clip-${number}`,
-  title: `Idea ${number}`,
-  start: (number - 1) * 0.5,
-  end: (number - 1) * 0.5 + 1,
-  ...changes,
-});
+const clip = (number: number, changes: Partial<Clip> = {}): Clip => {
+  const start = ((number - 1) % 12) * 0.5;
+  return {
+    id: `clip-${number}`,
+    title: `Idea ${number}`,
+    start,
+    end: start + 1,
+    ...changes,
+  };
+};
 function talk(clips: Clip[]): Project {
   const project = createProject("Shapes", 8, "talk.mp4", 640, 360);
   const cue = { id: "words", start: 0, end: 8, text: "The same words" };
@@ -175,16 +178,25 @@ test("a folder takes any number of clips and never loses a file", async ({
 }) => {
   test.setTimeout(150_000);
   await withFolder(page);
-  const numbers = Array.from({ length: 11 }, (_, index) => index + 1);
-  await open(page, talk(numbers.map((number) => clip(number))));
+  const all = Array.from({ length: 51 }, (_, index) => index + 1);
+  await open(page, talk(all.map((number) => clip(number))));
   const intoFolder = button(page, "Save into a folder…");
   const done = dialog(page).getByText("Everything is in your folder");
   await openBatch(page);
-  await expect(dialog(page).getByText("10 selected · 00:10")).toBeVisible();
+  await expect(dialog(page).getByText("50 selected · 00:50")).toBeVisible();
   await button(page, "Choose none").click();
   await button(page, "Choose all").click();
   await expect(button(page, "Export selected")).toBeDisabled();
   await expect(dialog(page).getByText(/Save into a folder to/)).toBeVisible();
+  await expect(intoFolder).toBeEnabled();
+
+  // A few of them say as much about the folder in less time.
+  const numbers = all.slice(0, 11);
+  await button(page, "Choose none").click();
+  for (const number of numbers)
+    await dialog(page)
+      .getByRole("checkbox", { name: new RegExp(`Idea ${number}\\b`) })
+      .check();
 
   // Calling off the choice of a folder is no problem worth a message.
   await intoFolder.click();

@@ -12,6 +12,7 @@ import {
   AUDIO_BITRATE,
   exportSize,
   maxExportSeconds,
+  recordingBitrate,
   videoBitrate,
   type ExportResolution,
   type ExportEngine,
@@ -147,7 +148,7 @@ async function renderClip(
     throw new Error("These cuts remove the whole clip. Restore some footage.");
   if (outDuration > maxExportSeconds(resolution))
     throw new Error(
-      `Export up to ${maxExportSeconds(resolution) / 60} minutes at ${resolution}p. Shorten this clip to keep memory use manageable.`,
+      `A video can be up to ${maxExportSeconds(resolution) / 60} minutes long at ${resolution}p. Shorten this clip.`,
     );
   if (!sourceUrl && !project.demo)
     throw new Error("Reattach the source video before exporting.");
@@ -194,14 +195,13 @@ async function renderClip(
       signal.throwIfAborted();
       if (result.requiresAudioConversion) {
         onStage?.("Converting audio to AAC on your device");
-        const { toMp4 } = await import("./transcode");
+        const { withAacSound } = await import("./aac-sound");
         signal.throwIfAborted();
-        blob = await toMp4(
+        blob = await withAacSound(
           blob,
           (value) => onProgress(0.8 + value * 0.2),
           signal,
           {
-            copyVideo: true,
             maxOutputBytes: boundedExportBytes(
               options.maxOutputBytes,
               WEBCODECS_MAX_OUTPUT_BYTES,
@@ -221,6 +221,10 @@ async function renderClip(
     signal.throwIfAborted();
     onStage?.("Using compatibility recording");
   }
+  if (outDuration > maxExportSeconds(resolution, "capture"))
+    throw new Error(
+      `This clip has to be recorded while it plays, which works up to ${maxExportSeconds(resolution, "capture") / 60} minutes at ${resolution}p. Shorten it, or export it with the automatic method in a current Chrome or Edge.`,
+    );
   if (typeof MediaRecorder === "undefined")
     throw new Error(
       "Video export needs a browser with MediaRecorder support. Try the latest Chrome or Edge.",
@@ -283,9 +287,10 @@ async function renderClip(
         stream.addTrack(track);
       await abortableMediaTask(audio.resume(), signal);
     }
+    const bitrate = recordingBitrate(resolution, outDuration, captureLimit);
     recorder = new MediaRecorder(stream, {
       mimeType: mime,
-      videoBitsPerSecond: videoBitrate(resolution),
+      videoBitsPerSecond: bitrate,
       audioBitsPerSecond: AUDIO_BITRATE,
     });
     const chunks: Blob[] = [];
@@ -411,6 +416,7 @@ async function renderClip(
       onStage?.("Converting to MP4 on your device");
       const { toMp4 } = await import("./transcode");
       blob = await toMp4(blob, (n) => onProgress(0.75 + n * 0.25), signal, {
+        maxBitrate: bitrate,
         maxOutputBytes: captureLimit,
       });
     }

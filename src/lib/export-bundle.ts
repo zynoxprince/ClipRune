@@ -4,6 +4,7 @@ import { postText } from "./social-post";
 import { serializeClipSubtitles } from "./clip-subtitles";
 import {
   BATCH_ARCHIVE_MAX_BYTES,
+  BATCH_MAX_CLIPS,
   BATCH_SIZE_MESSAGE,
   ExportSizeLimitError,
 } from "./export-budget";
@@ -23,7 +24,6 @@ export type ExportedClip = {
   height?: number;
 };
 export type PlannedExport = Omit<ExportedClip, "blob"> & { blob?: Blob };
-const MAX_CLIPS = 10;
 
 /** A logo is a whole file in itself, and is seen in the videos anyway. */
 const withoutPictures = (key: string, value: unknown) =>
@@ -58,8 +58,8 @@ export function prepareExportBundle(
   const numbers = new Map<string, number>();
   for (const { clip } of results)
     if (!numbers.has(clip.id)) numbers.set(clip.id, numbers.size + 1);
-  if (numbers.size > MAX_CLIPS)
-    throw new Error("Choose up to 10 clips per batch.");
+  if (numbers.size > BATCH_MAX_CLIPS)
+    throw new Error(`Choose up to ${BATCH_MAX_CLIPS} clips per batch.`);
   const nameOf = ({ clip, shape, extension }: PlannedExport) =>
     `${numberedName(numbers.get(clip.id)!, clip, shape)}.${extension}`;
   // Refuse an oversized existing aggregate before serializing more metadata.

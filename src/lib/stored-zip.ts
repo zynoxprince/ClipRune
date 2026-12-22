@@ -79,8 +79,9 @@ function yieldTask(signal?: AbortSignal) {
 }
 
 /**
- * Keep JavaScript reads and CRC work bounded. Original videos and the complete
- * capped archive still occupy Blob storage; this is not streaming to disk.
+ * Packs files without compression. They are read in small steps for their
+ * checksums, but never copied: the archive refers to them, so it takes hardly
+ * any room of its own.
  */
 export async function createStoredZip(
   entries: ZipBlobEntry[],
@@ -93,6 +94,10 @@ export async function createStoredZip(
   let written = 0;
   let complete = false;
   let failure: Error | undefined;
+  /** The file that is being packed, until it has its place in the archive. */
+  let waiting: Blob | undefined;
+  /** What was read of it last, which leaves the packer unchanged. */
+  let read: Uint8Array | undefined;
   const archive = new Zip((error, data, final) => {
     if (error) {
       failure = error;
@@ -103,9 +108,12 @@ export async function createStoredZip(
       failure = new Error("ZIP exceeded its checked size.");
       return;
     }
-    // fflate emits ArrayBuffer-backed chunks. Preserve the view's offset and
-    // length without copying the complete archive into another Uint8Array.
-    parts.push(new Blob([data as Uint8Array<ArrayBuffer>]));
+    // The file itself takes the place of everything that was read from it.
+    if (data !== read) parts.push(new Blob([data as Uint8Array<ArrayBuffer>]));
+    else if (waiting) {
+      parts.push(waiting);
+      waiting = undefined;
+    }
     complete ||= final;
   });
   const check = () => {
@@ -117,6 +125,7 @@ export async function createStoredZip(
       check();
       const file = new ZipPassThrough(name);
       archive.add(file);
+      waiting = blob;
       if (!blob.size) file.push(new Uint8Array(), true);
       for (let offset = 0; offset < blob.size; offset += ZIP_CHUNK_BYTES) {
         check();
@@ -128,7 +137,8 @@ export async function createStoredZip(
         check();
         if (buffer.byteLength !== end - offset)
           throw new Error("Unexpected ZIP chunk length.");
-        file.push(new Uint8Array(buffer), end === blob.size);
+        read = new Uint8Array(buffer);
+        file.push(read, end === blob.size);
         check();
         // STORE calculates CRC synchronously. Yield a task after every bounded
         // chunk so Cancel works even when Blob reads resolve immediately.

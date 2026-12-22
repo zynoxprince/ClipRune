@@ -1,11 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
 import path from "node:path";
+import {
+  encodedVideoHashes,
+  recordEncodedVideo,
+  videoPacketHashes,
+} from "./helpers/encoded-video";
 
 type TimingProbe = {
   commands: string[][];
-  intermediate?: number[];
   holdDecoderOutput: boolean;
   decoderWaiting: boolean;
   releaseDecoderOutput?: () => void;
@@ -37,17 +40,10 @@ test.beforeEach(async ({ page }) => {
     ) {
       const request = message as {
         type?: string;
-        data?: { args?: string[]; path?: string; data?: Uint8Array };
+        data?: { args?: string[] };
       };
       if (request?.type === "EXEC" && request.data?.args)
         probe.commands.push([...request.data.args]);
-      if (
-        request?.type === "WRITE_FILE" &&
-        request.data?.path === "input.mp4" &&
-        request.data.data instanceof Uint8Array &&
-        request.data.data.byteLength <= 5 * 1024 * 1024
-      )
-        probe.intermediate = Array.from(request.data.data);
       return Reflect.apply(post, this, [message, ...rest]);
     };
     const held: AudioData[] = [];
@@ -214,30 +210,6 @@ function inspect(file: string, duration: number, channels = 1) {
   return { metadata, video, audio, rms, frequency };
 }
 
-function videoHashes(file: string): string[] {
-  const result: { packets: { data_hash: string }[] } = JSON.parse(
-    execFileSync(
-      "ffprobe",
-      [
-        "-v",
-        "error",
-        "-select_streams",
-        "v:0",
-        "-show_packets",
-        "-show_data_hash",
-        "sha256",
-        "-show_entries",
-        "packet=data_hash",
-        "-of",
-        "json",
-        file,
-      ],
-      { encoding: "utf8" },
-    ),
-  );
-  return result.packets.map((packet) => packet.data_hash);
-}
-
 test("AAC gap stays silent in a nonzero WebM trim", async ({
   page,
 }, testInfo) => {
@@ -284,6 +256,7 @@ test("a joined recording can be exported across its seams", async ({
 test("AAC gap survives real browser hybrid MP4 conversion with unchanged video packets", async ({
   page,
 }, testInfo) => {
+  await recordEncodedVideo(page);
   await openClip(page, "aac-gap.mp4", 1.5, 3.5, "mp4");
   const file = await exportFile(page, testInfo.outputPath("gap-final.mp4"));
   const output = inspect(file, 2);
@@ -295,30 +268,12 @@ test("AAC gap survives real browser hybrid MP4 conversion with unchanged video p
   const probe = await page.evaluate(
     () => (window as typeof window & { timingProbe: TimingProbe }).timingProbe,
   );
+  // The sound was converted, and only the sound.
   expect(probe.commands).toHaveLength(1);
-  expect(probe.commands[0]).toEqual([
-    "-i",
-    "input.mp4",
-    "-map",
-    "0:v:0",
-    "-map",
-    "0:a:0",
-    "-c:v",
-    "copy",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
-    "-movflags",
-    "+faststart",
-    "output.mp4",
-  ]);
-  expect(probe.intermediate?.length).toBeGreaterThan(0);
-  const intermediate = testInfo.outputPath("gap-intermediate.mp4");
-  writeFileSync(intermediate, Buffer.from(probe.intermediate!));
-  const hashes = videoHashes(intermediate);
+  expect(probe.commands[0]).not.toContain("0:v:0");
+  const hashes = await encodedVideoHashes(page);
   expect(hashes).toHaveLength(60);
-  expect(videoHashes(file)).toEqual(hashes);
+  expect(videoPacketHashes(file)).toEqual(hashes);
   await testInfo.attach("corrected-hybrid-measurements", {
     body: JSON.stringify({
       metadata: output.metadata,

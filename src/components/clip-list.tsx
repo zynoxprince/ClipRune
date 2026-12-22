@@ -40,6 +40,8 @@ type Order = keyof typeof ORDERS;
 export type ClipActions = {
   onSelect: (clip: Clip) => void;
   onCreate: () => void;
+  /** Absent when all of the video is too long for one clip. */
+  onUseAll?: () => void;
   onDuplicate: () => void;
   onSplit: () => void;
   onDelete: () => void;
@@ -151,6 +153,11 @@ export function ClipList({
                 onClick={actions.onTranscript}
               >
                 Add transcript
+              </button>
+            )}
+            {actions.onUseAll && (
+              <button className="text-link" onClick={actions.onUseAll}>
+                Or use all of it as one clip
               </button>
             )}
           </div>

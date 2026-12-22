@@ -6,15 +6,19 @@ import type {
   VideoSample,
 } from "mediabunny";
 import { openAudioReader, type AudioReader } from "./audio-reader";
+import { createBlobFile } from "./blob-file";
 import type { NativeAudioSource } from "./native-audio-source";
 import { createWindowedAudioPump } from "./export-audio-pump";
 import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
 import { AUDIO_BITRATE } from "./export-settings";
+import { fastStart } from "./fast-start";
+import { fileSize } from "./file-size";
 import { finishedSound, type LoadedMix } from "./mix-audio";
 import { untaggedColorSpace } from "./source-color";
 import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
 
-export const WEBCODECS_MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
+/** Many programs count positions in a file with 31 bits. */
+export const WEBCODECS_MAX_OUTPUT_BYTES = 2 * 1024 ** 3 - 1;
 const MAX_SOURCE_PIXELS = 4096 * 2160;
 const STALL_TIMEOUT_MS = 20_000;
 const FRAME_RATE = 30;
@@ -96,7 +100,7 @@ export async function exportWithWebCodecs(
   const outputTooLarge = () =>
     new ExportSizeLimitError(
       maxOutputBytes,
-      `This export exceeded the ${Math.ceil(maxOutputBytes / (1024 * 1024))} MiB browser encoder limit. Shorten the clip or choose 720p resolution.`,
+      `This video would get larger than the ${fileSize(maxOutputBytes)} that are possible here. Shorten the clip or choose 720p resolution.`,
     );
   if (
     !Number.isFinite(start) ||
@@ -337,14 +341,15 @@ export async function exportWithWebCodecs(
     sourceCanvas = document.createElement("canvas");
     const sourceContext = sourceCanvas.getContext("2d");
     if (!context || !sourceContext) throw new Error("Canvas is unavailable.");
-    const target = new bunny.BufferTarget();
+    const file = createBlobFile();
+    const target = new bunny.StreamTarget(file.stream(), { chunked: true });
     target.on("write", ({ end: byteEnd }) => {
       if (byteEnd > maxOutputBytes) stop(outputTooLarge());
     });
     output = new bunny.Output({
       format:
         format === "mp4"
-          ? // Avoid keeping a second full set of packets for fast-start relocation.
+          ? // The index moves to the front afterwards, without copying the rest.
             new bunny.Mp4OutputFormat({ fastStart: false })
           : new bunny.WebMOutputFormat(),
       target,
@@ -548,10 +553,12 @@ export async function exportWithWebCodecs(
       throw new Error(
         "This clip contains no readable video frames. Choose a different range.",
       );
-    if (!target.buffer?.byteLength)
+    let blob = file.finish(`video/${format}`);
+    if (!blob.size)
       throw new Error("The browser encoder produced an empty video.");
-    if (target.buffer.byteLength > maxOutputBytes) throw outputTooLarge();
-    const blob = new Blob([target.buffer], { type: `video/${format}` });
+    if (blob.size > maxOutputBytes) throw outputTooLarge();
+    if (format === "mp4" && !requiresAudioConversion)
+      blob = await fastStart(blob);
     checkRunning();
     onProgress(1);
     return { blob, extension: format, width, height, requiresAudioConversion };

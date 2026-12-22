@@ -1,16 +1,83 @@
 import { FFmpeg } from "@/vendor/ffmpeg/index.js";
 import { ExportSizeLimitError } from "./export-budget";
 
-type Mp4Options = {
-  copyVideo?: boolean;
+type Task = {
+  input: Blob;
+  inputName: string;
+  outputName: string;
+  /** What to do between reading the input and writing the output. */
+  args: string[];
+  type: string;
   maxOutputBytes?: number;
 };
+type Follow = (progress: number) => void;
 
-export async function toMp4(
+const LOAD_TIMEOUT_MS = 60_000;
+/** Long videos take their time, but there is always something to report. */
+const STALL_TIMEOUT_MS = 120_000;
+const AAC = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"];
+
+/** Turns a recorded WebM into a video that every app can open. */
+export const toMp4 = (
   input: Blob,
-  onProgress: (n: number) => void,
+  onProgress: Follow,
   signal: AbortSignal,
-  options: Mp4Options = {},
+  {
+    maxBitrate = 10_000_000,
+    maxOutputBytes,
+  }: { maxBitrate?: number; maxOutputBytes?: number } = {},
+) =>
+  convert(
+    {
+      input,
+      inputName: "input.webm",
+      outputName: "output.mp4",
+      type: "video/mp4",
+      args: [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "20",
+        "-maxrate",
+        `${maxBitrate}`,
+        "-bufsize",
+        `${2 * maxBitrate}`,
+        "-pix_fmt",
+        "yuv420p",
+        // Recorder WebM uses millisecond timestamps. Without an explicit
+        // output rate, FFmpeg can duplicate frames to its inferred 1000fps.
+        "-r",
+        "30",
+        ...AAC,
+      ],
+      maxOutputBytes,
+    },
+    onProgress,
+    signal,
+  );
+
+/** Turns a WebM with nothing but sound into AAC. */
+export const toAac = (input: Blob, onProgress: Follow, signal: AbortSignal) =>
+  convert(
+    {
+      input,
+      inputName: "input.webm",
+      outputName: "output.m4a",
+      type: "audio/mp4",
+      // Encoders put a few milliseconds in front of the sound. They are left
+      // out, and the rest has to start at zero instead of where they ended.
+      args: ["-map", "0:a:0", "-af", "asetpts=PTS-STARTPTS", ...AAC],
+    },
+    onProgress,
+    signal,
+  );
+
+async function convert(
+  { input, inputName, outputName, args, type, ...limits }: Task,
+  onProgress: Follow,
+  signal: AbortSignal,
 ): Promise<Blob> {
   const ffmpeg = new FFmpeg();
   let terminated = false;
@@ -24,9 +91,10 @@ export async function toMp4(
   const checkSignal = () => {
     if (signal.aborted) throw cancelled();
   };
-  // The worker's own timeout limits FFmpeg execution. This outer deadline also
-  // handles a worker that stops responding, and keeps cancellation responsive
-  // while loading, copying input, or reading its output.
+  /** Starts the current deadline over. */
+  let stillWorking = () => {};
+  // Also handles a worker that stops responding, and keeps cancellation
+  // responsive while loading, copying input, or reading its output.
   function phase<T>(
     operation: () => Promise<T>,
     timeout?: number,
@@ -37,7 +105,8 @@ export async function toMp4(
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const cleanup = () => {
-        if (timer !== undefined) clearTimeout(timer);
+        clearTimeout(timer);
+        stillWorking = () => {};
         signal.removeEventListener("abort", abort);
       };
       const fail = (error: unknown) => {
@@ -51,11 +120,16 @@ export async function toMp4(
         terminate();
       };
       signal.addEventListener("abort", abort, { once: true });
-      if (timeout !== undefined)
-        timer = setTimeout(() => {
-          fail(new Error(timeoutMessage));
-          terminate();
-        }, timeout);
+      if (timeout !== undefined) {
+        stillWorking = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            fail(new Error(timeoutMessage));
+            terminate();
+          }, timeout);
+        };
+        stillWorking();
+      }
       try {
         operation().then((result) => {
           if (settled) return;
@@ -74,13 +148,13 @@ export async function toMp4(
   }
   try {
     checkSignal();
-    const maxOutputBytes = options.maxOutputBytes ?? 300 * 1024 * 1024;
+    const maxOutputBytes = limits.maxOutputBytes ?? 300 * 1024 * 1024;
     if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes <= 0)
       throw new Error("MP4 output limit must be a positive whole byte count.");
-    const inputName = options.copyVideo ? "input.mp4" : "input.webm";
-    ffmpeg.on("progress", ({ progress }) =>
-      onProgress(Math.max(0, Math.min(1, progress))),
-    );
+    ffmpeg.on("progress", ({ progress }) => {
+      stillWorking();
+      onProgress(Math.max(0, Math.min(1, progress)));
+    });
     await phase(
       () =>
         ffmpeg.load(
@@ -90,7 +164,7 @@ export async function toMp4(
           },
           { signal },
         ),
-      60_000,
+      LOAD_TIMEOUT_MS,
       "The MP4 converter could not load within 60 seconds. Check your connection and try again.",
     );
     checkSignal();
@@ -100,48 +174,21 @@ export async function toMp4(
       ffmpeg.writeFile(inputName, new Uint8Array(inputData), { signal }),
     );
     checkSignal();
-    const args = [
-      "-i",
-      inputName,
-      ...(options.copyVideo
-        ? ["-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy"]
-        : [
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv420p",
-            // Recorder WebM uses millisecond timestamps. Without an explicit
-            // output rate, FFmpeg can duplicate frames to its inferred 1000fps.
-            "-r",
-            "30",
-          ]),
-      "-c:a",
-      "aac",
-      "-b:a",
-      "192k",
-      "-movflags",
-      "+faststart",
-      "output.mp4",
-    ];
     const status = await phase(
-      () => ffmpeg.exec(args, 120_000, { signal }),
-      120_000,
-      "MP4 conversion timed out after 2 minutes. Try a shorter clip or export WebM.",
+      () => ffmpeg.exec(["-i", inputName, ...args, outputName], -1, { signal }),
+      STALL_TIMEOUT_MS,
+      "The MP4 conversion made no progress for 2 minutes. Try a shorter clip or export WebM.",
     );
     checkSignal();
     if (status !== 0)
       throw new Error(
-        "MP4 conversion failed or timed out. Try a shorter clip or export WebM.",
+        "MP4 conversion failed. Try a shorter clip or export WebM.",
       );
     // Release the source in the worker before copying the completed output out.
     await phase(() => ffmpeg.deleteFile(inputName, { signal }));
     checkSignal();
     const data = await phase(() =>
-      ffmpeg.readFile("output.mp4", "binary", { signal }),
+      ffmpeg.readFile(outputName, "binary", { signal }),
     );
     checkSignal();
     if (!(data instanceof Uint8Array))
@@ -153,7 +200,7 @@ export async function toMp4(
         maxOutputBytes,
         `The converted MP4 exceeds the ${Math.ceil(maxOutputBytes / (1024 * 1024))} MB output limit. Try a shorter clip or lower resolution.`,
       );
-    return new Blob([data as Uint8Array<ArrayBuffer>], { type: "video/mp4" });
+    return new Blob([data as Uint8Array<ArrayBuffer>], { type });
   } catch (error) {
     if (signal.aborted) throw cancelled();
     throw error;

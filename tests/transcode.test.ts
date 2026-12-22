@@ -21,7 +21,7 @@ vi.mock("@/vendor/ffmpeg/index.js", () => ({
   },
 }));
 
-import { toMp4 } from "../src/lib/transcode";
+import { toAac, toMp4 } from "../src/lib/transcode";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -71,6 +71,10 @@ describe("local MP4 conversion", () => {
         "ultrafast",
         "-crf",
         "20",
+        "-maxrate",
+        "10000000",
+        "-bufsize",
+        "20000000",
         "-pix_fmt",
         "yuv420p",
         "-r",
@@ -83,7 +87,7 @@ describe("local MP4 conversion", () => {
         "+faststart",
         "output.mp4",
       ],
-      120_000,
+      -1,
       { signal },
     );
     expect(worker.deleteFile).toHaveBeenCalledWith("input.webm", { signal });
@@ -97,48 +101,42 @@ describe("local MP4 conversion", () => {
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
-  it("copies AVC video and requires both tracks while converting only the audio to AAC", async () => {
+  it("converts nothing but the sound to AAC, starting at its first moment", async () => {
     const signal = new AbortController().signal;
-    await toMp4(new Blob(["avc/opus mp4"]), vi.fn(), signal, {
-      copyVideo: true,
-      maxOutputBytes: 100 * 1024 * 1024,
-    });
+    const output = await toAac(new Blob(["opus webm"]), vi.fn(), signal);
+    expect(output.type).toBe("audio/mp4");
     expect(worker.exec).toHaveBeenCalledWith(
       [
         "-i",
-        "input.mp4",
-        "-map",
-        "0:v:0",
+        "input.webm",
         "-map",
         "0:a:0",
-        "-c:v",
-        "copy",
+        "-af",
+        "asetpts=PTS-STARTPTS",
         "-c:a",
         "aac",
         "-b:a",
         "192k",
         "-movflags",
         "+faststart",
-        "output.mp4",
+        "output.m4a",
       ],
-      120_000,
+      -1,
       { signal },
     );
-    const args = worker.exec.mock.calls[0][0] as string[];
-    for (const forbidden of [
-      "libx264",
-      "-r",
-      "-shortest",
-      "-fs",
-      "-ss",
-      "-t",
-      "-to",
-    ])
-      expect(args).not.toContain(forbidden);
-    expect(args).not.toContain("0:a:0?");
-    expect(args).not.toContain("0:v:0?");
-    expect(worker.deleteFile).toHaveBeenCalledWith("input.mp4", { signal });
+    expect(worker.readFile).toHaveBeenCalledWith("output.m4a", "binary", {
+      signal,
+    });
     expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a recording that is converted within its bit rate", async () => {
+    await toMp4(new Blob(["webm"]), vi.fn(), new AbortController().signal, {
+      maxBitrate: 3_500_000,
+    });
+    const args = worker.exec.mock.calls[0][0] as string[];
+    expect(args[args.indexOf("-maxrate") + 1]).toBe("3500000");
+    expect(args[args.indexOf("-bufsize") + 1]).toBe("7000000");
   });
 
   it.each(["load", "exec", "readFile"] as const)(
@@ -208,22 +206,38 @@ describe("local MP4 conversion", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("passes a 120-second execution limit and terminates an unresponsive worker at that deadline", async () => {
+  it("stops an unresponsive worker after 2 minutes without progress", async () => {
     vi.useFakeTimers();
     worker.exec.mockImplementationOnce(() => new Promise(() => {}));
     const rejected = expect(
       toMp4(new Blob(), vi.fn(), new AbortController().signal),
-    ).rejects.toThrow("timed out after 2 minutes");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(worker.exec).toHaveBeenCalledWith(
-      expect.any(Array),
-      120_000,
-      expect.any(Object),
-    );
-    await vi.advanceTimersByTimeAsync(120_000);
+    ).rejects.toThrow("made no progress for 2 minutes");
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(worker.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await rejected;
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(worker.readFile).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives a long video all the time it needs, as long as it advances", async () => {
+    vi.useFakeTimers();
+    let finish!: (status: number) => void;
+    worker.exec.mockImplementationOnce(
+      () => new Promise<number>((resolve) => (finish = resolve)),
+    );
+    const onProgress = vi.fn();
+    const output = toMp4(new Blob(), onProgress, new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(0);
+    const report = worker.on.mock.calls[0][1];
+    for (let minute = 1; minute <= 30; minute++) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      report({ progress: minute / 30 });
+    }
+    finish(0);
+    expect((await output).size).toBe(4);
+    expect(onProgress).toHaveBeenCalledTimes(30);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -233,7 +247,7 @@ describe("local MP4 conversion", () => {
       worker.exec.mockResolvedValueOnce(status);
       await expect(
         toMp4(new Blob(), vi.fn(), new AbortController().signal),
-      ).rejects.toThrow("conversion failed or timed out");
+      ).rejects.toThrow("conversion failed");
       expect(worker.readFile).not.toHaveBeenCalled();
       expect(worker.terminate).toHaveBeenCalledOnce();
     },

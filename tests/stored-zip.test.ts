@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { unzipSync } from "fflate";
 import {
   createStoredZip,
@@ -12,6 +12,8 @@ const entry = (name: string, text: string): ZipBlobEntry => ({
   name,
   blob: new Blob([text]),
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("bounded ZIP packaging", () => {
   it("counts UTF-8 names, empty entries and all headers exactly, with independently verified contents", async () => {
@@ -80,6 +82,41 @@ describe("bounded ZIP packaging", () => {
         unzipSync(new Uint8Array(await result.arrayBuffer()))["video.webm"],
       ).equals(Buffer.from(data)),
     ).toBe(true);
+  });
+
+  it("refers to its files instead of copying them", async () => {
+    const made: BlobPart[][] = [];
+    const video = new Blob([new Uint8Array(ZIP_CHUNK_BYTES * 2 + 5).fill(7)]);
+    const captions = new Blob(["captions"]);
+    vi.stubGlobal(
+      "Blob",
+      class extends Blob {
+        constructor(parts: BlobPart[] = [], options?: BlobPropertyBag) {
+          super(parts, options);
+          made.push([...parts]);
+        }
+      },
+    );
+    const archive = await createStoredZip(
+      [
+        { name: "video.webm", blob: video },
+        { name: "empty", blob: new Blob() },
+        { name: "video.srt", blob: captions },
+      ],
+      LIMIT,
+    );
+    const parts = made.at(-1)!;
+    expect(parts).toContain(video);
+    expect(parts).toContain(captions);
+    // Everything else is only names, sizes and checksums.
+    const others = parts.filter((part) => part !== video && part !== captions);
+    expect(
+      others.reduce((sum, part) => sum + (part as Blob).size, 0),
+    ).toBeLessThan(400);
+    const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+    expect(Object.keys(files)).toEqual(["video.webm", "empty", "video.srt"]);
+    expect(files["video.webm"].every((value) => value === 7)).toBe(true);
+    expect(files["video.webm"]).toHaveLength(video.size);
   });
 
   it("cancels a pending slice read promptly and ignores its late completion", async () => {

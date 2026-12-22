@@ -96,6 +96,7 @@ import {
   type FinderOptions,
   type FinderPlace,
 } from "@/lib/clip-finder";
+import { maxExportSeconds } from "@/lib/export-settings";
 import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
@@ -258,6 +259,7 @@ export function Studio() {
   );
   const selected = project?.clips.find((c) => c.id === selectedId);
   const canFind = !!project?.cues.length || !!media;
+  const allFits = !!project && project.duration <= maxExportSeconds(720);
   const [emphasisBusy, setEmphasisBusy] = useState(false);
   const [linkProgress, setLinkProgress] = useState<{
     loaded: number;
@@ -1008,6 +1010,20 @@ export function Studio() {
     pickClip(clip.id);
     setTab("clips");
     seek(start);
+  }
+  /** For people who want all of their video, with captions and in style. */
+  function clipOfEverything() {
+    const current = projectRef.current;
+    if (!current) return;
+    const clip: Clip = {
+      id: uid(),
+      title: current.name.slice(0, PROJECT_LIMITS.clipTitleCharacters),
+      start: 0,
+      end: current.duration,
+    };
+    if (!update({ clips: [...current.clips, clip] })) return;
+    selectClip(clip);
+    setTab("clips");
   }
   function clipFromTranscript(start: number, end: number, title: string) {
     const current = projectRef.current;
@@ -1893,6 +1909,7 @@ export function Studio() {
                     setMobilePane("preview");
                   },
                   onCreate: newClip,
+                  onUseAll: allFits ? clipOfEverything : undefined,
                   onDuplicate: duplicateSelectedClip,
                   onSplit: splitSelectedClip,
                   onDelete: deleteSelectedClip,
@@ -2296,6 +2313,7 @@ export function Studio() {
                     setInspector(tab);
                     setMobilePane("style");
                   },
+                  onUseAll: allFits ? clipOfEverything : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   onTemplate: applyTemplate,
                   onPolish: selected && (() => void polish([selected.id])),

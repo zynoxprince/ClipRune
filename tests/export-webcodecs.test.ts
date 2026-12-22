@@ -5,6 +5,7 @@ import {
   type WebCodecsExportOptions,
 } from "../src/lib/export-webcodecs";
 
+import type { FileWrite } from "../src/lib/blob-file";
 import type { LoadedMix } from "../src/lib/mix-audio";
 import { NativeAudioUnsupportedError } from "../src/lib/native-audio-source";
 import { untaggedColorSpace } from "../src/lib/source-color";
@@ -21,7 +22,10 @@ type FakeSample = {
 };
 type FakeConfig = {
   video: { process: (sample: FakeSample) => unknown };
-  output: { state: string; target: { buffer: ArrayBuffer | null } };
+  output: {
+    state: string;
+    target: { writable: WritableStream<FileWrite>; options: unknown };
+  };
 };
 const state = vi.hoisted(() => ({
   audioSupported: true,
@@ -74,6 +78,15 @@ vi.mock("../src/lib/audio-reader", async (importOriginal) => ({
   openAudioReader: state.openAudio,
 }));
 
+async function writeOutput(
+  { output }: FakeConfig,
+  data: Uint8Array<ArrayBuffer>,
+) {
+  const writer = output.target.writable.getWriter();
+  await writer.write({ data, position: 0 });
+  writer.releaseLock();
+}
+
 vi.mock("mediabunny", () => {
   // Each opened file has its own track, as in the real library.
   const newVideoTrack = () => ({
@@ -124,8 +137,11 @@ vi.mock("mediabunny", () => {
       state.audioProbes.push(codec);
       return codec === "aac" ? state.audioSupported : state.opusSupported;
     },
-    BufferTarget: class {
-      buffer: ArrayBuffer | null = null;
+    StreamTarget: class {
+      constructor(
+        public writable: WritableStream,
+        public options: unknown,
+      ) {}
       on(_event: string, callback: (range: { end: number }) => void) {
         state.write = callback;
       }
@@ -202,7 +218,7 @@ vi.mock("mediabunny", () => {
                 draw: vi.fn(),
               });
               this.onProgress?.(1);
-              config.output.target.buffer = new ArrayBuffer(20);
+              await writeOutput(config, new Uint8Array(20));
             }
             this.state = "done";
           },
@@ -765,7 +781,7 @@ describe("native export adapter contract", () => {
       const result = exportWithWebCodecs(options());
       await vi.waitFor(() => expect(state.executing).toBe(true));
       state.write?.({ end: WEBCODECS_MAX_OUTPUT_BYTES + 1 });
-      await expect(result).rejects.toThrow("100 MiB");
+      await expect(result).rejects.toThrow("larger than the 2.0 GB");
       expect(state.cancelled).toHaveBeenCalledOnce();
     },
   );

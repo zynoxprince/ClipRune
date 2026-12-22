@@ -1,17 +1,24 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { measureAudioTransition } from "./helpers/audio-transition";
+import {
+  encodedVideoHashes,
+  recordEncodedVideo,
+  videoPacketHashes,
+} from "./helpers/encoded-video";
 
 type HybridProbe = {
   commands: string[][];
-  intermediate?: number[];
+  /** All that the converter is given to read. */
+  inputs: { path: string; data: number[] }[];
 };
 
 test.setTimeout(120_000);
 
 test.beforeEach(async ({ page }) => {
+  await recordEncodedVideo(page);
   await page.addInitScript(() => {
     const browser = window as typeof window & {
       hybridProbe?: HybridProbe;
@@ -29,7 +36,7 @@ test.beforeEach(async ({ page }) => {
       configurable: true,
       value: undefined,
     });
-    const probe: HybridProbe = { commands: [] };
+    const probe: HybridProbe = { commands: [], inputs: [] };
     browser.hybridProbe = probe;
     const original = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (
@@ -44,13 +51,15 @@ test.beforeEach(async ({ page }) => {
         probe.commands.push([...request.data.args]);
       if (
         request?.type === "WRITE_FILE" &&
-        request.data?.path === "input.mp4" &&
+        request.data?.path &&
         request.data.data instanceof Uint8Array &&
         request.data.data.byteLength <= 5 * 1024 * 1024
       ) {
-        // Copy this small synthetic intermediate before postMessage transfers
-        // its buffer; packet hashes prove the video survives conversion intact.
-        probe.intermediate = Array.from(request.data.data);
+        // Copy it before postMessage transfers its buffer.
+        probe.inputs.push({
+          path: request.data.path,
+          data: Array.from(request.data.data),
+        });
       }
       return Reflect.apply(original, this, [message, ...rest]);
     };
@@ -139,55 +148,33 @@ function inspectOutput(file: string) {
   expect(Math.abs(Number(metadata.format.duration) - 1)).toBeLessThan(0.08);
   const transition = measureAudioTransition(file);
   expect(Math.abs(transition.firstDecodedTime)).toBeLessThan(0.001);
-  expect(Math.abs(transition.transitionTime - 0.5)).toBeLessThanOrEqual(0.03);
+  // Encoders put a few milliseconds in front of the sound. They must not
+  // turn into a delay.
+  expect(Math.abs(transition.transitionTime - 0.5)).toBeLessThan(0.004);
+  const bytes = readFileSync(file);
+  expect(bytes.indexOf("moov")).toBeLessThan(bytes.indexOf("mdat"));
   return { metadata, transition };
 }
 
-function videoPacketHashes(file: string): string[] {
-  const result: { packets: { data_hash: string }[] } = JSON.parse(
-    execFileSync(
-      "ffprobe",
-      [
-        "-v",
-        "error",
-        "-select_streams",
-        "v:0",
-        "-show_packets",
-        "-show_data_hash",
-        "sha256",
-        "-show_entries",
-        "packet=data_hash",
-        "-of",
-        "json",
-        file,
-      ],
-      { encoding: "utf8" },
-    ),
-  );
-  return result.packets.map((packet) => packet.data_hash);
-}
-
-async function assertCopyCommand(page: Page) {
+async function assertSoundCommand(page: Page) {
   const probe = await page.evaluate(
     () => (window as Window & { hybridProbe?: HybridProbe }).hybridProbe,
   );
   expect(probe?.commands).toHaveLength(1);
   expect(probe?.commands[0]).toEqual([
     "-i",
-    "input.mp4",
-    "-map",
-    "0:v:0",
+    "input.webm",
     "-map",
     "0:a:0",
-    "-c:v",
-    "copy",
+    "-af",
+    "asetpts=PTS-STARTPTS",
     "-c:a",
     "aac",
     "-b:a",
     "192k",
     "-movflags",
     "+faststart",
-    "output.mp4",
+    "output.m4a",
   ]);
   return probe!;
 }
@@ -198,13 +185,24 @@ test("hybrid MP4 preserves encoded video and the trimmed audio transition", asyn
   await openHybridClip(page);
   const file = await downloadHybrid(page, testInfo.outputPath("hybrid.mp4"));
   const measurements = inspectOutput(file);
-  const probe = await assertCopyCommand(page);
-  expect(probe.intermediate?.length).toBeGreaterThan(0);
-  const intermediate = testInfo.outputPath("native-avc-opus.mp4");
-  writeFileSync(intermediate, Buffer.from(probe.intermediate!));
-  const before = videoPacketHashes(intermediate);
-  expect(before).toHaveLength(30);
-  expect(videoPacketHashes(file)).toEqual(before);
+  const probe = await assertSoundCommand(page);
+  // The picture never goes near the converter, only a file with the sound.
+  expect(probe.inputs.map((input) => input.path)).toEqual(["input.webm"]);
+  const sent = testInfo.outputPath("sent-to-converter.webm");
+  writeFileSync(sent, Buffer.from(probe.inputs[0].data));
+  expect(
+    execFileSync(
+      "ffprobe",
+      [
+        ...["-v", "error", "-show_entries", "stream=codec_name"],
+        ...["-of", "csv=p=0", sent],
+      ],
+      { encoding: "utf8" },
+    ).trim(),
+  ).toBe("opus");
+  const encoded = await encodedVideoHashes(page);
+  expect(encoded).toHaveLength(30);
+  expect(videoPacketHashes(file)).toEqual(encoded);
   await testInfo.attach("hybrid-output-measurements", {
     body: JSON.stringify(measurements, null, 2),
     contentType: "application/json",
@@ -248,5 +246,5 @@ test("hybrid converter download cancellation permits a clean retry", async ({
   );
   expect(downloads).toBe(1);
   inspectOutput(file);
-  await assertCopyCommand(page);
+  await assertSoundCommand(page);
 });

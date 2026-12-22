@@ -64,7 +64,12 @@ export function ExportDialog({
   const [resolution, setResolution] = useState<ExportResolution>(720);
   const [engine, setEngine] = useState<ExportEngine>("auto");
   const dimensions = exportSize(project.aspect, resolution);
-  const tooLong = outputDuration(clip) > maxExportSeconds(resolution);
+  const longest = maxExportSeconds(
+    resolution,
+    project.demo ? "capture" : engine,
+  );
+  const seconds = outputDuration(clip);
+  const tooLong = seconds > longest;
   const [stage, setStage] = useState("Preparing your clip");
   const [left, setLeft] = useState<string>();
   useWakeLock(progress !== null);
@@ -148,7 +153,7 @@ export function ExportDialog({
         <div>
           <h3>{clip.title}</h3>
           <span className="muted">
-            {formatTime(outputDuration(clip))} · {project.aspect} · No watermark
+            {formatTime(seconds)} · {project.aspect} · No watermark
           </span>
           {progress === null && (
             <button className="text-link" onClick={onMoreShapes}>
@@ -218,7 +223,7 @@ export function ExportDialog({
       </select>
       <p className="hint">
         {engine === "capture" || project.demo
-          ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(outputDuration(clip))} seconds.`
+          ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(seconds)} seconds.`
           : "Automatic is the fastest way your browser has. Keep this tab visible until it is done. If something looks wrong, try compatibility recording."}{" "}
         {project.demo &&
           `The sample exports an animated visual with captions and ${project.music ? "your music" : "no audio"}.`}
@@ -254,8 +259,13 @@ export function ExportDialog({
       <div className="dialog-footer">
         {tooLong && (
           <p className="error-text">
-            Export up to {maxExportSeconds(resolution) / 60} minutes at{" "}
-            {resolution}p. Shorten this clip to keep memory use manageable.
+            {engine === "capture" ? "A recording" : "A video"} can be up to{" "}
+            {longest / 60} minutes long at {resolution}p.{" "}
+            {seconds <= maxExportSeconds(720, engine)
+              ? "Choose 720p or shorten this clip."
+              : engine === "capture" && seconds <= maxExportSeconds(resolution)
+                ? "Choose the automatic method or shorten this clip."
+                : "Shorten this clip."}
           </p>
         )}
         {error && (

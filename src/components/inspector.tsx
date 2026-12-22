@@ -239,7 +239,7 @@ export function Inspector({
               {faceFraming.reason ??
                 (faceFraming.waiting
                   ? "Wait for audio processing to finish."
-                  : "This clip only · up to 90 seconds · MP4 sources up to 100 MiB.")}
+                  : "This clip only · up to 90 seconds · MP4 sources up to 500 MB.")}
             </p>
           </>
         )}

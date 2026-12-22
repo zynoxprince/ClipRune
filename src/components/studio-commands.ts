@@ -88,6 +88,7 @@ export function editorCommands({
   run,
   open,
   onTab,
+  onUseAll,
   onAspect,
   onTemplate,
   onPolish,
@@ -104,6 +105,8 @@ export function editorCommands({
   canFind: boolean;
   run: (id: ShortcutId) => void;
   onTab: (tab: InspectorTab) => void;
+  /** Absent when all of the video is too long for one clip. */
+  onUseAll?: () => void;
   onAspect: (aspect: Aspect) => void;
   onTemplate: (template: StyleTemplate) => void;
   /** Absent without a selected clip. */
@@ -129,6 +132,17 @@ export function editorCommands({
           run: () => run(item.id),
         })),
     ),
+    ...(onUseAll
+      ? [
+          {
+            id: "use-all",
+            label: "Use the entire video as one clip",
+            group: "Project",
+            keywords: "whole full complete episode everything create add",
+            run: onUseAll,
+          },
+        ]
+      : []),
     ...(onPolish
       ? [
           {

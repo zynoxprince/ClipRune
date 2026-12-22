@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { outputDuration } from "@/lib/cuts";
-import { BATCH_ARCHIVE_MAX_BYTES } from "@/lib/export-budget";
+import { BATCH_MAX_CLIPS } from "@/lib/export-budget";
 import { canPickFolder, pickFolder } from "@/lib/export-folder";
 import {
   largestBytes,
@@ -23,6 +23,7 @@ import {
   type BatchVideo,
   type ShapeChoice,
 } from "@/lib/export-shapes";
+import { fileSize } from "@/lib/file-size";
 import { download } from "@/lib/media";
 import { canShare, shareVideo } from "@/lib/share";
 import { captionText } from "@/lib/social-post";
@@ -35,9 +36,8 @@ import { useBatchExport } from "./use-batch-export";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
 import styles from "./batch-export-dialog.module.css";
 
-/** How many clips fit into one ZIP. A folder has room for all of them. */
-const MAX_CLIPS = 10;
-const MIB = 1024 * 1024;
+/** From here on it matters how much room there is, above all on phones. */
+const WORTH_A_WORD_BYTES = 500 * 1024 * 1024;
 
 export function BatchExportDialog({
   project: currentProject,
@@ -49,7 +49,7 @@ export function BatchExportDialog({
   project: Project;
   sourceUrl?: string;
   sourceBlob?: Blob;
-  /** Starts with this clip instead of the first ten. */
+  /** Starts with this clip instead of all of them. */
   only?: string;
   onClose: () => void;
 }) {
@@ -64,7 +64,7 @@ export function BatchExportDialog({
   }));
   const { project, sourceUrl, sourceBlob } = snapshot;
   const [selection, setSelection] = useState<string[]>(() =>
-    only ? [only] : project.clips.slice(0, MAX_CLIPS).map(({ id }) => id),
+    only ? [only] : project.clips.slice(0, BATCH_MAX_CLIPS).map(({ id }) => id),
   );
   const [shapes, setShapes] = useState<ShapeChoice[]>(["own"]);
   const [format, setFormat] = useState<"mp4" | "webm">("mp4");
@@ -92,15 +92,18 @@ export function BatchExportDialog({
   const seconds = (list: BatchVideo[]) =>
     list.reduce((total, { clip }) => total + outputDuration(clip), 0);
   const waiting = videos.filter(({ key }) => !finished.has(key));
-  const limit = maxExportSeconds(resolution);
-  const tooLong = clips.find((clip) => outputDuration(clip) > limit);
+  const longest = maxExportSeconds(
+    resolution,
+    project.demo ? "capture" : engine,
+  );
+  const tooLong = clips.find((clip) => outputDuration(clip) > longest);
   // What is in a folder already takes no room in the ZIP.
   const zipped = videos.filter(
     ({ key }) => !finished.has(key) || finished.get(key)?.blob,
   );
   const tooMuch =
-    new Set(zipped.map(({ clip }) => clip.id)).size > MAX_CLIPS ||
-    seconds(zipped) > limit;
+    new Set(zipped.map(({ clip }) => clip.id)).size > BATCH_MAX_CLIPS ||
+    seconds(zipped) > maxExportSeconds(resolution);
   const largest = largestBytes(seconds(waiting), resolution);
   const possible =
     waiting.length > 0 &&
@@ -199,7 +202,9 @@ export function BatchExportDialog({
     return () => window.removeEventListener("beforeunload", ask);
   }, [risk]);
 
-  const choosable = folders ? project.clips : project.clips.slice(0, MAX_CLIPS);
+  const choosable = folders
+    ? project.clips
+    : project.clips.slice(0, BATCH_MAX_CLIPS);
   return (
     <Dialog
       title="A whole batch of good ideas"
@@ -293,7 +298,7 @@ export function BatchExportDialog({
             {clips.length
               ? "Choose none"
               : choosable.length < project.clips.length
-                ? `Choose the first ${MAX_CLIPS}`
+                ? `Choose the first ${BATCH_MAX_CLIPS}`
                 : "Choose all"}
           </button>
         )}
@@ -373,10 +378,10 @@ export function BatchExportDialog({
         ) : (
           <Advice
             shapes={shapes.length}
-            tooLong={tooLong?.title}
-            minutes={limit / 60}
+            tooLong={tooLong && { title: tooLong.title, minutes: longest / 60 }}
             tooMuch={tooMuch && !folder}
-            mayStop={!folder && largest > BATCH_ARCHIVE_MAX_BYTES}
+            minutes={maxExportSeconds(resolution) / 60}
+            room={folder ? 0 : largest}
             folders={folders}
           />
         )}
@@ -442,44 +447,45 @@ export function BatchExportDialog({
 function Advice({
   shapes,
   tooLong,
-  minutes,
   tooMuch,
-  mayStop,
+  minutes,
+  room,
   folders,
 }: {
   shapes: number;
-  tooLong?: string;
-  minutes: number;
+  tooLong?: { title: string; minutes: number };
   tooMuch: boolean;
-  mayStop: boolean;
+  /** How much video fits into one ZIP. */
+  minutes: number;
+  /** Bytes that the videos can take until they are downloaded. */
+  room: number;
   folders: boolean;
 }) {
   if (!shapes) return <p className="error-text">Choose at least one shape.</p>;
   if (tooLong)
     return (
       <p className="error-text">
-        “{tooLong}” is longer than {minutes} minutes. Shorten it or leave it
-        out, so that it fits into memory.
+        “{tooLong.title}” is longer than {tooLong.minutes} minutes. Shorten it
+        or leave it out.
       </p>
     );
   if (tooMuch)
     return folders ? (
       <p className="hint">
-        One ZIP has room for {MAX_CLIPS} clips and {minutes} minutes of video.
-        Save into a folder to make all of this at once.
+        One ZIP has room for {BATCH_MAX_CLIPS} clips and {minutes} minutes of
+        video. Save into a folder to make all of this at once.
       </p>
     ) : (
       <p className="error-text">
-        Choose up to {MAX_CLIPS} clips and {minutes} minutes of video per batch
-        to keep memory use manageable. {shapes > 1 && "Every shape counts."}
+        Choose up to {BATCH_MAX_CLIPS} clips and {minutes} minutes of video per
+        batch. {shapes > 1 && "Every shape counts."}
       </p>
     );
-  if (mayStop)
+  if (room > WORTH_A_WORD_BYTES)
     return (
       <p className="hint">
-        This can get larger than the {BATCH_ARCHIVE_MAX_BYTES / MIB} MiB that
-        fit into one ZIP. It would stop there, and what is finished can be
-        downloaded.{folders && " A folder has no such limit."}
+        These videos can take up to {fileSize(room)} of your device until you
+        have downloaded them.
       </p>
     );
   return null;
