@@ -63,6 +63,8 @@ describe("brand presets", () => {
       ),
       handle: "@studio",
       handlePosition: "bottom-right" as const,
+      logo: "data:image/png;base64,AAAA",
+      logoSize: 24,
       cropX: 12,
     };
     const preset = { id: "p", name: "Mine", ...presetFromSettings(source) };
@@ -71,6 +73,8 @@ describe("brand presets", () => {
     expect(target).toMatchObject({
       handle: "@studio",
       handlePosition: "bottom-right",
+      logo: "data:image/png;base64,AAAA",
+      logoSize: 24,
       cropX: 50,
     });
   });

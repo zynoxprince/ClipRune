@@ -12,6 +12,7 @@ import {
 import { projectForClip } from "@/lib/appearance";
 import { outputDuration } from "@/lib/cuts";
 import { Dialog } from "./dialog";
+import { MissingPictures } from "./missing-pictures";
 import type { Clip, Project } from "@/lib/types";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
@@ -239,6 +240,7 @@ export function BatchExportDialog({
           to include newer edits.
         </p>
       )}
+      <MissingPictures project={project} clips={clips} />
       <div className="batch-options">
         <label className="field-label" htmlFor="batch-format">
           Format

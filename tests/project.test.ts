@@ -50,6 +50,10 @@ describe("project portability", () => {
       headlineSeconds: 0,
       handle: "@studio",
       handlePosition: "bottom-right",
+      logo: "data:image/webp;base64,UklGRg==",
+      logoPosition: "bottom-left",
+      logoSize: 22.5,
+      logoOpacity: 60,
       volume: 150,
       evenLoudness: true,
       mono: true,
@@ -71,6 +75,19 @@ describe("project portability", () => {
         headline: "Watch this",
         post: { title: "Title", caption: "Caption", hashtags: ["one", "two"] },
       })),
+      broll: [
+        { id: "drawn", start: 1, end: 3, prompt: "A lighthouse at night" },
+        {
+          id: "own",
+          start: 4,
+          end: 6.5,
+          prompt: "slide",
+          own: true,
+          fit: "half",
+          x: 12.5,
+          y: 100,
+        },
+      ],
     };
     expect(projectSchema.parse(JSON.parse(JSON.stringify(project)))).toEqual(
       project,
@@ -90,6 +107,22 @@ describe("project portability", () => {
       { music: { id: "song" } },
       { musicVolume: 101 },
       { musicStart: -1 },
+    ])
+      expect(accepts(changes)).toBe(false);
+  });
+  it("rejects cutaways that nothing can show", () => {
+    const demo = demoProject();
+    const picture = { id: "a", start: 1, end: 3, prompt: "slide" };
+    const accepts = (changes: object) =>
+      projectSchema.safeParse({ ...demo, broll: [{ ...picture, ...changes }] })
+        .success;
+    expect(accepts({})).toBe(true);
+    for (const changes of [
+      { fit: "stretch" },
+      { x: 101 },
+      { y: -1 },
+      { own: "yes" },
+      { end: 0.5 },
     ])
       expect(accepts(changes)).toBe(false);
   });
@@ -115,6 +148,12 @@ describe("project portability", () => {
     { headlineSeconds: -1 },
     { handle: "x".repeat(41) },
     { handlePosition: "middle" },
+    { logoPosition: "middle" },
+    { logoSize: 51 },
+    { logo: "https://example.com/logo.png" },
+    { logo: "data:text/html;base64,PGI+" },
+    { logo: "data:image/svg+xml;base64,PHN2Zz4=" },
+    { logo: `data:image/png;base64,${"A".repeat(400_000)}` },
   ])("rejects out-of-range styling: %j", (change) => {
     const project = demoProject();
     expect(projectSchema.safeParse({ ...project, ...change }).success).toBe(

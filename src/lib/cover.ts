@@ -1,5 +1,7 @@
+import { followBrollImages } from "./broll-store";
 import { captionFontText, loadCaptionFont } from "./caption-fonts";
 import { exportSize } from "./export-settings";
+import { loadLogo } from "./logo";
 import { waitForMediaEvent } from "./media-wait";
 import { drawFrame } from "./render";
 import type { Clip, Project } from "./types";
@@ -22,6 +24,10 @@ export function coverOf(
     project: {
       ...project,
       cues: captions ? project.cues : [],
+      // Cutaways fade in and out, but not on a picture of one moment.
+      broll: project.broll
+        ?.filter(({ start, end }) => time >= start && time < end)
+        .map((item) => ({ ...item, start: time - 1, end: time + 1 })),
       headlineSeconds: 0,
       motion: "none",
       progressBar: "none",
@@ -48,25 +54,32 @@ export async function saveCover(
 ): Promise<Blob> {
   const { project: styled, clip: titled } = coverOf(project, clip, time, text);
   await loadCaptionFont(project.captionFont, captionFontText(styled, titled));
-  // On its way to another moment, a video has no picture to show.
-  if (video?.seeking)
-    await waitForMediaEvent(
-      video,
-      "seeked",
-      new AbortController().signal,
-      10_000,
-      () => undefined,
-    );
+  await loadLogo(project.logo);
   const canvas = document.createElement("canvas");
   const { width, height } = exportSize(project.aspect, 1080);
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas is unavailable.");
-  // A video that plays has moved on in the meantime.
-  const now = video?.currentTime ?? time;
-  const cover = coverOf(project, clip, now, text);
-  drawFrame(context, video, cover.project, now, width, height, cover.clip);
+  const pictures = followBrollImages(project.id);
+  try {
+    await pictures.at(styled.broll ?? [], time);
+    // On its way to another moment, a video has no picture to show.
+    if (video?.seeking)
+      await waitForMediaEvent(
+        video,
+        "seeked",
+        new AbortController().signal,
+        10_000,
+        () => undefined,
+      );
+    // A video that plays has moved on in the meantime.
+    const now = video?.currentTime ?? time;
+    const cover = coverOf(project, clip, now, text);
+    drawFrame(context, video, cover.project, now, width, height, cover.clip);
+  } finally {
+    pictures.release();
+  }
   const image = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, "image/jpeg", 0.92),
   );

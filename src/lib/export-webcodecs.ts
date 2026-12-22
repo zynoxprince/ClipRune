@@ -38,6 +38,8 @@ export type WebCodecsExportOptions = {
   maxOutputBytes?: number;
   onProgress: (progress: number) => void;
   onStage?: (stage: string) => void;
+  /** Returns what to wait for before this moment can be drawn, if anything. */
+  prepareFrame?: (sourceTime: number) => Promise<void> | undefined;
   renderFrame: (
     context: CanvasRenderingContext2D,
     source: HTMLCanvasElement,
@@ -80,6 +82,7 @@ export async function exportWithWebCodecs(
     signal,
     onProgress,
     onStage,
+    prepareFrame,
     renderFrame,
   } = options;
   const parts: KeptParts = options.parts ?? [[start, end]];
@@ -387,8 +390,13 @@ export async function exportWithWebCodecs(
           allowTransformationMetadata: false,
           process(sample) {
             // Conversion rebases sample timestamps to zero after trimming.
-            paint(sample, start + sample.timestamp);
-            return canvas!;
+            const time = start + sample.timestamp;
+            const finish = () => {
+              paint(sample, time);
+              return canvas!;
+            };
+            const waiting = prepareFrame?.(time);
+            return waiting ? waiting.then(finish) : finish();
           },
         },
         audio: { discard: true },
@@ -511,6 +519,7 @@ export async function exportWithWebCodecs(
               );
             }
             try {
+              await prepareFrame?.(times[next]);
               paint(sample, times[next]);
             } finally {
               sample.close();

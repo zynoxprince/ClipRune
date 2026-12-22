@@ -1,9 +1,11 @@
 "use client";
-import { useMemo } from "react";
-import { RotateCcw } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ImagePlus, LoaderCircle, RotateCcw, Trash2 } from "lucide-react";
+import { LOGO_DEFAULTS } from "@/lib/logo";
 import { LOOKS } from "@/lib/looks";
 import { HEADLINE_DEFAULTS } from "@/lib/overlay-render";
 import { momentsOf } from "@/lib/cuts";
+import { PICTURE_TYPES, readLogo } from "@/lib/picture-file";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { TRANSITIONS } from "@/lib/transitions";
 import type {
@@ -53,6 +55,7 @@ export function EffectsPanel({
       motion: "none",
       progressBar: "none",
       handle: undefined,
+      logo: undefined,
     };
     return LOOKS.map((look) => ({
       look,
@@ -311,6 +314,113 @@ export function EffectsPanel({
             ))}
           </select>
         </>
+      )}
+      <LogoControls project={project} update={update} />
+    </>
+  );
+}
+
+function LogoControls({
+  project,
+  update,
+}: {
+  project: Project;
+  update: (changes: Partial<VisualSettings>) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+  async function choose(file: File) {
+    setReading(true);
+    setError("");
+    try {
+      update({ logo: await readLogo(file) });
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "This logo could not be read.",
+      );
+    } finally {
+      setReading(false);
+    }
+  }
+  return (
+    <>
+      <h4 className={styles.section}>Your logo</h4>
+      <div className={styles.logo}>
+        {project.logo && (
+          // A data URL that is this small gains nothing from an image service.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={project.logo} alt="Your logo" />
+        )}
+        <button
+          className="button secondary compact"
+          disabled={reading}
+          onClick={() => input.current?.click()}
+        >
+          {reading ? (
+            <LoaderCircle size={14} className="spin" aria-hidden="true" />
+          ) : (
+            <ImagePlus size={14} aria-hidden="true" />
+          )}{" "}
+          {project.logo ? "Use another logo" : "Add your logo"}
+        </button>
+        {project.logo && (
+          <button className="text-link" onClick={() => update({ logo: "" })}>
+            <Trash2 size={12} aria-hidden="true" /> Remove
+          </button>
+        )}
+        <input
+          ref={input}
+          type="file"
+          aria-label="Logo file"
+          accept={PICTURE_TYPES}
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void choose(file);
+          }}
+        />
+      </div>
+      {error && <p className="error-text">{error}</p>}
+      {project.logo ? (
+        <>
+          <label className="field-label" htmlFor="logo-corner">
+            Logo position
+          </label>
+          <select
+            id="logo-corner"
+            value={project.logoPosition ?? LOGO_DEFAULTS.corner}
+            onChange={(event) =>
+              update({ logoPosition: event.target.value as Corner })
+            }
+          >
+            {CORNERS.map((corner) => (
+              <option key={corner.value} value={corner.value}>
+                {corner.label}
+              </option>
+            ))}
+          </select>
+          <Slider
+            label="Logo size"
+            value={project.logoSize ?? LOGO_DEFAULTS.size}
+            min={6}
+            max={40}
+            onChange={(logoSize) => update({ logoSize })}
+          />
+          <Slider
+            label="Logo opacity"
+            value={project.logoOpacity ?? LOGO_DEFAULTS.opacity}
+            min={20}
+            max={100}
+            step={5}
+            onChange={(logoOpacity) => update({ logoOpacity })}
+          />
+        </>
+      ) : (
+        <p className="hint">
+          PNG, SVG or WebP files keep their transparent background.
+        </p>
       )}
     </>
   );

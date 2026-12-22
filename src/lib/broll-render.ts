@@ -1,33 +1,130 @@
-import { getBrollImage } from "./broll-registry";
+import { drawBlurredBackdrop } from "./backdrop";
 import { activeBroll, brollAlpha, brollScale } from "./broll";
-import type { Project } from "./types";
+import { frameRect, splitPanels, zoomFrameRect } from "./framing";
+import { getPicture } from "./picture-registry";
+import type { Broll, Project } from "./types";
+
+/** A cutaway that is on screen, with its picture. */
+export type ShownCutaway = { item: Broll; image: ImageBitmap };
+
+/** What covers the video at some moment, if its picture is on this device. */
+export function shownCutaway(
+  project: Pick<Project, "broll">,
+  time: number,
+): ShownCutaway | undefined {
+  const item = activeBroll(project.broll, time);
+  const image = item && getPicture(item.id);
+  return image && { item, image };
+}
+/** Whether the video keeps the other half of the frame. */
+export const sharesFrame = (cutaway: ShownCutaway | undefined): boolean =>
+  cutaway?.item.fit === "half";
 
 /**
- * Draw the active cutaway picture, cover-fit with a slow zoom and soft fades.
- * Returns whether a picture was painted over the frame.
+ * Captions sit where a picture and the video below it meet, so that they cover
+ * no face. Returns that height in percent, or nothing where they stay put.
  */
-export function drawBroll(
-  ctx: CanvasRenderingContext2D,
-  project: Pick<Project, "broll">,
+export function captionSeam(
+  project: Pick<Project, "frameMode">,
+  cutaway: ShownCutaway | undefined,
+  width: number,
+  height: number,
+): number | undefined {
+  // The halves of a split screen are there all the time.
+  if (!sharesFrame(cutaway) || project.frameMode === "split") return;
+  const below = splitPanels(width, height)[1].y;
+  return below ? (below / height) * 100 : undefined;
+}
+
+/** The area that a picture fills, and which part of the picture that is. */
+export function cutawayCrop(
+  { item, image }: ShownCutaway,
   time: number,
   width: number,
   height: number,
+) {
+  const area =
+    item.fit === "half"
+      ? splitPanels(width, height)[0]
+      : { x: 0, y: 0, width, height };
+  const whole = frameRect(
+    image.width,
+    image.height,
+    area.width,
+    area.height,
+    "fill",
+    item.x,
+    item.y,
+  );
+  return { area, whole, crop: zoomFrameRect(whole, brollScale(item, time)) };
+}
+
+/** Enough for something this soft, whatever size the frame has. */
+const BACKDROP_SIDE = 480;
+const backdrops = new WeakMap<
+  ImageBitmap,
+  { ratio: number; canvas: HTMLCanvasElement }
+>();
+/** Pictures do not move, so their soft copies are only made once. */
+function backdropOf(image: ImageBitmap, ratio: number) {
+  const made = backdrops.get(image);
+  if (made?.ratio === ratio) return made.canvas;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(BACKDROP_SIDE * Math.min(1, ratio));
+  canvas.height = Math.round(BACKDROP_SIDE / Math.max(1, ratio));
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const { width, height } = canvas;
+  const back = frameRect(image.width, image.height, width, height, "fill");
+  drawBlurredBackdrop(context, image, back, width, height, []);
+  backdrops.set(image, { ratio, canvas });
+  return canvas;
+}
+
+/** Draw a cutaway with a slow zoom, and soft fades where it hides the video. */
+export function drawCutaway(
+  ctx: CanvasRenderingContext2D,
+  cutaway: ShownCutaway,
+  time: number,
+  width: number,
+  height: number,
+  /** The project's look, unless the finished picture gets it later. */
   filter?: string,
-): boolean {
-  const item = activeBroll(project.broll, time);
-  if (!item) return false;
-  const image = getBrollImage(item.id);
-  if (!image) return false;
-  const alpha = brollAlpha(item, time);
-  if (alpha <= 0) return false;
-  const scale = Math.max(width / image.width, height / image.height);
-  const zoom = brollScale(item, time);
-  const w = image.width * scale * zoom;
-  const h = image.height * scale * zoom;
+) {
+  const { item, image } = cutaway;
   ctx.save();
   if (filter) ctx.filter = filter;
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+  if (item.fit === "contain") {
+    ctx.globalAlpha = brollAlpha(item, time);
+    const backdrop = backdropOf(image, width / height);
+    if (backdrop) ctx.drawImage(backdrop, 0, 0, width, height);
+    const { dw, dh } = frameRect(
+      image.width,
+      image.height,
+      width,
+      height,
+      "fit",
+    );
+    // All of the picture stays in view: it reaches the edges in the end.
+    const scale = brollScale(item, time) / brollScale(item, item.end);
+    const w = dw * scale;
+    const h = dh * scale;
+    ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+  } else {
+    // Half of a frame has nothing behind it that could shine through.
+    if (item.fit !== "half") ctx.globalAlpha = brollAlpha(item, time);
+    const { area, crop } = cutawayCrop(cutaway, time, width, height);
+    ctx.drawImage(
+      image,
+      crop.sx,
+      crop.sy,
+      crop.sw,
+      crop.sh,
+      area.x,
+      area.y,
+      area.width,
+      area.height,
+    );
+  }
   ctx.restore();
-  return true;
 }

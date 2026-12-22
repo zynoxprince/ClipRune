@@ -202,20 +202,84 @@
   background: var(--chip-hover);
 }
 
-.broll,
+/* Pictures over the video cover the upper half of its sound. */
+.cutaway {
+  position: absolute;
+  top: calc(var(--lane) + 3px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  min-width: 5px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--cutaway);
+  color: var(--cutaway-ink);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+}
+
+.cutaway:active {
+  cursor: grabbing;
+}
+
+.opened {
+  box-shadow: inset 0 0 0 2px var(--cutaway-ink);
+}
+
+.cutaway canvas {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.cutaway span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.narrow i {
+  display: none;
+}
+
+.cutaway i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.cutaway i::before {
+  content: "";
+  position: absolute;
+  inset: 5px 3.5px;
+  border-radius: 2px;
+  background: var(--cutaway-ink);
+  opacity: 0;
+}
+
+.cutaway:hover i::before,
+.opened i::before {
+  opacity: 0.85;
+}
+
+.cutaway [data-edge="start"] {
+  left: 0;
+}
+
+.cutaway [data-edge="end"] {
+  right: 0;
+}
+
 .cut {
   position: absolute;
   top: var(--lane);
   pointer-events: none;
-}
-
-.broll {
-  height: 5px;
-  border-radius: 0 0 3px 3px;
-  background: #7d6bb0;
-}
-
-.cut {
   height: calc(var(--picture) - 20px);
   background: repeating-linear-gradient(
     -45deg,

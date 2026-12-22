@@ -66,6 +66,21 @@ export function cropFocusAtTime(
   };
 }
 
+/** Faces are above the middle of a tall video. */
+const HEAD_HEIGHT = 30;
+/**
+ * The same for the wide half that a video keeps beside a picture. It crops the
+ * height of tall videos, which nobody had a reason to aim at in a full frame.
+ */
+export function halfFocusAtTime(
+  settings: Pick<VisualSettings, "cropX" | "cropY" | "cropKeyframes">,
+  sourceTime: number,
+): { x: number; y: number } {
+  const focus = cropFocusAtTime(settings, sourceTime);
+  const aimed = settings.cropY !== undefined || settings.cropKeyframes?.length;
+  return aimed ? focus : { ...focus, y: HEAD_HEIGHT };
+}
+
 /**
  * The time to use for a point at the playhead. Restored projects can have finer
  * timing than new points, and those must be edited at their exact time.

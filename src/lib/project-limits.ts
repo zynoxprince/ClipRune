@@ -13,6 +13,8 @@ export const PROJECT_LIMITS = {
   clipTitleCharacters: 300,
   headlineCharacters: 160,
   handleCharacters: 40,
+  /** About 300 KB, as a logo travels with backups, presets and undo. */
+  logoCharacters: 400_000,
   postTitleCharacters: 300,
   postCaptionCharacters: 5_000,
   hashtagCharacters: 100,

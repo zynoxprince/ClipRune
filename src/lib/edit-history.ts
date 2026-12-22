@@ -1,4 +1,10 @@
-import type { Clip, CropKeyframe, Project, VisualSettings } from "./types";
+import type {
+  Broll,
+  Clip,
+  CropKeyframe,
+  Project,
+  VisualSettings,
+} from "./types";
 
 /** A project before an edit, and the clip that was selected at the time. */
 export type HistoryEntry = { project: Project; selectedId: string | null };
@@ -48,6 +54,8 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "musicVolume",
   "headlinePosition",
   "headlineSize",
+  "logoOpacity",
+  "logoSize",
   "saturation",
   "splitX",
   "splitX2",
@@ -64,6 +72,11 @@ const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
   "title",
 ]);
 const CONTINUOUS_CUE: ReadonlySet<string> = new Set(["end", "start", "text"]);
+const CONTINUOUS_BROLL: ReadonlySet<string> = new Set<keyof Broll>([
+  "end",
+  "x",
+  "y",
+]);
 
 function changedKeys<T extends object>(before: T, after: T): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
@@ -127,6 +140,21 @@ function styleSignature(
     : null;
 }
 
+/** One entry of a list that changes little by little. */
+function entrySignature<T extends { id: string }>(
+  kind: string,
+  before: readonly T[] = [],
+  after: readonly T[] = [],
+  continuous: ReadonlySet<string>,
+): string | null {
+  const entry = onlyChange(before, after);
+  if (!entry) return null;
+  const fields = changedKeys(entry.before, entry.after);
+  return fields.length && fields.every((field) => continuous.has(field))
+    ? `${kind}:${entry.after.id}:${fields.sort()}`
+    : null;
+}
+
 /**
  * Names an edit that arrives in many tiny steps, such as one slider or one
  * caption's text, so undo can take back the whole gesture at once. Returns
@@ -138,19 +166,20 @@ export function editSignature(before: Project, after: Project): string | null {
   if (own.length) {
     if (keys.includes("cues")) return null;
     if (own.length === 1 && own[0] === "name") return "name";
+    if (own.length === 1 && own[0] === "broll")
+      return entrySignature(
+        "broll",
+        before.broll,
+        after.broll,
+        CONTINUOUS_BROLL,
+      );
     // A project-wide style change also clears that setting from single clips.
     if (before.clips.length !== after.clips.length) return null;
     return styleSignature(before, after, own);
   }
   if (keys.length !== 1) return null;
-  if (keys[0] === "cues") {
-    const cue = onlyChange(before.cues, after.cues);
-    if (!cue) return null;
-    const fields = changedKeys(cue.before, cue.after);
-    return fields.length && fields.every((field) => CONTINUOUS_CUE.has(field))
-      ? `cue:${cue.after.id}:${fields.sort()}`
-      : null;
-  }
+  if (keys[0] === "cues")
+    return entrySignature("cue", before.cues, after.cues, CONTINUOUS_CUE);
   const clip = onlyChange(before.clips, after.clips);
   if (!clip) return null;
   let fields = changedKeys(clip.before, clip.after);

@@ -1,0 +1,374 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { demoProject } from "@/lib/demo";
+import { clearPicture, setPicture } from "@/lib/picture-registry";
+import {
+  captionsFixed,
+  cutawayAxis,
+  moveCutaway,
+  movePicture,
+} from "@/lib/reframe";
+import { drawFrame } from "@/lib/render";
+import type { Broll, Project } from "@/lib/types";
+
+type Rect = { x: number; y: number; width: number; height: number };
+type Painted = { what: unknown; from: number[]; to: Rect; alpha: number };
+
+const video = { width: 1920, height: 1080 } as HTMLCanvasElement;
+const image = (width: number, height: number) =>
+  ({ width, height, close: () => undefined }) as unknown as ImageBitmap;
+const wide = image(1600, 900);
+const LOGO = "data:image/png;base64,bG9nbw==";
+const item = (changes: Partial<Broll> = {}): Broll => ({
+  id: "picture",
+  start: 2,
+  end: 5,
+  prompt: "A picture",
+  own: true,
+  ...changes,
+});
+const project = (changes: Partial<Project> = {}): Project => ({
+  ...demoProject(),
+  demo: false,
+  captionStyle: "clean",
+  captionPosition: 72,
+  cropZoom: 100,
+  cues: [{ id: "a", start: 0, end: 20, text: "Always readable" }],
+  ...changes,
+});
+
+/** Paints on a canvas that writes down what lands where. */
+function paint(
+  changes: Partial<Project>,
+  time: number,
+  { width = 720, height = 1280, filters = true } = {},
+) {
+  const pictures: Painted[] = [];
+  const texts: { text: string; y: number }[] = [];
+  const graded: Rect[] = [];
+  let at = { x: 0, y: 0 };
+  const saved: { at: typeof at; alpha: number; filter?: string }[] = [];
+  const context = {
+    globalAlpha: 1,
+    fillStyle: "",
+    direction: "ltr",
+    font: "",
+    ...(filters ? { filter: "none" } : {}),
+    canvas: { width, height },
+    measureText: (text: string) => ({ width: text.length * 10 }),
+    drawImage: (what: unknown, ...numbers: number[]) => {
+      const to = numbers.slice(-4);
+      pictures.push({
+        what,
+        from: numbers.slice(0, -4),
+        to: {
+          x: at.x + to[0],
+          y: at.y + to[1],
+          width: to[2],
+          height: to[3],
+        },
+        alpha: context.globalAlpha,
+      });
+    },
+    getImageData: (x: number, y: number, width: number, height: number) => {
+      graded.push({ x, y, width, height });
+      return { data: new Uint8ClampedArray(4) };
+    },
+    putImageData: vi.fn(),
+    fillRect: vi.fn(),
+    fillText: (text: string, _: number, y: number) =>
+      texts.push({ text, y: at.y + y }),
+    strokeText: vi.fn(),
+    save: () =>
+      saved.push({
+        at,
+        alpha: context.globalAlpha,
+        filter: (context as { filter?: string }).filter,
+      }),
+    restore: () => {
+      const before = saved.pop()!;
+      at = before.at;
+      context.globalAlpha = before.alpha;
+      if (filters) Object.assign(context, { filter: before.filter });
+    },
+    translate: (x: number, y: number) => (at = { x: at.x + x, y: at.y + y }),
+    beginPath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
+  };
+  const boxes = drawFrame(
+    context as unknown as CanvasRenderingContext2D,
+    video,
+    project(changes),
+    time,
+    width,
+    height,
+  );
+  expect(saved).toEqual([]);
+  return { pictures, texts, graded, boxes };
+}
+const of = (what: unknown, painted: Painted[]) =>
+  painted.filter((entry) => entry.what === what);
+const inside = (inner: Rect, outer: Rect) =>
+  inner.x >= outer.x - 0.01 &&
+  inner.y >= outer.y - 0.01 &&
+  inner.x + inner.width <= outer.x + outer.width + 0.01 &&
+  inner.y + inner.height <= outer.y + outer.height + 0.01;
+
+afterEach(() => {
+  clearPicture("picture");
+  clearPicture(LOGO);
+  vi.unstubAllGlobals();
+});
+
+describe("a picture over the video", () => {
+  it("changes nothing before, after, and while it is not on this device", () => {
+    const plain = (time: number) => paint({}, time);
+    const broll = [item()];
+    expect(paint({ broll }, 3)).toEqual(plain(3));
+    setPicture("picture", null);
+    expect(paint({ broll }, 3)).toEqual(plain(3));
+    setPicture("picture", wide);
+    for (const time of [0, 1.99, 5, 12])
+      expect(paint({ broll }, time)).toEqual(plain(time));
+  });
+
+  it("fills the frame without changing its own shape", () => {
+    setPicture("picture", wide);
+    const { pictures } = paint({ broll: [item()] }, 3);
+    const [picture] = of(wide, pictures);
+    expect(picture.to).toEqual({ x: 0, y: 0, width: 720, height: 1280 });
+    expect(picture.alpha).toBe(1);
+    const [x, , width, height] = picture.from;
+    expect(width / height).toBeCloseTo(720 / 1280);
+    expect(x + width / 2).toBeCloseTo(800);
+    expect(pictures.at(-1)).toBe(picture);
+  });
+
+  it("shows the part that somebody chose, and nothing beyond its edges", () => {
+    setPicture("picture", wide);
+    const crop = (x: number, time = 2.5) =>
+      of(wide, paint({ broll: [item({ x })] }, time).pictures)[0].from;
+    const [left, , width] = crop(0);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left).toBeLessThan(12);
+    const right = crop(100, 4.9);
+    expect(right[0] + right[2]).toBeLessThanOrEqual(1600);
+    expect(right[0] - left).toBeGreaterThan(1600 - width * 1.1);
+  });
+
+  it("fades where it hides the video", () => {
+    setPicture("picture", wide);
+    const alpha = (time: number, changes: Partial<Broll> = {}) =>
+      of(wide, paint({ broll: [item(changes)] }, time).pictures)[0].alpha;
+    expect(alpha(2.05)).toBeCloseTo(0.25);
+    expect(alpha(4.9)).toBeCloseTo(0.5);
+    expect(alpha(2.05, { fit: "half" })).toBe(1);
+  });
+
+  it("can be seen as a whole, up to its last moment", () => {
+    const soft = { width: 0, height: 0, getContext: () => null };
+    vi.stubGlobal("document", { createElement: () => soft });
+    setPicture("picture", wide);
+    const frame = { x: 0, y: 0, width: 720, height: 1280 };
+    const place = (time: number) =>
+      of(wide, paint({ broll: [item({ fit: "contain" })] }, time).pictures).at(
+        -1,
+      )!.to;
+    for (const time of [2, 3, 4.99]) {
+      expect(inside(place(time), frame)).toBe(true);
+      expect(place(time).width / place(time).height).toBeCloseTo(16 / 9);
+    }
+    expect(place(4.999).width).toBeCloseTo(720, 0);
+    expect(place(2).width).toBeLessThan(700);
+  });
+});
+
+describe("a picture above the video", () => {
+  const top = { x: 0, y: 0, width: 720, height: 640 };
+  const bottom = { ...top, y: 640 };
+  const broll = [item({ fit: "half" })];
+
+  it("gives each of them one half, and captions the place between them", () => {
+    setPicture("picture", wide);
+    const { pictures, texts } = paint({ broll }, 3);
+    expect(of(wide, pictures)[0].to).toEqual(top);
+    const [speaker] = of(video, pictures);
+    expect(speaker.to).toEqual(bottom);
+    expect(speaker.from[2] / speaker.from[3]).toBeCloseTo(720 / 640);
+    expect(texts[0].y).toBeCloseTo(640, -1);
+    expect(paint({ broll }, 1).texts[0].y).toBeCloseTo(1280 * 0.72, -1);
+  });
+
+  it("sits beside it in a wide video, where captions stay", () => {
+    setPicture("picture", wide);
+    const size = { width: 1280, height: 720 };
+    const changes = { broll, aspect: "16:9" } as const;
+    const { pictures, texts } = paint(changes, 3, size);
+    expect(of(wide, pictures)[0].to).toMatchObject({ x: 0, width: 640 });
+    expect(of(video, pictures)[0].to).toMatchObject({ x: 640, width: 640 });
+    expect(texts[0].y).toBeCloseTo(paint(changes, 1, size).texts[0].y);
+  });
+
+  it("takes the first half of a split screen, and leaves the other", () => {
+    setPicture("picture", wide);
+    const split = { broll, frameMode: "split" } as const;
+    const { pictures, texts } = paint(split, 3);
+    const before = paint(split, 1);
+    expect(of(wide, pictures)[0].to).toEqual(top);
+    expect(of(video, pictures)).toEqual(of(video, before.pictures));
+    expect(texts[0].y).toBeCloseTo(before.texts[0].y);
+  });
+
+  it("shows heads when nobody aimed the height of a tall video", () => {
+    const tall = { width: 1080, height: 1920 } as HTMLCanvasElement;
+    const crop = (changes: Partial<Project>) => {
+      setPicture("picture", image(1600, 900));
+      const pictures: number[][] = [];
+      const context = new Proxy(
+        { canvas: { width: 720, height: 1280 }, filter: "none" },
+        {
+          get: (target, key) =>
+            key in target
+              ? Reflect.get(target, key)
+              : key === "drawImage"
+                ? (what: unknown, ...numbers: number[]) =>
+                    what === tall && pictures.push(numbers)
+                : key === "measureText"
+                  ? () => ({ width: 10 })
+                  : () => undefined,
+          set: () => true,
+        },
+      );
+      drawFrame(
+        context as unknown as CanvasRenderingContext2D,
+        tall,
+        project({ broll, ...changes }),
+        3,
+        720,
+        1280,
+      );
+      return pictures[0][1] / (1920 - pictures[0][3]);
+    };
+    expect(crop({})).toBeCloseTo(0.3);
+    expect(crop({ cropY: 80 })).toBeCloseTo(0.8);
+  });
+});
+
+describe("the look of a project with pictures", () => {
+  const look = { look: "mono", lookStrength: 100 } as Partial<Project>;
+  it("is applied once to everything, in browsers without filters", () => {
+    setPicture("picture", wide);
+    const regions = (changes: Partial<Broll>) =>
+      paint({ ...look, broll: [item(changes)] }, 3, { filters: false }).graded;
+    expect(regions({})).toEqual([{ x: 0, y: 0, width: 720, height: 1280 }]);
+    const halves = regions({ fit: "half" });
+    expect(halves).toHaveLength(2);
+    const area = halves.reduce(
+      (sum, { width, height }) => sum + width * height,
+      0,
+    );
+    expect(area).toBe(720 * 1280);
+  });
+});
+
+describe("a logo", () => {
+  const badge = image(200, 200);
+  it("is on top of the picture, in its corner", () => {
+    setPicture("picture", wide);
+    setPicture(LOGO, badge);
+    const { pictures } = paint({ broll: [item()], logo: LOGO }, 3);
+    const logo = pictures.at(-1)!;
+    expect(logo.what).toBe(badge);
+    expect(logo.alpha).toBe(1);
+    expect(logo.to.width).toBeCloseTo(720 * 0.16);
+    expect(logo.to.x + logo.to.width).toBeLessThan(720);
+    expect(logo.to.x).toBeGreaterThan(500);
+    expect(logo.to.y).toBeLessThan(60);
+  });
+
+  it("follows its settings, and can be off for one clip", () => {
+    setPicture(LOGO, badge);
+    const settings = {
+      logoPosition: "bottom-left",
+      logoSize: 30,
+      logoOpacity: 40,
+    } as const;
+    const logo = paint({ logo: LOGO, ...settings }, 3).pictures.at(-1)!;
+    expect(logo.alpha).toBeCloseTo(0.4);
+    expect(logo.to.width).toBeCloseTo(216);
+    expect(logo.to.x).toBeLessThan(60);
+    expect(logo.to.y).toBeGreaterThan(1000);
+    expect(paint({ logo: "", ...settings }, 3)).toEqual(paint({}, 3));
+  });
+
+  it("keeps wide and tall logos in the frame", () => {
+    const frame = { x: 0, y: 0, width: 720, height: 1280 };
+    for (const shape of [image(2000, 40), image(30, 900)]) {
+      setPicture(LOGO, shape);
+      const { to } = paint({ logo: LOGO, logoSize: 50 }, 3).pictures.at(-1)!;
+      expect(inside(to, frame)).toBe(true);
+      expect(to.width / to.height).toBeCloseTo(shape.width / shape.height);
+    }
+  });
+
+  it("makes room for a handle in the same corner", () => {
+    setPicture(LOGO, badge);
+    const handle = (changes: Partial<Project>) =>
+      paint({ handle: "@me", logo: LOGO, ...changes }, 3).texts.find(
+        ({ text }) => text === "@me",
+      )!.y;
+    const alone = handle({ logo: "", handlePosition: "top-right" });
+    expect(handle({ handlePosition: "top-left" })).toBeCloseTo(
+      handle({ logo: "", handlePosition: "top-left" }),
+    );
+    expect(handle({ handlePosition: "top-right" })).toBeGreaterThan(
+      alone + 720 * 0.16,
+    );
+  });
+});
+
+describe("aiming a picture in the preview", () => {
+  const shown = (changes: Partial<Broll>, picture = wide) => ({
+    item: item(changes),
+    image: picture,
+  });
+  it("follows the pointer", () => {
+    const cutaway = shown({});
+    const { x, y } = moveCutaway(project(), cutaway, 2, { x: -0.1, y: 0.2 });
+    // A tenth of the frame shows a tenth of the visible 506 pixels.
+    expect(x).toBeCloseTo(50 + (50.6 / (1600 - 506.25)) * 100, 0);
+    expect(y).toBe(50);
+    expect(moveCutaway(project(), cutaway, 2, { x: 9, y: 0 }).x).toBe(0);
+  });
+
+  it("has one direction, or none for a picture that is seen as a whole", () => {
+    expect(cutawayAxis(project(), shown({}))).toBe("x");
+    expect(cutawayAxis(project(), shown({}, image(900, 3000)))).toBe("y");
+    expect(cutawayAxis(project(), shown({}, image(900, 1600)))).toBeUndefined();
+    expect(cutawayAxis(project(), shown({ fit: "contain" }))).toBeUndefined();
+  });
+
+  it("still aims the video in its own half", () => {
+    const aimed = movePicture(
+      project({ cropX: 50 }),
+      { time: 3, half: true },
+      { x: 0.1, y: 0 },
+    );
+    const full = movePicture(
+      project({ cropX: 50 }),
+      { time: 3 },
+      { x: 0.1, y: 0 },
+    );
+    // The half shows more of the video, so there is less to move.
+    expect(50 - aimed.cropX!).toBeGreaterThan(50 - full.cropX!);
+  });
+
+  it("leaves captions where the two halves meet", () => {
+    const half = shown({ fit: "half" });
+    expect(captionsFixed(project(), half)).toBe(true);
+    expect(captionsFixed(project(), shown({}))).toBe(false);
+    expect(captionsFixed(project(), undefined)).toBe(false);
+    expect(captionsFixed(project({ aspect: "16:9" }), half)).toBe(false);
+    expect(captionsFixed(project({ frameMode: "split" }), half)).toBe(false);
+  });
+});

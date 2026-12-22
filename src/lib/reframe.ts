@@ -1,15 +1,29 @@
+import { captionSeam, cutawayCrop, type ShownCutaway } from "./broll-render";
 import {
   cropFocusAtTime,
   focusPointTime,
+  halfFocusAtTime,
   upsertCropKeyframe,
 } from "./crop-motion";
 import { frameRect, SPLIT_FOCUS, splitPanels, zoomFrameRect } from "./framing";
 import { motionZoom } from "./motion";
-import { ASPECTS, type Clip, type Project, type VisualSettings } from "./types";
+import {
+  ASPECTS,
+  type Broll,
+  type Clip,
+  type Project,
+  type VisualSettings,
+} from "./types";
 
 type Point = { x: number; y: number };
 /** The frame on screen, and which half of a split screen is meant. */
-export type FrameMoment = { time: number; clip?: Clip; panel?: 0 | 1 };
+export type FrameMoment = {
+  time: number;
+  clip?: Clip;
+  panel?: 0 | 1;
+  /** A picture has the first half of the frame. */
+  half?: boolean;
+};
 
 /** Zoom limits, in percent. */
 const MIN_ZOOM = 100;
@@ -22,6 +36,23 @@ const frameSize = (project: Project) => ({
 });
 const share = (value: number) =>
   Math.round(Math.max(0, Math.min(100, value)) * 10) / 10;
+/**
+ * A focus in percent after dragging by a share of the frame, so that what was
+ * grabbed stays under the pointer.
+ */
+const aim = (
+  focus: number,
+  by: number,
+  {
+    travel,
+    reach,
+  }: {
+    /** Pixels by which the visible part can move. */
+    travel: number;
+    /** Pixels passed by dragging across the whole frame. */
+    reach: number;
+  },
+) => (travel < 1 ? focus : share(focus - ((by * reach) / travel) * 100));
 
 /** The half of a split screen under a point, given as shares of the frame. */
 export function panelAt(project: Project, point: Point): 0 | 1 {
@@ -33,12 +64,15 @@ export function panelAt(project: Project, point: Point): 0 | 1 {
 }
 
 /** What part of the source is visible, and how far it can still move. */
-function crop(project: Project, { time, clip, panel = 0 }: FrameMoment) {
+function crop(project: Project, { time, clip, panel = 0, half }: FrameMoment) {
   const { width, height } = frameSize(project);
   const split = project.frameMode === "split";
-  const area = split ? splitPanels(width, height)[panel] : { width, height };
+  const area =
+    split || half
+      ? splitPanels(width, height)[half ? 1 : panel]
+      : { width, height };
   const focus = !split
-    ? cropFocusAtTime(project, time)
+    ? (half ? halfFocusAtTime : cropFocusAtTime)(project, time)
     : panel === 0
       ? {
           x: project.splitX ?? SPLIT_FOCUS.x,
@@ -88,12 +122,8 @@ export function movePicture(
   by: Point,
 ): Partial<VisualSettings> {
   const { focus, travel, reach } = crop(project, moment);
-  const along = (axis: "x" | "y") =>
-    travel[axis] < 1
-      ? focus[axis]
-      : share(focus[axis] - ((by[axis] * reach[axis]) / travel[axis]) * 100);
-  const x = along("x"),
-    y = along("y");
+  const x = aim(focus.x, by.x, { travel: travel.x, reach: reach.x }),
+    y = aim(focus.y, by.y, { travel: travel.y, reach: reach.y });
   if (project.frameMode === "split")
     return moment.panel ? { splitX2: x, splitY2: y } : { splitX: x, splitY: y };
   const points = project.cropKeyframes ?? [];
@@ -102,6 +132,45 @@ export function movePicture(
   return {
     cropKeyframes: upsertCropKeyframe(points, { time, x, y }, project.duration),
   };
+}
+
+/** Which part of a cutaway is seen after dragging it. */
+export function moveCutaway(
+  project: Project,
+  cutaway: ShownCutaway,
+  time: number,
+  by: Point,
+): Pick<Broll, "x" | "y"> {
+  const { width, height } = frameSize(project);
+  const { item, image } = cutaway;
+  const { area, whole, crop } = cutawayCrop(cutaway, time, width, height);
+  return {
+    x: aim(item.x ?? 50, by.x, {
+      travel: image.width - whole.sw,
+      reach: crop.sw * (width / area.width),
+    }),
+    y: aim(item.y ?? 50, by.y, {
+      travel: image.height - whole.sh,
+      reach: crop.sh * (height / area.height),
+    }),
+  };
+}
+/** The direction in which a cutaway has more to show than what is in view. */
+export function cutawayAxis(
+  project: Project,
+  cutaway: ShownCutaway,
+): "x" | "y" | undefined {
+  if (cutaway.item.fit === "contain") return;
+  const { width, height } = frameSize(project);
+  const { image } = cutaway;
+  const { whole } = cutawayCrop(cutaway, 0, width, height);
+  if (image.width - whole.sw >= 1) return "x";
+  return image.height - whole.sh >= 1 ? "y" : undefined;
+}
+/** Whether captions have to stay between a picture and the video below it. */
+export function captionsFixed(project: Project, cutaway?: ShownCutaway) {
+  const { width, height } = frameSize(project);
+  return captionSeam(project, cutaway, width, height) !== undefined;
 }
 
 export function zoomPicture(

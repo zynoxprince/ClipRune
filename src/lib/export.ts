@@ -1,8 +1,11 @@
 import { projectForClip } from "./appearance";
+import { followBrollImages } from "./broll-store";
 import { captionFontText, loadCaptionFont } from "./caption-fonts";
+import { cutawaysIn } from "./cutaways";
 import type { Clip, Project } from "./types";
 import { drawFrame } from "./render";
 import { cutAt, keptRanges, outputDuration, outputTimeAt } from "./cuts";
+import { loadLogo } from "./logo";
 import { soundMix } from "./sound-mix";
 import type { SoundStage, StagedMix } from "./sound-stage";
 import {
@@ -75,19 +78,53 @@ async function prepareSound(
   signal.throwIfAborted();
   return { mix, music };
 }
-export async function exportClip(
-  baseProject: Project,
+type ExportedClip = {
+  blob: Blob;
+  extension: string;
+  width: number;
+  height: number;
+};
+type ExportTask = [
+  project: Project,
   clip: Clip,
   sourceUrl: string | undefined,
   onProgress: (n: number) => void,
   signal: AbortSignal,
-  format: "mp4" | "webm" = "mp4",
+  format?: "mp4" | "webm",
   onStage?: (stage: string) => void,
-  resolution: ExportResolution = 720,
+  resolution?: ExportResolution,
   sourceBlob?: Blob,
-  engine: ExportEngine = "auto",
-  options: { maxOutputBytes?: number } = {},
-): Promise<{ blob: Blob; extension: string; width: number; height: number }> {
+  engine?: ExportEngine,
+  options?: { maxOutputBytes?: number },
+];
+/** One clip as a finished video file. */
+export async function exportClip(...task: ExportTask): Promise<ExportedClip> {
+  const [project, clip] = task;
+  const pictures = followBrollImages(project.id);
+  const cutaways = cutawaysIn(project.broll, clip);
+  try {
+    return await renderClip((time) => pictures.at(cutaways, time), ...task);
+  } finally {
+    pictures.release();
+  }
+}
+async function renderClip(
+  /** What to wait for before this moment of the source can be drawn. */
+  prepareFrame: (time: number) => Promise<void> | undefined,
+  ...[
+    baseProject,
+    clip,
+    sourceUrl,
+    onProgress,
+    signal,
+    format = "mp4",
+    onStage,
+    resolution = 720,
+    sourceBlob,
+    engine = "auto",
+    options = {},
+  ]: ExportTask
+): Promise<ExportedClip> {
   const project = projectForClip(baseProject, clip);
   signal.throwIfAborted();
   const captureLimit = boundedExportBytes(
@@ -113,8 +150,9 @@ export async function exportClip(
   if (!sourceUrl && !project.demo)
     throw new Error("Reattach the source video before exporting.");
   const { width, height } = exportSize(project.aspect, resolution);
-  // A canvas never waits for fonts, so have the caption face ready first.
+  // A canvas never waits, so have the caption face and the logo ready first.
   await loadCaptionFont(project.captionFont, captionFontText(project, clip));
+  await loadLogo(project.logo);
   signal.throwIfAborted();
   const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
   if (engine === "auto" && sourceBlob && !project.demo) {
@@ -137,6 +175,7 @@ export async function exportClip(
       // Keep room for audio conversion until the actual encoder choice is known.
       onProgress: (value) => onProgress(value * (format === "mp4" ? 0.8 : 1)),
       onStage,
+      prepareFrame,
       renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
         drawFrame(
           context,
@@ -225,6 +264,7 @@ export async function exportClip(
     }
     if (signal.aborted)
       throw new DOMException("Export cancelled", "AbortError");
+    await prepareFrame(clip.start);
     drawFrame(ctx, video, project, clip.start, width, height, clip);
     stream = canvas.captureStream(30);
     if (video || sound?.music) {
@@ -333,6 +373,8 @@ export async function exportClip(
       }
       const place = outputTimeAt(clip, time);
       stage?.follow(place);
+      // Playback does not wait, but pictures are ready long before their turn.
+      void prepareFrame(time);
       drawFrame(ctx, video, project, time, width, height, clip);
       onProgress(
         Math.min(1, place / outDuration) * (needsConversion ? 0.75 : 1),

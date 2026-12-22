@@ -218,8 +218,16 @@ export function matchingTemplate(settings: Styled): StyleTemplate | undefined {
   );
 }
 
-/** Settings a saved preset carries: the look plus the creator's handle. */
-const PRESET_KEYS = [...STYLE_KEYS, "handle", "handlePosition"] as const;
+/** Settings a saved preset carries: the look plus the creator's own marks. */
+const PRESET_KEYS = [
+  ...STYLE_KEYS,
+  "handle",
+  "handlePosition",
+  "logo",
+  "logoPosition",
+  "logoSize",
+  "logoOpacity",
+] as const;
 export function presetFromSettings(
   settings: VisualSettings,
 ): Omit<BrandPreset, "id" | "name"> {

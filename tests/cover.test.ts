@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { brollAlpha } from "@/lib/broll";
 import { coverOf, saveCover } from "@/lib/cover";
 import { demoProject } from "@/lib/demo";
 import { headlineAlpha } from "@/lib/overlay-render";
@@ -51,6 +52,20 @@ describe("cover pictures", () => {
     expect(
       coverOf(project, clip, 12, { ...text, captions: true }).project.cues,
     ).toBe(project.cues);
+  });
+
+  it("show a cutaway at its best, wherever in it the moment is", () => {
+    const broll = [
+      { id: "a", start: 9, end: 12, prompt: "a" },
+      { id: "b", start: 14, end: 17, prompt: "b" },
+    ];
+    const at = (time: number) =>
+      coverOf({ ...project, broll }, clip, time, text).project.broll!;
+    for (const time of [9, 11.95]) {
+      expect(at(time).map(({ id }) => id)).toEqual(["a"]);
+      expect(brollAlpha(at(time)[0], time)).toBe(1);
+    }
+    expect(at(13)).toEqual([]);
   });
 });
 

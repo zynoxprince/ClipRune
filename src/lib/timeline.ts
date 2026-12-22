@@ -125,6 +125,19 @@ export function snapTime(
   return best;
 }
 
+/** The same for something that is moved as a whole and can snap at both ends. */
+export function snapStart(
+  start: number,
+  size: number,
+  targets: readonly number[],
+  tolerance: number,
+): number {
+  const byStart = snapTime(start, targets, tolerance);
+  return byStart !== start
+    ? byStart
+    : snapTime(start + size, targets, tolerance) - size;
+}
+
 export const MIN_CLIP_SECONDS = 0.2;
 /** A clip edge that keeps the clip valid, rounded like the number fields. */
 export function clipEdge(

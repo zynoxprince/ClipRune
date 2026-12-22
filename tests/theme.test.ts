@@ -56,6 +56,7 @@ describe("colors", () => {
     ["cue-ink", "cue-fill"],
     ["chip-ink", "chip"],
     ["chip-ink", "chip-hover"],
+    ["cutaway-ink", "cutaway"],
   ];
   const visible = [
     ...surfaces.map((surface) => ["focus", surface]),
@@ -64,6 +65,7 @@ describe("colors", () => {
     ["playhead", "track"],
     ["focus-mark", "track"],
     ["wave", "track"],
+    ["cutaway", "track"],
   ];
 
   it("has a dark version of every one", () => {

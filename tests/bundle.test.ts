@@ -33,6 +33,18 @@ describe("batch export packaging", () => {
     expect(files["02 - Sametitle.webm"]).toBeDefined();
     expect(JSON.parse(strFromU8(files["manifest.json"])).clips).toHaveLength(2);
   });
+  it("describes how a clip looks without repeating its logo", async () => {
+    const project = demoProject();
+    const clip = {
+      ...project.clips[0],
+      appearance: { logo: "data:image/png;base64,AAAA", logoSize: 20 },
+    };
+    const { entries } = prepareExportBundle(project, [
+      { clip, extension: "mp4" },
+    ]);
+    const manifest = JSON.parse(await entries[0].blob.text());
+    expect(manifest.clips[0].appearance).toEqual({ logoSize: 20 });
+  });
   it("refuses an empty bundle and honors cancellation before packing", async () => {
     const project = demoProject();
     await expect(bundleExports(project, [])).rejects.toThrow("No completed");

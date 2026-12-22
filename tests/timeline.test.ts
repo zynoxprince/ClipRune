@@ -10,6 +10,7 @@ import {
   revealClip,
   rulerTicks,
   snapTargets,
+  snapStart,
   snapTime,
   waveformPath,
   zoomView,
@@ -84,6 +85,11 @@ describe("dragging clip edges", () => {
     expect(snapTime(12.3, [12.34], 0.05)).toBe(12.34);
     expect(snapTime(12.2, [12.34], 0.05)).toBe(12.2);
     expect(snapTime(5, [4.9, 5.05], 0.2)).toBe(5.05);
+    // Something that is moved as a whole can snap at either end.
+    expect(snapStart(5, 3, [4.9], 0.2)).toBe(4.9);
+    expect(snapStart(5, 3, [8.1], 0.2)).toBeCloseTo(5.1);
+    expect(snapStart(5, 3, [4.9, 8.1], 0.2)).toBe(4.9);
+    expect(snapStart(5, 3, [6], 0.2)).toBe(5);
   });
   it("keeps the clip valid, even at the very end of the source", () => {
     const clip = { start: 10, end: 20 };

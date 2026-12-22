@@ -22,6 +22,10 @@ export type ExportedClip = {
 };
 export type PlannedExport = Omit<ExportedClip, "blob"> & { blob?: Blob };
 
+/** A logo is a whole file in itself, and is seen in the videos anyway. */
+const withoutPictures = (key: string, value: unknown) =>
+  key === "logo" ? undefined : value;
+
 /** Reserve all selected sidecars/metadata before rendering unfinished videos. */
 export function prepareExportBundle(
   project: Project,
@@ -53,7 +57,7 @@ export function prepareExportBundle(
   const entries: ZipBlobEntry[] = [
     {
       name: "manifest.json",
-      blob: new Blob([JSON.stringify(metadata, null, 2)]),
+      blob: new Blob([JSON.stringify(metadata, withoutPictures, 2)]),
     },
   ];
   let bytes = storedZipSize(entries, BATCH_ARCHIVE_MAX_BYTES);

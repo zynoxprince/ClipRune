@@ -32,7 +32,7 @@ import {
   type VisualSettings,
 } from "@/lib/types";
 import { Preview, type TextPlacement } from "./preview";
-import { PreviewHandles } from "./preview-handles";
+import { PreviewHandles, type PictureDraft } from "./preview-handles";
 import { useShortcutHint } from "./shortcut-keys";
 import { PLAYBACK_SPEEDS, type Playback } from "./use-playback";
 import styles from "./preview-panel.module.css";
@@ -56,6 +56,7 @@ export function PreviewPanel({
   onFrame,
   onError,
   onStyle,
+  onCutaways,
   onText,
   onProblem,
   onFullScreen,
@@ -73,6 +74,7 @@ export function PreviewPanel({
   onFrame: () => void;
   onError: () => void;
   onStyle: (changes: Partial<VisualSettings>) => void;
+  onCutaways: (broll: Project["broll"]) => void;
   /** Somebody clicked the captions or the title to change how they look. */
   onText: (text: keyof TextPlacement) => void;
   onProblem: (message: string) => void;
@@ -81,7 +83,7 @@ export function PreviewPanel({
   const { time, playing, speed } = playback;
   const [safeZones, setSafeZones] = useState(false);
   // Dragging on the picture only touches the project once it is finished.
-  const [draft, setDraft] = useState<Partial<VisualSettings> | null>(null);
+  const [draft, setDraft] = useState<PictureDraft | null>(null);
   const shown = useMemo(
     () => (draft ? { ...project, ...draft } : project),
     [project, draft],
@@ -151,6 +153,7 @@ export function PreviewPanel({
                 safeZones={safeZones}
                 onDraft={setDraft}
                 onStyle={onStyle}
+                onCutaways={onCutaways}
                 onProblem={onProblem}
                 onText={onText}
                 onClick={playback.toggle}

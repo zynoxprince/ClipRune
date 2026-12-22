@@ -6,9 +6,13 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { sharesFrame, shownCutaway } from "@/lib/broll-render";
 import type { OverlayBox } from "@/lib/overlay-render";
 import {
   canReframe,
+  captionsFixed,
+  cutawayAxis,
+  moveCutaway,
   movePicture,
   panelAt,
   placeText,
@@ -22,6 +26,8 @@ import { useWheel, wheelZoom } from "./use-wheel";
 import styles from "./preview-handles.module.css";
 
 type Style = Partial<VisualSettings>;
+/** Something else on the picture may have moved: a cutaway. */
+export type PictureDraft = Style & Pick<Project, "broll">;
 /** What can be grabbed, with the limits of its setting. */
 const TEXTS = [
   {
@@ -55,6 +61,7 @@ export function PreviewHandles({
   safeZones,
   onDraft,
   onStyle,
+  onCutaways,
   onProblem,
   onText,
   onClick,
@@ -67,9 +74,10 @@ export function PreviewHandles({
   text: TextPlacement;
   safeZones: boolean;
   /** Shows a change while it is being made; null returns to what is saved. */
-  onDraft: (changes: Style | null) => void;
+  onDraft: (changes: PictureDraft | null) => void;
   /** Called once, when the drag is finished. */
   onStyle: (changes: Style) => void;
+  onCutaways: (broll: Project["broll"]) => void;
   onProblem: (message: string) => void;
   onText: (text: TextId) => void;
   onClick: () => void;
@@ -80,29 +88,35 @@ export function PreviewHandles({
   const [grabbed, setGrabbed] = useState<TextId | "picture" | null>(null);
   const [guide, setGuide] = useState<number>();
   const vertical = project.aspect === "9:16";
+  const cutaway = shownCutaway(project, time);
+  const half = sharesFrame(cutaway);
+  const aimable = !!cutaway && !!cutawayAxis(project, cutaway);
+  const fixed = captionsFixed(project, cutaway);
   // Focus points belong to one moment, which a playing video does not have.
   const movable =
-    canReframe(project, { time, clip }) &&
+    (!cutaway || half) &&
+    canReframe(project, { time, clip, half }) &&
     !(playing && project.cropKeyframes?.length);
 
   useWheel(layer, (event) => {
     if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     if (project.demo || project.frameMode === "fit") return;
+    if (cutaway && !half) return;
     onStyle(zoomPicture(project, wheelZoom(event)));
   });
 
   function drag(
     event: ReactPointerEvent<HTMLElement>,
     what: TextId | "picture",
-    change: (by: { x: number; y: number }) => Style,
+    change: (by: { x: number; y: number }) => PictureDraft,
   ) {
     dragged.current = false;
     if (event.button !== 0 || !layer.current) return;
     event.stopPropagation();
     const box = layer.current.getBoundingClientRect();
     const from = { x: event.clientX, y: event.clientY };
-    let changes: Style | null = null;
+    let changes: PictureDraft | null = null;
     const stop = () => {
       setGrabbed(null);
       setGuide(undefined);
@@ -127,7 +141,8 @@ export function PreviewHandles({
       },
       done: () => {
         stop();
-        if (changes) onStyle(changes);
+        if (changes?.broll) onCutaways(changes.broll);
+        else if (changes) onStyle(changes);
       },
       cancel: stop,
     });
@@ -139,9 +154,19 @@ export function PreviewHandles({
       y: (event.clientY - box.top) / box.height,
     });
     const start = project;
-    drag(event, "picture", (by) =>
-      movable ? movePicture(start, { time, clip, panel }, by) : {},
-    );
+    drag(event, "picture", (by) => {
+      if (!cutaway || (half && panel === 1))
+        return movable
+          ? movePicture(start, { time, clip, panel, half }, by)
+          : {};
+      if (!aimable) return {};
+      const aimed = moveCutaway(start, cutaway, time, by);
+      return {
+        broll: start.broll?.map((item) =>
+          item.id === cutaway.item.id ? { ...item, ...aimed } : item,
+        ),
+      };
+    });
   }
   function grabText(
     event: ReactPointerEvent<HTMLElement>,
@@ -170,7 +195,7 @@ export function PreviewHandles({
     <div
       ref={layer}
       aria-hidden="true"
-      className={`${styles.layer} ${movable ? styles.movable : ""} ${grabbed ? styles.dragging : ""}`}
+      className={`${styles.layer} ${movable || aimable ? styles.movable : ""} ${grabbed ? styles.dragging : ""}`}
       onPointerDown={grabPicture}
       onClick={(event) => click(event, onClick)}
     >
@@ -189,14 +214,21 @@ export function PreviewHandles({
       )}
       {TEXTS.map((part) => {
         const box = text[part.id];
+        const still = fixed && part.id === "caption";
         return (
           box && (
             <div
               key={part.id}
-              className={`${styles.text} ${grabbed === part.id ? styles.grabbed : ""}`}
+              className={`${styles.text} ${still ? styles.still : ""} ${grabbed === part.id ? styles.grabbed : ""}`}
               style={boxStyle(box)}
-              title={`${part.label}: drag to move, click to style`}
-              onPointerDown={(event) => grabText(event, part, box)}
+              title={
+                still
+                  ? `${part.label}: click to style`
+                  : `${part.label}: drag to move, click to style`
+              }
+              onPointerDown={
+                still ? undefined : (event) => grabText(event, part, box)
+              }
               onClick={(event) => click(event, () => onText(part.id))}
             >
               <span>{part.label}</span>

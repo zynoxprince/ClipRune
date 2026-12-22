@@ -27,6 +27,10 @@
   touch-action: none;
 }
 
+.still {
+  cursor: inherit;
+}
+
 /* A little room around the words makes them easier to catch. */
 .text::before {
   position: absolute;

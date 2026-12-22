@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Film,
@@ -16,6 +16,7 @@ import {
 import {
   type Project,
   type AnalysisRun,
+  type Broll,
   type Clip,
   type Cue,
   type PostCopy,
@@ -100,7 +101,9 @@ import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
 import type { StyleTemplate } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
-import { deleteProjectBrollImages, loadBrollImages } from "@/lib/broll-store";
+import { deleteProjectBrollImages } from "@/lib/broll-store";
+import { momentOf, sortCutaways } from "@/lib/cutaways";
+import { loadLogo } from "@/lib/logo";
 import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
 import { StorageDialog } from "./storage-dialog";
@@ -113,7 +116,8 @@ import { usePolish } from "./use-polish";
 import { useSound, useSoundPlayer } from "./use-sound";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
-import { useFileDrop } from "./use-file-drop";
+import { useBroll } from "./use-broll";
+import { useFileDrop, usePicturePaste } from "./use-file-drop";
 import { useShortcuts } from "./use-shortcuts";
 import { useTranscription } from "./use-transcription";
 import { useWakeLock } from "./use-wake-lock";
@@ -259,21 +263,15 @@ export function Studio() {
     total?: number;
   } | null>(null);
   const linkController = useRef<AbortController | null>(null);
-  const brollProjectId = project?.id;
-  const brollItems = project?.broll;
-  useEffect(() => {
-    if (!brollProjectId || !brollItems?.length) return;
-    let current = true;
-    void loadBrollImages(brollProjectId, brollItems)
-      .then(() => current && setMediaFrame((frame) => frame + 1))
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-    // Reload only when a project opens or its list of cutaways changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brollProjectId, brollItems?.length]);
-  const visualProject = project ? projectForClip(project, selected) : null;
+  // A cutaway that is dragged is shown where it will be, but not saved yet.
+  const [movedBroll, setMovedBroll] = useState<Broll[] | null>(null);
+  const shownProject = useMemo(
+    () => project && (movedBroll ? { ...project, broll: movedBroll } : project),
+    [project, movedBroll],
+  );
+  const visualProject = shownProject
+    ? projectForClip(shownProject, selected)
+    : null;
   const notify = useCallback(
     (message: string, undo?: string) => setToast({ message, undo }),
     [],
@@ -291,6 +289,17 @@ export function Studio() {
     ),
   });
   const { time, playing, seek, stop: stopPlayback, show: showTime } = playback;
+  const logos = [
+    project?.logo,
+    ...(project?.clips.map(({ appearance }) => appearance?.logo) ?? []),
+  ]
+    .filter((logo) => !!logo)
+    .join("\n");
+  useEffect(() => {
+    // Everything that shows a logo is drawn again when it is there.
+    for (const logo of new Set(logos.split("\n")))
+      loadLogo(logo).catch((error: Error) => notify(error.message));
+  }, [logos, notify]);
   const reportStorageError = useCallback(
     (error: unknown, id: string, fallback: string) => {
       if (error instanceof ProjectSessionSupersededError) return;
@@ -582,6 +591,23 @@ export function Studio() {
       );
     },
   });
+  const pictures = useBroll({
+    project,
+    projectRef,
+    clip: selected,
+    time,
+    settings,
+    now: playback.now,
+    update,
+    notify,
+    onAdded: (item) => {
+      setInspector("broll");
+      setMobilePane("style");
+      stopPlayback();
+      seek(momentOf(item, item.start));
+    },
+  });
+  const pictureFrame = mediaFrame + pictures.version;
   const listeningBlocked = transcribing || !!faceFraming.session?.busy;
   const sound = useSound({
     player,
@@ -1339,7 +1365,7 @@ export function Studio() {
   }
   useShortcuts(runShortcut);
   const [droppedCaptions, setDroppedCaptions] = useState<File>();
-  const dropping = useFileDrop((file) => {
+  const dropping = useFileDrop((file, files) => {
     // Open dialogs keep their own drop zones.
     if (modal || deleteId || busy) return;
     const kind = fileKind(file);
@@ -1360,14 +1386,21 @@ export function Studio() {
           name && notify(`“${name}” plays under ${clips}.`, "Take it out"),
         (error: Error) => notify(error.message),
       );
-    } else
+    } else if (kind === "picture" && project)
+      void pictures.add(files.filter((file) => fileKind(file) === "picture"));
+    else
       notify(
         kind === "captions"
           ? "Open a project first, then drop its captions."
           : kind === "music"
             ? "Open a project first, then drop music for its clips."
-            : "Drop a video, captions (SRT or VTT), music or a project backup.",
+            : kind === "picture"
+              ? "Open a project first, then drop pictures for its clips."
+              : "Drop a video, pictures, music, captions (SRT or VTT) or a project backup.",
       );
+  });
+  usePicturePaste((files) => {
+    if (project && !modal && !deleteId && !busy) void pictures.add(files);
   });
   function importCues(cues: Cue[], words?: Word[]) {
     // Transcription can finish after the user has made other edits.
@@ -1882,7 +1915,7 @@ export function Studio() {
                 videoRef={videoRef}
                 screenRef={screenRef}
                 sourceUrl={sourceUrl}
-                mediaFrame={mediaFrame}
+                mediaFrame={pictureFrame}
                 onFrame={() => setMediaFrame((frame) => frame + 1)}
                 onError={() =>
                   notify(
@@ -1890,6 +1923,7 @@ export function Studio() {
                   )
                 }
                 onStyle={updateFromPicture}
+                onCutaways={(broll) => update({ broll })}
                 onText={(text) => {
                   setInspector(text === "caption" ? "captions" : "effects");
                   setMobilePane("style");
@@ -1900,7 +1934,7 @@ export function Studio() {
               <EditorTimeline
                 key={`${project.id}:${sourceUrl ?? "demo"}`}
                 ref={timelineRef}
-                project={project}
+                project={shownProject ?? project}
                 selected={selected}
                 focusPoints={visualProject?.cropKeyframes}
                 time={time}
@@ -1912,6 +1946,18 @@ export function Studio() {
                 onResize={updateClip}
                 onEdgeHere={setClipEdge}
                 onSplit={splitSelectedClip}
+                cutaways={{
+                  version: pictures.version,
+                  opened: inspector === "broll" ? pictures.opened : undefined,
+                  onOpen: (item) => {
+                    pictures.open(item.id);
+                    setInspector("broll");
+                    setMobilePane("style");
+                    seek(momentOf(item, time, selected));
+                  },
+                  onDraft: setMovedBroll,
+                  onChange: (items) => update({ broll: sortCutaways(items) }),
+                }}
                 listening={listening}
                 blocked={listeningBlocked}
               />
@@ -1923,7 +1969,12 @@ export function Studio() {
                 clip={selected}
                 scope={scope}
                 onScope={changeScope}
-                source={{ videoRef, mediaFrame, time, playing }}
+                source={{
+                  videoRef,
+                  mediaFrame: pictureFrame,
+                  time,
+                  playing,
+                }}
                 settings={settings}
                 emphasis={{
                   keywordCount: project.cues.filter(
@@ -1958,6 +2009,7 @@ export function Studio() {
                   onAddMusic: (file, missing) =>
                     void addMusic(file, missing).catch(() => {}),
                 }}
+                pictures={pictures}
                 posts={posts}
                 notify={notify}
                 seek={seek}

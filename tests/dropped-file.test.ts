@@ -12,12 +12,21 @@ describe("files dropped on the window", () => {
     expect(fileKind({ name: "theme.m4a", type: "audio/mp4" })).toBe("music");
     expect(fileKind({ name: "theme", type: "audio/x-wav" })).toBe("music");
   });
+  it("recognizes pictures", () => {
+    expect(fileKind({ name: "Beach.JPG", type: "" })).toBe("picture");
+    expect(fileKind({ name: "logo.svg", type: "image/svg+xml" })).toBe(
+      "picture",
+    );
+    expect(fileKind({ name: "Pasted", type: "image/png" })).toBe("picture");
+  });
   it("falls back to the type for unusual video names", () => {
     expect(fileKind({ name: "capture", type: "video/mp4" })).toBe("video");
     expect(fileKind({ name: "clip.3gp", type: "video/3gpp" })).toBe("video");
   });
   it("leaves everything else alone", () => {
-    expect(fileKind({ name: "photo.png", type: "image/png" })).toBe("other");
+    expect(fileKind({ name: "notes.pdf", type: "application/pdf" })).toBe(
+      "other",
+    );
     expect(fileKind({ name: "constructor", type: "" })).toBe("other");
     expect(fileKind({ name: "", type: "" })).toBe("other");
   });

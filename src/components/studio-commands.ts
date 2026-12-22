@@ -24,10 +24,10 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   templates: "style preset look brand",
   captions: "subtitles font text color emoji keywords",
   frame: "crop reframe zoom split screen aspect face",
-  effects: "look filter color title progress bar handle watermark",
+  effects: "look filter color title progress bar handle watermark logo",
   sound: "volume loudness music level audio mono fade mix song",
   tighten: "cut words edit by text filler um uh pause silence dead air remove",
-  broll: "images cutaway pictures",
+  broll: "images cutaway pictures photos screenshot slide insert overlay",
   post: "write title caption hashtags description social copy publish cover thumbnail image picture",
 };
 const POLISH_WORDS = "finish improve auto automatic ready magic clean enhance";

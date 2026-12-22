@@ -430,8 +430,7 @@
 .style-scope .hint {
   margin: 0;
 }
-.tighten,
-.broll {
+.tighten {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -477,47 +476,10 @@
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
-.emphasis h4,
-.broll h4 {
+.emphasis h4 {
   margin: 0;
   font-size: 13px;
 }
-.broll-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.broll-list li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.broll-list li > div {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.broll-thumb {
-  flex: none;
-  width: 54px;
-  height: 96px;
-  border-radius: 6px;
-  background: var(--sunken);
-}
-.broll-time {
-  color: var(--muted);
-  font-size: 12px;
-}
-.broll-actions {
-  display: flex;
-  gap: 14px;
-}
-
 @media (min-width: 1500px) {
   .editor-grid {
     grid-template-columns: 330px minmax(300px, 1fr) 420px;

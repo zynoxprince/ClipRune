@@ -148,18 +148,40 @@ export function drawHeadline(
   };
 }
 
-export function drawHandle(
-  ctx: CanvasRenderingContext2D,
-  project: Pick<Project, "handle" | "handlePosition" | "progressBar">,
+/** How far corner marks stay away from the edges, in parts of the short side. */
+const CORNER_MARGIN = 0.045;
+/** Where something of this size goes in a corner. */
+export function cornerPlace(
+  corner: Corner,
+  size: { width: number; height: number },
   width: number,
   height: number,
+): OverlayBox {
+  const margin = Math.min(width, height) * CORNER_MARGIN;
+  const [vertical, horizontal] = corner.split("-");
+  return {
+    ...size,
+    x: horizontal === "left" ? margin : width - margin - size.width,
+    y: vertical === "top" ? margin : height - margin - size.height,
+  };
+}
+
+export function drawHandle(
+  ctx: CanvasRenderingContext2D,
+  project: Pick<Project, "handle" | "handlePosition">,
+  width: number,
+  height: number,
+  /** A logo that has the outermost place in its corner. */
+  logo?: { corner: Corner; height: number },
 ) {
   const text = project.handle?.trim();
   if (!text) return;
   const position: Corner = project.handlePosition ?? "top-left";
   const [vertical, horizontal] = position.split("-");
   const size = Math.min(width, height) * 0.04;
-  const margin = Math.min(width, height) * 0.045;
+  const margin = Math.min(width, height) * CORNER_MARGIN;
+  const inset =
+    margin + (logo?.corner === position ? logo.height + margin * 0.4 : 0);
   ctx.save();
   ctx.globalAlpha = 0.88;
   ctx.direction = "ltr";
@@ -167,7 +189,7 @@ export function drawHandle(
   ctx.textBaseline = vertical === "top" ? "top" : "bottom";
   ctx.font = `700 ${size}px Arial, sans-serif`;
   const x = horizontal === "left" ? margin : width - margin;
-  const y = vertical === "top" ? margin : height - margin;
+  const y = vertical === "top" ? inset : height - inset;
   const limit = width - margin * 2;
   ctx.lineJoin = "round";
   ctx.strokeStyle = "#00000080";

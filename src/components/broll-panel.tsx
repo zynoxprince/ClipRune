@@ -1,166 +1,341 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { ImagePlus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
-import { generateBrollImage, planBroll } from "@/lib/broll";
-import { getImageModel, type ImageQuality } from "@/lib/ai-models";
-import { getBrollImage, hasBrollImage } from "@/lib/broll-registry";
-import { deleteBrollImage, saveBrollImage } from "@/lib/broll-store";
+import { useEffect, useRef } from "react";
+import {
+  ImagePlus,
+  LoaderCircle,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import { getImageModel } from "@/lib/ai-models";
+import { getBrollThumb } from "@/lib/broll-store";
+import {
+  cutawaysIn,
+  endAfter,
+  longestStay,
+  momentOf,
+  secondsOnScreen,
+  SHORTEST_CUTAWAY,
+  sortCutaways,
+  startAt,
+} from "@/lib/cutaways";
+import { PICTURE_TYPES } from "@/lib/picture-file";
+import { getPicture, isMissing } from "@/lib/picture-registry";
+import { cutawayAxis } from "@/lib/reframe";
 import { formatTime } from "@/lib/transcript";
-import type { Broll, Clip, Project } from "@/lib/types";
+import type { Broll, BrollFit, Clip, Project } from "@/lib/types";
+import { Choice, Slider } from "./controls";
+import type { Settings } from "./settings";
+import type { BrollTools } from "./use-broll";
+import styles from "./broll-panel.module.css";
 
-function Thumb({ id, version }: { id: string; version: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const element = canvas.current;
-    const image = getBrollImage(id);
-    const context = element?.getContext("2d");
-    if (!element || !context) return;
-    context.clearRect(0, 0, element.width, element.height);
-    if (!image) return;
-    const scale = Math.max(
-      element.width / image.width,
-      element.height / image.height,
-    );
-    const w = image.width * scale;
-    const h = image.height * scale;
-    context.drawImage(
-      image,
-      (element.width - w) / 2,
-      (element.height - h) / 2,
-      w,
-      h,
-    );
-  }, [id, version]);
-  return (
-    <canvas
-      ref={canvas}
-      className="broll-thumb"
-      width={54}
-      height={96}
-      aria-hidden="true"
-    />
-  );
-}
+/** Seconds; longer than this, people should see a face again. */
+const LONGEST_STAY = 15;
+const FITS: { value: BrollFit; label: string; hint: string }[] = [
+  {
+    value: "cover",
+    label: "Fill",
+    hint: "Fills the frame. Drag the picture in the preview to choose what is seen.",
+  },
+  {
+    value: "contain",
+    label: "Whole",
+    hint: "Shows all of the picture, in front of a soft copy of itself.",
+  },
+  {
+    value: "half",
+    label: "Half",
+    hint: "Shares the frame with your video, so you stay in view while you explain.",
+  },
+];
 
+/** Pictures that cover parts of a clip while its sound goes on. */
 export function BrollPanel({
   project,
   clip,
+  time,
+  tools,
   settings,
-  onChange,
+  update,
+  seek,
   notify,
 }: {
   project: Project;
   clip?: Clip;
-  settings: {
-    key: string;
-    model: string;
-    imageModel: string;
-    imageQuality: ImageQuality;
-  };
-  onChange: (broll: Broll[] | undefined) => void;
+  time: number;
+  tools: BrollTools;
+  settings: Settings;
+  update: (changes: Partial<Project>) => boolean;
+  seek: (time: number) => void;
+  notify: (message: string, undoLabel?: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const all = project.broll ?? [];
+  const items = clip ? cutawaysIn(all, clip) : [];
+  function toggle(item: Broll) {
+    if (tools.opened === item.id) return tools.open(undefined);
+    tools.open(item.id);
+    seek(momentOf(item, time, clip));
+  }
+  const change = (item: Broll, changes: Partial<Broll>) =>
+    update({
+      broll: sortCutaways(
+        all.map((other) =>
+          other.id === item.id ? { ...other, ...changes } : other,
+        ),
+      ),
+    });
+  function remove(item: Broll) {
+    const rest = all.filter(({ id }) => id !== item.id);
+    if (update({ broll: sortCutaways(rest) }))
+      notify("Removed the picture.", "Bring it back");
+  }
+  return (
+    <>
+      <div className="control-heading">
+        <h3>Show, don’t just tell.</h3>
+        <p>Pictures over parts of a clip, while its sound goes on.</p>
+      </div>
+      {!clip ? (
+        <p className="hint">Select a clip to add pictures to it.</p>
+      ) : (
+        <>
+          <button
+            className="button secondary full"
+            disabled={tools.reading}
+            onClick={() => input.current?.click()}
+          >
+            {tools.reading ? (
+              <LoaderCircle size={15} className="spin" aria-hidden="true" />
+            ) : (
+              <ImagePlus size={15} aria-hidden="true" />
+            )}{" "}
+            {tools.reading ? "Adding…" : "Add your pictures"}
+          </button>
+          <input
+            ref={input}
+            type="file"
+            aria-label="Picture files"
+            accept={PICTURE_TYPES}
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])];
+              event.target.value = "";
+              void tools.add(files);
+            }}
+          />
+          <p className="hint">
+            They start at the playhead. You can also drop pictures anywhere in
+            this window, or paste a screenshot.
+          </p>
+          {items.length > 0 && (
+            <ul className={styles.list} aria-label="B-roll in this clip">
+              {items.map((item) => (
+                <Cutaway
+                  key={item.id}
+                  project={project}
+                  item={item}
+                  clip={clip}
+                  time={time}
+                  tools={tools}
+                  canDraw={!!settings.key.trim()}
+                  onToggle={() => toggle(item)}
+                  onChange={(changes) => change(item, changes)}
+                  onRemove={() => remove(item)}
+                  notify={notify}
+                />
+              ))}
+            </ul>
+          )}
+          <ModelPictures
+            items={items.filter((item) => !item.own)}
+            hasCaptions={project.cues.length > 0}
+            tools={tools}
+            settings={settings}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+function Cutaway({
+  project,
+  item,
+  clip,
+  time,
+  tools,
+  canDraw,
+  onToggle,
+  onChange,
+  onRemove,
+  notify,
+}: {
+  project: Project;
+  item: Broll;
+  clip: Clip;
+  time: number;
+  tools: BrollTools;
+  /** There is a key for the image model. */
+  canDraw: boolean;
+  onToggle: () => void;
+  onChange: (changes: Partial<Broll>) => void;
+  onRemove: () => void;
   notify: (message: string) => void;
 }) {
-  const [busy, setBusy] = useState("");
-  const [version, setVersion] = useState(0);
-  const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
-  const hasKey = !!settings.key.trim();
-  const all = project.broll ?? [];
-  const inClip = clip
-    ? all.filter((item) => item.end > clip.start && item.start < clip.end)
-    : [];
-  const missing = inClip.filter((item) => !hasBrollImage(item.id));
-
-  async function run(
-    label: string,
-    work: (signal: AbortSignal) => Promise<void>,
-  ) {
-    if (controller.current) return;
-    const own = new AbortController();
-    controller.current = own;
-    setBusy(label);
-    try {
-      await work(own.signal);
-    } catch (error) {
-      if (!own.signal.aborted)
-        notify(error instanceof Error ? error.message : "B-roll failed.");
-    } finally {
-      if (controller.current === own) controller.current = null;
-      setBusy("");
-      setVersion((v) => v + 1);
-    }
-  }
-
-  async function generate(items: Broll[], signal: AbortSignal) {
-    let done = 0;
-    for (const item of items) {
-      signal.throwIfAborted();
-      setBusy(`Generating image ${done + 1} of ${items.length}…`);
-      const blob = await generateBrollImage({
-        prompt: item.prompt,
-        key: settings.key,
-        model: settings.imageModel,
-        quality: settings.imageQuality,
-        signal,
-      });
-      await saveBrollImage(project.id, item.id, blob);
-      done++;
-      setVersion((v) => v + 1);
-    }
-  }
-
-  const plan = () =>
-    clip &&
-    run("Planning moments…", async (signal) => {
-      const planned = await planBroll({
-        cues: project.cues,
-        range: clip,
-        key: settings.key,
-        model: settings.model,
-        signal,
-      });
-      if (!planned.length) {
-        notify("The AI found no moments that need a picture in this clip.");
-        return;
-      }
-      // Replace this clip's earlier plan; keep cutaways elsewhere in the video.
-      const removed = inClip;
-      for (const item of removed) await deleteBrollImage(project.id, item.id);
-      const kept = all.filter((item) => !removed.includes(item));
-      onChange([...kept, ...planned].sort((a, b) => a.start - b.start));
-      await generate(planned, signal);
-      notify(`Added ${planned.length} B-roll cutaways.`);
-    });
-
-  const remove = async (item: Broll) => {
-    await deleteBrollImage(project.id, item.id).catch(() => {});
-    const rest = all.filter((other) => other.id !== item.id);
-    onChange(rest.length ? rest : undefined);
-    setVersion((v) => v + 1);
-  };
-  const edit = (item: Broll, prompt: string) =>
-    onChange(
-      all.map((other) => (other.id === item.id ? { ...other, prompt } : other)),
-    );
-
-  if (!clip)
-    return (
-      <p className="hint">Select a clip to add AI cutaway pictures to it.</p>
-    );
+  const input = useRef<HTMLInputElement>(null);
+  const items = project.broll ?? [];
+  const open = tools.opened === item.id;
+  const missing = isMissing(item.id);
+  const image = getPicture(item.id);
+  const axis = image && cutawayAxis(project, { item, image });
+  const seconds = secondsOnScreen(clip, item);
+  const fit = item.fit ?? "cover";
   return (
-    <div className="broll">
-      <h4>AI B-roll</h4>
+    <li className={open ? styles.open : ""}>
+      <button className={styles.item} aria-expanded={open} onClick={onToggle}>
+        <Thumb id={item.id} version={tools.version} />
+        <span>
+          <strong>{item.prompt || "Picture"}</strong>
+          <small>
+            {formatTime(item.start, true)} · {seconds.toFixed(1)} s
+            {missing && <em> · no picture</em>}
+          </small>
+        </span>
+      </button>
+      {open && (
+        <div className={styles.controls}>
+          <Choice<BrollFit>
+            label="How the picture is shown"
+            value={fit}
+            options={FITS}
+            onChange={(fit) => onChange({ fit })}
+          />
+          <p className="hint">
+            {FITS.find(({ value }) => value === fit)!.hint}
+          </p>
+          {axis && (
+            <Slider
+              label="Visible part"
+              value={item[axis] ?? 50}
+              min={0}
+              max={100}
+              text={`${Math.round(item[axis] ?? 50)}%`}
+              onChange={(at) => onChange({ [axis]: at })}
+            />
+          )}
+          <Slider
+            label="Stays for"
+            value={Math.round(seconds * 10) / 10}
+            min={SHORTEST_CUTAWAY}
+            max={Math.max(
+              Math.ceil(seconds * 10) / 10,
+              Math.floor(longestStay(clip, items, item.id, LONGEST_STAY) * 10) /
+                10,
+            )}
+            step={0.1}
+            text={`${seconds.toFixed(1)} s`}
+            onChange={(stay) =>
+              onChange({ end: endAfter(clip, item.start, stay) })
+            }
+          />
+          {!item.own && (
+            <textarea
+              aria-label={`Prompt for B-roll at ${formatTime(item.start)}`}
+              defaultValue={item.prompt}
+              maxLength={400}
+              rows={3}
+              onBlur={({ target }) => {
+                const prompt = target.value.trim();
+                if (prompt && prompt !== item.prompt) onChange({ prompt });
+              }}
+            />
+          )}
+          <div className={styles.actions}>
+            <button
+              className="text-link"
+              onClick={() => {
+                const range = startAt(clip, items, item.id, time);
+                if (range) onChange(range);
+                else notify("Move the playhead to a free moment of this clip.");
+              }}
+            >
+              Start at the playhead
+            </button>
+            {item.own ? (
+              <button
+                className="text-link"
+                disabled={tools.reading}
+                onClick={() => input.current?.click()}
+              >
+                {missing ? "Choose the file again" : "Use another picture"}
+              </button>
+            ) : (
+              <button
+                className="text-link"
+                disabled={!!tools.drawing || !canDraw}
+                onClick={() => void tools.generate([item])}
+              >
+                <RefreshCw size={12} aria-hidden="true" />{" "}
+                {missing ? "Generate" : "Regenerate"}
+              </button>
+            )}
+            <button className="text-link" onClick={onRemove}>
+              <Trash2 size={12} aria-hidden="true" /> Remove
+            </button>
+          </div>
+          {item.own && missing && (
+            <p className="error-text">
+              This picture is not on this device. Until you choose it again, the
+              video is shown.
+            </p>
+          )}
+          <input
+            ref={input}
+            type="file"
+            aria-label="Another picture file"
+            accept={PICTURE_TYPES}
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void tools.replace(item, file);
+            }}
+          />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Pictures from an image model, which finds their moments as well. */
+function ModelPictures({
+  items,
+  hasCaptions,
+  tools,
+  settings,
+}: {
+  items: Broll[];
+  hasCaptions: boolean;
+  tools: BrollTools;
+  settings: Settings;
+}) {
+  const model = getImageModel(settings.imageModel);
+  const hasKey = !!settings.key.trim();
+  const busy = !!tools.drawing;
+  const missing = items.filter(({ id }) => isMissing(id));
+  return (
+    <section className={styles.model} aria-label="AI B-roll">
+      <h4>Let AI make pictures</h4>
       <p className="hint">
-        Cutaway pictures shown over parts of the clip while the audio keeps
-        playing. An image model on OpenRouter creates them from your transcript,
-        billed to your account ({getImageModel(settings.imageModel).name}
-        {getImageModel(settings.imageModel).quality
-          ? `, ${settings.imageQuality} quality`
-          : ""}
-        ; change it in AI settings). Pictures stay on this device and are not
-        included in project backups.
+        An image model on OpenRouter finds moments in your transcript and makes
+        a picture for each of them, billed to your account ({model.name}
+        {model.quality ? `, ${settings.imageQuality} quality` : ""}).
+        {!hasKey && " Add your OpenRouter key in AI settings to use it."}
       </p>
-      {!project.cues.length && (
+      {!hasCaptions && (
         <p className="error-text">
           Add captions first so the AI can read them.
         </p>
@@ -168,82 +343,48 @@ export function BrollPanel({
       <div className="button-row">
         <button
           className="button secondary compact"
-          disabled={!!busy || !hasKey || !project.cues.length}
-          title={hasKey ? undefined : "Add your OpenRouter key in AI settings"}
-          onClick={plan}
+          disabled={busy || !hasKey || !hasCaptions}
+          onClick={() => void tools.plan()}
         >
-          <Sparkles size={14} /> {inClip.length ? "Plan again" : "Plan with AI"}
+          <Sparkles size={14} aria-hidden="true" />{" "}
+          {items.length ? "Plan again" : "Plan with AI"}
         </button>
         {missing.length > 0 && (
           <button
             className="button secondary compact"
-            disabled={!!busy || !hasKey}
-            onClick={() =>
-              run("Generating images…", (signal) => generate(missing, signal))
-            }
+            disabled={busy || !hasKey}
+            onClick={() => void tools.generate(missing)}
           >
-            <ImagePlus size={14} /> Generate {missing.length} missing
+            <ImagePlus size={14} aria-hidden="true" /> Generate {missing.length}{" "}
+            missing
           </button>
         )}
       </div>
       {busy && (
         <div className="busy-note" role="status">
-          <span>{busy}</span>
-          <button
-            className="text-link"
-            onClick={() => controller.current?.abort()}
-          >
-            <X size={12} /> Cancel
+          <span>{tools.drawing}</span>
+          <button className="text-link" onClick={tools.cancel}>
+            <X size={12} aria-hidden="true" /> Cancel
           </button>
         </div>
       )}
-      {inClip.length > 0 && (
-        <ul className="broll-list" aria-label="B-roll in this clip">
-          {inClip.map((item) => (
-            <li key={item.id}>
-              <Thumb id={item.id} version={version} />
-              <div>
-                <span className="broll-time">
-                  {formatTime(item.start, true)} – {formatTime(item.end, true)}
-                  {!hasBrollImage(item.id) && " · needs image"}
-                </span>
-                <textarea
-                  aria-label={`Prompt for B-roll at ${formatTime(item.start)}`}
-                  defaultValue={item.prompt}
-                  maxLength={400}
-                  rows={3}
-                  onBlur={(e) =>
-                    e.target.value.trim() &&
-                    e.target.value !== item.prompt &&
-                    edit(item, e.target.value.trim())
-                  }
-                />
-                <div className="broll-actions">
-                  <button
-                    className="text-link"
-                    disabled={!!busy || !hasKey}
-                    onClick={() =>
-                      run("Generating image…", async (signal) => {
-                        await generate([item], signal);
-                      })
-                    }
-                  >
-                    <RefreshCw size={12} />{" "}
-                    {hasBrollImage(item.id) ? "Regenerate" : "Generate"}
-                  </button>
-                  <button
-                    className="text-link"
-                    disabled={!!busy}
-                    onClick={() => void remove(item)}
-                  >
-                    <Trash2 size={12} /> Remove
-                  </button>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+      <p className="hint">
+        All pictures stay on this device and are not part of project backups.
+      </p>
+    </section>
   );
+}
+
+/** Drawn again whenever a picture has come or gone. */
+export function Thumb({ id, version }: { id: string; version: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const thumb = getBrollThumb(id);
+    const context = canvas.current?.getContext("2d");
+    if (!context) return;
+    const { width, height } = context.canvas;
+    context.clearRect(0, 0, width, height);
+    if (thumb && !isMissing(id)) context.drawImage(thumb, 0, 0, width, height);
+  }, [id, version]);
+  return <canvas ref={canvas} width={96} height={96} aria-hidden="true" />;
 }

@@ -25,6 +25,7 @@ import type { Settings } from "./settings";
 import { SoundPanel, type SoundTools } from "./sound-panel";
 import { TemplatesPanel } from "./templates-panel";
 import { TightenPanel, type ListeningControls } from "./tighten-panel";
+import type { BrollTools } from "./use-broll";
 import type { PostTools } from "./use-posts";
 import styles from "./inspector.module.css";
 
@@ -63,6 +64,7 @@ export function Inspector({
   faceFraming,
   listening,
   sound,
+  pictures,
   posts,
   notify,
   seek,
@@ -89,11 +91,12 @@ export function Inspector({
   faceFraming: { reason?: string; waiting: boolean; onSuggest: () => void };
   listening: ListeningControls;
   sound: SoundTools;
+  pictures: BrollTools;
   posts: PostTools;
-  notify: (message: string) => void;
+  notify: (message: string, undoLabel?: string) => void;
   seek: (time: number) => void;
   onPlayFrom: (time: number) => void;
-  update: (changes: Partial<Project>) => void;
+  update: (changes: Partial<Project>) => boolean;
   /** Follows the "All clips / This clip" choice. */
   updateStyle: (changes: Partial<VisualSettings>) => void;
   updateClip: (changes: Partial<Clip>) => void;
@@ -133,9 +136,12 @@ export function Inspector({
           <BrollPanel
             project={project}
             clip={clip}
+            time={source.time}
+            tools={pictures}
             settings={settings}
+            update={update}
+            seek={seek}
             notify={notify}
-            onChange={(broll) => update({ broll })}
           />
         )}
         {tab === "post" && (

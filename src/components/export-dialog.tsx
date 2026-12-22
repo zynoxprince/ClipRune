@@ -15,6 +15,7 @@ import { clipTranscript } from "@/lib/plain-transcript";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
+import { MissingPictures } from "./missing-pictures";
 import { SharePost } from "./share-post";
 import styles from "./export-dialog.module.css";
 import { useWakeLock } from "./use-wake-lock";
@@ -140,6 +141,7 @@ export function ExportDialog({
           to include newer edits.
         </p>
       )}
+      <MissingPictures project={project} clips={[clip]} />
       {done && (
         <SharePost post={post} file={done} onEdit={() => onEditPost(post)} />
       )}

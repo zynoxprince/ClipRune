@@ -4,11 +4,37 @@ import { useEffect, useEffectEvent, useState } from "react";
 const carriesFiles = (event: DragEvent) =>
   event.dataTransfer?.types.includes("Files") ?? false;
 
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
+
+/** Accepts pictures from the clipboard, such as a screenshot. */
+export function usePicturePaste(onPaste: (files: File[]) => void) {
+  const receive = useEffectEvent(onPaste);
+  useEffect(() => {
+    const onClipboard = ({ clipboardData, target }: ClipboardEvent) => {
+      const files = [...(clipboardData?.files ?? [])].filter(({ type }) =>
+        type.startsWith("image/"),
+      );
+      // Copied text often comes with a picture of itself.
+      const text = clipboardData?.types.includes("text/plain");
+      if (!files.length || (text && typing(target))) return;
+      receive(
+        files.map(
+          (file) => new File([file], "Pasted picture", { type: file.type }),
+        ),
+      );
+    };
+    window.addEventListener("paste", onClipboard);
+    return () => window.removeEventListener("paste", onClipboard);
+  }, []);
+}
+
 /**
  * Accept files anywhere in the window. Without this, a file that misses a
  * drop zone replaces the app in its tab. Returns whether files hover over it.
  */
-export function useFileDrop(onDrop: (file: File) => void) {
+export function useFileDrop(onDrop: (file: File, all: File[]) => void) {
   const [hovering, setHovering] = useState(false);
   const receive = useEffectEvent(onDrop);
   useEffect(() => {
@@ -34,8 +60,8 @@ export function useFileDrop(onDrop: (file: File) => void) {
       // A drop zone inside the page has already dealt with it.
       if (event.defaultPrevented || !carriesFiles(event)) return;
       event.preventDefault();
-      const file = event.dataTransfer?.files[0];
-      if (file) receive(file);
+      const files = [...(event.dataTransfer?.files ?? [])];
+      if (files.length) receive(files[0], files);
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragover", onOver);

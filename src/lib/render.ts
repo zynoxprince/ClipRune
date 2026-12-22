@@ -6,16 +6,21 @@ import {
   zoomFrameRect,
   type FrameRect,
 } from "./framing";
-import { drawBroll } from "./broll-render";
-import { drawCaption } from "./caption-render";
-import { cropFocusAtTime } from "./crop-motion";
+import { drawBlurredBackdrop, gradeRegion } from "./backdrop";
 import {
-  applyLookToPixels,
+  captionSeam,
+  drawCutaway,
+  sharesFrame,
+  shownCutaway,
+} from "./broll-render";
+import { drawCaption } from "./caption-render";
+import { cropFocusAtTime, halfFocusAtTime } from "./crop-motion";
+import { drawLogo } from "./logo";
+import {
   lookFilter,
   lookSteps,
   lookTints,
   supportsCanvasFilter,
-  type LookStep,
 } from "./looks";
 import { motionZoom } from "./motion";
 import {
@@ -34,63 +39,6 @@ type Source = HTMLVideoElement | HTMLCanvasElement;
 
 function drawRect(ctx: CanvasRenderingContext2D, source: Source, r: FrameRect) {
   ctx.drawImage(source, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
-}
-
-let blurCanvas: HTMLCanvasElement | undefined;
-/** Fill the frame with a soft, darkened copy of the source. */
-function drawBlurredBackdrop(
-  ctx: CanvasRenderingContext2D,
-  source: Source,
-  back: FrameRect,
-  width: number,
-  height: number,
-  steps: readonly LookStep[],
-) {
-  const bleed = Math.max(width, height) * 0.035;
-  const target = [
-    -bleed,
-    -bleed,
-    width + bleed * 2,
-    height + bleed * 2,
-  ] as const;
-  if (supportsCanvasFilter(ctx)) {
-    ctx.save();
-    ctx.filter = steps.length
-      ? `${lookFilter(steps)} blur(${bleed / 2}px)`
-      : `blur(${bleed / 2}px)`;
-    ctx.drawImage(source, back.sx, back.sy, back.sw, back.sh, ...target);
-    ctx.restore();
-  } else {
-    // Without canvas filters, shrinking to a few pixels and scaling back up
-    // smoothly gives the same soft backdrop.
-    blurCanvas ??= document.createElement("canvas");
-    blurCanvas.width = Math.max(8, Math.round((width / height) * 40));
-    blurCanvas.height = 40;
-    const small = blurCanvas.getContext("2d", { willReadFrequently: true });
-    if (small) {
-      small.imageSmoothingQuality = "high";
-      small.drawImage(
-        source,
-        back.sx,
-        back.sy,
-        back.sw,
-        back.sh,
-        0,
-        0,
-        blurCanvas.width,
-        blurCanvas.height,
-      );
-      if (steps.length)
-        gradeRegion(small, steps, { x: 0, y: 0, ...sizeOf(blurCanvas) });
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(blurCanvas, ...target);
-      ctx.restore();
-    }
-  }
-  ctx.fillStyle = "#00000044";
-  ctx.fillRect(0, 0, width, height);
 }
 
 function drawDemoArt(
@@ -137,35 +85,142 @@ function drawDemoArt(
   ctx.fillText("CLIPRUNE  /  SAMPLE PROJECT", width * 0.5, height * 0.12);
 }
 
-const sizeOf = ({ width, height }: { width: number; height: number }) => ({
-  width,
-  height,
-});
-/** Color a finished region without per-draw filters. */
-function gradeRegion(
-  ctx: CanvasRenderingContext2D,
-  steps: readonly LookStep[],
-  region: OverlayBox,
-) {
-  const x = Math.max(0, Math.floor(region.x)),
-    y = Math.max(0, Math.floor(region.y));
-  // A picture that slides in is partly outside.
-  const width =
-      Math.min(ctx.canvas.width, Math.ceil(region.x + region.width)) - x,
-    height =
-      Math.min(ctx.canvas.height, Math.ceil(region.y + region.height)) - y;
-  if (width <= 0 || height <= 0) return;
-  const pixels = ctx.getImageData(x, y, width, height);
-  applyLookToPixels(pixels.data, steps);
-  ctx.putImageData(pixels, x, y);
-}
-
 let wholeSource = { start: 0, end: 0 };
 /** Stand-in range when no clip is selected, stable between frames. */
 function sourceRange(project: Project) {
   if (wholeSource.end !== project.duration)
     wholeSource = { start: 0, end: project.duration };
   return wholeSource;
+}
+
+type Size = { width: number; height: number };
+type Drawn = {
+  /** What shows a picture, and not a plain background around it. */
+  picture: OverlayBox;
+  /** The part of it that still needs the project's look. */
+  ungraded: OverlayBox;
+};
+type Moment = {
+  time: number;
+  range: Pick<Clip, "start" | "end" | "cuts">;
+  change: ReturnType<typeof changeAt>;
+};
+
+function sizeOf(source: Source | null): Size | undefined {
+  if (!source || ("readyState" in source && source.readyState < 2)) return;
+  const [width, height] =
+    "videoWidth" in source
+      ? [source.videoWidth, source.videoHeight]
+      : [source.width, source.height];
+  return width && height ? { width, height } : undefined;
+}
+
+/** The video in an area of this size, laid out as the project says. */
+function drawVideo(
+  ctx: CanvasRenderingContext2D,
+  video: Source,
+  source: Size,
+  project: Project,
+  { time, range, change }: Moment,
+  { width, height }: Size,
+  {
+    half,
+    steps,
+    filter,
+  }: {
+    /** A picture has the other half of the frame. */
+    half: boolean;
+    /** The look of what is drawn around a video that is shown as a whole. */
+    steps: ReturnType<typeof lookSteps>;
+    filter?: string;
+  },
+): Drawn {
+  const area = { x: 0, y: 0, width, height };
+  const mode = project.frameMode ?? "fill";
+  const blurred = mode === "fit" && project.frameBackground === "blur";
+  if (blurred) {
+    const back = frameRect(source.width, source.height, width, height, "fill");
+    drawBlurredBackdrop(ctx, video, back, width, height, steps);
+  }
+  if (filter) {
+    ctx.save();
+    ctx.filter = filter;
+  }
+  const shift = change.shift * width;
+  const zoom = (project.cropZoom ?? 100) / 100;
+  const motion =
+    (mode === "fit" ? 1 : motionZoom(project, time, range)) * change.zoom;
+  let drawn: OverlayBox;
+  if (mode === "split") {
+    const focus = [
+      {
+        x: project.splitX ?? SPLIT_FOCUS.x,
+        y: project.splitY ?? SPLIT_FOCUS.y,
+      },
+      {
+        x: project.splitX2 ?? SPLIT_FOCUS.x2,
+        y: project.splitY2 ?? SPLIT_FOCUS.y2,
+      },
+    ];
+    splitPanels(width, height).forEach((panel, index) => {
+      const r = zoomFrameRect(
+        frameRect(
+          source.width,
+          source.height,
+          panel.width,
+          panel.height,
+          "fill",
+          focus[index].x,
+          focus[index].y,
+          zoom,
+        ),
+        motion,
+      );
+      drawRect(ctx, video, { ...r, dx: panel.x + shift, dy: panel.y });
+    });
+    drawn = { ...area, x: shift };
+  } else {
+    const focus = (half ? halfFocusAtTime : cropFocusAtTime)(project, time);
+    const r = zoomFrameRect(
+      frameRect(
+        source.width,
+        source.height,
+        width,
+        height,
+        mode,
+        focus.x,
+        focus.y,
+        zoom,
+      ),
+      motion,
+    );
+    r.dx += shift;
+    drawRect(ctx, video, r);
+    drawn = { x: r.dx, y: r.dy, width: r.dw, height: r.dh };
+  }
+  if (filter) ctx.restore();
+  return { picture: blurred ? area : drawn, ungraded: drawn };
+}
+
+/** The animated stand-in for the video of the sample project. */
+function drawDemo(
+  ctx: CanvasRenderingContext2D,
+  project: Project,
+  { time, range, change }: Moment,
+  { width, height }: Size,
+): Drawn {
+  const area = { x: 0, y: 0, width, height };
+  const shift = change.shift * width;
+  const motion = motionZoom(project, time, range) * change.zoom;
+  if (motion > 1 || shift) {
+    ctx.save();
+    ctx.translate(width / 2 + shift, height / 2);
+    ctx.scale(motion, motion);
+    ctx.translate(-width / 2, -height / 2);
+  }
+  drawDemoArt(ctx, time, width, height);
+  if (motion > 1 || shift) ctx.restore();
+  return { picture: area, ungraded: area };
 }
 
 /**
@@ -188,113 +243,74 @@ export function drawFrame(
   ctx.fillRect(0, 0, width, height);
   const range = clip ?? sourceRange(project);
   const change = changeAt(project.transition, range, time);
-  const shift = change.shift * width;
-  const steps = lookSteps(project);
-  const filter = lookFilter(steps);
-  const graded = steps.length > 0;
+  const moment = { time, range, change };
   const frame = { x: 0, y: 0, width, height };
+  const steps = lookSteps(project);
   // Filtering each picture as it is drawn is cheapest. Browsers without canvas
   // filters color the finished picture area instead.
-  const native = graded && supportsCanvasFilter(ctx);
-  let picture: OverlayBox | undefined;
-  let ungraded: OverlayBox | undefined;
-  const sourceReady =
-    video && (!("readyState" in video) || video.readyState >= 2);
-  const sourceWidth =
-    video && ("videoWidth" in video ? video.videoWidth : video.width);
-  const sourceHeight =
-    video && ("videoHeight" in video ? video.videoHeight : video.height);
-  if (sourceReady && video && sourceWidth && sourceHeight) {
-    const mode = project.frameMode ?? "fill";
-    if (mode === "fit" && project.frameBackground === "blur") {
-      const back = frameRect(sourceWidth, sourceHeight, width, height, "fill");
-      drawBlurredBackdrop(ctx, video, back, width, height, steps);
-      picture = frame;
-    }
-    if (native) {
-      ctx.save();
-      ctx.filter = filter;
-    }
-    const zoom = (project.cropZoom ?? 100) / 100;
-    const motion =
-      (mode === "fit" ? 1 : motionZoom(project, time, range)) * change.zoom;
-    if (mode === "split") {
-      const focus = [
-        {
-          x: project.splitX ?? SPLIT_FOCUS.x,
-          y: project.splitY ?? SPLIT_FOCUS.y,
-        },
-        {
-          x: project.splitX2 ?? SPLIT_FOCUS.x2,
-          y: project.splitY2 ?? SPLIT_FOCUS.y2,
-        },
-      ];
-      splitPanels(width, height).forEach((panel, index) => {
-        const r = zoomFrameRect(
-          frameRect(
-            sourceWidth,
-            sourceHeight,
-            panel.width,
-            panel.height,
-            "fill",
-            focus[index].x,
-            focus[index].y,
-            zoom,
-          ),
-          motion,
-        );
-        drawRect(ctx, video, { ...r, dx: panel.x + shift, dy: panel.y });
-      });
-      picture = ungraded = { ...frame, x: shift };
-    } else {
-      const focus = cropFocusAtTime(project, time);
-      const r = zoomFrameRect(
-        frameRect(
-          sourceWidth,
-          sourceHeight,
-          width,
-          height,
-          mode,
-          focus.x,
-          focus.y,
-          zoom,
-        ),
-        motion,
-      );
-      r.dx += shift;
-      drawRect(ctx, video, r);
-      ungraded = { x: r.dx, y: r.dy, width: r.dw, height: r.dh };
-      picture ??= ungraded;
-    }
-    if (native) ctx.restore();
-  } else if (project.demo) {
-    const motion = motionZoom(project, time, range) * change.zoom;
-    if (motion > 1 || shift) {
-      ctx.save();
-      ctx.translate(width / 2 + shift, height / 2);
-      ctx.scale(motion, motion);
-      ctx.translate(-width / 2, -height / 2);
-    }
-    drawDemoArt(ctx, time, width, height);
-    if (motion > 1 || shift) ctx.restore();
-    picture = ungraded = frame;
-    if (native) {
-      ctx.save();
-      ctx.filter = filter;
-      ctx.drawImage(ctx.canvas, 0, 0);
-      ctx.restore();
-    }
+  const filter =
+    steps.length && supportsCanvasFilter(ctx) ? lookFilter(steps) : undefined;
+  const cutaway = shownCutaway(project, time);
+  const [firstHalf, secondHalf] = splitPanels(width, height);
+  // The second half of a split screen stays as it is beside a picture.
+  const half =
+    sharesFrame(cutaway) && project.frameMode !== "split"
+      ? secondHalf
+      : undefined;
+  const area = half ?? frame;
+  if (half) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(half.x, half.y, half.width, half.height);
+    ctx.clip();
+    ctx.translate(half.x, half.y);
   }
-  if (drawBroll(ctx, project, time, width, height, native ? filter : undefined))
-    picture = ungraded = frame;
-  if (picture) {
-    if (graded && !native && ungraded) gradeRegion(ctx, steps, ungraded);
+  const source = sizeOf(video);
+  let drawn: Drawn[] = [];
+  if (video && source)
+    drawn = [
+      drawVideo(ctx, video, source, project, moment, area, {
+        half: !!half,
+        // Under a picture that fades, all of it gets its look at the end.
+        steps: cutaway && !half && !filter ? [] : steps,
+        filter,
+      }),
+    ];
+  else if (project.demo) drawn = [drawDemo(ctx, project, moment, area)];
+  if (half) {
+    ctx.restore();
+    const move = (box: OverlayBox) => ({
+      ...box,
+      x: box.x + half.x,
+      y: box.y + half.y,
+    });
+    drawn = drawn.map(({ picture, ungraded }) => ({
+      picture: move(picture),
+      ungraded: move(ungraded),
+    }));
+  }
+  if (filter && !source && project.demo) {
+    ctx.save();
+    ctx.filter = filter;
+    ctx.drawImage(ctx.canvas, 0, 0);
+    ctx.restore();
+  }
+  if (cutaway) {
+    drawCutaway(ctx, cutaway, time, width, height, filter);
+    drawn = half
+      ? [...drawn, { picture: firstHalf, ungraded: firstHalf }]
+      : [{ picture: frame, ungraded: frame }];
+  }
+  if (drawn.length) {
+    if (steps.length && !filter)
+      for (const { ungraded } of drawn) gradeRegion(ctx, steps, ungraded);
     for (const tint of lookTints(project)) {
       ctx.save();
       ctx.globalCompositeOperation = tint.mode;
       ctx.globalAlpha = tint.alpha;
       ctx.fillStyle = tint.color;
-      ctx.fillRect(picture.x, picture.y, picture.width, picture.height);
+      for (const { picture } of drawn)
+        ctx.fillRect(picture.x, picture.y, picture.width, picture.height);
       ctx.restore();
     }
     drawVignette(ctx, project.vignette, width, height);
@@ -306,10 +322,14 @@ export function drawFrame(
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
   }
-  drawHandle(ctx, project, width, height);
+  const logo = drawLogo(ctx, project, width, height);
+  drawHandle(ctx, project, width, height, logo);
   drawProgressBar(ctx, project, range, time, width, height);
   const headline =
     clip && drawHeadline(ctx, project, clip, time, width, height);
-  const caption = drawCaption(ctx, project, time, width, height, clip);
+  const seam = captionSeam(project, cutaway, width, height);
+  const captioned =
+    seam === undefined ? project : { ...project, captionPosition: seam };
+  const caption = drawCaption(ctx, captioned, time, width, height, clip);
   return { headline, caption };
 }

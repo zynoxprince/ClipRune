@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration } from "@/lib/cuts";
+import { dragCutaway } from "@/lib/cutaways";
 import { FRAME_STEP } from "@/lib/shortcuts";
 import {
   clampView,
@@ -31,6 +32,7 @@ import {
   rangesPath,
   revealClip,
   rulerTicks,
+  snapStart,
   snapTargets,
   snapTime,
   waveformPath,
@@ -38,7 +40,8 @@ import {
   type TimelineView,
 } from "@/lib/timeline";
 import { formatTime } from "@/lib/transcript";
-import type { Clip, CropKeyframe, Project } from "@/lib/types";
+import type { Broll, Clip, CropKeyframe, Project } from "@/lib/types";
+import { Thumb } from "./broll-panel";
 import { SecondsField } from "./controls";
 import { followPointer } from "./follow-pointer";
 import { useShortcutHint } from "./shortcut-keys";
@@ -63,6 +66,20 @@ const ZOOM_STEP = 1.6;
 const SNAP_PIXELS = 8;
 /** More labels than this are too small to read and slow to draw. */
 const MAX_LABELS = 160;
+/** Narrower pictures can only be moved: their edges would cover them. */
+const MIN_EDGES_WIDTH = 28;
+
+/** What the timeline does with the pictures over the video. */
+export type CutawayTools = {
+  /** Changes with every picture that has come or gone. */
+  version: number;
+  opened?: string;
+  onOpen: (item: Broll) => void;
+  /** Shows cutaways while one is dragged; null returns to what is saved. */
+  onDraft: (items: Broll[] | null) => void;
+  /** Called once per finished drag. */
+  onChange: (items: Broll[]) => void;
+};
 
 export function EditorTimeline({
   ref,
@@ -78,6 +95,7 @@ export function EditorTimeline({
   onResize,
   onEdgeHere,
   onSplit,
+  cutaways,
   listening,
   blocked = false,
 }: {
@@ -97,6 +115,7 @@ export function EditorTimeline({
   onResize: (range: Partial<ClipRange>) => void;
   onEdgeHere: (edge: Edge) => void;
   onSplit: () => void;
+  cutaways: CutawayTools;
   listening: Listening;
   blocked?: boolean;
 }) {
@@ -220,9 +239,8 @@ export function EditorTimeline({
         return { ...range, [part]: clipEdge(clip, part, target, duration) };
       }
       const size = clip.end - clip.start;
-      const byStart = snap ? snapTime(at, targets, reach) : at;
-      const byEnd = snap ? snapTime(at + size, targets, reach) - size : at;
-      return moveRange(clip, byStart !== at ? byStart : byEnd, duration);
+      const to = snap ? snapStart(at, size, targets, reach) : at;
+      return moveRange(clip, to, duration);
     };
     followPointer(event, {
       move: (pointer) => {
@@ -243,6 +261,51 @@ export function EditorTimeline({
       },
       cancel: () => {
         setDrag(null);
+        seek(time);
+      },
+    });
+  }
+  function dragPicture(
+    event: ReactPointerEvent<HTMLElement>,
+    item: Broll,
+    part: Edge | "whole",
+  ) {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    const items = project.broll ?? [];
+    const size = item.end - item.start;
+    const grabbed =
+      timeAt(event.clientX) - (part === "end" ? item.end : item.start);
+    const targets = snapTargets(project, "", time);
+    const reach = (SNAP_PIXELS / Math.max(1, width)) * length;
+    let moved = items;
+    followPointer(event, {
+      move: (pointer) => {
+        const at = timeAt(pointer.clientX) - grabbed;
+        const to = pointer.altKey
+          ? at
+          : part === "whole"
+            ? snapStart(at, size, targets, reach)
+            : snapTime(at, targets, reach);
+        const range = dragCutaway(items, item.id, part, to, duration);
+        moved = items.map((other) =>
+          other.id === item.id ? { ...other, ...range } : other,
+        );
+        cutaways.onDraft(moved);
+        // Show the picture, and what is said when it comes or goes.
+        seek(
+          part === "end"
+            ? range.end - FRAME_STEP
+            : Math.min(range.start + 0.25, range.end - FRAME_STEP),
+        );
+      },
+      done: (dragged) => {
+        cutaways.onDraft(null);
+        if (dragged) cutaways.onChange(moved);
+        else cutaways.onOpen(item);
+      },
+      cancel: () => {
+        cutaways.onDraft(null);
         seek(time);
       },
     });
@@ -425,9 +488,6 @@ export function EditorTimeline({
               {cue.text}
             </span>
           ))}
-          {project.broll?.filter(inView).map((item) => (
-            <i key={item.id} className={styles.broll} style={place(item)} />
-          ))}
           {shown?.cuts?.filter(inView).map((cut) => (
             <i key={cut.start} className={styles.cut} style={place(cut)} />
           ))}
@@ -454,6 +514,25 @@ export function EditorTimeline({
                 {clip.title}
               </div>
             ))}
+          {project.broll?.filter(inView).map((item) => (
+            <div
+              key={item.id}
+              className={`${styles.cutaway} ${cutaways.opened === item.id ? styles.opened : ""} ${((item.end - item.start) / length) * width < MIN_EDGES_WIDTH ? styles.narrow : ""}`}
+              style={place(item)}
+              title={`${item.prompt || "Picture"}: drag to move, click to change`}
+              onPointerDown={(event) => dragPicture(event, item, "whole")}
+            >
+              <Thumb id={item.id} version={cutaways.version} />
+              <span>{item.prompt}</span>
+              {(["start", "end"] as const).map((edge) => (
+                <i
+                  key={edge}
+                  data-edge={edge}
+                  onPointerDown={(event) => dragPicture(event, item, edge)}
+                />
+              ))}
+            </div>
+          ))}
         </div>
         {shown && inView(shown) && (
           <div className={styles.selection} style={place(shown)}>

@@ -1,12 +1,23 @@
 import type { Waveform } from "./waveform";
 
-/** A cutaway image shown over the video for a few seconds (source time). */
+/**
+ * "cover" fills the frame, "contain" shows the whole picture on a soft copy of
+ * itself, and "half" leaves the other half of the frame to the video.
+ */
+export type BrollFit = "cover" | "contain" | "half";
+/** A picture shown over the video for a few seconds (source time). */
 export type Broll = {
   id: string;
   start: number;
   end: number;
-  /** What the image should show; used to generate or regenerate it. */
+  /** What a model should draw, or the name of somebody's own picture. */
   prompt: string;
+  /** Brought by its creator, so no model may replace it. */
+  own?: boolean;
+  fit?: BrollFit;
+  /** Which part stays in view where the picture is cropped, in percent. */
+  x?: number;
+  y?: number;
 };
 export type Cue = {
   id: string;
@@ -199,6 +210,12 @@ export type VisualSettings = SoundSettings & {
   /** Channel name or @handle shown in a corner. */
   handle?: string;
   handlePosition?: Corner;
+  /** A small picture as a data URL; empty means none, whatever others have. */
+  logo?: string;
+  logoPosition?: Corner;
+  /** Percent of the frame's short side, for a logo that is a square. */
+  logoSize?: number;
+  logoOpacity?: number;
 };
 export type Project = VisualSettings & {
   id: string;
@@ -212,7 +229,7 @@ export type Project = VisualSettings & {
   cues: Cue[];
   /** Word-level timing from the speech model; powers filler/pause cuts. */
   words?: Word[];
-  /** AI cutaway images by source time; the pictures live in browser storage. */
+  /** Cutaways by source time; the pictures live in browser storage. */
   broll?: Broll[];
   clips: Clip[];
   demo?: boolean;

@@ -158,8 +158,8 @@ export function BrandPresets({
         </div>
       )}
       <p className="hint">
-        A preset keeps your captions, effects and handle. Choose All clips or
-        This clip above before applying one.
+        A preset keeps your captions, effects, handle and logo. Choose All clips
+        or This clip above before applying one.
       </p>
     </div>
   );

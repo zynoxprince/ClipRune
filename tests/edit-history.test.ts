@@ -69,6 +69,24 @@ describe("undo grouping", () => {
     expect(editSignature(at(10), two)).toBe("focus@3");
     expect(editSignature(two, at(10))).toBeNull();
   });
+  it("keeps changing one picture together, but not adding or moving it", () => {
+    const [a, b] = ["a", "b"].map((id, index) => ({
+      id,
+      start: index * 5,
+      end: index * 5 + 3,
+      prompt: id,
+    }));
+    const before = { ...project, broll: [a, b] };
+    const after = (...broll: Project["broll"] & object) =>
+      editSignature(before, { ...before, broll });
+    expect(after(a, { ...b, end: 9 })).toBe("broll:b:end");
+    expect(after({ ...a, x: 10 }, b)).toBe("broll:a:x");
+    expect(after({ ...a, start: 1, end: 4 }, b)).toBeNull();
+    expect(after({ ...a, fit: "half" }, b)).toBeNull();
+    expect(after({ ...a, end: 2 }, { ...b, end: 9 })).toBeNull();
+    expect(after(a)).toBeNull();
+    expect(editSignature(project, before)).toBeNull();
+  });
   it("never groups choices, additions, removals or mixed edits", () => {
     const changes: Project[] = [
       applyAppearance(project, { aspect: "1:1" }),

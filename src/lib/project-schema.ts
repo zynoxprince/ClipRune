@@ -31,6 +31,10 @@ const broll = z
     start: seconds,
     end: seconds,
     prompt: z.string().max(600),
+    own: z.boolean().optional(),
+    fit: z.enum(["cover", "contain", "half"]).optional(),
+    x: z.number().min(0).max(100).optional(),
+    y: z.number().min(0).max(100).optional(),
   })
   .refine((b) => b.end > b.start);
 const cut = z
@@ -58,6 +62,7 @@ const cropKeyframes = z
   );
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i);
 const percent = z.number().min(0).max(100);
+const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
 // New fields must stay optional and without defaults: older projects and
 // backups have to round-trip byte for byte.
 const visualSchema = z.object({
@@ -135,9 +140,15 @@ const visualSchema = z.object({
   headlineSize: z.number().min(3).max(12).optional(),
   headlineSeconds: z.number().min(0).max(60).optional(),
   handle: z.string().max(PROJECT_LIMITS.handleCharacters).optional(),
-  handlePosition: z
-    .enum(["top-left", "top-right", "bottom-left", "bottom-right"])
+  handlePosition: corner.optional(),
+  logo: z
+    .string()
+    .max(PROJECT_LIMITS.logoCharacters)
+    .regex(/^(data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2})?$/)
     .optional(),
+  logoPosition: corner.optional(),
+  logoSize: z.number().min(5).max(50).optional(),
+  logoOpacity: percent.optional(),
   volume: z.number().min(0).max(200).optional(),
   evenLoudness: z.boolean().optional(),
   mono: z.boolean().optional(),
