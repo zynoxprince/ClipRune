@@ -1,14 +1,16 @@
 "use client";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import {
   cropFocusAtTime,
   focusPointTime,
+  focusSteps,
   MAX_CROP_KEYFRAMES,
   upsertCropKeyframe,
+  type FocusStep,
 } from "@/lib/crop-motion";
 import { formatTime } from "@/lib/transcript";
-import type { Project, VisualSettings } from "@/lib/types";
+import type { CropKeyframe, Project, VisualSettings } from "@/lib/types";
 import styles from "./focus-points.module.css";
 
 function pointTime(time: number) {
@@ -111,14 +113,16 @@ export function FocusPoints({
         {!needsCrop
           ? "Your source already matches this aspect ratio. Zoom in to reframe it."
           : points.length
-            ? "Changing focus, here or by dragging the picture, adds or updates a point at the paused playhead. The crop moves smoothly between your points."
+            ? "Changing focus here adds or updates a point at the paused playhead. Dragging the picture does too, or moves the whole stretch where the crop stands still."
             : "Drag the picture itself, or this slider, to keep your subject in frame. Add focus points to move the crop over time."}
       </p>
       <div className={styles.heading}>
         <h4>Focus movement</h4>
-        <span>
-          {points.length} / {MAX_CROP_KEYFRAMES}
-        </span>
+        {points.length > 0 && (
+          <span>
+            {points.length} {points.length === 1 ? "point" : "points"}
+          </span>
+        )}
       </div>
       <div className={styles.actions}>
         <button
@@ -133,49 +137,26 @@ export function FocusPoints({
       {playing && <p className="hint">Pause playback to edit focus points.</p>}
       {atLimit && (
         <p className="hint">
-          Choose an existing point or remove one before adding another.
+          {MAX_CROP_KEYFRAMES.toLocaleString("en-US")} points are the most there
+          can be. Choose one of them, or remove one before adding another.
         </p>
       )}
       {points.length > 0 ? (
         <>
-          <ol className={styles.points} aria-label="Focus points">
-            {points.map((point) => (
-              <li key={point.time}>
-                <button
-                  className={styles.point}
-                  aria-label={`Jump to focus point at ${pointTime(point.time)}`}
-                  aria-current={
-                    Math.abs(point.time - sourceTime) < 0.0005
-                      ? "true"
-                      : undefined
-                  }
-                  onClick={() => seek(point.time)}
-                >
-                  <span>{pointTime(point.time)}</span>
-                  <small>
-                    X {Math.round(point.x)}% · Y {Math.round(point.y)}%
-                  </small>
-                </button>
-                <button
-                  className={styles.remove}
-                  disabled={playing}
-                  aria-label={`Remove focus point at ${pointTime(point.time)}`}
-                  onClick={() => {
-                    setError("");
-                    if (points.length === 1) clear();
-                    else
-                      update({
-                        cropKeyframes: points.filter(
-                          (entry) => entry.time !== point.time,
-                        ),
-                      });
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </li>
-            ))}
-          </ol>
+          <FocusList
+            points={points}
+            time={sourceTime}
+            playing={playing}
+            seek={seek}
+            onRemove={(removed) => {
+              setError("");
+              const cropKeyframes = points.filter(
+                (point) => !removed.includes(point),
+              );
+              if (cropKeyframes.length) update({ cropKeyframes });
+              else clear();
+            }}
+          />
           <button className="text-link" disabled={playing} onClick={clear}>
             Clear focus points
           </button>
@@ -192,5 +173,74 @@ export function FocusPoints({
         </p>
       )}
     </section>
+  );
+}
+
+/** Following people for minutes takes hundreds of points. */
+const MOST_ROWS = 100;
+/** Right after a jump, where its new place can be seen. */
+const AFTER_JUMP = 0.001;
+
+function FocusList({
+  points,
+  time,
+  playing,
+  seek,
+  onRemove,
+}: {
+  points: readonly CropKeyframe[];
+  time: number;
+  playing: boolean;
+  seek: (time: number) => void;
+  onRemove: (points: readonly CropKeyframe[]) => void;
+}) {
+  const steps = useMemo(() => focusSteps(points), [points]);
+  const ahead = steps.findIndex(({ to }) => to.time >= time);
+  const near = (ahead < 0 ? steps.length : ahead) - MOST_ROWS / 2;
+  const first = Math.max(0, Math.min(steps.length - MOST_ROWS, near));
+  const change = (axis: "x" | "y", { from, to }: FocusStep) =>
+    from && Math.round(from[axis]) !== Math.round(to[axis])
+      ? `${Math.round(from[axis])}% → ${Math.round(to[axis])}%`
+      : `${Math.round(to[axis])}%`;
+  return (
+    <>
+      <ol className={styles.points} aria-label="Focus points" start={first + 1}>
+        {steps.slice(first, first + MOST_ROWS).map((step) => {
+          const { from, to } = step;
+          const target = from ? to.time + AFTER_JUMP : to.time;
+          return (
+            <li key={to.time}>
+              <button
+                className={styles.point}
+                aria-label={`Jump to focus point at ${pointTime(to.time)}`}
+                aria-current={
+                  Math.abs(target - time) < 0.0005 ? "true" : undefined
+                }
+                onClick={() => seek(target)}
+              >
+                <span>{pointTime(to.time)}</span>
+                <small>
+                  X {change("x", step)} · Y {change("y", step)}
+                </small>
+              </button>
+              <button
+                className={styles.remove}
+                disabled={playing}
+                aria-label={`Remove focus point at ${pointTime(to.time)}`}
+                onClick={() => onRemove(from ? [from, to] : [to])}
+              >
+                <Trash2 size={14} />
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {steps.length > MOST_ROWS && (
+        <p className="hint">
+          Showing {MOST_ROWS} of {steps.length} changes, the ones around the
+          playhead.
+        </p>
+      )}
+    </>
   );
 }

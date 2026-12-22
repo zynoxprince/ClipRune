@@ -14,18 +14,10 @@ import type {
   NativeAudioDecodeOptions,
 } from "../src/lib/native-audio-source";
 
-type FakeSample = {
-  displayWidth: number;
-  displayHeight: number;
-  timestamp: number;
-  draw: () => void;
-};
-type FakeConfig = {
-  video: { process: (sample: FakeSample) => unknown };
-  output: {
-    state: string;
-    target: { writable: WritableStream<FileWrite>; options: unknown };
-  };
+type FakeOutput = {
+  state: string;
+  target: { writable?: WritableStream<FileWrite>; options?: unknown };
+  options: { format: { options?: unknown } };
 };
 const state = vi.hoisted(() => ({
   audioSupported: true,
@@ -34,18 +26,17 @@ const state = vi.hoisted(() => ({
   includeAudio: true,
   disposed: vi.fn(),
   cancelled: vi.fn(),
-  init: vi.fn(),
   encodeVideo: vi.fn(async () => true),
-  execute: null as null | (() => Promise<void>),
-  config: null as FakeConfig | null,
+  /** What encoding one picture takes, if it does not work right away. */
+  encode: null as null | (() => Promise<void>),
   write: null as null | ((range: { end: number }) => void),
-  initialized: false,
-  executing: false,
-  resolveInit: null as null | (() => void),
-  holdInit: false,
-  firstVideoTimestamp: 0,
-  videoEndTimestamp: 60,
-  computeDuration: vi.fn(async () => 60),
+  videoConfig: vi.fn(),
+  /** The moments of the source that are read. */
+  times: [] as number[],
+  pictureAdded: vi.fn<(timestamp: number, duration: number) => void>(),
+  pictureClosed: vi.fn(),
+  picturesReleased: vi.fn(),
+  getFirstTimestamp: vi.fn(async () => 0),
   decoderConfig: { codec: "avc1.64001f" } as VideoDecoderConfig,
   codedHeight: 1080,
   usedDecoderConfig: null as null | VideoDecoderConfig,
@@ -53,12 +44,17 @@ const state = vi.hoisted(() => ({
   openNativeAudio: vi.fn(),
   openAudio: vi.fn(),
   nativeDisposed: vi.fn(),
+  openAac: vi.fn(),
+  aacAdvanced: vi.fn<(until: number) => Promise<void>>(),
+  aacFinished: vi.fn(async () => {}),
+  aacDisposed: vi.fn(),
   audioAdded: vi.fn<(sample: unknown) => Promise<void>>(),
   audioConfig: vi.fn(),
   audioClosed: vi.fn(),
   sampleClosed: vi.fn(),
   outputStarted: vi.fn(),
   outputFinalized: vi.fn(),
+  outputs: [] as FakeOutput[],
 }));
 
 vi.mock("../src/lib/native-audio-source", () => ({
@@ -78,27 +74,17 @@ vi.mock("../src/lib/audio-reader", async (importOriginal) => ({
   openAudioReader: state.openAudio,
 }));
 
-async function writeOutput(
-  { output }: FakeConfig,
-  data: Uint8Array<ArrayBuffer>,
-) {
-  const writer = output.target.writable.getWriter();
-  await writer.write({ data, position: 0 });
-  writer.releaseLock();
-}
+vi.mock("../src/lib/aac-sound", () => ({ openAacSound: state.openAac }));
 
 vi.mock("mediabunny", () => {
-  // Each opened file has its own track, as in the real library.
-  const newVideoTrack = () => ({
+  const videoTrack = () => ({
     getDecoderConfig: async () => state.decoderConfig,
     getCodedHeight: async () => state.codedHeight,
     canDecode: async () => true,
     getDisplayWidth: async () => 320,
     getDisplayHeight: async () => 180,
-    getFirstTimestamp: async () => state.firstVideoTimestamp,
-    computeDuration: state.computeDuration,
+    getFirstTimestamp: state.getFirstTimestamp,
   });
-  let videoTrack = newVideoTrack();
   const audioTrack = {
     getCodec: async () => state.sourceAudioCodec,
     canDecode: async () => true,
@@ -117,8 +103,7 @@ vi.mock("mediabunny", () => {
         return true;
       }
       async getPrimaryVideoTrack() {
-        videoTrack = newVideoTrack();
-        return videoTrack;
+        return videoTrack();
       }
       async getPrimaryAudioTrack() {
         return state.includeAudio ? audioTrack : null;
@@ -150,6 +135,39 @@ vi.mock("mediabunny", () => {
       constructor(public options: unknown) {}
     },
     WebMOutputFormat: class {},
+    BufferTarget: class {
+      buffer = new ArrayBuffer(7);
+    },
+    VideoSampleSink: class {
+      constructor(private track: ReturnType<typeof videoTrack>) {}
+      async *samplesAtTimestamps(times: number[]) {
+        state.times = times;
+        state.usedDecoderConfig = await this.track.getDecoderConfig();
+        try {
+          for (const time of times)
+            yield {
+              displayWidth: 320,
+              displayHeight: 180,
+              // Pictures begin every 40 ms, and are shown until the next one.
+              timestamp: Math.floor(time / 0.04) * 0.04,
+              draw: vi.fn(),
+              close: state.pictureClosed,
+            };
+        } finally {
+          state.picturesReleased();
+        }
+      }
+    },
+    CanvasSource: class {
+      constructor(_canvas: unknown, config: unknown) {
+        state.videoConfig(config);
+      }
+      async add(timestamp: number, duration: number) {
+        state.pictureAdded(timestamp, duration);
+        await state.encode?.();
+      }
+      close() {}
+    },
     AudioSample: class {
       constructor(public options: unknown) {}
       close() {
@@ -169,13 +187,17 @@ vi.mock("mediabunny", () => {
     },
     Output: class {
       state = "pending";
-      constructor(public options: { target: unknown }) {}
-      get target() {
-        return this.options.target;
+      target: FakeOutput["target"];
+      constructor(public options: FakeOutput & FakeOutput["options"]) {
+        this.target = options.target;
+        state.outputs.push(this);
       }
       async cancel() {
+        if (this.state === "canceled") return;
         this.state = "canceled";
+        state.cancelled();
       }
+      addVideoTrack() {}
       addAudioTrack() {}
       async start() {
         this.state = "started";
@@ -184,46 +206,10 @@ vi.mock("mediabunny", () => {
       async finalize() {
         this.state = "finalized";
         state.outputFinalized();
+        const writer = this.target.writable?.getWriter();
+        await writer?.write({ data: new Uint8Array(20), position: 0 });
+        writer?.releaseLock();
       }
-    },
-    Conversion: {
-      async init(config: FakeConfig) {
-        state.init(config);
-        state.config = config;
-        state.initialized = true;
-        if (state.holdInit)
-          await new Promise<void>((resolve) => {
-            state.resolveInit = resolve;
-          });
-        return {
-          state: "idle",
-          isValid: true,
-          utilizedTracks: [videoTrack],
-          onProgress: undefined as undefined | ((n: number) => void),
-          async cancel() {
-            this.state = "canceled";
-            state.cancelled();
-          },
-          async execute() {
-            if (this.state === "done") return;
-            state.executing = true;
-            this.state = "executing";
-            state.usedDecoderConfig = await videoTrack.getDecoderConfig();
-            if (state.execute) await state.execute();
-            else {
-              config.video.process({
-                displayWidth: 320,
-                displayHeight: 180,
-                timestamp: 0.5,
-                draw: vi.fn(),
-              });
-              this.onProgress?.(1);
-              await writeOutput(config, new Uint8Array(20));
-            }
-            this.state = "done";
-          },
-        };
-      },
     },
   };
 });
@@ -252,15 +238,10 @@ beforeEach(() => {
   state.opusSupported = true;
   state.audioProbes = [];
   state.includeAudio = true;
-  state.execute = null;
-  state.config = null;
+  state.encode = null;
   state.write = null;
-  state.initialized = false;
-  state.executing = false;
-  state.holdInit = false;
-  state.resolveInit = null;
-  state.firstVideoTimestamp = 0;
-  state.videoEndTimestamp = 60;
+  state.times = [];
+  state.outputs = [];
   state.sourceAudioCodec = "opus";
   state.decoderConfig = { codec: "avc1.64001f" };
   state.codedHeight = 1080;
@@ -293,7 +274,20 @@ beforeEach(() => {
   }));
   state.openAudio.mockImplementation(async () => reader());
   state.audioAdded.mockResolvedValue(undefined);
-  state.computeDuration.mockImplementation(async () => state.videoEndTimestamp);
+  state.getFirstTimestamp.mockResolvedValue(0);
+  state.aacAdvanced.mockResolvedValue(undefined);
+  state.openAac.mockImplementation(
+    async (_bunny, _sound, onProgress: (share: number) => void) => {
+      onProgress(1);
+      return {
+        addTo: () => ({
+          advanceUntil: state.aacAdvanced,
+          finish: state.aacFinished,
+        }),
+        dispose: state.aacDisposed,
+      };
+    },
+  );
   state.encodeVideo.mockResolvedValue(true);
   for (const api of [
     "VideoEncoder",
@@ -367,14 +361,7 @@ describe("native export adapter contract", () => {
       maxSourceBytes: 500 * 1024 * 1024,
       maxDurationSeconds: 86400,
     });
-    expect(state.init).toHaveBeenCalledWith(
-      expect.objectContaining({
-        composable: true,
-        audio: { discard: true },
-        video: expect.objectContaining({ frameRate: 30 }),
-      }),
-    );
-    expect(state.init.mock.calls[0][0]).not.toHaveProperty("tags");
+    expect(state.pictureAdded).toHaveBeenCalledTimes(Math.ceil(1.9 * 30));
     expect(state.openAudio).not.toHaveBeenCalled();
     expect(state.audioConfig).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -510,12 +497,12 @@ describe("native export adapter contract", () => {
     expect(await exportWithWebCodecs(options())).not.toBeNull();
   });
 
-  it("rejects unsafe AAC presentation before conversion without recording fallback", async () => {
+  it("rejects unsafe AAC presentation before encoding without recording fallback", async () => {
     state.sourceAudioCodec = "aac";
     const error = new Error("Multiple MP4 presentation edits are unsupported");
     state.openNativeAudio.mockRejectedValueOnce(error);
     await expect(exportWithWebCodecs(options())).rejects.toBe(error);
-    expect(state.init).not.toHaveBeenCalled();
+    expect(state.outputStarted).not.toHaveBeenCalled();
   });
 
   it("does not finalize when the corrected audio encoder fails", async () => {
@@ -550,61 +537,29 @@ describe("native export adapter contract", () => {
     expect(internalSignal.aborted).toBe(true);
     finish({ dispose: state.nativeDisposed });
     await vi.waitFor(() => expect(state.nativeDisposed).toHaveBeenCalledOnce());
-    expect(state.init).not.toHaveBeenCalled();
+    expect(state.outputStarted).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {
-      name: "a video tail ending before the requested clip",
-      first: 0,
-      end: 11,
-    },
-    { name: "an empty edit before the first video sample", first: 11, end: 60 },
-    { name: "a track without a finite end timestamp", first: 0, end: Infinity },
-    { name: "a track without a finite first timestamp", first: NaN, end: 60 },
-    { name: "a track containing no video duration", first: 0, end: 0 },
-  ])("falls back before encoding for $name", async ({ first, end }) => {
-    state.firstVideoTimestamp = first;
-    state.videoEndTimestamp = end;
+  it("holds the first picture for a clip that starts before it", async () => {
+    state.getFirstTimestamp.mockResolvedValue(11);
+    expect(await exportWithWebCodecs(options())).not.toBeNull();
+    // 10.2 to 11 s shows the picture that begins at 11 s, like a player does.
+    expect(state.times.filter((time) => time === 11)).toHaveLength(24);
+    expect(state.times.at(-1)).toBeCloseTo(12.1 - 1 / 30, 2);
+    expect(state.pictureAdded).toHaveBeenCalledTimes(57);
+  });
+
+  it("falls back before encoding for a track without any picture", async () => {
+    state.getFirstTimestamp.mockResolvedValue(Infinity);
     expect(await exportWithWebCodecs(options())).toBeNull();
-    expect(state.computeDuration).toHaveBeenCalledWith({ skipLiveWait: true });
-    expect(state.init).not.toHaveBeenCalled();
+    expect(state.outputStarted).not.toHaveBeenCalled();
     expect(state.audioProbes).toEqual([]);
     expect(state.disposed).toHaveBeenCalledOnce();
   });
 
-  it("uses the actual end timestamp instead of adding an edit-list start offset", async () => {
-    state.firstVideoTimestamp = 10;
-    state.videoEndTimestamp = 11;
-    expect(await exportWithWebCodecs(options())).toBeNull();
-    expect(state.init).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { name: "negative preroll timestamps", first: -0.2, end: 12.1 },
-    {
-      name: "an edit-list offset within the selected range",
-      first: 10,
-      end: 12.1,
-    },
-    {
-      name: "one output frame of boundary rounding",
-      first: 10.2 + 1 / 30,
-      end: 12.1 - 1 / 30,
-    },
-  ])("keeps native export for $name", async ({ first, end }) => {
-    state.firstVideoTimestamp = first;
-    state.videoEndTimestamp = end;
-    expect(await exportWithWebCodecs(options())).toMatchObject({
-      extension: "webm",
-      requiresAudioConversion: false,
-    });
-    expect(state.init).toHaveBeenCalledOnce();
-  });
-
-  it("aborts a pending coverage lookup before conversion can begin", async () => {
-    let finishLookup: (end: number) => void = () => {};
-    state.computeDuration.mockImplementationOnce(
+  it("aborts a pending lookup before encoding can begin", async () => {
+    let finishLookup: (time: number) => void = () => {};
+    state.getFirstTimestamp.mockImplementationOnce(
       () =>
         new Promise<number>((resolve) => {
           finishLookup = resolve;
@@ -613,13 +568,13 @@ describe("native export adapter contract", () => {
     const controller = new AbortController();
     const result = exportWithWebCodecs(options({ signal: controller.signal }));
     await vi.waitFor(() =>
-      expect(state.computeDuration).toHaveBeenCalledOnce(),
+      expect(state.getFirstTimestamp).toHaveBeenCalledOnce(),
     );
     controller.abort();
     await expect(result).rejects.toMatchObject({ name: "AbortError" });
-    finishLookup(60);
+    finishLookup(0);
     await Promise.resolve();
-    expect(state.init).not.toHaveBeenCalled();
+    expect(state.outputStarted).not.toHaveBeenCalled();
     expect(state.disposed).toHaveBeenCalledOnce();
   });
 
@@ -632,72 +587,158 @@ describe("native export adapter contract", () => {
       height: 1280,
     });
     expect(result?.blob.type).toBe("video/webm");
-    expect(result?.requiresAudioConversion).toBe(false);
     expect(state.audioProbes).toEqual(["opus"]);
-    expect(request.renderFrame).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      10.7,
-      720,
-      1280,
-    );
-    expect(state.init).toHaveBeenCalledWith(
-      expect.objectContaining({
-        copy: false,
-        trim: { start: 10.2, end: 12.1 },
-      }),
-    );
+    const frames = vi.mocked(request.renderFrame).mock.calls;
+    expect(frames).toHaveLength(57);
+    frames.forEach(([, , time, width, height, pictureTime], index) => {
+      expect(time).toBeCloseTo(10.2 + index / 30, 9);
+      expect([width, height]).toEqual([720, 1280]);
+      // A crop belongs to its picture, which can have begun a bit earlier.
+      expect(pictureTime).toBeLessThanOrEqual(time + 0.0005);
+      expect(pictureTime).toBeGreaterThan(time - 0.04);
+    });
+    // A clip does not have to end with a whole frame.
+    const added = state.pictureAdded.mock.calls;
+    expect(added[0]).toEqual([0, 1 / 30]);
+    expect(added[56][0] + added[56][1]).toBeCloseTo(1.9, 9);
+    expect(state.pictureClosed).toHaveBeenCalledTimes(57);
+    expect(state.picturesReleased).toHaveBeenCalledOnce();
     expect(request.onProgress).toHaveBeenCalledWith(0.98);
     expect(request.onProgress).toHaveBeenLastCalledWith(1);
     expect(state.disposed).toHaveBeenCalledOnce();
   });
 
+  it("goes from one part to the next where something is cut out", async () => {
+    const request = options({
+      parts: [
+        [10.2, 10.7],
+        [11.5, 12.1],
+      ],
+    });
+    await exportWithWebCodecs(request);
+    const times = vi
+      .mocked(request.renderFrame)
+      .mock.calls.map(([, , time]) => time);
+    expect(times).toHaveLength(33);
+    expect(times[14]).toBeCloseTo(10.2 + 14 / 30, 9);
+    expect(times[15]).toBeCloseTo(11.5, 9);
+    expect(state.pictureAdded.mock.lastCall![0]).toBeCloseTo(32 / 30, 9);
+  });
+
   it("prefers direct AAC and does not probe the hybrid codec when AAC is supported", async () => {
     const result = await exportWithWebCodecs(options({ format: "mp4" }));
-    expect(result).toMatchObject({
-      extension: "mp4",
-      requiresAudioConversion: false,
-    });
+    expect(result).toMatchObject({ extension: "mp4" });
     expect(state.audioProbes).toEqual(["aac"]);
-    expect(state.init).toHaveBeenCalledWith(
-      expect.objectContaining({
-        video: expect.objectContaining({ codec: "avc" }),
-      }),
+    expect(state.videoConfig).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ codec: "avc" }),
     );
     expect(state.audioConfig).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ codec: "aac" }),
     );
+    expect(state.openAac).not.toHaveBeenCalled();
   });
 
-  it("marks AVC/Opus MP4 as requiring audio conversion when native AAC is unavailable", async () => {
-    state.audioSupported = false;
-    const result = await exportWithWebCodecs(options({ format: "mp4" }));
-    expect(result).toMatchObject({
-      extension: "mp4",
-      requiresAudioConversion: true,
+  describe("without an encoder for AAC", () => {
+    beforeEach(() => {
+      state.audioSupported = false;
     });
-    expect(result?.blob.type).toBe("video/mp4");
-    expect(state.audioProbes).toEqual(["aac", "opus"]);
-    expect(state.init).toHaveBeenCalledWith(
-      expect.objectContaining({
-        copy: false,
-        trim: { start: 10.2, end: 12.1 },
-        video: expect.objectContaining({ codec: "avc", frameRate: 30 }),
-      }),
-    );
-    expect(state.audioConfig).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        codec: "opus",
-      }),
-    );
+
+    it("converts the sound first, and writes the video only once", async () => {
+      state.openAac.mockImplementationOnce(
+        async (_bunny, sound, onProgress) => {
+          expect(sound).toEqual(new Blob([new ArrayBuffer(7)]));
+          expect(state.pictureAdded).not.toHaveBeenCalled();
+          onProgress(1);
+          return {
+            addTo: (output: FakeOutput) => {
+              expect(output).toBe(state.outputs[0]);
+              return {
+                advanceUntil: state.aacAdvanced,
+                finish: state.aacFinished,
+              };
+            },
+            dispose: state.aacDisposed,
+          };
+        },
+      );
+      const request = options({ format: "mp4" });
+      const result = await exportWithWebCodecs(request);
+      expect(result?.blob.type).toBe("video/mp4");
+      expect(state.audioProbes).toEqual(["aac", "opus"]);
+      expect(state.audioConfig).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ codec: "opus" }),
+      );
+      expect(state.outputs).toHaveLength(2);
+      const [video, sound] = state.outputs;
+      expect(video.options.format).toMatchObject({
+        options: { fastStart: false },
+      });
+      expect(sound.target.writable).toBeUndefined();
+      expect([video.state, sound.state]).toEqual(["finalized", "finalized"]);
+      // Side by side with the picture, and then all that is left.
+      expect(state.aacAdvanced.mock.calls.map(([until]) => until)).toEqual([
+        0.5, 1, 1.5, 1.9000000000000004,
+      ]);
+      expect(state.aacFinished).toHaveBeenCalledOnce();
+      expect(state.aacDisposed).toHaveBeenCalledOnce();
+      const progress = vi
+        .mocked(request.onProgress)
+        .mock.calls.map(([value]) => value);
+      expect(progress).toEqual([...progress].sort((a, b) => a - b));
+      // Something moves while the sound is converted, but not too much.
+      const soundDone = progress.filter((value) => value <= 0.098);
+      expect(soundDone.length).toBeGreaterThan(1);
+      expect(progress.at(-1)).toBe(1);
+    });
+
+    it("lets the converter take its time to load", async () => {
+      vi.useFakeTimers();
+      const convert = state.openAac.getMockImplementation()!;
+      state.openAac.mockImplementationOnce(async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 55_000));
+        return convert(...args);
+      });
+      const result = exportWithWebCodecs(options({ format: "mp4" }));
+      await vi.advanceTimersByTimeAsync(56_000);
+      expect((await result)?.extension).toBe("mp4");
+    });
+
+    it("disposes of a sound that arrives after cancellation", async () => {
+      const convert = state.openAac.getMockImplementation()!;
+      let arrive = () => {};
+      state.openAac.mockImplementationOnce(async (bunny, sound) => {
+        await new Promise<void>((resolve) => (arrive = resolve));
+        return convert(bunny, sound, () => {});
+      });
+      const controller = new AbortController();
+      const result = exportWithWebCodecs(
+        options({ format: "mp4", signal: controller.signal }),
+      );
+      await vi.waitFor(() => expect(state.openAac).toHaveBeenCalledOnce());
+      expect(state.openAac.mock.calls[0][3]).toBe(controller.signal);
+      controller.abort();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      arrive();
+      await vi.waitFor(() => expect(state.aacDisposed).toHaveBeenCalledOnce());
+      expect(state.pictureAdded).not.toHaveBeenCalled();
+    });
+
+    it("fails before hours of encoding when the sound cannot be converted", async () => {
+      const error = new Error("The MP4 converter could not load.");
+      state.openAac.mockRejectedValueOnce(error);
+      await expect(
+        exportWithWebCodecs(options({ format: "mp4" })),
+      ).rejects.toBe(error);
+      expect(state.pictureAdded).not.toHaveBeenCalled();
+    });
   });
 
-  it("falls back before conversion when neither MP4 audio path is supported", async () => {
+  it("falls back before encoding when neither MP4 audio path is supported", async () => {
     state.audioSupported = false;
     state.opusSupported = false;
     expect(await exportWithWebCodecs(options({ format: "mp4" }))).toBeNull();
     expect(state.audioProbes).toEqual(["aac", "opus"]);
-    expect(state.init).not.toHaveBeenCalled();
+    expect(state.outputStarted).not.toHaveBeenCalled();
     expect(state.disposed).toHaveBeenCalledOnce();
   });
 
@@ -705,7 +746,7 @@ describe("native export adapter contract", () => {
     const error = new Error("Decoding failed");
     state.openAudio.mockRejectedValueOnce(error);
     await expect(exportWithWebCodecs(options())).rejects.toBe(error);
-    expect(state.init).not.toHaveBeenCalled();
+    expect(state.outputStarted).not.toHaveBeenCalled();
   });
 
   it("adds no audio track where the source's holds no sound", async () => {
@@ -721,18 +762,10 @@ describe("native export adapter contract", () => {
     state.includeAudio = false;
     vi.stubGlobal("AudioEncoder", undefined);
     expect(await exportWithWebCodecs(options({ format: "mp4" }))).toMatchObject(
-      { extension: "mp4", requiresAudioConversion: false },
+      { extension: "mp4" },
     );
     expect(state.audioProbes).toEqual([]);
-    expect(state.init).toHaveBeenCalledWith(
-      expect.objectContaining({
-        output: expect.objectContaining({
-          options: expect.objectContaining({
-            format: expect.objectContaining({ options: { fastStart: false } }),
-          }),
-        }),
-      }),
-    );
+    expect(state.outputs).toHaveLength(1);
   });
 
   it("surfaces rendering failures instead of silently retrying", async () => {
@@ -749,37 +782,34 @@ describe("native export adapter contract", () => {
     expect(state.cancelled).toHaveBeenCalledOnce();
   });
 
+  /** An encoder that never gets done with its first picture. */
+  const startStuck = (request: WebCodecsExportOptions) => {
+    state.encode = () => new Promise(() => {});
+    return {
+      result: exportWithWebCodecs(request),
+      encoding: vi.waitFor(() =>
+        expect(state.pictureAdded).toHaveBeenCalledOnce(),
+      ),
+    };
+  };
+
   it("cancels a pending encoder and never reports a successful download", async () => {
-    state.execute = () => new Promise(() => {});
     const controller = new AbortController();
     const request = options({ signal: controller.signal });
-    const result = exportWithWebCodecs(request);
-    await vi.waitFor(() => expect(state.executing).toBe(true));
+    const { result, encoding } = startStuck(request);
+    await encoding;
     controller.abort();
     await expect(result).rejects.toMatchObject({ name: "AbortError" });
     expect(state.cancelled).toHaveBeenCalledOnce();
     expect(request.onProgress).not.toHaveBeenCalledWith(1);
   });
 
-  it("cleans up a conversion that finishes initializing after cancellation", async () => {
-    state.holdInit = true;
-    const controller = new AbortController();
-    const result = exportWithWebCodecs(options({ signal: controller.signal }));
-    await vi.waitFor(() => expect(state.initialized).toBe(true));
-    controller.abort();
-    await expect(result).rejects.toMatchObject({ name: "AbortError" });
-    state.resolveInit?.();
-    await vi.waitFor(() => expect(state.cancelled).toHaveBeenCalledOnce());
-    expect(state.executing).toBe(false);
-  });
-
   it.each(["opus", "aac"])(
     "stops %s on the file-size bound even if an encoder is still waiting",
     async (codec) => {
       state.sourceAudioCodec = codec;
-      state.execute = () => new Promise(() => {});
-      const result = exportWithWebCodecs(options());
-      await vi.waitFor(() => expect(state.executing).toBe(true));
+      const { result, encoding } = startStuck(options());
+      await encoding;
       state.write?.({ end: WEBCODECS_MAX_OUTPUT_BYTES + 1 });
       await expect(result).rejects.toThrow("larger than the 2.0 GB");
       expect(state.cancelled).toHaveBeenCalledOnce();
@@ -787,9 +817,8 @@ describe("native export adapter contract", () => {
   );
 
   it("stops at the smaller remaining batch limit during encoding", async () => {
-    state.execute = () => new Promise(() => {});
-    const result = exportWithWebCodecs(options({ maxOutputBytes: 17 }));
-    await vi.waitFor(() => expect(state.executing).toBe(true));
+    const { result, encoding } = startStuck(options({ maxOutputBytes: 17 }));
+    await encoding;
     state.write?.({ end: 18 });
     await expect(result).rejects.toMatchObject({
       name: "ExportSizeLimitError",
@@ -808,11 +837,10 @@ describe("native export adapter contract", () => {
   });
 
   it("cannot raise the native ceiling through a larger requested limit", async () => {
-    state.execute = () => new Promise(() => {});
-    const result = exportWithWebCodecs(
+    const { result, encoding } = startStuck(
       options({ maxOutputBytes: WEBCODECS_MAX_OUTPUT_BYTES * 2 }),
     );
-    await vi.waitFor(() => expect(state.executing).toBe(true));
+    await encoding;
     state.write?.({ end: WEBCODECS_MAX_OUTPUT_BYTES + 1 });
     await expect(result).rejects.toMatchObject({
       limitBytes: WEBCODECS_MAX_OUTPUT_BYTES,
@@ -824,13 +852,12 @@ describe("native export adapter contract", () => {
       exportWithWebCodecs(options({ maxOutputBytes: 0 })),
     ).rejects.toThrow("positive whole byte");
     expect(state.encodeVideo).not.toHaveBeenCalled();
-    expect(state.initialized).toBe(false);
+    expect(state.outputs).toEqual([]);
   });
 
   it("releases a stalled operation after the watchdog expires", async () => {
     vi.useFakeTimers();
-    state.execute = () => new Promise(() => {});
-    const result = exportWithWebCodecs(options());
+    const { result } = startStuck(options());
     const rejection = expect(result).rejects.toThrow("stopped responding");
     await vi.advanceTimersByTimeAsync(20_001);
     await rejection;

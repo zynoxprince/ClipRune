@@ -105,22 +105,31 @@ function onlyChange<T extends { id: string }>(
   return found;
 }
 
-/** Moving the focus at one moment adds a point there, then keeps editing it. */
+/**
+ * Moving the focus at one moment adds a point there, then keeps editing it.
+ * Where the crop stands still, all points of that stretch move together.
+ */
 function focusPointEdit(
   before: readonly CropKeyframe[] = [],
   after: readonly CropKeyframe[] = [],
 ): string | null {
-  const same = (a: CropKeyframe, b: CropKeyframe) =>
-    a.time === b.time && a.x === b.x && a.y === b.y;
-  const edited = after.filter(
-    (point) => !before.some((other) => same(point, other)),
-  );
-  const removed = before.filter(
-    (point) => !after.some((other) => other.time === point.time),
-  );
-  return edited.length === 1 && !removed.length
-    ? `focus@${edited[0].time}`
-    : null;
+  const was = new Map(before.map((point) => [point.time, point]));
+  const edited = after.filter(({ time, x, y }) => {
+    const old = was.get(time);
+    return old?.x !== x || old.y !== y;
+  });
+  const [first] = edited;
+  const kept = after.filter(({ time }) => was.has(time)).length;
+  if (!first || kept < before.length) return null;
+  const from = was.get(first.time);
+  const together = edited.every(({ time, x, y }) => {
+    const old = was.get(time);
+    return (
+      x === first.x && y === first.y && old?.x === from?.x && old?.y === from?.y
+    );
+  });
+  if (edited.length > 1 && !(from && together)) return null;
+  return `focus@${edited.map(({ time }) => time).join()}`;
 }
 
 function styleSignature(

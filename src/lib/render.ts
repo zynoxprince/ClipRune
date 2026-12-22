@@ -14,7 +14,7 @@ import {
   shownCutaway,
 } from "./broll-render";
 import { drawCaption } from "./caption-render";
-import { cropFocusAtTime, halfFocusAtTime } from "./crop-motion";
+import { cropFocusAtTime, focusTime, halfFocusAtTime } from "./crop-motion";
 import { drawLogo } from "./logo";
 import {
   lookFilter,
@@ -30,6 +30,7 @@ import {
   drawVignette,
   type OverlayBox,
 } from "./overlay-render";
+import { shownSince } from "./picture-time";
 import { changeAt } from "./transitions";
 export function outputSize(project: Project, height = 1280) {
   const ratio = ASPECTS[project.aspect];
@@ -103,6 +104,8 @@ type Drawn = {
 };
 type Moment = {
   time: number;
+  /** When the picture that is shown began, if the source cannot tell. */
+  pictureTime?: number;
   range: Pick<Clip, "start" | "end" | "cuts">;
   change: ReturnType<typeof changeAt>;
 };
@@ -122,7 +125,7 @@ function drawVideo(
   video: Source,
   source: Size,
   project: Project,
-  { time, range, change }: Moment,
+  { time, pictureTime, range, change }: Moment,
   { width, height }: Size,
   {
     half,
@@ -181,7 +184,15 @@ function drawVideo(
     });
     drawn = { ...area, x: shift };
   } else {
-    const focus = (half ? halfFocusAtTime : cropFocusAtTime)(project, time);
+    const began =
+      pictureTime ??
+      (project.cropKeyframes?.length && "currentTime" in video
+        ? shownSince(video)
+        : undefined);
+    const focus = (half ? halfFocusAtTime : cropFocusAtTime)(
+      project,
+      focusTime(project, time, began),
+    );
     const r = zoomFrameRect(
       frameRect(
         source.width,
@@ -238,13 +249,15 @@ export function drawFrame(
   width: number,
   height: number,
   clip?: Clip,
+  /** When the current picture began, for a source that is not a video element. */
+  pictureTime?: number,
 ): { headline?: OverlayBox; caption?: OverlayBox } {
   ctx.direction = "ltr";
   ctx.fillStyle = project.backgroundColor ?? "#111817";
   ctx.fillRect(0, 0, width, height);
   const range = clip ?? sourceRange(project);
   const change = changeAt(project.transition, range, time);
-  const moment = { time, range, change };
+  const moment = { time, pictureTime, range, change };
   const frame = { x: 0, y: 0, width, height };
   const steps = lookSteps(project);
   // Filtering each picture as it is drawn is cheapest. Browsers without canvas

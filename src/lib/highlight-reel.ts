@@ -223,7 +223,7 @@ function framingOf(
   const add = (time: number, settings: Project) => {
     const previous = points[points.length - 1]?.time ?? -1;
     // Points may not share a time, even where one moment follows another.
-    const at = Math.max(time, previous + 0.001);
+    const at = time > previous ? time : previous + 0.001;
     if (at <= range.end)
       points.push({ time: at, ...cropFocusAtTime(settings, time) });
   };

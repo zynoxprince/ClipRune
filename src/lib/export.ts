@@ -159,8 +159,7 @@ async function renderClip(
   signal.throwIfAborted();
   const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
   if (engine === "auto" && sourceBlob && !project.demo) {
-    const { exportWithWebCodecs, WEBCODECS_MAX_OUTPUT_BYTES } =
-      await import("./export-webcodecs");
+    const { exportWithWebCodecs } = await import("./export-webcodecs");
     signal.throwIfAborted();
     const result = await exportWithWebCodecs({
       sourceBlob,
@@ -175,11 +174,17 @@ async function renderClip(
       videoBitrate: videoBitrate(resolution),
       signal,
       maxOutputBytes: options.maxOutputBytes,
-      // Keep room for audio conversion until the actual encoder choice is known.
-      onProgress: (value) => onProgress(value * (format === "mp4" ? 0.8 : 1)),
+      onProgress,
       onStage,
       prepareFrame,
-      renderFrame: (context, source, sourceTime, frameWidth, frameHeight) =>
+      renderFrame: (
+        context,
+        source,
+        sourceTime,
+        frameWidth,
+        frameHeight,
+        pictureTime,
+      ) =>
         drawFrame(
           context,
           source,
@@ -188,37 +193,11 @@ async function renderClip(
           frameWidth,
           frameHeight,
           clip,
+          pictureTime,
         ),
     });
-    if (result) {
-      let blob = result.blob;
-      signal.throwIfAborted();
-      if (result.requiresAudioConversion) {
-        onStage?.("Converting audio to AAC on your device");
-        const { withAacSound } = await import("./aac-sound");
-        signal.throwIfAborted();
-        blob = await withAacSound(
-          blob,
-          (value) => onProgress(0.8 + value * 0.2),
-          signal,
-          {
-            maxOutputBytes: boundedExportBytes(
-              options.maxOutputBytes,
-              WEBCODECS_MAX_OUTPUT_BYTES,
-            ),
-          },
-        );
-      }
-      signal.throwIfAborted();
-      onProgress(1);
-      return {
-        blob,
-        extension: result.extension,
-        width: result.width,
-        height: result.height,
-      };
-    }
     signal.throwIfAborted();
+    if (result) return result;
     onStage?.("Using compatibility recording");
   }
   if (outDuration > maxExportSeconds(resolution, "capture"))

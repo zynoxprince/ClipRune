@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   native: vi.fn(),
-  convertSound: vi.fn(),
   convert: vi.fn(),
   fixDuration: vi.fn(),
   recorderBytes: 4,
@@ -14,9 +13,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("../src/lib/export-webcodecs", () => ({
   exportWithWebCodecs: state.native,
-  WEBCODECS_MAX_OUTPUT_BYTES: 5_000,
 }));
-vi.mock("../src/lib/aac-sound", () => ({ withAacSound: state.convertSound }));
 vi.mock("../src/lib/transcode", () => ({ toMp4: state.convert }));
 vi.mock("../src/lib/render", () => ({ drawFrame: vi.fn() }));
 vi.mock("fix-webm-duration", () => ({ default: state.fixDuration }));
@@ -45,10 +42,8 @@ beforeEach(() => {
     extension: "mp4",
     width: 720,
     height: 1280,
-    requiresAudioConversion: false,
   });
   state.convert.mockResolvedValue(new Blob(["mp4"]));
-  state.convertSound.mockResolvedValue(new Blob(["with aac"]));
   state.fixDuration.mockImplementation(async (blob: Blob) => blob);
   state.recorderBytes = 4;
   state.recorderStarts = 0;
@@ -142,36 +137,16 @@ function run(
 }
 
 describe("batch size limits through export pipelines", () => {
-  it("passes remaining bytes into native rendering and its AAC conversion", async () => {
-    state.native.mockResolvedValueOnce({
-      blob: new Blob(["four"]),
-      extension: "mp4",
-      width: 720,
-      height: 1280,
-      requiresAudioConversion: true,
-    });
-    expect(await (await run(17)).blob.text()).toBe("with aac");
+  it("passes remaining bytes into native rendering", async () => {
+    expect(await (await run(17)).blob.text()).toBe("four");
     expect(state.native).toHaveBeenCalledWith(
       expect.objectContaining({ maxOutputBytes: 17 }),
     );
-    expect(state.convertSound).toHaveBeenCalledWith(
-      expect.any(Blob),
-      expect.any(Function),
-      expect.any(AbortSignal),
-      { maxOutputBytes: 17 },
-    );
     expect(state.convert).not.toHaveBeenCalled();
   });
-  it("retains the encoder's own ceiling for standalone exports", async () => {
-    state.native.mockResolvedValueOnce({
-      blob: new Blob(["four"]),
-      extension: "mp4",
-      width: 720,
-      height: 1280,
-      requiresAudioConversion: true,
-    });
+  it("leaves the encoder its own ceiling for standalone exports", async () => {
     await run();
-    expect(state.convertSound.mock.calls[0][3].maxOutputBytes).toBe(5_000);
+    expect(state.native.mock.calls[0][0].maxOutputBytes).toBeUndefined();
   });
   it("applies the remaining limit when Automatic falls back to capture", async () => {
     state.native.mockResolvedValueOnce(null);

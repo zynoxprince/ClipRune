@@ -69,6 +69,28 @@ describe("undo grouping", () => {
     expect(editSignature(at(10), two)).toBe("focus@3");
     expect(editSignature(two, at(10))).toBeNull();
   });
+  it("keeps moving a still stretch together, but not a new movement", () => {
+    const at = (x: number, ...others: number[]) =>
+      applyAppearance(project, {
+        cropKeyframes: [
+          { time: 1, x: 10, y: 50 },
+          ...[2, 3, ...others].map((time) => ({ time, x, y: 50 })),
+        ],
+      });
+    const drag = editSignature(at(20), at(30));
+    expect(drag).toBe("focus@2,3");
+    expect(editSignature(at(30), at(40))).toBe(drag);
+    // Two points at once, or points that did not belong together.
+    expect(editSignature(at(20), at(20, 4, 5))).toBeNull();
+    const apart = applyAppearance(project, {
+      cropKeyframes: [
+        { time: 1, x: 60, y: 50 },
+        { time: 2, x: 60, y: 50 },
+        { time: 3, x: 20, y: 50 },
+      ],
+    });
+    expect(editSignature(at(20), apart)).toBeNull();
+  });
   it("keeps changing one picture together, but not adding or moving it", () => {
     const [a, b] = ["a", "b"].map((id, index) => ({
       id,

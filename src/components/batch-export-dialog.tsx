@@ -56,12 +56,15 @@ export function BatchExportDialog({
   // A batch owns its render inputs until this dialog closes. Background speech
   // may update the editor while clips finish, but sidecars and retries must
   // still describe the same videos. Blob bytes are immutable and need no copy.
-  const [snapshot] = useState(() => ({
+  const takeSnapshot = () => ({
     project: structuredClone(currentProject),
     originalProject: currentProject,
     sourceUrl: currentSourceUrl,
     sourceBlob: currentSourceBlob,
-  }));
+  });
+  const [snapshot, setSnapshot] = useState(takeSnapshot);
+  // Somebody was faster than their video, which is only being attached.
+  if (!snapshot.sourceBlob && currentSourceBlob) setSnapshot(takeSnapshot());
   const { project, sourceUrl, sourceBlob } = snapshot;
   const [selection, setSelection] = useState<string[]>(() =>
     only ? [only] : project.clips.slice(0, BATCH_MAX_CLIPS).map(({ id }) => id),
@@ -377,6 +380,7 @@ export function BatchExportDialog({
           <p className="hint">Keep this tab visible until it is done.</p>
         ) : (
           <Advice
+            source={!!(sourceBlob || sourceUrl || project.demo)}
             shapes={shapes.length}
             tooLong={tooLong && { title: tooLong.title, minutes: longest / 60 }}
             tooMuch={tooMuch && !folder}
@@ -445,6 +449,7 @@ export function BatchExportDialog({
 
 /** What is in the way of a batch, or might get there. */
 function Advice({
+  source,
   shapes,
   tooLong,
   tooMuch,
@@ -452,6 +457,8 @@ function Advice({
   room,
   folders,
 }: {
+  /** Whether there is a video to make clips from. */
+  source: boolean;
   shapes: number;
   tooLong?: { title: string; minutes: number };
   tooMuch: boolean;
@@ -461,6 +468,8 @@ function Advice({
   room: number;
   folders: boolean;
 }) {
+  if (!source)
+    return <p className="error-text">Attach the source video to export it.</p>;
   if (!shapes) return <p className="error-text">Choose at least one shape.</p>;
   if (tooLong)
     return (

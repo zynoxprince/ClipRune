@@ -1,6 +1,11 @@
 import type { CropKeyframe, VisualSettings } from "./types";
 
-export const MAX_CROP_KEYFRAMES = 200;
+/** Enough to follow people through half an hour of hectic video. */
+export const MAX_CROP_KEYFRAMES = 2_000;
+/** Points this close, in seconds, are a jump rather than a movement. */
+const JUMP_SECONDS = 0.01;
+/** A video element shows a picture later than its clock says, but not by more. */
+const LATE_SECONDS = 0.25;
 
 /** Validate source-relative motion without silently sorting or dropping points. */
 export function cropKeyframesError(
@@ -36,34 +41,102 @@ export function cropKeyframesError(
   }
 }
 
+type Focus = Pick<VisualSettings, "cropX" | "cropY" | "cropKeyframes">;
+
 /** Smoothly sample a complete track at absolute source time, holding its ends. */
 export function cropFocusAtTime(
-  settings: Pick<VisualSettings, "cropX" | "cropY" | "cropKeyframes">,
+  settings: Focus,
   sourceTime: number,
 ): { x: number; y: number } {
   const points = settings.cropKeyframes;
   if (!points?.length || !Number.isFinite(sourceTime))
     return { x: settings.cropX, y: settings.cropY ?? 50 };
-  const first = points[0];
-  const last = points[points.length - 1];
-  if (sourceTime <= first.time) return { x: first.x, y: first.y };
-  if (sourceTime >= last.time) return { x: last.x, y: last.y };
+  return positionAt(points, sourceTime);
+}
 
-  let left = 0;
-  let right = points.length - 1;
+/**
+ * The time to sample a track at for the picture that is on screen. A crop that
+ * jumps with a camera cut has to wait for the first picture after it, and must
+ * not come after it either.
+ */
+export function focusTime(
+  { cropKeyframes: points }: Focus,
+  time: number,
+  /** When this picture begins, if that is known. */
+  pictureTime = time,
+): number {
+  let shown = Math.max(time, pictureTime);
+  if (!points || shown === pictureTime) return shown;
+  for (let index = pointBefore(points, time) + 1; index > 0; index--) {
+    const before = points[index - 1];
+    const after = points[index];
+    if (!after) continue;
+    if (after.time <= pictureTime || time - after.time > LATE_SECONDS) break;
+    if (after.time - before.time < JUMP_SECONDS) shown = before.time;
+  }
+  return shown;
+}
+
+/** The index of the last point that is not after this time, or -1. */
+function pointBefore(points: readonly CropKeyframe[], time: number) {
+  let left = -1;
+  let right = points.length;
   while (right - left > 1) {
-    const middle = Math.floor((left + right) / 2);
-    if (points[middle].time <= sourceTime) left = middle;
+    const middle = (left + right) >> 1;
+    if (points[middle].time <= time) left = middle;
     else right = middle;
   }
+  return left;
+}
+
+/**
+ * Where a movement through these points is. It passes points on its way without
+ * stopping there, but never goes further than any of them.
+ */
+export function positionAt(
+  points: readonly CropKeyframe[],
+  time: number,
+): { x: number; y: number } {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (time <= first.time) return { x: first.x, y: first.y };
+  if (time >= last.time) return { x: last.x, y: last.y };
+
+  const left = pointBefore(points, time);
   const start = points[left];
-  const end = points[right];
-  const t = (sourceTime - start.time) / (end.time - start.time);
+  const end = points[left + 1];
+  const seconds = end.time - start.time;
+  const t = (time - start.time) / seconds;
   const smooth = t * t * (3 - 2 * t);
-  return {
-    x: start.x + (end.x - start.x) * smooth,
-    y: start.y + (end.y - start.y) * smooth,
-  };
+  const leaving = t * (1 - t) * (1 - t) * seconds;
+  const arriving = t * t * (t - 1) * seconds;
+  const along = (axis: "x" | "y") =>
+    start[axis] +
+    (end[axis] - start[axis]) * smooth +
+    speedAt(points, left, axis) * leaving +
+    speedAt(points, left + 1, axis) * arriving;
+  return { x: along("x"), y: along("y") };
+}
+
+/** Per second. Stands still at both ends, at turning points and at cuts. */
+function speedAt(
+  points: readonly CropKeyframe[],
+  index: number,
+  axis: "x" | "y",
+): number {
+  if (index === 0 || index === points.length - 1) return 0;
+  const [before, point, after] = points.slice(index - 1, index + 2);
+  const arriving = point.time - before.time;
+  const leaving = after.time - point.time;
+  if (Math.min(arriving, leaving) < JUMP_SECONDS) return 0;
+  const from = (point[axis] - before[axis]) / arriving;
+  const to = (after[axis] - point[axis]) / leaving;
+  if (from * to <= 0) return 0;
+  // This mean keeps the curve between its points (Fritsch and Butland, 1984).
+  return (
+    (3 * (arriving + leaving)) /
+    ((2 * leaving + arriving) / from + (leaving + 2 * arriving) / to)
+  );
 }
 
 /** Faces are above the middle of a tall video, in percent of its height. */
@@ -79,6 +152,40 @@ export function halfFocusAtTime(
   const focus = cropFocusAtTime(settings, sourceTime);
   const aimed = settings.cropY !== undefined || settings.cropKeyframes?.length;
   return aimed ? focus : { ...focus, y: HEAD_HEIGHT };
+}
+
+/** One change of a crop: a point, or two of them where it jumps. */
+export type FocusStep = { from?: CropKeyframe; to: CropKeyframe };
+
+/** Focus points the way somebody sees them, in their order. */
+export function focusSteps(points: readonly CropKeyframe[]): FocusStep[] {
+  const steps: FocusStep[] = [];
+  for (const point of points) {
+    const last = steps.at(-1);
+    if (last && !last.from && point.time - last.to.time < JUMP_SECONDS)
+      steps[steps.length - 1] = { from: last.to, to: point };
+    else steps.push({ to: point });
+  }
+  return steps;
+}
+
+/**
+ * The points between which a crop stands still around this time, by their first
+ * and last index. A point at exactly this time is meant on its own.
+ */
+export function stillStretch(
+  points: readonly CropKeyframe[],
+  time: number,
+): [first: number, last: number] | undefined {
+  let first = pointBefore(points, time);
+  let last = first + 1;
+  const same = (a?: CropKeyframe, b?: CropKeyframe) =>
+    !!a && !!b && a.x === b.x && a.y === b.y;
+  if (points[first]?.time === time || !same(points[first], points[last]))
+    return;
+  while (same(points[first - 1], points[first])) first--;
+  while (same(points[last], points[last + 1])) last++;
+  return [first, last];
 }
 
 /**

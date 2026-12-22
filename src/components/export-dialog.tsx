@@ -48,14 +48,17 @@ export function ExportDialog({
 }) {
   // Video, companion subtitles, and retries must share one caption/timing
   // snapshot even when background transcription updates the open editor.
-  const [snapshot] = useState(() => ({
+  const takeSnapshot = () => ({
     project: structuredClone(currentProject),
     clip: structuredClone(currentClip),
     originalProject: currentProject,
     originalClip: currentClip,
     sourceUrl: currentSourceUrl,
     sourceBlob: currentSourceBlob,
-  }));
+  });
+  const [snapshot, setSnapshot] = useState(takeSnapshot);
+  // Somebody was faster than their video, which is only being attached.
+  if (!snapshot.sourceBlob && currentSourceBlob) setSnapshot(takeSnapshot());
   const { project, clip, sourceBlob } = snapshot;
   const [progress, setProgress] = useState<number | null>(null),
     [error, setError] = useState(""),

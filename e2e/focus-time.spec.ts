@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { MAX_CROP_KEYFRAMES } from "../src/lib/crop-motion";
 import { createProject, type Project } from "../src/lib/types";
 
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
@@ -13,11 +14,11 @@ async function backup(page: Page): Promise<Project> {
   );
 }
 
-test("a restored precise focus point can be edited at the 200-point limit", async ({
+test("a restored precise focus point can be edited when there is no room for more", async ({
   page,
 }) => {
   const preciseTime = 1.234567;
-  const points = Array.from({ length: 200 }, (_, index) => ({
+  const points = Array.from({ length: MAX_CROP_KEYFRAMES }, (_, index) => ({
     time: index === 41 ? preciseTime : index * 0.03,
     x: 50,
     y: 50,
@@ -25,7 +26,7 @@ test("a restored precise focus point can be edited at the 200-point limit", asyn
   const project: Project = {
     ...createProject(
       "Precise focus at capacity",
-      6,
+      60,
       "test-video.mp4",
       320,
       180,
@@ -45,7 +46,9 @@ test("a restored precise focus point can be edited at the 200-point limit", asyn
   await expect(page.getByLabel("Project name")).toHaveValue(project.name);
   await page.getByRole("button", { name: "Layout", exact: true }).click();
   const list = page.getByRole("list", { name: "Focus points", exact: true });
-  await expect(list.getByRole("listitem")).toHaveCount(200);
+  // Only what is around the playhead is listed.
+  await expect(list.getByRole("listitem")).toHaveCount(100);
+  await expect(page.getByText("Showing 100 of 2000 changes")).toBeVisible();
 
   // A new time really is blocked at the cap; jumping to an existing precise
   // point must release that guard instead of treating its rounded label as new.
@@ -62,7 +65,7 @@ test("a restored precise focus point can be edited at the 200-point limit", asyn
   await focus.fill("73");
 
   const saved = await backup(page);
-  expect(saved.cropKeyframes).toHaveLength(200);
+  expect(saved.cropKeyframes).toHaveLength(MAX_CROP_KEYFRAMES);
   expect(saved.cropKeyframes).toEqual(
     points.map((entry) =>
       entry.time === preciseTime ? { ...entry, x: 73 } : entry,

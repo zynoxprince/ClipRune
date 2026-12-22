@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   cropFocusAtTime,
   cropKeyframesError,
+  focusSteps,
+  focusTime,
   MAX_CROP_KEYFRAMES,
+  stillStretch,
   upsertCropKeyframe,
 } from "../src/lib/crop-motion";
 import { demoProject } from "../src/lib/demo";
@@ -72,6 +75,102 @@ describe("source-relative crop focus", () => {
   });
 });
 
+describe("a crop that follows somebody", () => {
+  const track = (...points: [time: number, x: number][]) => ({
+    cropX: 0,
+    cropKeyframes: points.map(([time, x]) => ({ time, x, y: 50 })),
+  });
+
+  it("goes past points on its way without stopping or overshooting", () => {
+    const walk = track([0, 0], [2, 10], [3, 40], [5, 90], [8, 100], [10, 60]);
+    const at = (time: number) => cropFocusAtTime(walk, time).x;
+    for (const { time, x } of walk.cropKeyframes)
+      expect(at(time)).toBeCloseTo(x, 9);
+    let before = 0;
+    for (let time = 0.05; time <= 8; time += 0.05) {
+      expect(at(time)).toBeGreaterThanOrEqual(before - 1e-9);
+      before = at(time);
+    }
+    const speed = (time: number) => (at(time + 0.01) - at(time - 0.01)) / 0.02;
+    for (const time of [2, 3, 5]) {
+      expect(speed(time)).toBeGreaterThan(3);
+      // The same speed arrives and leaves.
+      const change = at(time + 0.01) - 2 * at(time) + at(time - 0.01);
+      expect(Math.abs(change)).toBeLessThan(0.02);
+    }
+    // It turns around at 8 and rests at both ends.
+    for (const time of [0.01, 8, 9.99])
+      expect(Math.abs(speed(time))).toBeLessThan(1);
+  });
+
+  /** Stands still, jumps with the picture that begins at 6 s, stands still. */
+  const jump = track([2, 20], [5.9996, 20], [5.9998, 70], [9, 70]);
+
+  it("stands still up to a jump and right after it", () => {
+    const at = (time: number) => cropFocusAtTime(jump, time).x;
+    for (const time of [2, 4, 5.9, 5.9996]) expect(at(time)).toBe(20);
+    for (const time of [5.9998, 6, 7, 9]) expect(at(time)).toBe(70);
+  });
+
+  it("jumps with the picture and not with the clock", () => {
+    const shown = (time: number, picture?: number) =>
+      cropFocusAtTime(jump, focusTime(jump, time, picture)).x;
+    expect(shown(6.01)).toBe(70);
+    // The clock is ahead of the picture, or behind it.
+    expect(shown(6.01, 5.967)).toBe(20);
+    expect(shown(6.05, 5.967)).toBe(20);
+    expect(shown(5.99, 6)).toBe(70);
+    expect(shown(6.05, 6.033)).toBe(70);
+    expect(shown(5.5, 5.49)).toBe(20);
+  });
+
+  it("does not wait for a picture that has been there for long", () => {
+    // In a still picture that began at second 1, no cut can be seen.
+    const at = (time: number) => focusTime(jump, time, 1);
+    expect(at(7)).toBe(7);
+    const slow = track([0, 0], [10, 100]);
+    expect(focusTime(slow, 5, 1)).toBe(5);
+    expect(focusTime(track(), 5, 1)).toBe(5);
+    expect(focusTime({ cropX: 50 }, 5, 1)).toBe(5);
+  });
+
+  it("holds the picture before the first of two quick jumps", () => {
+    const twice = track(
+      [0, 10],
+      [5.9996, 10],
+      [5.9998, 50],
+      [6.0996, 50],
+      [6.0998, 90],
+    );
+    const shown = (time: number, picture: number) =>
+      cropFocusAtTime(twice, focusTime(twice, time, picture)).x;
+    expect(shown(6.12, 5.967)).toBe(10);
+    expect(shown(6.12, 6.067)).toBe(50);
+    expect(shown(6.12, 6.1)).toBe(90);
+  });
+
+  it("is listed with a jump as one change", () => {
+    const [start, before, after, end] = jump.cropKeyframes;
+    expect(focusSteps(jump.cropKeyframes)).toEqual([
+      { to: start },
+      { from: before, to: after },
+      { to: end },
+    ]);
+    expect(focusSteps([])).toEqual([]);
+  });
+
+  it("knows where it stands still", () => {
+    const points = track([0, 5], [2, 20], [4, 20], [6, 20], [8, 70], [9, 70]);
+    const around = (time: number) => stillStretch(points.cropKeyframes, time);
+    expect(around(3)).toEqual([1, 3]);
+    expect(around(5)).toEqual([1, 3]);
+    expect(around(8.5)).toEqual([4, 5]);
+    // On its way, at a point of its own, and outside of all points.
+    for (const time of [1, 7, 4, 0, 9, 12, -1])
+      expect(around(time)).toBeUndefined();
+  });
+});
+
 describe("immutable focus point editing", () => {
   it("inserts in time order and replaces exact times without changing old snapshots", () => {
     const original = Object.freeze([
@@ -116,7 +215,7 @@ describe("immutable focus point editing", () => {
         { time: MAX_CROP_KEYFRAMES, x: 50, y: 50 },
         MAX_CROP_KEYFRAMES,
       ),
-    ).toThrow("200 focus points");
+    ).toThrow("2000 focus points");
     expect(points).toHaveLength(MAX_CROP_KEYFRAMES);
   });
 

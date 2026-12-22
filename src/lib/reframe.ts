@@ -3,6 +3,7 @@ import {
   cropFocusAtTime,
   focusPointTime,
   halfFocusAtTime,
+  stillStretch,
   upsertCropKeyframe,
 } from "./crop-motion";
 import { frameRect, SPLIT_FOCUS, splitPanels, zoomFrameRect } from "./framing";
@@ -114,7 +115,8 @@ export function canReframe(project: Project, moment: FrameMoment): boolean {
 
 /**
  * Settings after dragging the picture, so that what was grabbed stays under
- * the pointer. Clips that already follow focus points get one at this moment.
+ * the pointer. Where a crop stands still between focus points, all of that
+ * stretch moves; a crop that is on its way gets a point at this moment.
  */
 export function movePicture(
   project: Project,
@@ -128,6 +130,13 @@ export function movePicture(
     return moment.panel ? { splitX2: x, splitY2: y } : { splitX: x, splitY: y };
   const points = project.cropKeyframes ?? [];
   if (!points.length) return { cropX: x, cropY: y };
+  const still = stillStretch(points, moment.time);
+  if (still)
+    return {
+      cropKeyframes: points.map((point, index) =>
+        index >= still[0] && index <= still[1] ? { ...point, x, y } : point,
+      ),
+    };
   const time = focusPointTime(points, moment.time, project.duration);
   return {
     cropKeyframes: upsertCropKeyframe(points, { time, x, y }, project.duration),

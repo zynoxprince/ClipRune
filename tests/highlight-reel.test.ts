@@ -235,6 +235,15 @@ describe("the look of a reel", () => {
     expect([60, 75, 90].map(at)).toEqual([20, 20, 20]);
     expect([1200, 1230, 1260].map(at)).toEqual([0, 50, 100]);
     expect([3000, 3030].map(at)).toEqual([50, 50]);
+    // Jumps with a camera cut stay exact to the picture.
+    const cut = [
+      { time: 1229.9996, x: 0, y: 50 },
+      { time: 1229.9998, x: 90, y: 50 },
+    ];
+    project = applyAppearance(project, { cropKeyframes: cut }, "middle");
+    expect(make(project).appearance?.cropKeyframes).toEqual(
+      expect.arrayContaining(cut),
+    );
     // Without differences, the project's own framing does.
     expect(make(talk()).appearance?.cropKeyframes).toBeUndefined();
   });

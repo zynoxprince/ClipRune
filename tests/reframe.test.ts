@@ -78,6 +78,32 @@ describe("dragging the picture", () => {
     ]);
     expect(project.cropKeyframes).toBe(cropKeyframes);
   });
+  it("moves all of a stretch where the crop stands still", () => {
+    const cropKeyframes = [
+      { time: 0, x: 20, y: 50 },
+      { time: 4, x: 20, y: 50 },
+      { time: 4.0002, x: 80, y: 50 },
+      { time: 9, x: 80, y: 50 },
+    ];
+    const project = wide({ cropKeyframes });
+    const { cropKeyframes: next } = movePicture(
+      project,
+      { time: 6 },
+      { x: 0.1, y: 0 },
+    );
+    expect(next?.slice(0, 2)).toEqual(cropKeyframes.slice(0, 2));
+    expect(next?.map(({ time }) => time)).toEqual([0, 4, 4.0002, 9]);
+    expect(next?.[2].x).toBeLessThan(80);
+    expect(next?.[3].x).toBe(next?.[2].x);
+    // A point under the playhead is meant on its own.
+    const { cropKeyframes: single } = movePicture(
+      project,
+      { time: 9 },
+      { x: 0.1, y: 0 },
+    );
+    expect(single?.slice(0, 3)).toEqual(cropKeyframes.slice(0, 3));
+    expect(single?.[3].x).toBeLessThan(80);
+  });
   it("aims each half of a split screen on its own", () => {
     const project = wide({ frameMode: "split" });
     expect(panelAt(project, { x: 0.5, y: 0.2 })).toBe(0);

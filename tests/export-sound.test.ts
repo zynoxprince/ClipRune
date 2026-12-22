@@ -40,7 +40,6 @@ beforeEach(() => {
     extension: "webm",
     width: 720,
     height: 1280,
-    requiresAudioConversion: false,
   });
   state.listen.mockResolvedValue(quietVoice);
   state.loadMusic.mockResolvedValue(song);
