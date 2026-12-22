@@ -116,7 +116,11 @@ vi.mock("mediabunny", () => {
       }
     },
     canEncodeVideo: state.encodeVideo,
-    canEncodeAudio: async (codec: string) => {
+    canEncodeAudio: async (wanted: string, config: object) => {
+      // As in the real library, settings overrule the first argument.
+      const { codec } = { codec: wanted, ...config };
+      if (codec !== "aac" && codec !== "opus")
+        throw new TypeError(`Unhandled codec '${codec}'.`);
       state.audioProbes.push(codec);
       return codec === "aac" ? state.audioSupported : state.opusSupported;
     },
@@ -247,7 +251,8 @@ beforeEach(() => {
   state.usedDecoderConfig = null;
   vi.clearAllMocks();
   const reader = () => ({
-    metadata: { sampleRate: 48_000, numberOfChannels: 1 },
+    // Readers of MP4 files tell the codec of the source as well.
+    metadata: { codec: "aac-lc", sampleRate: 48_000, numberOfChannels: 1 },
     async decode(
       consume: (chunk: NativeAudioChunk) => Promise<void>,
       range: NativeAudioDecodeOptions,

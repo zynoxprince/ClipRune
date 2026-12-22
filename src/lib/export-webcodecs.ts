@@ -302,7 +302,13 @@ export async function exportWithWebCodecs(
     let audioCodec: "aac" | "opus" = format === "mp4" ? "aac" : "opus";
     let requiresAudioConversion = false;
     if (sound) {
-      const audioConfig = { ...sound.metadata, quality: audioQuality };
+      // Readers also tell what a source was encoded with. That is not a wish.
+      const { sampleRate, numberOfChannels } = sound.metadata;
+      const audioConfig = {
+        sampleRate,
+        numberOfChannels,
+        quality: audioQuality,
+      };
       const audioEncodable = await bunny.canEncodeAudio(
         audioCodec,
         audioConfig,
