@@ -254,7 +254,10 @@ test("finished videos are not lost to a stray click", async ({ page }) => {
   await button(page, "Close dialog").click();
   await expect(dialog(page)).toHaveCount(0);
 
-  // Somebody who means it is asked once.
+  // Somebody who means it is asked once. This batch must not finish meanwhile.
+  await page.evaluate(() => {
+    VideoEncoder.prototype.flush = () => new Promise(() => undefined);
+  });
   await openBatch(page);
   await button(page, "Export selected").click();
   await expect(dialog(page).getByText(/^Encoding/)).toBeVisible();
