@@ -2,7 +2,6 @@
 import {
   useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -43,10 +42,12 @@ import { formatTime } from "@/lib/transcript";
 import type { Broll, Clip, CropKeyframe, Project } from "@/lib/types";
 import { Thumb } from "./broll-panel";
 import { SecondsField } from "./controls";
+import { FilmStrip } from "./film-strip";
 import { followPointer } from "./follow-pointer";
 import { useShortcutHint } from "./shortcut-keys";
 import type { Listening } from "./use-listening";
 import { useWheel, wheelZoom } from "./use-wheel";
+import { useWidth } from "./use-width";
 import styles from "./editor-timeline.module.css";
 
 export type TimelineHandle = {
@@ -57,10 +58,10 @@ export type TimelineHandle = {
 type ClipRange = { start: number; end: number };
 type Edge = keyof ClipRange;
 
-/** Vertical layout of the picture: audio on top, captions underneath. */
-const AUDIO = { center: 22, reach: 20 };
-const CAPTIONS = { top: 47, height: 15 };
-const PICTURE_HEIGHT = 64;
+/** Vertical layout below the film: audio on top, captions underneath. */
+const AUDIO = { center: 17, reach: 15 };
+const CAPTIONS = { top: 34, height: 15 };
+const PICTURE_HEIGHT = 51;
 const ZOOM_STEP = 1.6;
 /** How close, in pixels, a dragged edge jumps to a word or caption. */
 const SNAP_PIXELS = 8;
@@ -90,6 +91,8 @@ export function EditorTimeline({
   playing,
   now,
   seek,
+  sourceUrl,
+  busy,
   media,
   onSelect,
   onResize,
@@ -109,6 +112,9 @@ export function EditorTimeline({
   /** The exact playhead between updates of `time`. */
   now: () => number;
   seek: (time: number) => void;
+  sourceUrl?: string;
+  /** Something else needs the video, so its pictures have to wait. */
+  busy: boolean;
   media?: Blob;
   onSelect: (clip: Clip) => void;
   /** Called once per finished drag. */
@@ -363,6 +369,7 @@ export function EditorTimeline({
     );
   }, [cues, view.start, view.end, length, width]);
   const ticks = useMemo(() => rulerTicks(view, width), [view, width]);
+  const filmed = !!sourceUrl || project.demo;
   const shown = selected && { ...selected, ...drag };
   const inView = ({ start, end }: ClipRange) =>
     end > view.start && start < view.end;
@@ -376,7 +383,11 @@ export function EditorTimeline({
   };
 
   return (
-    <section ref={root} className={styles.timeline} aria-label="Timeline">
+    <section
+      ref={root}
+      className={`${styles.timeline} ${filmed ? styles.filmed : ""}`}
+      aria-label="Timeline"
+    >
       <div className={styles.toolbar}>
         {shown ? (
           <div className={styles.trim}>
@@ -475,6 +486,15 @@ export function EditorTimeline({
         ))}
       </div>
       <div ref={track} className={styles.track} onPointerDown={scrub}>
+        {filmed && (
+          <FilmStrip
+            project={project}
+            sourceUrl={sourceUrl}
+            view={view}
+            track={track}
+            paused={playing || busy}
+          />
+        )}
         <div className={styles.picture} aria-hidden="true">
           <svg
             viewBox={`${view.start} 0 ${length} ${PICTURE_HEIGHT}`}
@@ -620,20 +640,6 @@ export function EditorTimeline({
       </div>
     </section>
   );
-}
-
-function useWidth(ref: { readonly current: HTMLElement | null }) {
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setWidth(entry.contentRect.width),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
 }
 
 function WaveformButton({

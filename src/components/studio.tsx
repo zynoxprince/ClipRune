@@ -1944,6 +1944,8 @@ export function Studio() {
                 playing={playing}
                 now={playback.now}
                 seek={seek}
+                sourceUrl={sourceUrl}
+                busy={modal !== null}
                 media={media}
                 onSelect={selectClip}
                 onResize={updateClip}

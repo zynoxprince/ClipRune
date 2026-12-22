@@ -41,7 +41,8 @@ function drawRect(ctx: CanvasRenderingContext2D, source: Source, r: FrameRect) {
   ctx.drawImage(source, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
 }
 
-function drawDemoArt(
+/** What the sample project has instead of a video. */
+export function drawDemoArt(
   ctx: CanvasRenderingContext2D,
   time: number,
   width: number,

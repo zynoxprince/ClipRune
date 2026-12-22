@@ -4,7 +4,7 @@ import { captionFontText, loadCaptionFont } from "@/lib/caption-fonts";
 import { heuristicEmphasis } from "@/lib/emphasis";
 import { drawFrame, outputSize } from "@/lib/render";
 import { activeCue } from "@/lib/transcript";
-import type { Clip, Project } from "@/lib/types";
+import type { CaptionFont, Clip, Project } from "@/lib/types";
 
 export type FrameSource = {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -55,6 +55,25 @@ export function sampleMoment(
   };
 }
 
+/** Changes once the letters of a text can be drawn in a caption font. */
+export function useCaptionFont(font: CaptionFont | undefined, text: string) {
+  const [revision, setRevision] = useState(0);
+  const wanted = hasFace(font) ? text : "";
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    loadCaptionFont(font, wanted).then(
+      () => current && setRevision((before) => before + 1),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [font, wanted]);
+  return revision;
+}
+const hasFace = (font?: CaptionFont) => !!font && font !== "auto";
+
 /** One frame drawn by the real renderer, so a thumbnail is never a mock-up. */
 export function FrameThumb({
   project,
@@ -76,21 +95,11 @@ export function FrameThumb({
   className?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [fontRevision, setFontRevision] = useState(0);
   const { captionFont } = project;
-  const text =
-    captionFont && captionFont !== "auto" ? captionFontText(project, clip) : "";
-  useEffect(() => {
-    if (!text) return;
-    let current = true;
-    loadCaptionFont(captionFont, text).then(
-      () => current && setFontRevision((revision) => revision + 1),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [captionFont, text]);
+  const fontRevision = useCaptionFont(
+    captionFont,
+    hasFace(captionFont) ? captionFontText(project, clip) : "",
+  );
   const videoRef = source?.videoRef;
   const mediaFrame = source?.mediaFrame;
   useEffect(() => {

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Clip } from "@/lib/types";
 
-/** The longest side of a kept picture; enough for a card or a cover. */
+/** The longest side of a kept picture; enough for a card. */
 const STILL_SIZE = 480;
 /** Long lists of clips keep only this many pictures. */
 export const MAX_STILLS = 60;
@@ -23,6 +23,15 @@ export function useSourceStills(
   sourceUrl: string | undefined,
   times: readonly number[],
   paused: boolean,
+  {
+    size = STILL_SIZE,
+    keep = MAX_STILLS * 2,
+  }: {
+    /** The longest side of the pictures. */
+    size?: number;
+    /** How many of them, which has to be more than are ever asked for. */
+    keep?: number;
+  } = {},
 ): SourceStills {
   const [state, setState] = useState<{
     url?: string;
@@ -45,13 +54,16 @@ export function useSourceStills(
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       const element = (video.current ??= createSource(sourceUrl));
-      const picture = await readStill(element, next, controller.signal).catch(
-        () => null,
-      );
+      const picture = await readStill(
+        element,
+        next,
+        size,
+        controller.signal,
+      ).catch(() => null);
       if (controller.signal.aborted) return;
       setState((current) => {
         if (current.url !== sourceUrl) return current;
-        const kept = [...current.stills].slice(-(MAX_STILLS * 2));
+        const kept = [...current.stills].slice(1 - keep);
         return { ...current, stills: new Map([...kept, [next, picture]]) };
       });
     }, 60);
@@ -59,7 +71,7 @@ export function useSourceStills(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [sourceUrl, paused, next]);
+  }, [sourceUrl, paused, next, size, keep]);
   return stills;
 }
 
@@ -75,6 +87,7 @@ function createSource(url: string) {
 async function readStill(
   video: HTMLVideoElement,
   time: number,
+  size: number,
   signal: AbortSignal,
 ): Promise<HTMLCanvasElement | null> {
   if (video.error) return null;
@@ -89,10 +102,12 @@ async function readStill(
     const seeked = settled(video, "seeked", signal);
     video.currentTime = target;
     await seeked;
+    // That was an earlier seek, which nobody waits for any more.
+    while (video.seeking) await settled(video, "seeked", signal);
   }
   const { videoWidth: width, videoHeight: height } = video;
   if (!width || !height) return null;
-  const scale = Math.min(1, STILL_SIZE / Math.max(width, height));
+  const scale = Math.min(1, size / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));

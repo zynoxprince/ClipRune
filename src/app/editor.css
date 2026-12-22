@@ -238,13 +238,15 @@
   align-items: center;
   justify-content: center;
   height: 50px;
-  padding: 8px;
+  overflow: hidden;
   background: #26372c;
-  color: #d4f77d;
+  color: #bed0b7;
   font-size: 12px;
-  font-weight: 700;
-  line-height: 1.4;
-  text-align: center;
+}
+.style-option canvas {
+  flex: none;
+  width: 124px;
+  height: 50px;
 }
 .style-option small {
   display: flex;
@@ -253,52 +255,6 @@
   padding: 7px 8px;
   color: var(--text);
   font-size: 12px;
-}
-.style-clean > span {
-  color: #fff;
-  font-weight: 400;
-}
-.style-boxed > span {
-  background: linear-gradient(
-    0deg,
-    #26372c 20%,
-    #0e1713 20%,
-    #0e1713 80%,
-    #26372c 80%
-  );
-  color: white;
-}
-.style-serif > span {
-  color: #fff;
-  font-family: Georgia, serif;
-  font-style: italic;
-}
-.style-karaoke > span {
-  color: white;
-  text-shadow: 12px 0 #d4f77d33;
-}
-.style-none > span {
-  color: #bed0b7;
-  font-weight: 400;
-}
-.style-impact > span {
-  color: #fff;
-  font-family: Impact, "Arial Black", sans-serif;
-  font-weight: 900;
-  letter-spacing: 0.4px;
-  text-shadow:
-    -1px -1px #000,
-    1px 1px #000,
-    0 0 6px #000;
-}
-.style-wordpop > span {
-  color: #d4f77d;
-  font-family: Impact, "Arial Black", sans-serif;
-  font-size: 18px;
-  font-weight: 900;
-  text-shadow:
-    -1px -1px #000,
-    1px 1px #000;
 }
 .color-row {
   display: flex;

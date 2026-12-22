@@ -1,6 +1,7 @@
 .timeline {
   --lane: 25px;
-  --picture: 64px;
+  --film: 0px;
+  --picture: 51px;
   grid-area: timeline;
   min-width: 0;
   padding: 9px 22px 10px;
@@ -8,6 +9,11 @@
   background: var(--timeline);
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* The same height as in film.ts. */
+.filmed {
+  --film: 30px;
 }
 
 .toolbar {
@@ -113,8 +119,9 @@
 }
 
 .track {
+  --below: calc(var(--lane) + var(--film));
   position: relative;
-  height: calc(var(--lane) + var(--picture));
+  height: calc(var(--lane) + var(--film) + var(--picture));
   touch-action: pan-y;
   cursor: text;
 }
@@ -135,6 +142,16 @@
   pointer-events: none;
 }
 
+.film {
+  position: absolute;
+  top: var(--lane);
+  left: 0;
+  width: 100%;
+  height: var(--film);
+  background: var(--track);
+}
+
+/* The film shows through between the clips and the sound. */
 .picture {
   position: absolute;
   inset: 0;
@@ -142,13 +159,14 @@
   border-radius: 7px;
   background: linear-gradient(
     var(--track-top) 0 var(--lane),
-    var(--track) var(--lane) 100%
+    transparent var(--lane) var(--below),
+    var(--track) var(--below) 100%
   );
 }
 
 .picture svg {
   position: absolute;
-  top: var(--lane);
+  top: var(--below);
   left: 0;
   width: 100%;
   height: var(--picture);
@@ -202,10 +220,10 @@
   background: var(--chip-hover);
 }
 
-/* Pictures over the video cover the upper half of its sound. */
+/* Pictures over the video cover its film. */
 .cutaway {
   position: absolute;
-  top: calc(var(--lane) + 3px);
+  top: calc(var(--lane) + 4px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -280,7 +298,7 @@
   position: absolute;
   top: var(--lane);
   pointer-events: none;
-  height: calc(var(--picture) - 20px);
+  height: calc(var(--film) + var(--picture) - 18px);
   background: repeating-linear-gradient(
     -45deg,
     #b8564799 0 2px,
@@ -305,7 +323,8 @@
   bottom: 0;
   border: 2px solid var(--handle);
   border-radius: 7px;
-  background: #c5e08a33;
+  /* Its pictures keep their colors. */
+  background: linear-gradient(transparent var(--below), #c5e08a33 0) border-box;
   pointer-events: none;
 }
 
@@ -397,6 +416,53 @@
   background: var(--playhead);
 }
 
+/* A closer look at the pointer. It covers the buttons above for a moment. */
+.glance {
+  position: absolute;
+  bottom: calc(100% + 27px);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 6px 7px;
+  border: 1px solid #405435;
+  border-radius: 10px;
+  background: #1b2618;
+  color: #f0f6e8;
+  box-shadow: 0 7px 24px #0003;
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: appear 0.12s 0.1s both;
+}
+
+.glance canvas {
+  display: block;
+  border-radius: 5px;
+}
+
+.glance strong {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.glance span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #cfdcc0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Always the same height, so zooming never moves the preview. */
 .footer {
   display: flex;
@@ -450,6 +516,17 @@
   .timeline {
     padding-right: 16px;
     padding-left: 16px;
+  }
+}
+
+/* A low window needs all of its height for the preview. */
+@media (max-height: 620px) and (min-width: 1001px) {
+  .filmed {
+    --film: 0px;
+  }
+
+  .film {
+    display: none;
   }
 }
 

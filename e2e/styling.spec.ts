@@ -95,6 +95,51 @@ test("a template changes the whole look in one step, and undo brings it back", a
   await expect(neon).toHaveAttribute("aria-pressed", "true");
 });
 
+test("caption styles are shown with the color and font in use", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore a sample" }).click();
+  await tool(page, "Captions").click();
+  const picture = (name: string) =>
+    page.getByRole("img", { name, exact: true }).evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const { data } = canvas
+        .getContext("2d")!
+        .getImageData(0, 0, canvas.width, canvas.height);
+      let pink = 0;
+      let left = canvas.width;
+      let right = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 200) continue;
+        const x = (i / 4) % canvas.width;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        const near = [0xf9, 0xa8, 0xd4].every(
+          (value, channel) => Math.abs(value - data[i + channel]) < 6,
+        );
+        if (near) pink++;
+      }
+      return { pink, width: right - left };
+    });
+  const before = await picture("Follow along");
+  expect(before.pink).toBe(0);
+  expect(before.width).toBeGreaterThan(100);
+  await page.getByRole("button", { name: "Use #f9a8d4 accent" }).click();
+  await expect
+    .poll(async () => (await picture("Follow along")).pink)
+    .toBeGreaterThan(500);
+  // This style keeps its white text.
+  expect((await picture("Keep it simple.")).pink).toBe(0);
+
+  await page.getByText("Font, animation and more").click();
+  await page.getByRole("button", { name: "Bebas Neue", exact: true }).click();
+  // A narrow typeface.
+  await expect
+    .poll(async () => (await picture("Follow along")).width)
+    .toBeLessThan(before.width * 0.95);
+});
+
 test("the exported file matches the preview with color, title, movement and progress", async ({
   page,
 }, testInfo) => {

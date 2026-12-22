@@ -3,6 +3,7 @@ import { Check, Sparkles, Wand2 } from "lucide-react";
 import type { Project, VisualSettings, CaptionStyle } from "@/lib/types";
 import { BrandPresets } from "./brand-presets";
 import { CaptionDetails } from "./caption-details";
+import { CaptionSample } from "./caption-sample";
 const STYLES: { id: CaptionStyle; name: string; sample: string }[] = [
   { id: "pop", name: "Spotlight", sample: "MAKE IT HAPPEN" },
   { id: "clean", name: "Clean", sample: "Keep it simple." },
@@ -51,10 +52,20 @@ export function CaptionControls({
           <button
             key={style.id}
             aria-pressed={project.captionStyle === style.id}
-            className={`style-option style-${style.id} ${project.captionStyle === style.id ? "selected" : ""}`}
+            className={`style-option ${project.captionStyle === style.id ? "selected" : ""}`}
             onClick={() => update({ captionStyle: style.id })}
           >
-            <span>{style.sample}</span>
+            <span>
+              {style.id === "none" ? (
+                style.sample
+              ) : (
+                <CaptionSample
+                  project={project}
+                  style={style.id}
+                  text={style.sample}
+                />
+              )}
+            </span>
             <small>
               {style.name}
               {project.captionStyle === style.id && <Check size={12} />}
