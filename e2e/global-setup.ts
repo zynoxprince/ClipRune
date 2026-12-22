@@ -76,9 +76,50 @@ export default function setup() {
         ],
         { stdio: "inherit" },
       );
-    // A tone that rests from 3 to 4.5 and from 8 to 9 seconds.
-    const pauses = path.join(directory, "tone-with-pauses.mp4");
-    if (!existsSync(pauses))
+    // Tones that rest: shortly, and long enough for music to take over.
+    for (const [name, rests] of [
+      ["tone-with-pauses", "between(t\\,3\\,4.5)+between(t\\,8\\,9)"],
+      ["tone-with-break", "between(t\\,2\\,5)"],
+    ]) {
+      const pauses = path.join(directory, `${name}.mp4`);
+      if (!existsSync(pauses))
+        execFileSync(
+          "ffmpeg",
+          [
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=30:duration=12",
+            "-f",
+            "lavfi",
+            "-i",
+            `aevalsrc=0.3*sin(2*PI*440*t)*not(${rests}):sample_rate=48000:duration=12`,
+            "-t",
+            "12",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "38",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-movflags",
+            "+faststart",
+            pauses,
+          ],
+          { stdio: "inherit" },
+        );
+    }
+    // A high tone that starts after half a second of silence.
+    const music = path.join(directory, "music.wav");
+    if (!existsSync(music))
       execFileSync(
         "ffmpeg",
         [
@@ -89,26 +130,8 @@ export default function setup() {
           "-f",
           "lavfi",
           "-i",
-          "testsrc2=size=320x180:rate=30:duration=12",
-          "-f",
-          "lavfi",
-          "-i",
-          "aevalsrc=0.3*sin(2*PI*440*t)*not(between(t\\,3\\,4.5)+between(t\\,8\\,9)):sample_rate=48000:duration=12",
-          "-t",
-          "12",
-          "-c:v",
-          "libx264",
-          "-crf",
-          "38",
-          "-pix_fmt",
-          "yuv420p",
-          "-c:a",
-          "aac",
-          "-b:a",
-          "96k",
-          "-movflags",
-          "+faststart",
-          pauses,
+          "aevalsrc=0.3*sin(2*PI*2500*t)*gte(t\\,0.5):sample_rate=44100:duration=6",
+          music,
         ],
         { stdio: "inherit" },
       );

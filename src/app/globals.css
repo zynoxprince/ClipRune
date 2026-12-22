@@ -1218,6 +1218,22 @@ h1 span {
   gap: 10px;
   margin-top: 24px;
 }
+/* Always in reach, however long the dialog is. */
+.dialog-footer {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * var(--dialog-space));
+  margin: 18px calc(-1 * var(--dialog-space)) calc(-1 * var(--dialog-space));
+  padding: 14px var(--dialog-space) 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.dialog-footer > p {
+  margin: 0 0 12px;
+}
+.dialog-footer > .dialog-actions {
+  margin: 0;
+}
 .notice {
   display: flex;
   align-items: flex-start;
@@ -1622,6 +1638,23 @@ h1 span {
   flex-wrap: wrap;
   align-items: center;
   gap: 15px;
+}
+.storage-music > h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.storage-track {
+  display: flex;
+  align-items: baseline;
+  gap: 15px;
+}
+.storage-track h3 {
+  flex: 1;
+  margin: 0;
+}
+.storage-track span {
+  color: var(--muted);
+  font-size: 12.5px;
 }
 .storage-confirm {
   margin-top: 12px;

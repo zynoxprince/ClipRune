@@ -23,12 +23,15 @@ export type FinishOptions = {
   title: boolean;
   /** Draft what to write when the clip is published. */
   post: boolean;
+  /** Bring voices, and whole clips, to the same loudness. */
+  loudness: boolean;
 };
 export const NO_FINISH: FinishOptions = {
   keywords: false,
   tighten: false,
   title: false,
   post: false,
+  loudness: false,
 };
 /** Titles on the picture have to be read at a glance. */
 const HEADLINE_LENGTH = 60;
@@ -40,12 +43,13 @@ const overlaps = (cue: Cue, clip: Clip) =>
 export function finishClips(
   project: Project,
   ids: readonly string[],
-  { template, keywords, tighten, title, post }: FinishOptions,
+  { template, keywords, tighten, title, post, loudness }: FinishOptions,
 ): Project {
   const chosen = new Set(ids);
   const style: Partial<VisualSettings> = {
     ...STYLE_TEMPLATES.find(({ id }) => id === template)?.style,
     ...(keywords && { captionKeywords: true }),
+    ...(loudness && { evenLoudness: true }),
   };
   let next = project;
   if (Object.keys(style).length)

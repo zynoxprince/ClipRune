@@ -37,6 +37,7 @@ const everything = {
   tighten: true,
   title: true,
   post: true,
+  loudness: true,
 };
 
 describe("finishing clips", () => {
@@ -54,6 +55,7 @@ describe("finishing clips", () => {
       captionStyle: "impact",
       motion: "punch",
       captionKeywords: true,
+      evenLoudness: true,
     });
     expect(fresh.headline).toBe("The biggest mistake");
     expect(fresh.post?.title).toBe("The biggest mistake");

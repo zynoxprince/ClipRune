@@ -7,6 +7,11 @@ describe("files dropped on the window", () => {
     expect(fileKind({ name: "talk.en.vtt", type: "" })).toBe("captions");
     expect(fileKind({ name: "show.cliprune.json", type: "" })).toBe("project");
   });
+  it("recognizes music", () => {
+    expect(fileKind({ name: "Theme.MP3", type: "" })).toBe("music");
+    expect(fileKind({ name: "theme.m4a", type: "audio/mp4" })).toBe("music");
+    expect(fileKind({ name: "theme", type: "audio/x-wav" })).toBe("music");
+  });
   it("falls back to the type for unusual video names", () => {
     expect(fileKind({ name: "capture", type: "video/mp4" })).toBe("video");
     expect(fileKind({ name: "clip.3gp", type: "video/3gpp" })).toBe("video");

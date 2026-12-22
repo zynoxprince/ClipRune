@@ -1,0 +1,108 @@
+/** Just enough of Web Audio to see what gets connected, started and faded. */
+class FakeParam {
+  value: number;
+  /** Changes that glide; everything else happens at once. */
+  glides: number[] = [];
+  constructor(value: number) {
+    this.value = value;
+  }
+  setTargetAtTime(value: number) {
+    this.value = value;
+    this.glides.push(value);
+  }
+  setValueAtTime(value: number) {
+    this.value = value;
+  }
+  cancelScheduledValues() {}
+}
+
+export class FakeNode {
+  readonly targets = new Set<FakeNode>();
+  channelCount = 2;
+  channelCountMode = "max";
+  constructor(readonly kind: string) {}
+  connect(target: FakeNode) {
+    this.targets.add(target);
+    return target;
+  }
+  disconnect(target?: FakeNode) {
+    if (target) this.targets.delete(target);
+    else this.targets.clear();
+  }
+  /** Whether sound that enters here is heard over there. */
+  reaches(target: FakeNode): boolean {
+    return (
+      this === target || [...this.targets].some((next) => next.reaches(target))
+    );
+  }
+}
+class FakeGain extends FakeNode {
+  gain = new FakeParam(1);
+}
+export class FakeTrack extends FakeNode {
+  buffer: unknown;
+  loop = false;
+  loopStart = 0;
+  loopEnd = 0;
+  onended?: () => void;
+  /** Where in the track it began, and when it was told to stop. */
+  startedAt?: number;
+  stoppedAt?: number;
+  start(_when: number, offset: number) {
+    this.startedAt = offset;
+  }
+  stop(when: number) {
+    this.stoppedAt = when;
+  }
+  get plays() {
+    return this.startedAt !== undefined && this.stoppedAt === undefined;
+  }
+}
+
+export class FakeAudioContext {
+  static created: FakeAudioContext[] = [];
+  currentTime = 0;
+  state: "suspended" | "running" | "closed" = "suspended";
+  readonly destination = new FakeNode("destination");
+  readonly gains: FakeGain[] = [];
+  readonly tracks: FakeTrack[] = [];
+  readonly elements = new Map<object, FakeNode>();
+  /** Set to keep the browser from allowing sound. */
+  static allowed = true;
+  constructor() {
+    FakeAudioContext.created.push(this);
+  }
+  createGain() {
+    const node = new FakeGain("gain");
+    this.gains.push(node);
+    return node;
+  }
+  createDynamicsCompressor() {
+    return Object.assign(new FakeNode("limiter"), {
+      threshold: new FakeParam(-24),
+      knee: new FakeParam(30),
+      ratio: new FakeParam(12),
+      attack: new FakeParam(0.003),
+      release: new FakeParam(0.25),
+    });
+  }
+  createBufferSource() {
+    const node = new FakeTrack("track");
+    this.tracks.push(node);
+    return node;
+  }
+  createMediaElementSource(element: object) {
+    if (this.elements.has(element))
+      throw new DOMException("Already connected", "InvalidStateError");
+    const node = new FakeNode("element");
+    this.elements.set(element, node);
+    return node;
+  }
+  async resume() {
+    if (!FakeAudioContext.allowed) throw new DOMException("Not allowed");
+    this.state = "running";
+  }
+  async close() {
+    this.state = "closed";
+  }
+}

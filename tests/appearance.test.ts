@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 import { demoProject } from "../src/lib/demo";
-import { applyAppearance, projectForClip } from "../src/lib/appearance";
+import {
+  applyAppearance,
+  ownSettings,
+  projectForClip,
+} from "../src/lib/appearance";
 import { projectSchema } from "../src/lib/storage";
 it("applies clip-only styling without changing defaults or sibling clips", () => {
   const original = demoProject();
@@ -30,6 +34,18 @@ it("global styling clears matching overrides but retains other custom settings",
   const reset = applyAppearance(global, { aspect: "4:5" });
   expect(reset.clips[0].appearance).toBeUndefined();
   expect(projectForClip(reset, reset.clips[0]).aspect).toBe("4:5");
+});
+it("keeps a clip's own sound apart from its own look", () => {
+  const base = demoProject();
+  const id = base.clips[0].id;
+  const styled = applyAppearance(base, { accent: "#ff0000" }, id);
+  expect(ownSettings(styled.clips[0], "sound")).toBeUndefined();
+  const { clips } = applyAppearance(styled, { volume: 80, music: null }, id);
+  expect(ownSettings(clips[0], "picture")).toEqual({ accent: "#ff0000" });
+  // No music at all is a decision, too.
+  expect(ownSettings(clips[0], "sound")).toEqual({ volume: 80, music: null });
+  expect(ownSettings(clips[1], "sound")).toBeUndefined();
+  expect(ownSettings(undefined, "sound")).toBeUndefined();
 });
 it("rejects invalid per-clip styling when restoring a project", () => {
   const project = demoProject();

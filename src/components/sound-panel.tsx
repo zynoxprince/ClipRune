@@ -13,6 +13,8 @@ import styles from "./inspector.module.css";
 
 export type SoundTools = {
   library: MusicLibrary;
+  /** Play a new file under the clips, or the file of a missing track. */
+  onAddMusic: (file: File, missing?: string) => void;
   /** The chosen track is not on this device. */
   missing: boolean;
   error?: string;
@@ -41,9 +43,15 @@ export function SoundPanel({
         <p>Loudness, music and fades. Press play to listen.</p>
       </div>
       <h4 className={styles.section}>Voices</h4>
+      {project.demo && (
+        <p className="hint">
+          The sample has no voice to work on. Your own videos do.
+        </p>
+      )}
       <label className="check-row">
         <input
           type="checkbox"
+          disabled={project.demo}
           checked={evenLoudness}
           onChange={(event) => update({ evenLoudness: event.target.checked })}
         />
@@ -67,6 +75,7 @@ export function SoundPanel({
       <label className="check-row">
         <input
           type="checkbox"
+          disabled={project.demo}
           checked={mono}
           onChange={(event) => update({ mono: event.target.checked })}
         />
@@ -77,6 +86,7 @@ export function SoundPanel({
       </label>
       <Slider
         label="Original sound"
+        disabled={project.demo}
         value={project.volume ?? SOUND_DEFAULTS.volume}
         min={0}
         max={200}
@@ -139,7 +149,7 @@ function levelingNote(
 function MusicControls({
   project,
   clip,
-  tools: { library, missing, error },
+  tools: { library, onAddMusic, missing, error },
   update,
 }: {
   project: Project;
@@ -156,13 +166,6 @@ function MusicControls({
     !!clip &&
     keptRanges(clip).length > 0 &&
     outputDuration(clip) > length - musicStart;
-  async function add(file: File) {
-    const replaced = missing ? music?.id : undefined;
-    const added = await library.add(file, replaced);
-    if (!added) return;
-    const { id, name } = added;
-    update({ music: { id, name }, ...(!replaced && { musicStart: 0 }) });
-  }
   return (
     <>
       {(tracks.length > 0 || music) && (
@@ -205,7 +208,7 @@ function MusicControls({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) void add(file);
+          if (file) onAddMusic(file, missing ? music?.id : undefined);
         }}
       />
       <button

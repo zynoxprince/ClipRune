@@ -22,6 +22,7 @@ describe("clip finder options", () => {
         tighten: true,
         title: false,
         post: true,
+        loudness: true,
       },
     };
     const saved = serializeFinder(options);
@@ -45,11 +46,14 @@ describe("clip finder options", () => {
     expect(parseFinder(JSON.stringify(plain))).toEqual(DEFAULT_FINDER);
   });
 
-  it("reads choices from before there were posts", () => {
-    const { post, ...finish } = { ...DEFAULT_FINDER.finish, title: true };
+  it("reads choices from before there were posts and sound tools", () => {
+    const finish = { keywords: true, tighten: false, title: true };
     const saved = JSON.stringify({ ...DEFAULT_FINDER, finish });
-    expect(post).toBe(false);
-    expect(parseFinder(saved).finish).toEqual({ ...finish, post: false });
+    expect(parseFinder(saved).finish).toEqual({
+      ...finish,
+      post: false,
+      loudness: false,
+    });
   });
 
   it("looks on the device until there is a key or a choice", () => {

@@ -102,6 +102,13 @@
   transform: translateX(-50%);
 }
 
+/* The picture is too narrow for all of it on phones. */
+@media (max-width: 760px) {
+  .badge span {
+    display: none;
+  }
+}
+
 .transport {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

@@ -31,8 +31,8 @@ export function useMusic() {
     tracks,
     adding,
     error,
-    /** Resolves to the new track. An id replaces the file it stands for. */
-    async add(file: File, id?: string): Promise<Track | undefined> {
+    /** An id replaces the file it stands for. Rejects with what is wrong. */
+    async add(file: File, id?: string): Promise<Track> {
       setAdding(file.name);
       setError("");
       try {
@@ -40,20 +40,26 @@ export function useMusic() {
         await refresh();
         return track;
       } catch (error) {
-        setError(
+        const problem =
           error instanceof DOMException && error.name === "QuotaExceededError"
             ? "There is not enough browser storage for this file. Free some under Device storage."
             : error instanceof Error
               ? error.message
-              : "This file could not be added.",
-        );
+              : "This file could not be added.";
+        setError(problem);
+        throw new Error(problem);
       } finally {
         setAdding("");
       }
     },
     async remove(id: string) {
-      await removeTrack(id);
-      await refresh();
+      setError("");
+      try {
+        await removeTrack(id);
+        await refresh();
+      } catch {
+        setError("This track could not be removed. Try again.");
+      }
     },
   };
 }

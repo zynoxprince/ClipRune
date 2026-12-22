@@ -137,7 +137,9 @@ export function PreviewPanel({
               onText={placeHandles}
             />
             {project.demo && (
-              <span className={styles.badge}>Animated sample · no audio</span>
+              <span className={styles.badge}>
+                Animated sample{!project.music && <span> · no audio</span>}
+              </span>
             )}
             {(sourceUrl || project.demo) && (
               <PreviewHandles
@@ -313,7 +315,7 @@ function Transport({
           aria-label="Mute"
           aria-pressed={muted}
           title={hint(muted ? "Unmute" : "Mute", "mute")}
-          disabled={project.demo}
+          disabled={project.demo && !project.music}
           onClick={() => playback.setMuted(!muted)}
         >
           {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}

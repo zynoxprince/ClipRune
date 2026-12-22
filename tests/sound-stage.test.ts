@@ -1,0 +1,278 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DecodedMusic } from "@/lib/music-store";
+import { GAIN_STEP, type SoundMix } from "@/lib/sound-mix";
+import { createSoundPlayer } from "@/lib/sound-player";
+import { createSoundStage, type StagedMix } from "@/lib/sound-stage";
+import { FakeAudioContext, FakeNode } from "./fixtures/fake-audio";
+
+const DURATION = 20;
+const gains = (value: (time: number) => number) =>
+  Float32Array.from({ length: DURATION / GAIN_STEP + 1 }, (_, index) =>
+    value(index * GAIN_STEP),
+  );
+const mixOf = (changes: Partial<SoundMix> = {}): SoundMix => ({
+  duration: DURATION,
+  voice: gains(() => 0.5),
+  mono: false,
+  limited: false,
+  ...changes,
+});
+/** Eight seconds of music that are audible from 1 to 7. */
+const song: DecodedMusic = {
+  id: "song",
+  buffer: {} as AudioBuffer,
+  planes: [],
+  from: 48_000,
+  to: 7 * 48_000,
+  gain: 2,
+};
+const withMusic = (start = 0): StagedMix => ({
+  mix: mixOf({
+    limited: true,
+    music: {
+      choice: { id: "song", name: "Song" },
+      start,
+      gains: gains((time) => (time < 5 ? 0.8 : 0.2)),
+    },
+  }),
+  music: song,
+});
+
+function stageFor(source = new FakeNode("source")) {
+  const context = new FakeAudioContext();
+  const output = new FakeNode("output");
+  const stage = createSoundStage(
+    context as unknown as AudioContext,
+    output as unknown as AudioNode,
+    source as unknown as AudioNode,
+  );
+  const [voice, bed] = context.gains;
+  const playing = () => context.tracks.filter((track) => track.plays);
+  /** Playback that reports its place 50 times a second. */
+  const play = (from: number, to: number, speed = 1) => {
+    for (let time = from; time < to; time += 0.02 * speed) {
+      stage.follow(time, speed);
+      context.currentTime += 0.02;
+    }
+  };
+  return { context, output, source, stage, voice, bed, playing, play };
+}
+
+describe("playing a mix", () => {
+  it("passes a video through unchanged without a mix", () => {
+    const { source, output, voice, stage, playing } = stageFor();
+    stage.cue(0);
+    stage.follow(3);
+    expect(source.reaches(output)).toBe(true);
+    expect([...voice.targets]).toEqual([output]);
+    expect(voice.gain.value).toBe(1);
+    expect(voice.gain.glides).toEqual([]);
+    expect(playing()).toEqual([]);
+  });
+
+  it("starts at the right level and glides to the next one", () => {
+    const { stage, voice } = stageFor();
+    stage.set({ mix: mixOf({ voice: gains((time) => (time < 1 ? 0.5 : 1)) }) });
+    stage.cue(0.5);
+    expect(voice.gain.value).toBe(0.5);
+    expect(voice.gain.glides).toEqual([]);
+    stage.follow(0.6);
+    expect(voice.gain.glides).toEqual([]);
+    stage.follow(2);
+    expect(voice.gain.glides).toEqual([1]);
+    // Outside of the clip a video sounds as recorded.
+    stage.cue(undefined);
+    stage.follow(undefined);
+    expect(voice.gain.value).toBe(1);
+  });
+
+  it("catches peaks only where the mix may be too loud", () => {
+    const { stage, voice } = stageFor();
+    const kinds = () => [...voice.targets].map(({ kind }) => kind);
+    expect(kinds()).toEqual(["output"]);
+    stage.set({ mix: mixOf({ limited: true, mono: true }) });
+    expect(kinds()).toEqual(["limiter"]);
+    expect(voice).toMatchObject({
+      channelCount: 1,
+      channelCountMode: "explicit",
+    });
+    stage.set({ mix: mixOf() });
+    expect(kinds()).toEqual(["output"]);
+    expect(voice).toMatchObject({ channelCount: 2, channelCountMode: "max" });
+  });
+
+  it("plays one stretch of music under a clip, quieter where asked", () => {
+    const { stage, bed, output, playing, play, context } = stageFor();
+    stage.set(withMusic(2));
+    stage.cue(0);
+    expect(bed.gain.value).toBeCloseTo(0.8);
+    play(0, 10);
+    expect(context.tracks).toHaveLength(1);
+    const [track] = playing();
+    // Two seconds after the first audible one, and around in circles.
+    expect(track).toMatchObject({
+      startedAt: 3,
+      loop: true,
+      loopStart: 1,
+      loopEnd: 7,
+    });
+    expect(track.reaches(output)).toBe(true);
+    expect(bed.gain.value).toBeCloseTo(0.2);
+    stage.pause();
+    expect(playing()).toEqual([]);
+  });
+
+  it("follows somebody who jumps, but not a cut or a slow start", () => {
+    const { stage, playing, play, context } = stageFor();
+    stage.set(withMusic());
+    stage.cue(0);
+    play(0, 2);
+    // Jumping over a cut held the picture up for half a second.
+    context.currentTime += 0.5;
+    play(2, 4);
+    expect(context.tracks).toHaveLength(1);
+    play(12, 13);
+    expect(context.tracks).toHaveLength(2);
+    // Twelve seconds in, a six second track is back at its beginning.
+    expect(playing()[0].startedAt).toBeCloseTo(1, 5);
+    // The clip repeats.
+    play(0, 1);
+    expect(context.tracks).toHaveLength(3);
+    expect(playing()).toHaveLength(1);
+  });
+
+  it("starts over when the music gets too far ahead", () => {
+    const { stage, play, context } = stageFor();
+    stage.set(withMusic());
+    stage.cue(0);
+    play(0, 1);
+    context.currentTime += 3;
+    play(1, 2);
+    expect(context.tracks).toHaveLength(2);
+  });
+
+  it("keeps the tempo of music while somebody watches at double speed", () => {
+    const { stage, play, context } = stageFor();
+    stage.set(withMusic());
+    stage.cue(0);
+    play(0, 16, 2);
+    expect(context.tracks).toHaveLength(1);
+  });
+
+  it("changes tracks while playing, and stops with the clip", () => {
+    const { stage, play, playing, context } = stageFor();
+    stage.set(withMusic());
+    stage.cue(0);
+    play(0, 1);
+    stage.set(withMusic(4));
+    play(1, 2);
+    expect(context.tracks).toHaveLength(2);
+    // Moving a slider for the volume must not interrupt the music.
+    const quieter = withMusic(4);
+    quieter.mix.music!.gains = gains(() => 0.1);
+    stage.set(quieter);
+    play(2, 3);
+    expect(context.tracks).toHaveLength(2);
+    stage.set({ mix: mixOf() });
+    stage.follow(3);
+    expect(playing()).toEqual([]);
+  });
+
+  it("lets go of its source", () => {
+    const { stage, source, output } = stageFor();
+    stage.close();
+    expect(source.reaches(output)).toBe(false);
+  });
+});
+
+describe("the preview's sound", () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve));
+  const video = () => ({}) as HTMLVideoElement;
+  const context = () => FakeAudioContext.created[0];
+  beforeEach(() => {
+    FakeAudioContext.created = [];
+    FakeAudioContext.allowed = true;
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("leaves a video alone until there is something to change", async () => {
+    const player = createSoundPlayer();
+    const element = video();
+    player.play(element, 0);
+    player.follow(element, 1, 1);
+    await settled();
+    expect(FakeAudioContext.created).toHaveLength(0);
+    // A setting that changes while the clip plays is heard right away.
+    player.set({ mix: mixOf() });
+    player.follow(element, 2, 1);
+    await settled();
+    expect(context().elements.has(element)).toBe(true);
+    expect(context().state).toBe("running");
+  });
+
+  it("keeps a video audible where the browser does not allow a mix", async () => {
+    FakeAudioContext.allowed = false;
+    const player = createSoundPlayer();
+    const element = video();
+    player.set({ mix: mixOf() });
+    player.play(element, 0);
+    await settled();
+    expect(context().elements.size).toBe(0);
+    // The next click may be allowed to start sound.
+    FakeAudioContext.allowed = true;
+    player.play(element, 0);
+    await settled();
+    expect(context().elements.size).toBe(1);
+    expect(FakeAudioContext.created).toHaveLength(1);
+  });
+
+  it("connects every video once, and only the one that plays", async () => {
+    const player = createSoundPlayer();
+    const [first, second] = [video(), video()];
+    player.set({ mix: mixOf() });
+    for (const element of [first, second, first]) {
+      player.play(element, 0);
+      await settled();
+    }
+    const heard = (element: object) =>
+      context().elements.get(element)!.reaches(context().destination);
+    expect(context().elements.size).toBe(2);
+    expect(heard(first)).toBe(true);
+    expect(heard(second)).toBe(false);
+  });
+
+  it("mutes music as well, before and while it plays", async () => {
+    const player = createSoundPlayer();
+    player.mute(true);
+    player.set(withMusic());
+    // The animated sample has no video.
+    player.play(undefined, 0);
+    await settled();
+    player.follow(undefined, 0, 1);
+    const [track] = context().tracks;
+    expect(track.plays).toBe(true);
+    const output = context().gains.find(({ targets }) =>
+      targets.has(context().destination),
+    )!;
+    expect(output.gain.value).toBe(0);
+    player.mute(false);
+    expect(output.gain.value).toBe(1);
+    player.pause();
+    expect(track.plays).toBe(false);
+  });
+
+  it("closes what it opened and can start again", async () => {
+    const player = createSoundPlayer();
+    const element = video();
+    player.set({ mix: mixOf() });
+    player.play(element, 0);
+    await settled();
+    player.close();
+    expect(context().state).toBe("closed");
+    player.play(element, 0);
+    await settled();
+    expect(FakeAudioContext.created).toHaveLength(2);
+    expect(FakeAudioContext.created[1].elements.size).toBe(1);
+  });
+});

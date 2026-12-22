@@ -1028,6 +1028,21 @@ export function Studio() {
     const current = projectRef.current;
     if (current) update(applyAppearance(current, changes, clipId));
   }
+  /**
+   * Play a file under the clips. It takes the place of a missing track, whose
+   * id is given then. Resolves to its name once it is in use.
+   */
+  async function addMusic(file: File, missing?: string) {
+    const target = projectRef.current?.id;
+    const { id, name } = await library.add(file, missing);
+    // Somebody may have opened another project by now.
+    if (projectRef.current?.id !== target) return;
+    updateAppearance({
+      music: { id, name },
+      ...(!missing && { musicStart: 0 }),
+    });
+    return name;
+  }
   /** Changes made by dragging the picture itself. */
   function updateFromPicture(changes: Partial<VisualSettings>) {
     const { cropKeyframes } = changes;
@@ -1299,11 +1314,22 @@ export function Studio() {
     } else if (kind === "captions" && project) {
       setDroppedCaptions(file);
       setModal("transcript");
+    } else if (kind === "music" && project) {
+      setInspector("sound");
+      setMobilePane("style");
+      const clips = scope === "clip" && selected ? "this clip" : "every clip";
+      addMusic(file).then(
+        (name) =>
+          name && notify(`“${name}” plays under ${clips}.`, "Take it out"),
+        (error: Error) => notify(error.message),
+      );
     } else
       notify(
         kind === "captions"
           ? "Open a project first, then drop its captions."
-          : "Drop a video, a caption file (SRT or VTT) or a project backup.",
+          : kind === "music"
+            ? "Open a project first, then drop music for its clips."
+            : "Drop a video, captions (SRT or VTT), music or a project backup.",
       );
   });
   function importCues(cues: Cue[], words?: Word[]) {
@@ -1874,7 +1900,13 @@ export function Studio() {
                   available: !!media,
                   blocked: listeningBlocked,
                 }}
-                sound={{ ...sound, library }}
+                sound={{
+                  ...sound,
+                  library,
+                  // The panel shows what is wrong with a file.
+                  onAddMusic: (file, missing) =>
+                    void addMusic(file, missing).catch(() => {}),
+                }}
                 posts={posts}
                 notify={notify}
                 seek={seek}
@@ -1913,6 +1945,7 @@ export function Studio() {
       {modal === "storage" && (
         <StorageDialog
           activeProject={project}
+          music={library}
           onClose={() => setModal(null)}
           onSaveError={(error, id) =>
             reportStorageError(error, id, "Could not remove the stored video.")
@@ -2148,6 +2181,11 @@ export function Studio() {
                   },
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   onTemplate: applyTemplate,
+                  onEvenLoudness: () => {
+                    updateAppearance({ evenLoudness: true });
+                    setInspector("sound");
+                    setMobilePane("style");
+                  },
                   onClip: selectClip,
                   onTranscriptTab: () => {
                     setTab("transcript");
@@ -2229,7 +2267,7 @@ export function Studio() {
           <strong>{project ? "Drop it in" : "Drop to start a project"}</strong>
           <p>
             {project
-              ? "Captions (SRT or VTT) go into this project. A video or a project backup opens as a new one."
+              ? "Captions (SRT or VTT) and music go into this project. A video or a project backup opens as a new one."
               : "A video starts a new project. A project backup picks up where you left off."}
           </p>
         </div>

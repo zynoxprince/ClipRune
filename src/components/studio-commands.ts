@@ -27,7 +27,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   sound: "volume loudness music level audio mono fade mix song",
   tighten: "cut words edit by text filler um uh pause silence dead air remove",
   broll: "images cutaway pictures",
-  post: "write title caption hashtags description social copy publish",
+  post: "write title caption hashtags description social copy publish cover thumbnail image picture",
 };
 const SHAPES: [Aspect, string][] = [
   ["9:16", "vertical tiktok reels shorts"],
@@ -76,6 +76,7 @@ export function editorCommands({
   onTab,
   onAspect,
   onTemplate,
+  onEvenLoudness,
   onClip,
   onTranscriptTab,
   onBackup,
@@ -89,6 +90,7 @@ export function editorCommands({
   onTab: (tab: InspectorTab) => void;
   onAspect: (aspect: Aspect) => void;
   onTemplate: (template: StyleTemplate) => void;
+  onEvenLoudness: () => void;
   onClip: (clip: Clip) => void;
   onTranscriptTab: () => void;
   onBackup: () => void;
@@ -175,6 +177,18 @@ export function editorCommands({
       keywords: TAB_WORDS[tab.id],
       run: () => onTab(tab.id),
     })),
+    // The sample has no voice.
+    ...(project.demo
+      ? []
+      : [
+          {
+            id: "even-loudness",
+            label: "Even out loudness",
+            group: "Tools",
+            keywords: "volume quiet loud voice level normalize sound audio",
+            run: onEvenLoudness,
+          },
+        ]),
     ...SHAPES.map(([aspect, words]) => ({
       id: `shape-${aspect}`,
       label: `Change shape to ${aspect}`,

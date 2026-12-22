@@ -6,6 +6,8 @@ import { projectStorage, removeProjectMedia } from "@/lib/storage";
 import { download, safeName } from "@/lib/media";
 import type { Project } from "@/lib/types";
 import { serializeProjectBackup } from "@/lib/project-backup";
+import { formatTime } from "@/lib/transcript";
+import type { MusicLibrary } from "./use-music";
 function bytes(value: number) {
   return value >= 1024 ** 3
     ? `${(value / 1024 ** 3).toFixed(1)} GB`
@@ -15,11 +17,13 @@ function bytes(value: number) {
 }
 export function StorageDialog({
   activeProject,
+  music,
   onClose,
   onRemoved,
   onSaveError,
 }: {
   activeProject?: Project | null;
+  music: MusicLibrary;
   onClose: () => void;
   onRemoved: (id: string) => void;
   onSaveError?: (error: unknown, id: string) => void;
@@ -284,11 +288,68 @@ export function StorageDialog({
           })}
         </div>
       )}
+      <StoredMusic library={music} />
       <p className="hint">
-        Backups contain edits and AI results, not the original video or API
-        keys. Clearing browser data removes local projects even with persistent
-        storage enabled.
+        Backups contain edits and AI results, not the original video, music or
+        API keys. Clearing browser data removes local projects even with
+        persistent storage enabled.
       </p>
     </Dialog>
+  );
+}
+
+function StoredMusic({
+  library: { tracks = [], error, remove },
+}: {
+  library: MusicLibrary;
+}) {
+  const [confirm, setConfirm] = useState<string>();
+  if (!tracks.length) return null;
+  return (
+    <section className="storage-music" aria-label="Your music">
+      <h3>Your music</h3>
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+      {tracks.map((track) => (
+        <article className="storage-project" key={track.id}>
+          <div className="storage-track">
+            <h3>{track.name}</h3>
+            <span>
+              {formatTime(track.to - track.from)} · {bytes(track.bytes)}
+            </span>
+            <button
+              className="text-link"
+              aria-label={`Remove ${track.name}`}
+              onClick={() => setConfirm(track.id)}
+            >
+              Remove
+            </button>
+          </div>
+          {confirm === track.id && (
+            <div className="storage-confirm">
+              <p>
+                Remove this track from this browser? Projects that use it will
+                ask for the file again.
+              </p>
+              <button
+                className="button secondary"
+                onClick={() => setConfirm(undefined)}
+              >
+                Keep it
+              </button>
+              <button
+                className="button danger"
+                onClick={() => void remove(track.id)}
+              >
+                Remove it
+              </button>
+            </div>
+          )}
+        </article>
+      ))}
+    </section>
   );
 }

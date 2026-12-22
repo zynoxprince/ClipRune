@@ -88,6 +88,8 @@ export function FindClipsDialog({
   // Pauses can be heard in the video itself; fillers need every word's timing.
   const canTighten = mediaBytes !== undefined || knowsPauses(project);
   const fillers = silent ? isCloudSpeechModel(model) : knowsFillers(project);
+  const canLevel =
+    mediaBytes !== undefined || !!project.waveform?.loudness?.length;
 
   const setFinish = (changes: Partial<FinishOptions>) =>
     onOptions({ finish: { ...finish, ...changes } });
@@ -291,6 +293,22 @@ export function FindClipsDialog({
         <label className="check-row">
           <input
             type="checkbox"
+            checked={finish.loudness && canLevel}
+            disabled={!canLevel}
+            onChange={(event) => setFinish({ loudness: event.target.checked })}
+          />
+          <span>
+            Even out loudness
+            <small>
+              {canLevel
+                ? "Quiet voices get louder, and clips as loud as other posts"
+                : "Attach the source video, so ClipRune can measure it"}
+            </small>
+          </span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
             checked={finish.post}
             onChange={(event) => setFinish({ post: event.target.checked })}
           />
@@ -300,7 +318,7 @@ export function FindClipsDialog({
           </span>
         </label>
       </div>
-      <div className={styles.footer}>
+      <div className="dialog-footer">
         {error && (
           <p role="alert" className="error-text">
             {error}

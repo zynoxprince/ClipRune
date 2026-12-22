@@ -50,6 +50,15 @@ describe("project portability", () => {
       headlineSeconds: 0,
       handle: "@studio",
       handlePosition: "bottom-right",
+      volume: 150,
+      evenLoudness: true,
+      mono: true,
+      fadeIn: 0.25,
+      fadeOut: 2,
+      music: { id: "song", name: "Song" },
+      musicVolume: 30,
+      musicDucking: 100,
+      musicStart: 12,
     } satisfies Partial<Project>;
     const demo = demoProject();
     const project: Project = {
@@ -57,7 +66,8 @@ describe("project portability", () => {
       ...visual,
       clips: demo.clips.map((clip) => ({
         ...clip,
-        appearance: visual,
+        // A clip can do without the music that all others have.
+        appearance: { ...visual, music: null },
         headline: "Watch this",
         post: { title: "Title", caption: "Caption", hashtags: ["one", "two"] },
       })),
@@ -65,6 +75,23 @@ describe("project portability", () => {
     expect(projectSchema.parse(JSON.parse(JSON.stringify(project)))).toEqual(
       project,
     );
+  });
+  it("rejects sound settings that nothing can play", () => {
+    const demo = demoProject();
+    const accepts = (changes: object) =>
+      projectSchema.safeParse({ ...demo, ...changes }).success;
+    expect(accepts({ volume: 200, music: null })).toBe(true);
+    for (const changes of [
+      { volume: 201 },
+      { volume: -1 },
+      { fadeIn: NaN },
+      { fadeOut: 11 },
+      { music: { id: "", name: "Song" } },
+      { music: { id: "song" } },
+      { musicVolume: 101 },
+      { musicStart: -1 },
+    ])
+      expect(accepts(changes)).toBe(false);
   });
   it("adds nothing to projects saved before these options existed", () => {
     const demo = demoProject();

@@ -1,4 +1,4 @@
-export type FileKind = "video" | "captions" | "project" | "other";
+export type FileKind = "video" | "captions" | "project" | "music" | "other";
 
 const EXTENSIONS: Record<string, FileKind> = {
   srt: "captions",
@@ -10,6 +10,13 @@ const EXTENSIONS: Record<string, FileKind> = {
   mov: "video",
   webm: "video",
   mkv: "video",
+  mp3: "music",
+  m4a: "music",
+  aac: "music",
+  wav: "music",
+  ogg: "music",
+  opus: "music",
+  flac: "music",
 };
 
 /**
@@ -19,5 +26,6 @@ const EXTENSIONS: Record<string, FileKind> = {
 export function fileKind(file: Pick<File, "name" | "type">): FileKind {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (Object.hasOwn(EXTENSIONS, extension)) return EXTENSIONS[extension];
-  return file.type.startsWith("video/") ? "video" : "other";
+  if (file.type.startsWith("video/")) return "video";
+  return file.type.startsWith("audio/") ? "music" : "other";
 }
