@@ -139,17 +139,21 @@ import { suggestClips, takenMoments } from "@/lib/local-suggestions";
 import {
   momentAfter,
   movesBack,
+  movesFor,
   type Arrangement,
+  type Moves,
   type Newcomer,
   type Range,
 } from "@/lib/moves";
-import { clipOfEach, partRanges, rangeAt } from "@/lib/parts";
+import type { VoiceOver } from "@/lib/overdub";
+import { clipOfEach, partRanges, plainFileName, rangeAt } from "@/lib/parts";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
 import { HAPPENINGS } from "@/lib/sound-settings";
 import { addCaptions } from "@/lib/added-captions";
 import { listenedTo } from "@/lib/excerpts";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
+import { overdubbed } from "@/lib/talked-over";
 import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
 import { scenesOf, withScenes } from "@/lib/scenes";
 import type { Style } from "@/lib/style-templates";
@@ -206,7 +210,9 @@ import {
   type Transcribed,
 } from "./use-transcription";
 import { useWakeLock } from "./use-wake-lock";
+import { useVoicePreview } from "./use-voice-over";
 import { VideosDialog } from "./videos-dialog";
+import { VoiceDialog } from "./voice-dialog";
 import { useWorkTitle } from "./use-work-title";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
@@ -284,6 +290,7 @@ export function Studio() {
       | "listen"
       | "several"
       | "videos"
+      | "voice"
       | "export"
       | "shortcuts"
       | "palette"
@@ -436,11 +443,12 @@ export function Studio() {
     notify("You are offline. Everything on this device goes on working.");
   }, [offline, notify]);
   const player = useSoundPlayer();
+  const voice = useVoicePreview(player, project, selected);
   const playback = usePlayback({
     project,
     clip: selected,
     videoRef,
-    sound: player,
+    sound: voice.player,
     onBlocked: useCallback(
       () =>
         notify(
@@ -828,6 +836,7 @@ export function Studio() {
   });
   /** Other videos sound different, so what was known about that is gone. */
   const [unheard, setUnheard] = useState<Blob>();
+  const [talking, setTalking] = useState(false);
   const listenAgain = useEffectEvent(() => {
     void listening.start({ canWait: true });
   });
@@ -835,7 +844,8 @@ export function Studio() {
   const isUnheard =
     !!unheard &&
     unheard === media &&
-    !project?.waveform &&
+    !project?.waveform?.loudness &&
+    !talking &&
     !transcribing &&
     !search &&
     !faceFraming.session?.busy;
@@ -844,6 +854,11 @@ export function Studio() {
     const timer = setTimeout(() => listenAgain());
     return () => clearTimeout(timer);
   }, [isUnheard]);
+  // Whoever talks needs a device that has nothing else to do.
+  const makeRoom = useEffectEvent(() => void listening.givesWay());
+  useEffect(() => {
+    if (talking) makeRoom();
+  }, [talking]);
   const pictures = useBroll({
     project,
     projectRef,
@@ -938,9 +953,9 @@ export function Studio() {
   /** Somebody waits for what is heard. */
   const isListening = transcribing || (listening.busy && !listening.canWait);
   const sound = useSound({
-    player,
-    project,
-    clip: selected,
+    player: voice.player,
+    project: voice.heard.project,
+    clip: voice.heard.clip,
     muted: playback.muted,
     media,
     listening,
@@ -1444,8 +1459,14 @@ export function Studio() {
       const before = projectRef.current;
       // Somebody may have chosen other cover art for a recording since.
       const { width, height } = recording ? before : info;
-      const fileName = files.length > 1 ? before.fileName : file.name;
-      const details = { width, height, fileName };
+      const fileName = files.length > 1 ? plainFileName(before) : file.name;
+      // Only one file has the voice in it that somebody has added here.
+      const { voiceOver } = before;
+      const isIt = files.length === 1 && file.size === voiceOver?.bytes;
+      const details = {
+        ...{ width, height, fileName },
+        ...(voiceOver && !isIt && { voiceOver: undefined }),
+      };
       const attached = { ...details, demo: false, waveform: undefined };
       const proposed = revise(before, attached);
       const preflightError = mutationError(proposed);
@@ -1466,7 +1487,12 @@ export function Studio() {
       setSourceMedia(info.media);
       mediaNeedsSave.current = false;
       setSourceUrl(URL.createObjectURL(info.media));
-      notify(recording ? "Recording attached." : "Source video attached.");
+      const done = recording ? "Recording attached" : "Source video attached";
+      notify(
+        voiceOver && !isIt
+          ? `${done}, but without your voice-over. Only the file that ClipRune made has it.`
+          : `${done}.`,
+      );
     } catch (e) {
       if (joining.signal.aborted) return;
       reportStorageError(
@@ -1508,46 +1534,51 @@ export function Studio() {
     setSeveral(files);
     setModal("videos");
   }
-  /** Gives a project more videos, or puts them into another order. */
-  async function changeVideos(
-    source: SourceFile,
-    order: Arrangement,
-    as: NewcomersAs,
-  ): Promise<void> {
+  /**
+   * Gives a project another source, as one step that can be taken back.
+   * Resolves to nothing if it did not come to that.
+   */
+  async function changeSource(
+    media: Blob,
+    make: (before: Project) => { project: Project; moves: Moves },
+    /** What to do about a device that is full. */
+    advice: string,
+  ): Promise<{ before: Project; next: Project; moves: Moves } | undefined> {
     const opened = projectRef.current;
-    const media = mediaRef.current;
-    if (!opened || !media || pendingMedia.current) return;
+    const former = mediaRef.current;
+    if (!opened || !former || pendingMedia.current) return;
     let settle = () => {};
     // Nothing else is saved meanwhile, and nobody leaves the project.
     pendingMedia.current = new Promise((resolve) => (settle = resolve));
     setBusy(true);
     try {
       getProjectSession(opened.id).assertWritable();
-      let made = rearranged(opened, order, source, as);
+      let made = make(opened);
       const error = mutationError(made.project);
       if (error) throw new Error(error);
       let isStored = true;
       try {
-        await saveProject(made.project, source.media);
+        await saveProject(made.project, media);
       } catch (error) {
         const { blockedError } = getProjectSession(opened.id);
         if (blockedError || error instanceof ProjectConflictError) {
           setModal(null);
-          return reportStorageError(error, opened.id, "");
+          reportStorageError(error, opened.id, "");
+          return;
         }
         // Without a copy of what was there before, there is none to lose.
         if (!mediaNeedsSave.current)
           throw new Error(
-            "There is not enough room for this on your device. Make some in Device storage, or leave something out.",
+            `There is not enough room for this on your device. ${advice}`,
           );
         isStored = false;
       }
       const before = projectRef.current;
       if (before?.id !== opened.id) return;
       // Something small may have come in meanwhile, such as a drafted post.
-      if (before !== opened) made = rearranged(before, order, source, as);
+      if (before !== opened) made = make(before);
       const { project: next, moves } = made;
-      const back = { media, moves: movesBack(moves) };
+      const back = { media: former, moves: movesBack(moves) };
       setHistory((h) =>
         withinReach([
           ...h.slice(-39),
@@ -1556,37 +1587,95 @@ export function Studio() {
       );
       setFuture([]);
       lastEdit.current = null;
-      switchSource(source.media, isStored);
+      switchSource(media, isStored);
       commit(next);
-      if (before.waveform) setUnheard(source.media);
-      const added = order.filter(
-        (item): item is Newcomer => typeof item !== "number",
-      );
-      const clip =
-        next.clips.find(({ id }) => !before.clips.some((c) => c.id === id)) ??
-        next.clips.find(({ id }) => id === selectedId) ??
-        next.clips[0];
-      // What is new is what somebody wants to see, if a clip shows it.
-      const place =
-        as === "nothing" ? undefined : moves.places.find(({ from }) => !from);
-      showTime(
-        momentWithin(clip, place ? place.start : momentAfter(moves, time)),
-      );
-      if (clip?.id !== selectedId) pickClip(clip?.id ?? null);
-      if (added.length && as === "clips") setTab("clips");
-      setModal(null);
-      notify(
-        describeChange(before, next, order, as),
-        "Take it back",
-        added.length
-          ? { label: "Add captions", accept: () => setModal("listen") }
-          : undefined,
-      );
+      if (before.waveform) setUnheard(media);
+      return { before, next, moves };
     } finally {
       pendingMedia.current = null;
       settle();
       setBusy(false);
     }
+  }
+  /** Gives a project more videos, or puts them into another order. */
+  async function changeVideos(
+    source: SourceFile,
+    order: Arrangement,
+    as: NewcomersAs,
+  ): Promise<void> {
+    const made = await changeSource(
+      source.media,
+      (before) => rearranged(before, order, source, as),
+      "Make some in Device storage, or leave something out.",
+    );
+    if (!made) return;
+    const { before, next, moves } = made;
+    const added = order.filter(
+      (item): item is Newcomer => typeof item !== "number",
+    );
+    const clip =
+      next.clips.find(({ id }) => !before.clips.some((c) => c.id === id)) ??
+      next.clips.find(({ id }) => id === selectedId) ??
+      next.clips[0];
+    // What is new is what somebody wants to see, if a clip shows it.
+    const place =
+      as === "nothing" ? undefined : moves.places.find(({ from }) => !from);
+    showTime(
+      momentWithin(clip, place ? place.start : momentAfter(moves, time)),
+    );
+    if (clip?.id !== selectedId) pickClip(clip?.id ?? null);
+    if (added.length && as === "clips") setTab("clips");
+    setModal(null);
+    notify(
+      describeChange(before, next, order, as),
+      "Take it back",
+      added.length
+        ? { label: "Add captions", accept: () => setModal("listen") }
+        : undefined,
+    );
+  }
+  /** Lets somebody talk while the selected clip plays. */
+  function openVoice() {
+    if (!project) return;
+    const word = sourceWord(project);
+    if (project.demo) return notify("Import a video to talk over it.");
+    if (!selected) return notify("Select a clip first, then talk over it.");
+    if (!media) return notify(`Attach the ${word} first, then talk over it.`);
+    if (!fitsOneClip(outputDuration(selected)))
+      return notify(
+        "A clip can be up to 30 minutes long to talk over it. Shorten or split this one first.",
+      );
+    if (videosHaveToWait()) return;
+    stopPlayback();
+    if (time < selected.start || time >= selected.end) seek(selected.start);
+    setModal("voice");
+  }
+  /** Makes what somebody said over a clip a part of the source. */
+  async function addVoice(
+    clipId: string,
+    voiceOver: VoiceOver,
+    media: Blob,
+  ): Promise<boolean> {
+    const made = await changeSource(
+      media,
+      (before) => {
+        const clip = before.clips.find(({ id }) => id === clipId);
+        if (!clip) throw new Error("The clip that you talked over is gone.");
+        return {
+          project: overdubbed(before, clip, voiceOver, media),
+          moves: movesFor(before, [...partRanges(before).keys()]),
+        };
+      },
+      "Make some in Device storage, then try again.",
+    );
+    if (!made) return false;
+    showTime(time);
+    notify(
+      `Your voice is a part of this ${sourceWord(made.next)} now.`,
+      "Take it back",
+      { label: "Add captions", accept: () => setModal("listen") },
+    );
+    return true;
   }
   function pickClip(id: string | null) {
     setSelectedId(id);
@@ -2072,6 +2161,8 @@ export function Studio() {
         return effects.add();
       case "bleep":
         return bleeps.toggleHere();
+      case "voice-over":
+        return openVoice();
       case "show-both":
         return scenes.show();
       case "show-first":
@@ -2760,11 +2851,13 @@ export function Studio() {
                     <span>
                       Attach{" "}
                       <strong>
-                        {project.parts
+                        {project.parts && !project.voiceOver
                           ? filesOf(project.parts)
                           : project.fileName}
                       </strong>{" "}
                       to preview and export this project.
+                      {project.voiceOver &&
+                        ` Without that file, the original ${project.parts ? `${sourceWord(project)}s have` : `${sourceWord(project)} has`} everything but your voice.`}
                     </span>
                     <button
                       className="text-link"
@@ -2849,7 +2942,10 @@ export function Studio() {
               <PreviewPanel
                 project={visualProject ?? project}
                 clip={shownClip}
-                playback={playback}
+                // Whoever talks over it sees it in a picture of their own.
+                playback={
+                  modal === "voice" ? { ...playback, playing: false } : playback
+                }
                 videoRef={videoRef}
                 screenRef={screenRef}
                 sourceUrl={sourceUrl}
@@ -2993,6 +3089,7 @@ export function Studio() {
                   bleeps,
                   onShowBleep: openBleep,
                   onFindBleeps: showBleeps,
+                  onTalkOver: openVoice,
                 }}
                 texts={texts}
                 onShowText={openText}
@@ -3049,6 +3146,7 @@ export function Studio() {
       {modal === "storage" && (
         <StorageDialog
           activeProject={project}
+          activeMedia={media}
           music={library}
           onOffline={() => setModal("offline")}
           onClose={() => setModal(null)}
@@ -3105,6 +3203,24 @@ export function Studio() {
             importFiles(files);
           }}
           onChange={changeVideos}
+        />
+      )}
+      {modal === "voice" && project && selected && media && (
+        <VoiceDialog
+          project={project}
+          clip={selected}
+          media={media}
+          voice={voice}
+          playback={playback}
+          videoRef={videoRef}
+          mediaFrame={pictureFrame}
+          drops={{ hovering: dropping, ref: addToList }}
+          busy={busy}
+          onTalking={setTalking}
+          onAdd={(voiceOver, written) =>
+            addVoice(selected.id, voiceOver, written)
+          }
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "several" && (

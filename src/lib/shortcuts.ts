@@ -28,6 +28,7 @@ export type ShortcutId =
   | "add-text"
   | "add-sound"
   | "bleep"
+  | "voice-over"
   | "previous-clip"
   | "next-clip"
   | "show-both"
@@ -90,6 +91,7 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
         label: "Bleep the word here, or let it be heard",
         keys: [["B"]],
       },
+      { id: "voice-over", label: "Record a voice-over", keys: [["V"]] },
       { id: "new-clip", label: "New clip", keys: [["N"]] },
       { id: "duplicate", label: "Duplicate clip", keys: [["D"]] },
       { id: "delete", label: "Delete clip", keys: [["Delete"]] },
@@ -166,6 +168,7 @@ const PLAIN: Record<string, ShortcutId> = {
   t: "add-text",
   w: "add-sound",
   b: "bleep",
+  v: "voice-over",
   n: "new-clip",
   d: "duplicate",
   delete: "delete",

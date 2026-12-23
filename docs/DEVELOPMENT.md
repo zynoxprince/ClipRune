@@ -20,6 +20,7 @@ Good places to start in `src/lib`:
 - **What a project is:** `types.ts`, `project-schema.ts` (the only door for files and stored data), `appearance.ts` (settings for all clips or for one).
 - **Time:** `cuts.ts` (what is left out of a clip, how fast it plays, and what time that makes it in the finished clip), `splice.ts` (the same for frames and samples), `timeline.ts`.
 - **Recording:** `recording-session.ts` leads from choosing a camera to a finished recording, `capture.ts` opens devices, `recording-store.ts` keeps every piece, `side-by-side.ts` puts a screen next to a camera, and `recorded-project.ts` decides how the project begins.
+- **Voice-over:** `voice-session.ts` leads from a microphone to takes, `take-sound.ts` finds out what is in them, and `voice-takes.ts` puts them on a clip. `overdub.ts` mixes them into the sound of the source, and `talked-over.ts` knows what that means for the project.
 - **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly; `artwork.ts` is for the cover of a recording.
 - **Several videos:** `parts.ts` knows where each of them begins, `join-sources.ts` makes one file of them, and `join-plan.ts` decides what has to be encoded for that. When they change places, `moves.ts` says where every moment is now, and `rearrange.ts` takes a project there. `excerpts.ts` is for listening to only some of them, and `said.ts` for what is known about each.
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `text-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape. `text-overlays.ts` and `cutaways.ts` move texts and pictures in time. `views.ts` says what is seen of a video at any moment, in every layout: `scenes.ts` knows when that changes, `own-view.ts` what a closer look shows, `scene-motion.ts` how views glide, and `reframe.ts` what dragging and zooming do to them. For split screens, `split-panels.ts` divides the frame and `split-view.ts` fills it.
@@ -66,6 +67,10 @@ Good places to start in `src/lib`:
 **Adding a video costs what the video costs.** The frame of a project stays what it is, so its pictures can be copied. If a new video is different and this browser has written the others, it can do the same again, and only the new one is encoded. Nobody can know that beforehand, so a fifth of a second is tried first. If the result has other decoder settings, as next to the files of a camera, all of them are encoded anew.
 
 **What is known is known for each video.** One can have words with exact times next to one without captions and one in which nobody talks. So no tool asks whether a project has words, but whether that part of it does (`said.ts`). Otherwise a video that nobody has listened to yet would look like one long pause, and be cut out. When only some videos are transcribed, `excerpts.ts` puts them right after each other and takes the answers back to where they belong. The voices of known people are looked up in the other videos first (`known-voices.ts`), on the device and without another paid request.
+
+**A voice-over becomes a part of the video.** A second track of sound would have to come along through every seek, cut, caption, reel and export, for the same reasons as a second video. Mixed into the source, it works with everything at once, and the picture is only copied. The price is that its balance is final: before that, the dialog plays it, and afterwards there is Undo. Nobody else has that file. So the project knows about it (`voiceOver`), says so when another one is attached, and **Device storage** can save it.
+
+**What nobody has written down yet is known, too.** A voice-over has no captions, in the middle of a video that has them. Without a word about it, tools would take it for a pause and cut it out. `unwritten` says where it is, so it is treated like a video without captions (`said.ts`), and new ones are made for nothing but it.
 
 **A recording is safe before it is finished.** It cannot be made again, so each piece of two seconds goes to the disk at once, with a lock that ends with the tab. Whatever has pieces but no lock was left behind by a crash. A recording is only removed when a project has been saved with it, or when somebody says so.
 
@@ -148,6 +153,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Joining three videos of one kind, 12 s together                  | 0.5 s, all pictures as they were                                 |
 | Joining seven videos of different kinds to 25 s in 1080p         | 39 to 42 s                                                       |
 | Adding one more video of the same kind, or changing their order  | 0.4 s                                                            |
+| Adding a voice-over to a clip of an hour-long video              | 94 to 141 s, since all of the sound is written anew              |
 | Pictures that come after a video says it has arrived             | about half of them, up to 21 ms later                            |
 
 ## Not verified
@@ -159,7 +165,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 - **Installing on a phone, and sharing to the app.** Chromium finds nothing wrong with the manifest, and a form that sends a file like the share menu does is tested. The menus of a real system are not.
 - **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.
 - **Joining videos of real phones,** with HEVC, HDR or edit lists, and files above 4 GB. All of the joined videos were generated. Whether a hardware encoder writes parts that fit together is checked each time, with a software encoder in these tests.
-- **Real cameras and microphones.** Recording was tested with the simulated devices of Chromium, with a real (virtual) screen, and with drawn people. Phones, Safari and Firefox were not tried.
+- **Real cameras and microphones.** Recording was tested with the simulated devices of Chromium, with a real (virtual) screen, and with drawn people. Phones, Safari and Firefox were not tried. How late a real microphone is, which would move a voice-over by as much, was not measured.
 - **Real voices in real rooms** for the removal of noise. It was tuned and measured with generated speech and noise.
 - **Real footage of people** for face framing, and for views that switch by themselves. Drawings test the mechanics, not the quality.
 

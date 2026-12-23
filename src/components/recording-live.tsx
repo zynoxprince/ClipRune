@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Circle,
   LoaderCircle,
@@ -11,23 +11,24 @@ import {
   SwitchCamera,
 } from "lucide-react";
 import { NO_MICROPHONE, type Capture, type Devices } from "@/lib/capture";
-import { PROJECT_LIMITS } from "@/lib/project-limits";
 import {
-  READING_SPEED,
-  readingSeconds,
   secondsThatFit,
   usesCamera,
   usesScreen,
   videoBitrate,
   VOICE_BITRATE,
-  wordsIn,
   type RecordingKind,
 } from "@/lib/recording";
 import type { RecordingChoices } from "@/lib/recording-choices";
 import type { RecordingSession, RecordingState } from "@/lib/recording-session";
 import { formatTime } from "@/lib/transcript";
-import { Choice, Slider } from "./controls";
 import { LiveWave, MicrophoneLevel } from "./microphone-level";
+import {
+  CountdownField,
+  DeviceField,
+  ReadingSpeed,
+  ScriptControls,
+} from "./recording-fields";
 import { Teleprompter } from "./teleprompter";
 import {
   useDeviceList,
@@ -254,11 +255,6 @@ function LivePicture({
   );
 }
 
-const COUNTDOWNS: { value: "0" | "3" | "10"; label: string }[] = [
-  { value: "0", label: "Off" },
-  { value: "3", label: "3 seconds" },
-  { value: "10", label: "10 seconds" },
-];
 function ReadyControls({
   kind,
   capture,
@@ -324,20 +320,17 @@ function ReadyControls({
           </p>
         )}
       </div>
-      {reads && <ScriptControls choices={choices} change={change} />}
-      <div>
-        <span className="field-label">Time to get ready</span>
-        <Choice
-          label="Time to get ready"
-          value={`${choices.countdown}`}
-          options={COUNTDOWNS}
-          onChange={(value) =>
-            change({
-              countdown: Number(value) as RecordingChoices["countdown"],
-            })
-          }
+      {reads && (
+        <ScriptControls
+          choices={choices}
+          hint="Write or paste what you want to say. It scrolls near the camera while you record."
+          change={change}
         />
-      </div>
+      )}
+      <CountdownField
+        seconds={choices.countdown}
+        onChange={(countdown) => change({ countdown })}
+      />
       {usesScreen(kind) && (
         <p className="hint">
           Go to what you want to show once it has started. It ends when you
@@ -365,119 +358,4 @@ function useSpace({ stream }: Capture): number | undefined {
   const rate = VOICE_BITRATE + (picture ? videoBitrate(width, height) : 0);
   const minutes = Math.floor(secondsThatFit(free, rate) / 60);
   return minutes < PLENTY_MINUTES ? minutes : undefined;
-}
-
-function DeviceField({
-  label,
-  value,
-  devices,
-  none,
-  onChange,
-}: {
-  label: string;
-  value?: string;
-  devices: readonly MediaDeviceInfo[];
-  /** What it is called to go without one. */
-  none?: string;
-  onChange: (id: string) => void;
-}) {
-  const id = useId();
-  return (
-    <div>
-      <label className="field-label" htmlFor={id}>
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {!devices.some(({ deviceId }) => deviceId === value) &&
-          value !== NO_MICROPHONE && (
-            <option value={value ?? ""}>The usual one</option>
-          )}
-        {devices.map(({ deviceId, label: name }, index) => (
-          <option key={deviceId} value={deviceId}>
-            {name || `${label} ${index + 1}`}
-          </option>
-        ))}
-        {none && <option value={NO_MICROPHONE}>{none}</option>}
-      </select>
-    </div>
-  );
-}
-
-function ScriptControls({
-  choices: { script, speed },
-  change,
-}: {
-  choices: RecordingChoices;
-  change: Change;
-}) {
-  const id = useId();
-  // From here on, whoever opens or closes it decides.
-  const [open] = useState(!!script);
-  const words = wordsIn(script);
-  return (
-    <details className={styles.script} open={open}>
-      <summary>Read from a script</summary>
-      <label className="sr-only" htmlFor={id}>
-        Script
-      </label>
-      <textarea
-        id={id}
-        rows={5}
-        value={script}
-        maxLength={PROJECT_LIMITS.scriptCharacters}
-        placeholder="Write or paste what you want to say. It scrolls near the camera while you record."
-        onChange={(event) => change({ script: event.target.value })}
-      />
-      {words > 0 && (
-        <>
-          <Slider
-            label="Reading speed"
-            value={speed}
-            min={READING_SPEED.min}
-            max={READING_SPEED.max}
-            step={5}
-            text={`${speed} words a minute`}
-            onChange={(speed) => change({ speed })}
-          />
-          <p className="hint">
-            {words} {words === 1 ? "word takes" : "words take"} about{" "}
-            {formatTime(Math.ceil(readingSeconds(script, speed)))}. Scroll by
-            hand whenever you want to.
-          </p>
-        </>
-      )}
-    </details>
-  );
-}
-
-function ReadingSpeed({ speed, change }: { speed: number; change: Change }) {
-  const by = (step: number) =>
-    change({
-      speed: Math.min(
-        READING_SPEED.max,
-        Math.max(READING_SPEED.min, speed + step),
-      ),
-    });
-  return (
-    <div className={styles.reading} role="group" aria-label="Reading speed">
-      <button
-        className="button secondary compact"
-        disabled={speed <= READING_SPEED.min}
-        onClick={() => by(-10)}
-      >
-        Slower
-      </button>
-      <button
-        className="button secondary compact"
-        disabled={speed >= READING_SPEED.max}
-        onClick={() => by(10)}
-      >
-        Faster
-      </button>
-    </div>
-  );
 }

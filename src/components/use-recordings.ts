@@ -76,7 +76,7 @@ export function useDeviceList(on: boolean) {
 
 /** Seconds that are recorded so far, for a clock. */
 export function useRecordedSeconds(
-  session: RecordingSession,
+  session: Pick<RecordingSession, "seconds">,
   running: boolean,
 ) {
   const [seconds, setSeconds] = useState(0);

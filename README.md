@@ -73,6 +73,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 - **Removes background noise**, such as a fan, hiss, hum or a street, and leaves voices as they are.
 - Evens out quiet and loud voices to the loudness that platforms play, and puts one-sided microphones on both sides.
+- **Voice-over:** press `V` and talk while the clip plays, with a script to read from if you like, or add a file with your voice. The video gets quieter while you talk, and captions show what you have said.
 - **Sound effects** where something happens in the picture: a whoosh between moments, a pop for every text. Or choose one of 21 and put it anywhere, also while the video plays (`W`). ClipRune makes them itself, so there is nothing to license; short files of your own work as well.
 - **Bleep words** that not everybody should hear: swear words in 14 languages, the names of your clients, or whatever you press in the text. They become a beep or silence, and captions show stars.
 - Music from your own files that gets quieter while somebody speaks, volume and fades.
@@ -132,6 +133,7 @@ Installing copies the video converter, the speech engine and the face framing ru
 | ------------- | -------------------------------------------------------------------------------------------------- |
 | Source file   | 8 GB; 2 GB from a link                                                                             |
 | Recording     | 8 GB, and what fits on the disk. Screens need a computer; a screen with a camera, Chrome or Edge   |
+| Voice-over    | 10 minutes at a time, or a file of up to 30 minutes                                                |
 | Transcription | 4 hours and 8 GB. Browsers without a streaming audio decoder: 20 minutes and 100 MiB on the device |
 | One export    | 30 minutes in 720p, 20 minutes in 1080p. Compatibility recording: 10 and 5 minutes                 |
 | Batch         | 50 clips; a ZIP up to 2 GB; folders have no size limit, and need Chrome or Edge on a computer      |

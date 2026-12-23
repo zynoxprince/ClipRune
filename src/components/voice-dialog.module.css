@@ -1,0 +1,372 @@
+/* The clip and everything that is said over it. */
+.work {
+  display: grid;
+  grid-template:
+    "picture setup" auto
+    "player player" auto
+    "results results" auto / auto minmax(0, 1fr);
+  gap: 18px 24px;
+  align-items: start;
+}
+
+.picture {
+  --tall: min(300px, 38dvh);
+  grid-area: picture;
+  position: relative;
+  width: min(300px, calc(var(--tall) * var(--ratio)));
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  border-radius: 10px;
+  color: #f4f7ee;
+}
+
+.picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Nobody should wonder whether it has begun. */
+.live {
+  outline: 3px solid #ff5a47;
+  outline-offset: 2px;
+}
+
+.picture .countdown {
+  font-size: 96px;
+}
+
+.setup,
+.results {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.setup {
+  grid-area: setup;
+}
+
+.setup > :first-child :global(.field-label) {
+  margin-top: 0;
+}
+
+.setup > :global(.check-row) {
+  margin-top: 16px;
+}
+
+.setup > :global(.text-link) {
+  margin-top: 14px;
+}
+
+.waiting,
+.news {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.waiting svg,
+.news svg {
+  vertical-align: -3px;
+}
+
+.missing p {
+  margin: 0 0 10px;
+}
+
+/* From the beginning of the clip to its end. */
+.player {
+  grid-area: player;
+  /* The buttons at the end are in front of everything else. */
+  scroll-margin: 16px 0 140px;
+}
+
+.strip {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.track {
+  position: relative;
+  height: 84px;
+  border-radius: 9px;
+  background: linear-gradient(var(--track-top) 0 44px, var(--track) 44px 100%);
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.resting .track {
+  cursor: default;
+}
+
+.hovering .track {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+.track:has(> input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.track > input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lanes {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 9px;
+}
+
+.lanes svg {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+.own {
+  bottom: 3px;
+  height: 34px;
+  fill: var(--wave);
+}
+
+.take {
+  position: absolute;
+  top: 4px;
+  height: 37px;
+  min-width: 6px;
+  overflow: hidden;
+  border-radius: 7px;
+  outline: 1px solid var(--track-top);
+  background: var(--sounds);
+  color: var(--sounds-ink);
+  cursor: grab;
+  touch-action: none;
+}
+
+.resting .take {
+  cursor: default;
+}
+
+.moved {
+  z-index: 1;
+  cursor: grabbing;
+  opacity: 0.88;
+}
+
+.take svg {
+  inset: 13px 0 1px;
+  height: 23px;
+  fill: currentColor;
+  opacity: 0.6;
+}
+
+.take span {
+  position: absolute;
+  top: 1px;
+  left: 7px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.running {
+  position: absolute;
+  top: 4px;
+  height: 37px;
+  min-width: 2px;
+  border-radius: 7px;
+  background: #e5402d;
+}
+
+.playhead {
+  position: absolute;
+  top: -5px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--playhead);
+  pointer-events: none;
+}
+
+.playhead::before {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px 3px 6px 6px;
+  background: var(--playhead);
+  content: "";
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 13px;
+}
+
+.time {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.time span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.transport .record {
+  min-width: 132px;
+  margin-left: auto;
+}
+
+.record:global(.secondary) svg {
+  color: #e5402d;
+}
+
+.record[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.news {
+  min-height: 1.55em;
+  margin: 9px 0 0;
+}
+
+/* What was said, and what it means for the rest. */
+.results {
+  grid-area: results;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+  align-items: start;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.results h3 {
+  margin: 0 0 11px;
+  font-size: 14px;
+}
+
+.results :global(.hint) {
+  margin: 9px 0 0;
+}
+
+.results :global(.check-row) {
+  margin-top: 15px;
+}
+
+.takes {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.takes li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.takes p {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.takes strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.takes span {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.deleted {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.note {
+  grid-column: 1 / -1;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .work {
+    grid-template:
+      "picture" auto
+      "player" auto
+      "setup" auto
+      "results" auto / minmax(0, 1fr);
+  }
+
+  .picture {
+    --tall: min(300px, 27dvh);
+    margin: 0 auto;
+  }
+
+  /* What was said matters more now than how. */
+  .said {
+    grid-template:
+      "picture" auto
+      "player" auto
+      "results" auto
+      "setup" auto / minmax(0, 1fr);
+  }
+
+  /* What somebody reads comes first, and there has to be room for it. */
+  .reads {
+    grid-template:
+      "setup" auto
+      "picture" auto
+      "player" auto
+      "results" auto / minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .reads .picture {
+    --tall: 21dvh;
+  }
+
+  .talks ~ :global(.dialog-footer) {
+    display: none;
+  }
+
+  .results {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}

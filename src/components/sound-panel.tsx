@@ -1,6 +1,6 @@
 "use client";
 import { useRef } from "react";
-import { Music } from "lucide-react";
+import { Mic, Music } from "lucide-react";
 import { keptRanges, outputDuration } from "@/lib/cuts";
 import type { Hidden } from "@/lib/bleep-times";
 import { SOUND_FILES } from "@/lib/dropped-file";
@@ -41,6 +41,8 @@ export type SoundTools = {
   onShowBleep: (item: Hidden) => void;
   /** Goes to where lists of such words are chosen. */
   onFindBleeps: () => void;
+  /** Lets somebody talk while the clip plays. */
+  onTalkOver: () => void;
 };
 
 export function SoundPanel({
@@ -154,6 +156,22 @@ export function SoundPanel({
         onPlayFrom={onPlayFrom}
         onTranscribe={onTranscribe}
       />
+      <h4 className={styles.section}>Voice-over</h4>
+      <button
+        className={`button secondary full ${styles.addMusic}`}
+        disabled={project.demo || !clip}
+        onClick={tools.onTalkOver}
+      >
+        <Mic size={15} aria-hidden="true" />
+        Record a voice-over
+      </button>
+      <p className="hint">
+        {project.demo
+          ? "Import a video to talk over it."
+          : clip
+            ? `Talk while this clip plays, or add a file with your voice. It becomes a part of the ${sourceWord(project)}, so captions and cuts work with it.`
+            : "Select a clip to talk over it."}
+      </p>
       <h4 className={styles.section}>Music</h4>
       <MusicControls
         project={project}

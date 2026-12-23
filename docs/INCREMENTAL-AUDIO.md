@@ -109,6 +109,18 @@ Pauses are only known once ClipRune has listened to the recording. Where such an
 
 **In the preview, a gate closes on time even on a busy computer.** `sound-stage.ts` tells the audio thread up to a second ahead when a word begins, and plans it anew if playback turns out slower or faster than that. The gate opens again only once playback has passed the end of the word. It comes before the noise remover, which passes on what it has heard 43 ms earlier.
 
+### Voice-overs
+
+**A voice belongs to what was seen.** `voice-session.ts` records while the clip plays, but the two do not keep step: a video needs a moment to start (150 ms in Chromium), and another one at every cut. So the session writes down which moment of the clip was seen when. `placePhrases()` in `voice-takes.ts` then lets every phrase begin at the moment that it was said for, and the pauses between phrases make up for the difference. What is said in one go is never stretched or cut.
+
+**It goes into the source, not next to it.** `talkOver()` in `overdub.ts` is an `AudioReader` around the sound of the source. `join-sources.ts` writes what it returns into a new file, and copies the pictures. What the clip does not show stays as it was. Exports blend both sides of a cut for 10 ms, which would make a voice louder that is the same on either of them, so it is a little quieter there from the start.
+
+**It is as loud as the video.** Like music, it aims for −14 LUFS, and moves up to 2 dB up or 6 dB down towards the clip. To find out how loud that is, ClipRune only listens to the clip (`listenToClip()`), which takes a moment in a video of any length.
+
+**The noise behind it** is reduced by 12 dB. From people of the TIMIT corpus, who read aloud, that takes 0.3 to 0.6 dB between 100 and 5,000 Hz, and 1.3 dB above. A voice whose pauses are 50 dB quieter stays as it was recorded: there is nothing behind it, and a machine that talks would be taken for noise itself.
+
+The dialog plays all of that before it is in the video (`voice-stage.ts`), from the same plan.
+
 `export-audio-pump.ts` passes the finished sound to the encoder in step with the picture. **Browsers without an AAC encoder** get their MP4 like this: the sound alone is encoded as Opus, FFmpeg.wasm turns it into AAC, and the packets go into the video while the picture is encoded. That way the video is written once, and a converter that cannot load fails at the start and not at the end. The intermediate file is a WebM, because the converter only leaves out an encoder's run-up when the container says how long it is.
 
 ## What the preview does differently
@@ -129,10 +141,12 @@ npx vitest run \
   tests/clip-noise.test.ts tests/noise-level.test.ts \
   tests/sound-stage.test.ts tests/loudness.test.ts \
   tests/quiet.test.ts tests/listen.test.ts tests/export-audio-pump.test.ts \
-  tests/aac-sound.test.ts tests/bleep-times.test.ts tests/word-times.test.ts
+  tests/aac-sound.test.ts tests/bleep-times.test.ts tests/word-times.test.ts \
+  tests/voice-takes.test.ts tests/overdub.test.ts tests/take-sound.test.ts \
+  tests/overdub-source.test.ts tests/voice-stage.test.ts
 ```
 
-In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. `e2e/noise.spec.ts` measures what is left of a fan in both kinds of exports and in the preview, and `e2e/bleep.spec.ts` what is left of a word. Other specs measure loudness, fades, ducking and joints. All media is generated.
+In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. `e2e/noise.spec.ts` measures what is left of a fan in both kinds of exports and in the preview, `e2e/bleep.spec.ts` what is left of a word, and `e2e/voice-over.spec.ts` where a voice is heard, with a microphone whose phrases have known times. Other specs measure loudness, fades, ducking and joints. All media is generated.
 
 Two things to know when you measure:
 

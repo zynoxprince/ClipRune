@@ -273,7 +273,7 @@ export async function removeProjectMedia(
 export async function attachProjectMedia(
   id: string,
   media: Blob,
-  details?: Pick<Project, "width" | "height" | "fileName">,
+  details?: Pick<Project, "width" | "height" | "fileName" | "voiceOver">,
 ) {
   return writeProject(id, true, async (transaction, project) => {
     requireSaved(project);

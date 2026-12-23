@@ -17,6 +17,8 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
   "add-text": "write note sticker emoji words title label callout overlay",
   "add-sound": "effect sfx noise again same",
   bleep: "censor beep hide silence unbleep",
+  "voice-over":
+    "voiceover narration narrate commentary comment dub talk speak explain microphone audio",
   "new-clip": "create add",
   duplicate: "copy",
   delete: "remove",
@@ -39,7 +41,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
     "crop reframe zoom split screen aspect face corner bubble picture in picture pip reaction gaming",
   effects: "look filter color progress bar handle watermark logo",
   sound:
-    "volume loudness music level audio mono fade mix song noise effects bleep",
+    "volume loudness music level audio mono fade mix song noise effects bleep voice over",
   tighten:
     "cut words edit by text filler um uh pause silence dead air remove speed",
   broll: "images cutaway pictures photos screenshot slide insert overlay",

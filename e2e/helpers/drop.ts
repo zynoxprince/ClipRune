@@ -5,6 +5,7 @@ import path from "node:path";
 const TYPES: Record<string, string> = {
   ".mp3": "audio/mpeg",
   ".mp4": "video/mp4",
+  ".wav": "audio/wav",
   ".webm": "video/webm",
 };
 

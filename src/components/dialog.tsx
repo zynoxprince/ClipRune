@@ -14,6 +14,8 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  /** What somebody was using when they pressed Escape. */
+  const focused = useRef<Element>(null);
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -28,7 +30,17 @@ export function Dialog({
         // Files that somebody does not choose after all are canceled, too.
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
+        focused.current = document.activeElement;
         onClose();
+      }}
+      onClose={() => {
+        // Browsers let nobody be held for long: if Escape is pressed again and
+        // again, it closes in any case. What goes on in it would be out of
+        // reach then, so it comes back unless it was allowed to go.
+        const dialog = ref.current;
+        if (!dialog || dialog.open) return;
+        dialog.showModal();
+        if (focused.current instanceof HTMLElement) focused.current.focus();
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {

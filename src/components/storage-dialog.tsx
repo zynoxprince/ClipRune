@@ -8,7 +8,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { Dialog } from "./dialog";
-import { projectStorage, removeProjectMedia } from "@/lib/storage";
+import { loadProject, projectStorage, removeProjectMedia } from "@/lib/storage";
 import { download, safeName } from "@/lib/media";
 import { sourceWord, type Project } from "@/lib/types";
 import { serializeProjectBackup } from "@/lib/project-backup";
@@ -18,6 +18,7 @@ import { formatTime } from "@/lib/transcript";
 import type { MusicLibrary } from "./use-music";
 export function StorageDialog({
   activeProject,
+  activeMedia,
   music,
   onOffline,
   onClose,
@@ -25,6 +26,8 @@ export function StorageDialog({
   onSaveError,
 }: {
   activeProject?: Project | null;
+  /** The video of that, which may not be stored yet. */
+  activeMedia?: Blob;
   music: MusicLibrary;
   onOffline: () => void;
   onClose: () => void;
@@ -99,6 +102,26 @@ export function StorageDialog({
         cause instanceof Error
           ? cause.message
           : "Could not remove the stored video. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** Gives somebody the file itself, which can be the only one there is. */
+  async function save({ id, fileName }: Project) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      // What is open can be newer than what is stored.
+      const media =
+        (activeProject?.id === id && activeMedia) ||
+        (await loadProject(id))?.media;
+      if (!media) throw new Error("There is no copy to save anymore.");
+      download(media, fileName);
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "Could not read this file.",
       );
     } finally {
       setBusy(false);
@@ -208,10 +231,8 @@ export function StorageDialog({
       ) : (
         <div className="storage-projects">
           {rows.map((item) => {
-            const project =
-              activeProject?.id === item.project.id
-                ? activeProject
-                : item.project;
+            const isOpen = activeProject?.id === item.project.id;
+            const project = isOpen ? activeProject : item.project;
             const source = sourceWord(project);
             return (
               <article className="storage-project" key={project.id}>
@@ -251,6 +272,16 @@ export function StorageDialog({
                     <Download size={14} />
                     Back up edits
                   </button>
+                  {(item.videoBytes > 0 || (isOpen && activeMedia)) && (
+                    <button
+                      className="button secondary"
+                      disabled={busy}
+                      onClick={() => void save(project)}
+                    >
+                      <Download size={14} />
+                      Save the {source}
+                    </button>
+                  )}
                   {item.videoBytes > 0 && (
                     <button
                       className="text-link"
@@ -267,9 +298,11 @@ export function StorageDialog({
                 {confirm === project.id && (
                   <div className="storage-confirm">
                     <p>
-                      Remove this browser’s {source} copy? Keep the original
-                      file so you can reattach it later. Project edits will stay
-                      saved.
+                      Remove this browser’s {source} copy?{" "}
+                      {project.voiceOver
+                        ? `No other file has your voice-over in it, so save the ${source} first.`
+                        : "Keep the original file so you can reattach it later."}{" "}
+                      Project edits will stay saved.
                     </p>
                     <button
                       className="button secondary"

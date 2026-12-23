@@ -238,11 +238,29 @@ A recording of both opens as a split screen: all of the screen, and below it who
 - **Background noise** turns down what sounds the same all the time: a fan, hiss, hum, a street. **Reduce** (12 dB) is hardly ever wrong. **Remove** (24 dB) is for loud noise; it may take something from music in the recording. People who talk in the background stay. Once ClipRune has listened to the video, for example because you polished a clip, it says how far the noise is below the voices. From 40 dB on it is hard to hear: publishers of audiobooks [ask for about as much](https://help.acx.com/s/article/acx-audio-submission-requirements).
 - **Same sound on both sides** repairs a microphone that is only heard left or right.
 - **Music** from your own files (up to 10 minutes and 60 MB each) repeats as long as the clip lasts, and gets quieter while somebody speaks. It returns only in breaks of at least 1.6 seconds, so it does not pump. Only use music that you may publish.
+- [**Voice-over**](#voice-over) from you, over what is seen.
 - [**Bleep words**](#bleep-words) that nobody should hear.
 - [**Sound effects**](#sound-effects) by themselves or wherever you want them.
 - Volume, and fades at the beginning and the end.
 
 The preview plays exactly the mix that is exported. Tracks and sounds of your own are kept in a library in this browser, which **Device storage** lists. Projects only remember which ones they use, and say so when one is missing.
+
+### Voice-over
+
+**Record a voice-over**, in **Sound** or with `V`, plays the selected clip while you talk. Explain what is seen, comment on it, or say again what a bad microphone has spoiled.
+
+- **Press Record and talk.** The clip is silent meanwhile, so that your microphone only hears you. If you wear headphones, say so, and you hear it as well. A countdown gives you time to get ready, and a script scrolls next to the picture if you have one.
+- **Go on wherever you like.** Move the playhead and record another take. Drag a take to where it belongs, or delete it. If two of them talk at the same time, the newer one is heard.
+- **Or use a file** with your voice, from a phone or another recorder. It begins at the playhead. You can drop it on the dialog.
+- **The video's own sound** gets quieter while you talk and comes back in breaks. You decide how much of it is left. It can also stay as it was, or be silent in the whole clip.
+
+Your voice is as loud as fits the video, and steady noise behind it is turned down. The dialog plays what the video will sound like, so listen to it first. **Add to the video** then makes your voice a part of it, and captions, cuts and exports treat it like any other sound. The picture stays exactly as it is.
+
+What can hardly be heard anymore loses its captions. For what you have said instead, the transcript offers new ones, and listens to nothing else for them.
+
+**Undo** brings back the video without your voice, until you close the project. Later, remove the copy of the video in **Device storage** and attach the original again. Your voice is only in the new file, and like any video, it is not part of a backup. **Save the video**, also in **Device storage**, gives it to you.
+
+You lose nothing here either: if you close the dialog or the browser crashes, what you have said is with the [recordings that are in no project yet](#record).
 
 ### Bleep words
 
@@ -308,7 +326,7 @@ An export uses the state from the moment it started, whatever you go on editing.
 
 The timeline has pictures from the video, the waveform, captions, your texts and pictures, what is seen when, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
 
-`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `B` bleeps a word, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
+`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `V` records a voice-over, `B` bleeps a word, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
 
 ## Long videos and links
 
