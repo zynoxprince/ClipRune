@@ -9,6 +9,7 @@ import type { Listening } from "./use-listening";
 export function usePolish({
   projectRef,
   media,
+  attaching,
   listening,
   blocked,
   update,
@@ -17,6 +18,8 @@ export function usePolish({
 }: {
   projectRef: RefObject<Project | null>;
   media?: Blob;
+  /** The video is on its way, and half of the work needs its sound. */
+  attaching: boolean;
   listening: Listening;
   /** Something else reads the video right now. */
   blocked: boolean;
@@ -31,6 +34,10 @@ export function usePolish({
   async function polish(ids?: readonly string[]) {
     const id = projectRef.current?.id;
     if (!projectRef.current || waiting) return;
+    if (attaching) {
+      notify("The sound is not ready yet. Polish again in a moment.");
+      return;
+    }
     // Pauses can only be cut, and noise only be noticed, once somebody listened.
     const { waveform } = projectRef.current;
     const heard = knowsPauses(projectRef.current) && !!waveform?.loudness;
@@ -71,7 +78,9 @@ export function usePolish({
     /** What is happening before the clips can be polished, if anything. */
     waiting: waiting
       ? `Listening for pauses… ${Math.round(listening.share * 100)}%`
-      : undefined,
+      : attaching
+        ? "Getting the sound ready…"
+        : undefined,
     polish,
   };
 }

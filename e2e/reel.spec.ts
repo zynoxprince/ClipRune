@@ -43,6 +43,47 @@ async function open(page: Page, project: Project, video?: string) {
       .setInputFiles(fixture(video));
 }
 
+/** Videos take long to be stored until this is let go. */
+async function holdStoring(page: Page) {
+  await page.addInitScript(() => {
+    const { put } = IDBObjectStore.prototype;
+    const { addEventListener } = IDBTransaction.prototype;
+    const held: (() => void)[] = [];
+    const storing = new WeakSet<IDBTransaction>();
+    let holding = true;
+    Object.assign(window, {
+      letStoringEnd() {
+        holding = false;
+        held.splice(0).forEach((end) => end());
+      },
+    });
+    IDBObjectStore.prototype.put = function (value, ...rest) {
+      if (this.name === "media") storing.add(this.transaction);
+      return put.call(this, value, ...rest);
+    };
+    IDBTransaction.prototype.addEventListener = function (
+      this: IDBTransaction,
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      const answer = (event: Event) => {
+        const end = () =>
+          typeof listener === "function"
+            ? listener.call(this, event)
+            : listener.handleEvent(event);
+        if (type === "complete" && holding && storing.has(this)) held.push(end);
+        else end();
+      };
+      addEventListener.call(this, type, answer, options);
+    };
+  });
+  return () =>
+    page.evaluate(() =>
+      (window as unknown as { letStoringEnd: () => void }).letStoringEnd(),
+    );
+}
+
 /** How bright a small, colorless copy of every frame is, from 0 to 255. */
 function brightness(file: string) {
   const pixels = execFileSync(
@@ -70,8 +111,19 @@ test("one click polishes a clip, and another takes it back", async ({
     { id: "b", start: 4.5, end: 8, text: "I lost ten thousand dollars." },
     { id: "c", start: 9, end: 12, text: "Never work for free again." },
   ];
+  const stored = await holdStoring(page);
   await open(page, project, "tone-with-pauses.mp4");
   await page.getByRole("button", { name: /CLIP 01/ }).click();
+  // Without the sound, only half of it could be done.
+  await expect(button(page, "Getting the sound ready…")).toBeDisabled();
+  await expect(page.locator(".missing-media")).toContainText(
+    "Getting your video ready.",
+  );
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("polish this");
+  await page.keyboard.press("Enter");
+  await expect(toast(page)).toContainText("The sound is not ready yet.");
+  await stored();
   await button(page, "Polish this clip").click();
   await expect(toast(page)).toContainText(
     /^Polished: cut 1\.\d s of silence, highlighted key words, evened out the loudness, put a title on the picture and drafted a post\./,

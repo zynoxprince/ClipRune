@@ -10,6 +10,7 @@ import {
 import {
   ArrowUpRight,
   Film,
+  LoaderCircle,
   Moon,
   Play,
   Scissors,
@@ -231,6 +232,8 @@ export function Studio() {
   const [batchClip, setBatchClip] = useState<string>();
   const [toast, setToast] = useState<Notice | null>(null),
     [busy, setBusy] = useState(false),
+    /** A video or recording is being read and stored for this project. */
+    [attaching, setAttaching] = useState(false),
     [sourceUrl, setSourceUrl] = useState<string>(),
     [media, setMedia] = useState<Blob>();
   const [selectedId, setSelectedId] = useState<string | null>(null),
@@ -783,6 +786,7 @@ export function Studio() {
   const { waiting: polishing, polish } = usePolish({
     projectRef,
     media,
+    attaching,
     listening,
     blocked: listeningBlocked,
     update,
@@ -1133,8 +1137,11 @@ export function Studio() {
     if (pendingMedia.current) return;
     const operation = attachSource(file);
     pendingMedia.current = operation;
+    setAttaching(true);
     void operation.finally(() => {
-      if (pendingMedia.current === operation) pendingMedia.current = null;
+      if (pendingMedia.current !== operation) return;
+      pendingMedia.current = null;
+      setAttaching(false);
     });
   }
   async function attachSource(file: File) {
@@ -2169,17 +2176,33 @@ export function Studio() {
             )}
             {!sourceUrl && !project.demo && (
               <div className="missing-media">
-                <Film size={17} />
-                <span>
-                  Attach <strong>{project.fileName}</strong> to preview and
-                  export this project.
-                </span>
-                <button
-                  className="text-link"
-                  onClick={() => relinkRef.current?.click()}
-                >
-                  {project.audioOnly ? "Attach recording" : "Attach video"}
-                </button>
+                {attaching ? (
+                  <>
+                    <LoaderCircle
+                      size={17}
+                      className="spin"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Getting your {sourceWord(project)} ready. Big files take a
+                      moment.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Film size={17} />
+                    <span>
+                      Attach <strong>{project.fileName}</strong> to preview and
+                      export this project.
+                    </span>
+                    <button
+                      className="text-link"
+                      onClick={() => relinkRef.current?.click()}
+                    >
+                      {project.audioOnly ? "Attach recording" : "Attach video"}
+                    </button>
+                  </>
+                )}
               </div>
             )}
             <input
