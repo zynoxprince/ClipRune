@@ -3,7 +3,7 @@ import { movedTime, runsOf, type Moves, type Place, type Range } from "./moves";
 import { rangeAt } from "./parts";
 import type { Pictures } from "./pictures";
 import { movedAlong } from "./planned-tracks";
-import { begin, sceneAt, tidyScenes } from "./scenes";
+import { begin, BOTH_VIEWS, sceneAt, tidyScenes } from "./scenes";
 import { MAX_SCENES, sameParts, splitViewAt, standingView } from "./split-view";
 import type { CropKeyframe, Project, Scene, VisualSettings } from "./types";
 
@@ -41,8 +41,9 @@ type Entry<T extends Timed> = { point: T; edge?: "seen" | "unseen" };
 
 /**
  * Takes a movement along when the parts of a source change places. In each of
- * them, it shows the same as before. Where parts meet that never have, it jumps
- * from what is seen at the end of the one to the beginning of the other.
+ * them, it shows the same as before, and only comes to rest at the edges. Where
+ * parts meet that never have, it jumps from what is seen at the end of the one
+ * to the beginning of the other.
  */
 function moveTrack<T extends Timed>(
   track: readonly T[],
@@ -101,6 +102,9 @@ const movePoints = (
     usual,
   });
 
+/** Whether nothing is different from one of them to the other. */
+const isSameLook = (a: Scene, b: Scene) =>
+  JSON.stringify({ ...a, time: 0 }) === JSON.stringify({ ...b, time: 0 });
 /**
  * What is seen from which moment on. It goes on for as long as parts follow each
  * other like before. In something new, everything is as usual.
@@ -111,7 +115,7 @@ function moveScenes(
   seen: Seen,
   pictures: Pictures,
 ): Scene[] {
-  const moved = runsOf(moves).flatMap((run): Scene[] => {
+  const moved = runsOf(moves).reduce<Scene[]>((before, run) => {
     const together = { ...moves, places: run };
     const aimed = (scene: Scene, time: number): Scene => ({
       ...scene,
@@ -122,10 +126,14 @@ function moveScenes(
     });
     const inside = movedInto(scenes, moves, run, aimed);
     const [{ from, start }] = run;
-    if (!run.some(seen) || inside[0]?.time === start) return inside;
     const since = from && sceneAt(scenes, from.start);
-    return [since ? aimed(since, start) : { time: start }, ...inside];
-  });
+    const first = since ? aimed(since, start) : { ...BOTH_VIEWS, time: start };
+    const isNew =
+      run.some(seen) &&
+      inside[0]?.time !== start &&
+      !isSameLook(first, before.at(-1) ?? BOTH_VIEWS);
+    return [...before, ...(isNew ? [first] : []), ...inside];
+  }, []);
   return tidyScenes(moved).slice(0, MAX_SCENES);
 }
 

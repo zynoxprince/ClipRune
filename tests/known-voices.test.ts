@@ -120,6 +120,65 @@ describe("where people can be heard who are known", () => {
   });
 });
 
+describe("moments in which one person talks", () => {
+  /** Everybody by their number, and when they talk alone. */
+  const alone = (...words: [speaker: number, start: number, end: number][]) => {
+    const chunks = words.map(([speaker, start, end]): SpeechChunk => ({
+      ...{ text: "w", speaker, timestamp: [start, end] },
+    }));
+    return Object.fromEntries(
+      [...turnsIn(chunks, 0)].map(([speaker, turns]) => [
+        speaker,
+        turns.map(({ start, end }) => [start, end]),
+      ]),
+    );
+  };
+
+  it("are not interrupted by words without any length", () => {
+    expect(alone([0, 0, 1], [1, 0.5, 0.5])).toEqual({ 0: [[0, 1]], 1: [] });
+  });
+
+  it("do not go on over words of somebody else", () => {
+    expect(alone([0, 0, 1], [0, 1, 1.1], [1, 1.05, 1.1], [0, 1.15, 2])).toEqual(
+      {
+        0: [
+          [0, 1],
+          [1.15, 2],
+        ],
+        1: [],
+      },
+    );
+  });
+
+  it("last as long as the longest word that has begun", () => {
+    expect(alone([0, 0, 2], [0, 0.5, 1])).toEqual({ 0: [[0, 2]] });
+    // Whoever begins before that is not alone.
+    expect(alone([0, 0, 2], [0, 0.5, 1], [1, 1.5, 2.5])).toEqual({
+      0: [[0.5, 1]],
+      1: [],
+    });
+  });
+});
+
+it("prefers the longest turns, whenever they are", () => {
+  const short = Array.from({ length: 30 }, (_, index) =>
+    talk(0, index * 3, index * 3 + 1),
+  ).flat();
+  const long = [100, 120, 140].flatMap((start) => talk(0, start, start + 10));
+  expect(
+    heard({ words: [...short, ...long], cues: [caption(0, 0, 1)] }),
+  ).toEqual([
+    [
+      0,
+      [
+        [100, 110],
+        [120, 130],
+        [140, 150],
+      ],
+    ],
+  ]);
+});
+
 it("listens only to moments in which one person talks", () => {
   const word = (speaker: number | undefined, start: number, end: number) =>
     ({ text: "w", timestamp: [start, end], speaker }) as SpeechChunk;

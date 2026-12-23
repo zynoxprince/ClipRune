@@ -91,7 +91,6 @@ function movedClip(
   /** All of it has moved together, with nothing else in it. */
   const isTogether =
     shown.length === 1 &&
-    !added.length &&
     runsOf(moves).some(
       (run) =>
         run[0].from &&

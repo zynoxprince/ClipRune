@@ -291,8 +291,7 @@ export function tightenedCuts(
   options: CutOptions,
 ): Cut[] | undefined {
   // What was found before stays where nobody could find it again.
-  const unheard =
-    options.pauses && clip.tighten?.pauses ? unheardParts(sound) : [];
+  const unheard = options.pauses ? unheardParts(sound) : [];
   const own = (clip.cuts ?? []).filter(
     (cut) => cut.kind === "manual" || unheard.some((part) => shared(part, cut)),
   );

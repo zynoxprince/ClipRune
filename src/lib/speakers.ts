@@ -333,8 +333,6 @@ export function formerNumbers(
  */
 export function replaceCaptions(before: Spoken, captions: Spoken): Spoken {
   let { speakers } = before;
-  if (!speakersIn(captions.cues).length)
-    return withSpeakers(before, captions, speakers);
   if (!speakers) return withSpeakers(before, captions, captions.speakers);
   const numbers = formerNumbers(before.cues, captions.cues);
   for (const speaker of speakersIn(captions.cues))

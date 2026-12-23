@@ -325,6 +325,18 @@ describe("new captions for the same recording", () => {
     expect(by(several.cues)).toEqual([0, 2, 1, 2]);
   });
 
+  it("have a number for everybody, even if there are too many", () => {
+    const speakers = Array.from({ length: 100 }, (_, index) => ({
+      name: `Guest ${index}`,
+    }));
+    const next = replaceCaptions(
+      { cues: said(0), speakers },
+      { cues: said(undefined, 4) },
+    );
+    expect(by(next.cues)).toEqual([undefined, 99]);
+    expect(next.speakers).toBe(speakers);
+  });
+
   it("are the same if nobody is known at all", () => {
     const captions = { cues: said(undefined), words: words(undefined) };
     expect(replaceCaptions({ cues: said(undefined) }, captions)).toEqual(

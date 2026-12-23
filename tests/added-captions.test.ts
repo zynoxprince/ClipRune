@@ -43,6 +43,12 @@ describe("captions for some of the videos", () => {
     const words = [word(12, 1), word(12.5, 1)];
     const next = addCaptions(before, { cues: [cue(12, 1)], words }, [1]);
     expect(next.words).toEqual([...before.words, ...words]);
+    // Those of a video that comes sooner are in front of the others.
+    const first = [word(0.5, 1), word(2, 0)];
+    const later = { ...before, words };
+    expect(
+      addCaptions(later, { cues: [cue(1)], words: first }, [0]).words,
+    ).toEqual([...first, ...words]);
     // Where nothing has any, there is nothing to say about them.
     const none = { ...before, words: undefined };
     expect(addCaptions(none, { cues: [cue(12)] }, [1])).not.toHaveProperty(
@@ -63,6 +69,15 @@ describe("captions for some of the videos", () => {
   it("are said by whoever talked at that time, if they do not know it", () => {
     const next = addCaptions(before, { cues: [cue(1), cue(4)] }, [0]);
     expect(who(next.cues)).toEqual([
+      [1, 0],
+      [4, 1],
+      [22, 1],
+    ]);
+    // Nothing else has to be known for that.
+    const plain = { ...before, words: undefined };
+    expect(
+      who(addCaptions(plain, { cues: [cue(1), cue(4)] }, [0]).cues),
+    ).toEqual([
       [1, 0],
       [4, 1],
       [22, 1],
@@ -116,6 +131,27 @@ describe("the people in a file with captions", () => {
     const named = add([cue(1, 0)], [{ name: "Dana" }], [0], nameless);
     expect(who(named.cues)[0]).toEqual([1, 0]);
     expect(named.speakers).toEqual([{ name: "Dana" }, { name: "Ben" }]);
+  });
+
+  it("are not somebody whom the file has already", () => {
+    // Anna says all of it, and so does somebody without a name.
+    const next = add([cue(1, 0), cue(1.5, 1)], [{ name: "Anna" }], [0], {
+      ...before,
+      cues: [cue(1, 0)],
+      words: undefined,
+    });
+    expect(who(next.cues)).toEqual([
+      [1, 0],
+      [1.5, 2],
+    ]);
+  });
+
+  it("have a number, even if there are too many of them", () => {
+    const speakers = Array.from({ length: 100 }, (_, index) => ({
+      name: `Guest ${index}`,
+    }));
+    const next = add([cue(11, 0)], [], [1], { ...before, speakers });
+    expect(who(next.cues)[2]).toEqual([11, 99]);
   });
 
   it("are not those who have another name", () => {

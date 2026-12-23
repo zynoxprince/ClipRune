@@ -3,6 +3,7 @@ import {
   connected,
   momentAfter,
   movedRanges,
+  movedTime,
   movesBack,
   movesFor,
   runsOf,
@@ -62,6 +63,20 @@ describe("where the videos of a source go", () => {
     expect(momentAfter(moves, 12)).toBe(4.999);
   });
 
+  it("keeps what reaches into another video inside its own", () => {
+    const [second, first] = movesFor(source, [B, A]).places;
+    expect(movedTime(second, 3.8)).toBe(0);
+    expect(movedTime(second, 7.2)).toBe(2.999);
+    expect(movedTime(first, 4.2)).toBe(7);
+  });
+
+  it("leaves no traces of its calculations", () => {
+    // 4.1 - 4 is 0.09999999999999964 for a computer.
+    expect(momentAfter(movesFor(source, [B]), 4.1)).toBe(0.1);
+    // Whatever stays where it is stays exactly as it is.
+    expect(momentAfter(movesFor(source, [A, C]), 1.23456789)).toBe(1.23456789);
+  });
+
   it("keeps the runs of videos that still follow each other", () => {
     const runs = (order: Parameters<typeof movesFor>[1]) =>
       runsOf(movesFor(source, order)).map((run) =>
@@ -93,6 +108,10 @@ describe("where the videos of a source go", () => {
     expect(movedRanges(movesFor(source, [B]), { start: 0, end: 3 })).toEqual(
       [],
     );
+    // The gap between two videos is nothing of the one before.
+    expect(
+      movedRanges(movesFor(source, [B, A]), { start: 3.998, end: 6 }),
+    ).toEqual([{ start: 0, end: 2 }]);
   });
 
   it("finds one piece where only the gap between two videos is", () => {
@@ -100,13 +119,13 @@ describe("where the videos of a source go", () => {
       connected([
         { start: 0, end: 3.999 },
         { start: 4, end: 6 },
-        { start: 6.2, end: 7 },
+        { start: 6.04, end: 7 },
         // What lies inside another one adds nothing to it.
         { start: 6.4, end: 6.8 },
       ]),
     ).toEqual([
       { start: 0, end: 6 },
-      { start: 6.2, end: 7 },
+      { start: 6.04, end: 7 },
     ]);
   });
 });

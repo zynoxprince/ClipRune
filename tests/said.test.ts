@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSilent, saidIn, wordedParts } from "../src/lib/said";
+import { isSilent, saidIn, shared, wordedParts } from "../src/lib/said";
 
 const word = (text: string, start: number) => ({
   text,
@@ -69,9 +69,24 @@ describe("what is said in a range", () => {
     expect(saidIn(project, { start: 13.2, end: 13.8 })).toEqual([
       { start: 13.2, end: 13.8, said: [] },
     ]);
+    // Somebody was in the middle of a word when it began, and when it ended.
+    expect(texts(1.2, 2.1)).toEqual([["Hello", "there"]]);
     // The edge of a video belongs to that one only.
     expect(texts(0, 9.999)).toHaveLength(1);
     expect(texts(10, 19.999)).toHaveLength(1);
+  });
+});
+
+describe("what two ranges have in common", () => {
+  const range = (start: number, end: number) => ({ start, end });
+  it("is what lies in both of them", () => {
+    expect(shared(range(1, 5), range(3, 8))).toEqual(range(3, 5));
+    expect(shared(range(3, 8), range(1, 5))).toEqual(range(3, 5));
+    expect(shared(range(1, 9), range(3, 5))).toEqual(range(3, 5));
+  });
+  it("is nothing where one ends and the other begins", () => {
+    expect(shared(range(1, 3), range(3, 8))).toBeUndefined();
+    expect(shared(range(1, 2), range(3, 8))).toBeUndefined();
   });
 });
 

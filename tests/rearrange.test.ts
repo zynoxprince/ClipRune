@@ -8,6 +8,7 @@ import {
   type Moves,
 } from "../src/lib/moves";
 import { startsOf } from "../src/lib/parts";
+import { PROJECT_LIMITS } from "../src/lib/project-limits";
 import { projectSchema } from "../src/lib/project-schema";
 import {
   clipsWithout,
@@ -408,6 +409,10 @@ describe("some videos in another order", () => {
     ],
   };
   const fresh = (name: string, duration = 5) => ({ name, duration });
+  const text = (id: string, start: number, end: number): TextOverlay => ({
+    ...{ id, text: id, start, end, x: 50, y: 50 },
+    ...{ size: 6, style: "box", color: "#ffffff" },
+  });
   const made = (
     order: Arrangement,
     as?: NewcomersAs,
@@ -577,7 +582,11 @@ describe("some videos in another order", () => {
       width: 1400,
       height: 1400,
     });
-    expect(made([1, 0])).toMatchObject({ width: 1920, height: 1080 });
+    const larger = { ...joined, width: 2560, height: 1440 };
+    expect(made([1, 0], "nothing", project, larger)).toMatchObject({
+      width: 2560,
+      height: 1440,
+    });
   });
 
   it("forgets a sound wave that shows another order", () => {
@@ -586,9 +595,164 @@ describe("some videos in another order", () => {
     expect(made([1, 0], "nothing", heard).waveform).toBeUndefined();
   });
 
+  it("keeps a caption with the video that most of it is in", () => {
+    const over = { ...said("over", 9.5, "Over"), end: 11 };
+    const cues = [over, said("two", 12, "Second")];
+    expect(made([1], "nothing", { ...project, cues }).cues).toEqual([
+      { ...over, start: 0, end: 1 },
+      said("two", 2, "Second"),
+    ]);
+    expect(made([0], "nothing", { ...project, cues }).cues).toEqual([]);
+  });
+
+  it("does not touch what stays where it is", () => {
+    const words = [{ text: "First", start: 1.23456789, end: 2 }];
+    const before = { ...project, words };
+    const { cues, words: after } = made([0, 1, fresh("x.mp4")], "clips", {
+      ...before,
+    });
+    expect(cues).toBe(project.cues);
+    expect(after).toBe(words);
+  });
+
+  it("keeps words that take no time, but no captions that would not", () => {
+    const word = { text: "a", start: 12, end: 12 };
+    const words = [word, { text: "bit", start: 12, end: 13 }];
+    expect(made([1, 0], "nothing", { ...project, words }).words).toEqual([
+      { ...word, start: 2, end: 2 },
+      { ...words[1], start: 2, end: 3 },
+    ]);
+    // The finished file can be a tiny bit shorter than what went into it.
+    const last = { ...said("last", 19.99, "End"), end: 20 };
+    const shorter = { ...joined, duration: 19.98 };
+    const { cues, clips, duration } = made(
+      [0, 1],
+      "nothing",
+      {
+        ...project,
+        cues: [...project.cues, last],
+        clips: [
+          {
+            ...{ id: "c", title: "C", start: 11, end: 20 },
+            texts: [text("a", 19.99, 20), text("b", 12, 13)],
+          },
+        ],
+      },
+      shorter,
+    );
+    expect(duration).toBe(19.98);
+    expect(cues).toEqual(project.cues);
+    expect(clips[0].end).toBe(19.98);
+    expect(clips[0].texts!.map(({ id }) => id)).toEqual(["b"]);
+  });
+
+  it("shows a picture where most of it was, unless it would only flicker", () => {
+    const over = (start: number, end: number, order: Arrangement) =>
+      made(order, "nothing", {
+        ...project,
+        broll: [{ id: "p", prompt: "", start, end }],
+      }).broll?.map(({ start, end }) => [start, end]);
+    expect(over(9, 12, [1, 0])).toEqual([[0, 2]]);
+    expect(over(8, 11, [1, 0])).toEqual([[18, 20]]);
+    expect(over(9.7, 12, [0])).toBeUndefined();
+    // Something this short has never been seen for longer.
+    expect(over(9.5, 10.3, [0])).toEqual([[9.5, 10]]);
+    expect(over(9.8, 10.2, [0])).toEqual([[9.8, 10]]);
+  });
+
+  it("cuts out what comes in between, but not what belongs to the clip", () => {
+    const clips = [{ id: "c", title: "C", start: 0, end: 20 }];
+    const both = { ...project, clips };
+    const order = [0, fresh("x.mp4"), 1];
+    expect(made(order, "nothing", both).clips).toEqual([
+      {
+        ...clips[0],
+        end: 25,
+        cuts: [{ start: 9.999, end: 15, kind: "manual" }],
+      },
+    ]);
+    expect(made(order, { partOf: "c" }, both).clips).toEqual([
+      { ...clips[0], end: 25 },
+    ]);
+  });
+
+  it("begins and ends a clip with something that it shows", () => {
+    // It has left out where the one video ends and the other one begins.
+    const cuts = [{ start: 9, end: 11, kind: "manual" as const }];
+    const clips = [{ id: "c", title: "C", start: 0, end: 20, cuts }];
+    expect(made([1, 0], "nothing", { ...project, clips }).clips).toEqual([
+      { id: "c", title: "C", start: 1, end: 19 },
+    ]);
+  });
+
+  it("aims a clip like before, and new parts of it as usual", () => {
+    const cropKeyframes = [{ time: 12, x: 80, y: 40 }];
+    const appearance = { cropX: 20, cropY: 30, cropKeyframes };
+    const clip = { id: "c", title: "C", start: 11, end: 20, appearance };
+    const before = { ...project, clips: [clip] };
+    const track = (order: Arrangement, as?: NewcomersAs) =>
+      made(order, as, before).clips[0].appearance!.cropKeyframes;
+    expect(track([1, fresh("x.mp4")], { partOf: "c" })).toEqual([
+      { time: 2, x: 80, y: 40 },
+      { time: 9.999, x: 80, y: 40 },
+      { time: 10, x: 20, y: 30 },
+    ]);
+    // Nobody sees what the clip does not show.
+    expect(track([1, fresh("x.mp4")])).toEqual([{ time: 2, x: 80, y: 40 }]);
+  });
+
+  describe("with texts", () => {
+    const clip = { id: "c", title: "C", start: 0, end: 20 };
+    const texts = (
+      order: Arrangement,
+      own: TextOverlay[],
+      as?: NewcomersAs,
+      range = clip,
+    ) =>
+      made(order, as, {
+        ...project,
+        clips: [{ ...range, texts: own }],
+      }).clips[0].texts!.map(({ id, start, end }) => [id, start, end]);
+
+    it("shows them where most of them was, and in their order", () => {
+      const own = [text("one", 2, 4), text("over", 9, 12), text("two", 14, 16)];
+      expect(texts([1, 0], own)).toEqual([
+        ["over", 0, 2],
+        ["two", 4, 6],
+        ["one", 12, 14],
+      ]);
+    });
+
+    it("goes by what was seen of them", () => {
+      const own = [text("long", 7, 12)];
+      const shorter = { ...clip, start: 2, end: 9 };
+      expect(texts([1, 0], own, "nothing", shorter)).toEqual([
+        ["long", 17, 19],
+      ]);
+    });
+
+    it("goes on with them behind what nobody sees", () => {
+      const order = [0, fresh("x.mp4"), 1];
+      const own = [text("over", 8, 12)];
+      expect(texts(order, own)).toEqual([["over", 8, 17]]);
+      // Here, everybody would see it over the new video.
+      expect(texts(order, own, { partOf: "c" })).toEqual([["over", 15, 17]]);
+    });
+  });
+
+  it("has room for names and titles that are very long", () => {
+    const name = `${"long ".repeat(100)}.mp4`;
+    const { parts, clips } = made([0, fresh(name)], "clips");
+    expect(parts![1].name).toHaveLength(PROJECT_LIMITS.fileNameCharacters);
+    expect(clips.at(-1)!.title).toHaveLength(
+      PROJECT_LIMITS.clipTitleCharacters,
+    );
+  });
+
   it("lets a clip go of which only a flicker would be left", () => {
     const clips = [{ id: "c", title: "C", start: 9.85, end: 15 }];
     expect(made([0], "nothing", { ...project, clips }).clips).toEqual([]);
+    expect(clipsWithout({ ...project, clips }, [0])).toEqual(clips);
     expect(made([1], "nothing", { ...project, clips }).clips).toEqual([
       { id: "c", title: "C", start: 0, end: 5 },
     ]);

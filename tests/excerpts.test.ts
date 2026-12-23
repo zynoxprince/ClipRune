@@ -64,6 +64,10 @@ describe("some of the videos of a source", () => {
       { text: "Again", start: 5.2, end: 5.6 },
       { text: "bye", start: 8.2, end: 9 },
     ]);
+    // Somebody can seem to begin while the one before is still seen.
+    expect(
+      inSource(excerptOf(TRIP, [0, 2]), [{ start: 2.9, end: 3.6 }]),
+    ).toEqual([{ start: 5.2, end: 5.8 }]);
     // It does not go on in a video that was not listened to.
     expect(inSource(excerptOf(TRIP, [1]), [{ start: 1.9, end: 2.2 }])).toEqual([
       { start: 4.9, end: 5.199 },
@@ -81,6 +85,9 @@ describe("some of the videos of a source", () => {
     const short = samplesOf(samples.subarray(0, 70), excerptOf(TRIP, [2]), 10);
     expect(short).toHaveLength(38);
     expect([...short.subarray(15, 21)]).toEqual([67, 68, 69, 0, 0, 0]);
+    // Times between two samples can make a stretch longer than its excerpt.
+    const between = excerptFrom([{ start: 0.14, end: 0.36 }]);
+    expect([...samplesOf(samples, between, 10)]).toEqual([1, 2]);
   });
 });
 

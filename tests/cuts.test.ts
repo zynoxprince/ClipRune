@@ -412,6 +412,13 @@ describe("pauses that were heard instead of read", () => {
           { fillers: false, pauses: false },
         ),
       ).toBeUndefined();
+      // Neither does it matter what is known about other videos.
+      const filler = { kind: "filler" as const, start: 12, end: 12.4 };
+      const alone = { start: 11, end: 18, cuts: [filler] };
+      const fillers = { ...tighten, pauses: false };
+      expect(retighten({ ...alone, tighten: fillers }, { words, parts })).toBe(
+        alone.cuts,
+      );
       // Once somebody has listened, only what is there counts.
       const waveform = { peaks: [1], duration: 30, quiet: [] };
       expect(
@@ -436,6 +443,29 @@ describe("pauses that were heard instead of read", () => {
     expect(cuts).toHaveLength(PROJECT_LIMITS.cutsPerClip);
     // The shortest pauses are the ones that stay in.
     expect(cuts[0].start).toBeGreaterThan(50 * 3);
+    // Those of a person come first, and need no room for the pauses in them.
+    const own = [
+      { kind: "manual" as const, start: 900.2, end: 900.6 },
+      { kind: "manual" as const, start: clip.end - 200 * 3, end: clip.end },
+    ];
+    const together = tightenedCuts(
+      { ...clip, cuts: own },
+      { waveform: { peaks: [1], duration: clip.end, quiet: many } },
+      { fillers: false, pauses: true },
+    )!;
+    expect(together).toHaveLength(2 + many.length - 200);
+    const busy = Array.from({ length: 30 }, (_, index) => ({
+      kind: "manual" as const,
+      start: index * 3 + 2.4,
+      end: index * 3 + 2.7,
+    }));
+    const full = tightenedCuts(
+      { ...clip, cuts: busy },
+      { waveform: { peaks: [1], duration: clip.end, quiet: many } },
+      { fillers: false, pauses: true },
+    )!;
+    expect(full).toHaveLength(PROJECT_LIMITS.cutsPerClip);
+    expect(full.filter(({ kind }) => kind === "manual")).toEqual(busy);
   });
 
   it("stays quick for hours of talking", () => {
