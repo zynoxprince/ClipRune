@@ -52,7 +52,9 @@ If nobody is found for a while, the crop goes back to where it was aimed by hand
 4. **The best way through the clip.** Changing a view costs something, and more if the one before has only just begun. Out of all possible orders of views, the one with the most points is taken. So a closer look begins before the first letter is written, and nothing flickers.
 5. **Rhythm.** After about twelve seconds alone, the camera makes room for a look at both views. Where a sentence begins close by, the view changes with it.
 
-A closer look goes up to 2.4 times as close, and never so far that it gets blurry. For two people, points go to whoever talks for more than a few seconds, and are lost while somebody says something without being seen.
+A closer look goes up to 2.4 times as close, or as far as it takes to fill an upright frame, and never so far that it gets blurry. What happens is always kept out from behind the camera in a corner if there is a way, and mostly out from behind captions: not more than a fifth of it. For two people, points go to whoever talks for more than a few seconds, and are lost while somebody says something without being seen.
+
+**A screen without a camera** is watched and shown in the same way, only without a face: [**Zoom in for me**](EDITING-TOOLS.md#recorded-screens). Where a frame is filled and leaves something out anyway, a view can also just go elsewhere without getting closer, and stays there while nothing happens. Nobody looks for faces for that. A picture that hardly ever stands still is no screen, unless somebody has recorded or called it that.
 
 ## Limits
 
@@ -100,7 +102,9 @@ A worker holds one full-size picture and a few small ones at a time. It closes t
 | `src/workers/screen-changes.ts`, `src/lib/screen-changes.ts`                        | Compares pictures of a screen                                     |
 | `src/lib/screen.ts`, `screen-news.ts`                                               | Remembers what changed, and tells what of it is news              |
 | `src/lib/direct-screen.ts`, `direct-talk.ts`, `best-path.ts`, `view-timing.ts`      | Choose the views; pure functions                                  |
-| `src/lib/direct-views.ts`                                                           | Turns that into changes of views on a clip                        |
+| `src/lib/screen-stage.ts`                                                           | How much of a screen can be seen in each layout, and behind what  |
+| `src/lib/direct-views.ts`, `camera-work.ts`                                         | Turns that into changes of views on a clip, and says what it did  |
+| `src/lib/screen-recordings.ts`                                                      | Knows recorded screens by their name, and how they are shown      |
 | `src/lib/look-job.ts`, `look-worker.ts`                                             | What both workers have in common                                  |
 
 A suggestion belongs to the clip that it was made for. The dialog closes when the video, the clip's length, or its framing changes in the meantime, and late results are ignored. Edits to captions do not matter.
@@ -112,6 +116,8 @@ Unit tests cover each step with described scenes: people who talk, walk, leave a
 While this was developed, drawn films of 30 to 45 seconds with known speakers measured the choices: whoever talked was in an upright picture for 94 to 100 percent of the time. In split screens of films with two and three people, both halves showed exactly their own person in all of 558 looks. Drawn heads were found when they turned up to 80 degrees to the side, with sunglasses, a mask, a beard, a hand or a microphone in front of them, out of focus and in the dark. In 16 films without anybody (test patterns, noise, windows, a game, charts, a football field from above), nobody was found; three plates with fried eggs for eyes were. Drawn people are easier than real ones, and none of the tests use pictures of real people, so take this as a check of the mechanics rather than a benchmark.
 
 Switching views was tried with a drawn tutorial of 46 seconds, with an editor, a shop and somebody who walks about in front of the camera, also recorded through the app from a (virtual) screen. Every closer look showed what was being written or clicked, in upright and in wide videos. With a drawn conversation of two people, all eight changes came within 0.15 seconds of the moment when the speaker changed.
+
+Zooming into screens was also tried with seven real recordings of terminals, notebooks and other programs, of 10 to 46 seconds, and with the drawn one, in all four shapes and with captions. Over the whole time, everything was a third larger on average. Less than one percent of what happened was outside of the picture, and captions covered about as much of it as without closer looks (12 percent).
 
 To try the real worker on a video of your own:
 

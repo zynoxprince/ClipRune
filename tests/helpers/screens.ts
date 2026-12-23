@@ -1,3 +1,4 @@
+import type { Seen } from "../../src/lib/direct-views";
 import { COLUMNS, ROWS, type ScreenLook } from "../../src/lib/screen-changes";
 
 /** All fields between two columns and two rows, both of them included. */
@@ -68,3 +69,22 @@ export const pointing = (
     };
     return [way(time - 0.2), way(time)];
   });
+
+type Range = { start: number; end: number };
+/** What is known about a screen, up to some moment. */
+export const screenWith = (
+  looks: readonly ScreenLook[],
+  known = Infinity,
+): Required<Seen>["screen"] => ({
+  knows: (clips) => clips.flat().every(({ end }) => end <= known),
+  changes: (parts) =>
+    parts.flatMap(({ start, end }: Range, index) => {
+      const within = (start: number, end: number) =>
+        looks.filter(({ time }) => time >= start && time <= end);
+      const [first, ...others] = within(start, end);
+      // After a part that is left out, everything in it is new.
+      const missed = index ? within(parts[index - 1].end, start) : [];
+      const changed = [...missed, first].flatMap(({ changed }) => changed);
+      return [{ ...first, changed: [...new Set(changed)] }, ...others];
+    }),
+});

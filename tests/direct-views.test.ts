@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { applyAppearance, projectForClip } from "../src/lib/appearance";
+import { captionSpan } from "../src/lib/caption-render";
 import {
   cannotDirect,
   directClips,
@@ -11,11 +12,12 @@ import { cropRect, pictureSpan } from "../src/lib/pictures";
 import { isPlanned } from "../src/lib/planned-tracks";
 import { frameSize, HALVES, swapViews, zoomPanel } from "../src/lib/reframe";
 import { sceneAt } from "../src/lib/scenes";
-import { COLUMNS, ROWS, type ScreenLook } from "../src/lib/screen-changes";
+import { COLUMNS, ROWS } from "../src/lib/screen-changes";
 import { splitPlaces } from "../src/lib/split-view";
 import {
   createProject,
   type Clip,
+  type Cue,
   type Project,
   type Scene,
 } from "../src/lib/types";
@@ -23,10 +25,9 @@ import {
   looksAt as looksAtPeople,
   type Seen as Somebody,
 } from "./helpers/people";
-import { always, fields, looksAt, typing } from "./helpers/screens";
+import { always, fields, looksAt, screenWith, typing } from "./helpers/screens";
 import { recorded, SHAPES } from "./helpers/two-pictures";
 
-type Range = { start: number; end: number };
 const peopleWho = (
   who: (time: number) => readonly Somebody[],
   known = Infinity,
@@ -39,22 +40,6 @@ const peopleWho = (
       looks: looksAtPeople(start, end, who),
       cuts: [],
     })),
-});
-const screenWith = (
-  looks: readonly ScreenLook[],
-  known = Infinity,
-): Required<Seen>["screen"] => ({
-  knows: (clips) => clips.flat().every(({ end }) => end <= known),
-  changes: (parts) =>
-    parts.flatMap(({ start, end }: Range, index) => {
-      const within = (start: number, end: number) =>
-        looks.filter(({ time }) => time >= start && time <= end);
-      const [first, ...others] = within(start, end);
-      // After a part that is left out, everything in it is new.
-      const missed = index ? within(parts[index - 1].end, start) : [];
-      const changed = [...missed, first].flatMap(({ changed }) => changed);
-      return [{ ...first, changed: [...new Set(changed)] }, ...others];
-    }),
 });
 /** "both 0", "only 1 from 8.2", … */
 const inShort = (scenes: readonly Scene[] | undefined) =>
@@ -82,6 +67,8 @@ function placeOf(field: number, project: Project, time: number) {
   };
   const other = camera?.place;
   return {
+    /** From the top of the frame, in percent. */
+    height: (at.y / height) * 100,
     isSeen: across > 0 && across < 1 && down > 0 && down < 1,
     isCovered:
       !!other?.radius &&
@@ -100,6 +87,11 @@ const wordsFrom = (...stretches: (readonly [number, number])[]) =>
       end: from + index / 2 + 0.4,
     })),
   );
+
+const said = (from: number, to: number): Cue => ({
+  ...{ id: `said-${from}`, start: from, end: to },
+  text: "Somebody says something",
+});
 
 /** The screen fills a wide frame, with the camera in front of a corner. */
 const CORNER = {
@@ -125,6 +117,7 @@ const talk: Project = {
     { id: "two", title: "Two", start: 30, end: 60 },
   ],
 };
+const alone: Project = { ...talk, frameMode: "fill" };
 /** Two people who take turns every ten seconds. */
 const both = peopleWho((time) => [
   { x: 480, y: 420, talks: Math.floor(time / 10) % 2 === 0 },
@@ -135,14 +128,33 @@ describe("whether views can be switched for somebody", () => {
   it.each<[string, Parameters<typeof cannotDirect>, RegExp | undefined]>([
     ["in a recording", [tutorial, clip, true], undefined],
     ["in a talk", [talk, talk.clips[0], true], undefined],
+    ["in any other layout", [alone, alone.clips[0], true], undefined],
     ["in the sample", [{ ...talk, demo: true }, talk.clips[0], true], /sample/],
-    ["without a clip", [talk, undefined, true], /Select a clip first/],
     [
-      "without a split screen",
-      [{ ...talk, frameMode: "fill" }, talk.clips[0], true],
-      /Choose the split screen in Layout first/,
+      "without a picture",
+      [{ ...alone, audioOnly: true }, talk.clips[0], true],
+      /recording without a video/,
     ],
-    ["without the video", [talk, talk.clips[0], false], /Reattach the source/],
+    [
+      "without a clip",
+      [talk, undefined, true],
+      /Select a clip first, then its views can be switched/,
+    ],
+    [
+      "without a clip to zoom into",
+      [alone, undefined, true],
+      /Select a clip first, then it can zoom in by itself/,
+    ],
+    [
+      "without the video",
+      [talk, talk.clips[0], false],
+      /Reattach the source video first. Views are switched by what/,
+    ],
+    [
+      "without the video to look into",
+      [alone, talk.clips[0], false],
+      /Reattach the source video first. Closer looks are chosen by what/,
+    ],
     [
       "with the camera twice",
       [{ ...tutorial, splitX: 75 }, clip, true],
@@ -153,6 +165,21 @@ describe("whether views can be switched for somebody", () => {
       [{ ...tutorial, splitX2: 25 }, clip, true],
       /Both views show the same picture/,
     ],
+    [
+      "with both pictures side by side",
+      [{ ...tutorial, frameMode: "fit" }, clip, true],
+      /side by side/,
+    ],
+    [
+      "with only the screen",
+      [{ ...tutorial, frameMode: "fill", cropX: 25 }, clip, true],
+      undefined,
+    ],
+    [
+      "with only the camera",
+      [{ ...tutorial, frameMode: "card", cropX: 75 }, clip, true],
+      /Only the camera is seen here/,
+    ],
   ])("%s", (_, given, reason) => {
     const said = cannotDirect(...given);
     if (reason) expect(said).toMatch(reason);
@@ -160,8 +187,8 @@ describe("whether views can be switched for somebody", () => {
   });
 
   it("goes by the clip's own look", () => {
-    const own: Clip = { ...talk.clips[0], appearance: { frameMode: "fill" } };
-    expect(cannotDirect(talk, own, true)).toMatch(/Layout first/);
+    const own: Clip = { ...clip, appearance: { frameMode: "fit" } };
+    expect(cannotDirect(tutorial, own, true)).toMatch(/side by side/);
   });
 });
 
@@ -169,7 +196,7 @@ describe("a recording of a screen and a camera", () => {
   const planned = directClips(tutorial, [clip], { people, screen });
 
   it("shows who talks, and what somebody does", () => {
-    expect(planned.directed).toBe(1);
+    expect(planned.switched).toBe(1);
     const scenes = scenesOf(planned.project);
     expect(isPlanned(scenes)).toBe(true);
     const kinds = scenes.map(({ only, closer }) =>
@@ -214,7 +241,11 @@ describe("a recording of a screen and a camera", () => {
       const { project } = directClips(shaped, [clip], { people, screen });
       for (const { time, changed } of line)
         for (const field of changed)
-          expect({ time, field, ...placeOf(field, project, time) }).toEqual({
+          expect({
+            time,
+            field,
+            ...placeOf(field, project, time),
+          }).toMatchObject({
             time,
             field,
             isSeen: true,
@@ -234,7 +265,7 @@ describe("a recording of a screen and a camera", () => {
     expect(scene).toMatchObject({ only: 0 });
     expect(scene.closer).toBeUndefined();
     for (const field of written)
-      expect(placeOf(field, project, 24)).toEqual({
+      expect(placeOf(field, project, 24)).toMatchObject({
         isSeen: true,
         isCovered: false,
       });
@@ -260,8 +291,8 @@ describe("a recording of a screen and a camera", () => {
   });
 
   it("goes on when nobody can look for faces", () => {
-    const { project, directed } = directClips(tutorial, [clip], { screen });
-    expect(directed).toBe(1);
+    const { project, switched } = directClips(tutorial, [clip], { screen });
+    expect(switched).toBe(1);
     const scenes = scenesOf(project);
     expect(scenes.some(({ only }) => only === 1)).toBe(true);
     expect(scenes.some(({ closer }) => closer === 0)).toBe(true);
@@ -378,7 +409,7 @@ describe("a recording of a screen and a camera", () => {
       people,
       screen,
     });
-    expect(again.directed).toBe(1);
+    expect(again.switched).toBe(1);
     expect(again.project).toBe(planned.project);
     // A saved project does not know anymore that it was planned.
     const opened: Project = structuredClone(planned.project);
@@ -397,11 +428,11 @@ describe("a recording of a screen and a camera", () => {
       { splitKeyframes: [] },
     ] satisfies Partial<Project>[]) {
       const aimed = applyAppearance(tutorial, changes);
-      const { project, directed } = directClips(aimed, aimed.clips, {
+      const { project, switched } = directClips(aimed, aimed.clips, {
         people,
         screen,
       });
-      expect(directed).toBe(1);
+      expect(switched).toBe(1);
       expect(scenesOf(project).some(({ follows }) => follows)).toBe(false);
       const styled = projectForClip(project, project.clips[0]);
       expect(styled).toMatchObject(changes);
@@ -413,7 +444,7 @@ describe("a recording of a screen and a camera", () => {
     // Nobody says anything, and nothing happens.
     const silent = { people: peopleWho(() => []), screen: screenWith(CALM) };
     const empty = directClips(planned.project, planned.project.clips, silent);
-    expect(empty.directed).toBe(0);
+    expect(empty.switched).toBe(0);
     expect(scenesOf(empty.project)).toEqual([]);
     expect(isPlanned(scenesOf(empty.project))).toBe(true);
     // What somebody has chosen by hand stays.
@@ -424,7 +455,7 @@ describe("a recording of a screen and a camera", () => {
     );
     expect(directClips(own, own.clips, silent)).toEqual({
       project: own,
-      directed: 0,
+      ...{ switched: 0, zoomed: 0, restless: 0 },
     });
     expect(directClips(tutorial, [clip], silent).project).toBe(tutorial);
   });
@@ -446,8 +477,8 @@ describe("a talk of two people", () => {
   const seen = { people: both };
 
   it("shows whoever talks for a while", () => {
-    const { project, directed } = directClips(talk, talk.clips, seen);
-    expect(directed).toBe(2);
+    const { project, switched } = directClips(talk, talk.clips, seen);
+    expect(switched).toBe(2);
     const [one, two] = project.clips;
     const who = (clip: Clip, time: number) =>
       sceneAt(scenesOf(project, clip), time)?.only;
@@ -503,12 +534,12 @@ describe("a talk of two people", () => {
           : [{ x: 480, talks: true }],
     ]) {
       const alone = directClips(talk, talk.clips, { people: peopleWho(who) });
-      expect(alone.directed).toBe(0);
+      expect(alone.switched).toBe(0);
       expect(alone.project).toBe(talk);
     }
     expect(directClips(talk, talk.clips, {})).toEqual({
       project: talk,
-      directed: 0,
+      ...{ switched: 0, zoomed: 0, restless: 0 },
     });
   });
 
@@ -598,19 +629,46 @@ describe("a plan after something has changed", () => {
   });
 
   it("stays the same if it has nothing to do with it", () => {
-    for (const changes of [
-      { fontSize: 9 },
-      { splitChange: "cut" },
-    ] satisfies Partial<Project>[]) {
-      const next = applyAppearance(planned, changes);
+    const captioned = { ...tutorial, cues: [said(0, 60)] };
+    const { project: withWords } = directClips(captioned, [clip], seen);
+    for (const [before, changes] of [
+      [planned, { fontSize: 9 }],
+      [planned, { splitChange: "cut" }],
+      [planned, { captionPosition: 20 }],
+      [withWords, { captionPosition: 20 }],
+      [withWords, { fontSize: 9, captionNames: true }],
+    ] satisfies [Project, Partial<Project>][]) {
+      const next = applyAppearance(before, changes);
       const changesAsked = vi.fn(screen.changes);
       const asked = { people, screen: { ...screen, changes: changesAsked } };
-      expect(planAgain(planned, next, asked)).toBe(next);
+      expect(planAgain(before, next, asked)).toBe(next);
       // It would take too long while somebody moves a slider.
       expect(changesAsked).not.toHaveBeenCalled();
-      planAgain(planned, applyAppearance(planned, { aspect: "1:1" }), asked);
+      planAgain(before, applyAppearance(before, { aspect: "1:1" }), asked);
       expect(changesAsked).toHaveBeenCalled();
     }
+  });
+
+  it("knows about captions as soon as there are some", () => {
+    // Somebody writes something at the end of the screen.
+    const low = screenWith(looksAt(60, typing(20, 28, { column: 8, row: 24 })));
+    const seen = { people, screen: low };
+    const wide = { ...tutorial, ...CORNER, words: [], captionPosition: 80 };
+    const { project } = directClips(wide, [clip], seen);
+    const captioned = { ...project, cues: [said(0, 60)] };
+    const next = planAgain(project, captioned, seen);
+    expect(scenesOf(next)).toEqual(
+      scenesOf(
+        directClips({ ...captioned, clips: [clip] }, [clip], seen).project,
+      ),
+    );
+    const heightAt24 = (project: Project) =>
+      placeOf(24 * COLUMNS + 15, project, 24).height;
+    const [top, bottom] = captionSpan(captioned)!;
+    expect(heightAt24(project)).toBeGreaterThan(top);
+    expect(heightAt24(project)).toBeLessThan(bottom);
+    const height = heightAt24(next);
+    expect(height < top || height > bottom).toBe(true);
   });
 
   it("stays if somebody has changed it by hand", () => {

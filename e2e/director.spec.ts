@@ -9,6 +9,13 @@ import {
 } from "./helpers/face-worker";
 import { colors, type Point } from "./helpers/preview-colors";
 import { backup, openTalk, type Film } from "./helpers/talk";
+import {
+  holdWatching,
+  says,
+  stop,
+  WATCHED,
+  watching,
+} from "./helpers/watching";
 
 const SECONDS = 32;
 /** A red screen on which somebody writes something green, and a blue camera. */
@@ -59,51 +66,6 @@ const looks = async (page: Page, time: number, ...expected: string[]) => {
   await playhead(page).fill(String(time));
   await expect.poll(() => colors(page, ...PLACES)).toEqual(expected);
 };
-
-/** Whoever watches the screen cannot tell what they saw before this is called. */
-async function holdWatching(page: Page) {
-  await page.addInitScript(() => {
-    const NativeWorker = window.Worker;
-    const held: (() => void)[] = [];
-    let open = false;
-    Object.assign(window, {
-      __watch: () => {
-        open = true;
-        held.splice(0).forEach((tell) => tell());
-      },
-    });
-    window.Worker = function (url: string | URL, options?: WorkerOptions) {
-      const worker = new NativeWorker(url, options);
-      if (options?.name !== "cliprune-screen-changes") return worker;
-      let hear: ((event: MessageEvent) => void) | null = null;
-      worker.addEventListener("message", (event) => {
-        const isNews = event.data.type === "seen" || event.data.type === "done";
-        if (open || !isNews) hear?.(event);
-        else held.push(() => hear?.(event));
-      });
-      Object.defineProperty(worker, "onmessage", {
-        set: (next: typeof hear) => void (hear = next),
-      });
-      return worker;
-    } as unknown as typeof Worker;
-  });
-  return () =>
-    page.evaluate(() =>
-      (window as unknown as { __watch: () => void }).__watch(),
-    );
-}
-/** The film is really watched, which takes long on a busy machine. */
-const WATCHED = { timeout: 30_000 };
-const says = (page: Page, message: string) =>
-  expect(page.getByText(message)).toBeVisible(WATCHED);
-/** The list of clips tells what is going on, and on wide screens the panel. */
-const watching = (page: Page) =>
-  page
-    .getByText(/^Watching the screen… \d+%$/)
-    .filter({ visible: true })
-    .last();
-const stop = (page: Page, what: string) =>
-  button(page, `Stop ${what}`).filter({ visible: true }).last();
 
 test("a screen and a camera take turns by themselves", async ({
   page,

@@ -5,14 +5,20 @@ import { hasteOf, inTurns, lastingOf, toSpeech } from "./view-timing";
 
 /** A part of a picture, in shares of it. */
 export type Part = { x: number; y: number; width: number; height: number };
-/** How a screen is seen while it shares the frame with a camera. */
+type Size = Pick<Part, "width" | "height">;
+/** How a screen is seen while nothing calls for a closer look. */
 export type Stage = {
   /** What is seen of it as usual. */
   usual: Part;
-  /** The most that its view has room for. */
-  most: Pick<Part, "width" | "height">;
-  /** What the camera covers of that view, in shares of the view. */
+  /**
+   * The most that its view has room for. More than 1 is room around all of it,
+   * which closer looks fill first.
+   */
+  most: Size;
+  /** What a camera covers of that view, in shares of the view. */
   covered?: Part;
+  /** Where words are in front of it, also in shares of the view. */
+  words?: Part;
   /** So many times closer it still looks sharp, 1 or more. */
   closest: number;
 };
@@ -61,6 +67,10 @@ const MISSED = 4;
 const HIDDEN = 8;
 /** Less than this many fields are not much to miss, like a pointer far away. */
 const MUCH = 8;
+/** Less than that is gone behind captions, which come and go. */
+const UNREAD = 2.5;
+/** They may hide this share of what happens in a closer look. */
+const HARDLY_ANY = 0.2;
 /** What it costs to stay close to something that is over, or to go elsewhere, */
 const OVER = 0.3;
 const ELSEWHERE = 0.4;
@@ -70,8 +80,29 @@ const FACELESS = 0.3;
 const ZOOMS = [1.4, 1.9, 2.4];
 const LEAST_ZOOM = 1.25;
 /** A view that leaves something out can also just look at another part. */
-const leastOf = ({ width, height }: Pick<Part, "width" | "height">) =>
+const leastOf = ({ width, height }: Size) =>
   Math.min(width, height) < 0.99 ? 1 : LEAST_ZOOM;
+/** What is seen of a screen from so many times closer. */
+const sizeAt = ({ most }: Pick<Stage, "most">, zoom: number): Size => ({
+  width: Math.min(1, most.width / zoom),
+  height: Math.min(1, most.height / zoom),
+});
+/** How many times closer a part of the screen is than the most of it. */
+export const zoomOn = (part: Size, { most }: Pick<Stage, "most">) =>
+  Math.min(most.width / part.width, most.height / part.height);
+/** Something in shares of the view, as shares of the part that is in it. */
+function onPart(place: Part, part: Size, stage: Stage): Part {
+  const zoom = zoomOn(part, stage);
+  // There can be room around a part. It is always in the middle then.
+  const width = (part.width * zoom) / stage.most.width;
+  const height = (part.height * zoom) / stage.most.height;
+  return {
+    x: (place.x - (1 - width) / 2) / width,
+    y: (place.y - (1 - height) / 2) / height,
+    width: place.width / width,
+    height: place.height / height,
+  };
+}
 /** Room around what happens, in shares of the screen. */
 const ROOM = 0.06;
 /** Closer looks that differ by less than this are the same. */
@@ -104,16 +135,24 @@ export function directScreen(
     ...withoutCamera(stage),
   ];
   const eye = createEye(moments, news);
-  const areas = choices.map((choice) => areasOf(choice, stage.covered));
+  const areas = choices.map((choice) => areasOf(choice, stage));
   /** What it is worth to see something for a second. */
   const worthAt = (moment: number, index: number) => {
     const choice = choices[index];
     if (choice.show === "camera") return alone[moment] ? FACE : -HIDDEN;
     const now = eye.lookAt(moment);
-    const share = eye.shareOf(areas[index]);
+    const { seen, hidden, veiled } = areas[index];
+    const share = eye.shareIn(seen) - eye.shareIn(hidden);
     const all = share >= NEARLY_ALL;
-    if (!now) return choice.show === "both" ? 0 : -(all ? OVER : ELSEWHERE);
-    return all ? choice.worth : -MISSED * (1 - share) * Math.min(1, now / MUCH);
+    if (!now) {
+      if (choice.show === "both") return 0;
+      if (!all) return -ELSEWHERE;
+      // From as far as usual, one part is as good as another.
+      return choice.worth ? -OVER : 0;
+    }
+    const missed = all ? 0 : MISSED * (1 - share);
+    const lost = missed + UNREAD * eye.shareIn(veiled);
+    return (all ? choice.worth : 0) - lost * Math.min(1, now / MUCH);
   };
   const path = bestPath(
     choices.length,
@@ -187,21 +226,20 @@ function isLost(
 type Choice =
   | { show: "camera" }
   | { show: "both" | "closer" | "screen"; part: Part; worth: number };
-type Size = Pick<Part, "width" | "height">;
 
 /** How close a look at the screen can be, and what it is worth a second. */
-function closerSizes({ most, closest }: Stage): (Size & { worth: number })[] {
+function closerSizes(stage: Stage): (Size & { worth: number })[] {
+  const { most, closest } = stage;
   const least = leastOf(most);
   const zooms = new Set(
-    [...(least < LEAST_ZOOM ? [least] : []), ...ZOOMS].map((zoom) =>
+    [...(least < LEAST_ZOOM ? [least] : []), ...ZOOMS, closest].map((zoom) =>
       Math.min(zoom, closest),
     ),
   );
   return [...zooms]
     .filter((zoom) => zoom >= least)
     .map((zoom) => ({
-      width: most.width / zoom,
-      height: most.height / zoom,
+      ...sizeAt(stage, zoom),
       // The closer it is, the better everybody can read it.
       worth: zoom > 1 ? 0.35 + 0.45 * Math.log2(zoom) : 0,
     }));
@@ -298,27 +336,47 @@ function createEye(moments: readonly ScreenMoment[], changes: Changes) {
         }
       return now;
     },
-    shareOf({ seen, hidden }: Areas): number {
+    shareIn(area: Area): number {
       const all = sums[sums.length - 1];
-      if (!all) return 0;
-      return (sumIn(seen) - (hidden ? sumIn(hidden) : 0)) / all;
+      return all ? sumIn(area) / all : 0;
     },
   };
 }
 /** Fields next to each other, by the corners in a list of all corners. */
 type Area = { left: number; right: number; top: number; bottom: number };
-/** What is seen, apart from what is behind the camera. */
-type Areas = { seen: Area; hidden?: Area };
-function areasOf(choice: Choice, covered: Part | undefined): Areas {
-  if (choice.show === "camera") return { seen: NOTHING };
+/** What is seen, and what of it is behind the camera and behind words. */
+type Areas = { seen: Area; hidden: Area; veiled: Area };
+function areasOf(choice: Choice, stage: Stage): Areas {
+  if (choice.show === "camera")
+    return { seen: NOTHING, hidden: NOTHING, veiled: NOTHING };
   const { show, part } = choice;
+  const covered = show === "screen" ? undefined : stage.covered;
   return {
     seen: areaOf(part),
-    ...(covered &&
-      show !== "screen" && { hidden: areaOf(within(part, covered)) }),
+    hidden: behind(covered, part, stage),
+    veiled: behind(stage.words, part, stage),
   };
 }
 const NOTHING: Area = { left: 0, right: 0, top: 0, bottom: 0 };
+/** What of a part is behind something in front of the view. */
+const behind = (cover: Part | undefined, part: Part, stage: Stage): Area =>
+  cover
+    ? areaOf(overlap(part, within(part, onPart(cover, part, stage))))
+    : NOTHING;
+/** What is in two parts. It has no size if that is nothing. */
+function overlap(a: Part, b: Part): Part {
+  const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  const [right, bottom] = [
+    Math.min(a.x + a.width, b.x + b.width),
+    Math.min(a.y + a.height, b.y + b.height),
+  ];
+  return {
+    x,
+    y,
+    width: Math.max(0, right - x),
+    height: Math.max(0, bottom - y),
+  };
+}
 /** A field is in a part if its middle is. */
 function areaOf({ x, y, width, height }: Part): Area {
   const edge = (share: number, fields: number) =>
@@ -329,6 +387,13 @@ function areaOf({ x, y, width, height }: Part): Area {
     top: edge(y, ROWS) * (COLUMNS + 1),
     bottom: edge(y + height, ROWS) * (COLUMNS + 1),
   };
+}
+function sumOf(counts: Uint32Array, { left, right, top, bottom }: Area) {
+  let sum = 0;
+  for (let row = top; row < bottom; row += COLUMNS + 1)
+    for (let column = left; column < right; column++)
+      sum += counts[(row / (COLUMNS + 1)) * COLUMNS + column];
+  return sum;
 }
 /** A part of a part. */
 const within = (all: Part, part: Part): Part => ({
@@ -342,64 +407,96 @@ const within = (all: Part, part: Part): Part => ({
 function partAround(
   changes: Changes,
   chosen: Part,
-  { most, covered, closest }: Stage,
+  stage: Stage,
 ): Part | undefined {
+  const { most, covered, words, closest } = stage;
+  const happens = new Uint32Array(COLUMNS * ROWS);
+  for (const fields of changes) for (const field of fields) happens[field]++;
   let [left, right, top, bottom] = [1, 0, 1, 0];
   const isIn = (from: number, to: number, start: number, size: number) => {
     const middle = (from + to) / 2;
     return middle >= start - ROOM && middle <= start + size + ROOM;
   };
-  for (const field of changes.flat()) {
+  happens.forEach((count, field) => {
+    if (!count) return;
     const x = (field % COLUMNS) / COLUMNS;
     const y = Math.floor(field / COLUMNS) / ROWS;
     const [toX, toY] = [x + 1 / COLUMNS, y + 1 / ROWS];
     // Not what is elsewhere, like a pointer that comes from far away.
-    if (!isIn(x, toX, chosen.x, chosen.width)) continue;
-    if (!isIn(y, toY, chosen.y, chosen.height)) continue;
+    const isHere =
+      isIn(x, toX, chosen.x, chosen.width) &&
+      isIn(y, toY, chosen.y, chosen.height);
+    if (!isHere) return void (happens[field] = 0);
     [left, right] = [Math.min(left, x), Math.max(right, toX)];
     [top, bottom] = [Math.min(top, y), Math.max(bottom, toY)];
-  }
+  });
   if (left >= right) return;
   const least = leastOf(most);
-  const [{ free, close, closer }] = freeParts(covered)
-    .map((free) => {
-      const zoomWith = (room: number) =>
-        Math.min(
-          closest,
-          (most.width * free.width) / (right - left + 2 * room),
-          (most.height * free.height) / (bottom - top + 2 * room),
-        );
-      return { free, close: zoomWith(ROOM), closer: zoomWith(0) };
-    })
-    .sort((a, b) => b.close - a.close);
-  if (closer < least) return;
-  // There can be less room around it, but not so that something is left out.
-  const zoom = Math.max(close, least);
-  const [width, height] = [most.width / zoom, most.height / zoom];
   /** Puts the middle of what happens into the middle of what is free. */
   const place = (middle: number, size: number, start: number, share: number) =>
     Math.max(0, Math.min(1 - size, middle - (start + share / 2) * size));
-  return {
-    x: place((left + right) / 2, width, free.x, free.width),
-    y: place((top + bottom) / 2, height, free.y, free.height),
-    width,
-    height,
+  const partAt = (zoom: number, free: Part): Part => {
+    const size = sizeAt(stage, zoom);
+    const { x, y, width, height } = onPart(free, size, stage);
+    return {
+      ...size,
+      x: place((left + right) / 2, size.width, x, width),
+      y: place((top + bottom) / 2, size.height, y, height),
+    };
   };
+  /** The closest look at all of it from where nothing is in front of it. */
+  const lookBeside = (
+    parts: readonly Part[],
+    isClear: (part: Part) => boolean,
+  ) => {
+    const [best] = parts
+      .flatMap((free) => {
+        /** The closest look that has so much room around it. */
+        const zoomWith = (room: number) =>
+          Math.min(
+            closest,
+            (most.width * free.width) / (right - left + 2 * room),
+            (most.height * free.height) / (bottom - top + 2 * room),
+          );
+        if (zoomWith(0) < least) return [];
+        // There can be less room, but not so that something is left out.
+        let zoom = Math.max(zoomWith(ROOM), least);
+        // At the edge of a screen, nothing gets out from behind something
+        // else, except by taking a step back.
+        while (!isClear(partAt(zoom, free))) {
+          if (zoom === least) return [];
+          zoom = Math.max(least, zoom * STEP_BACK);
+        }
+        return [{ zoom, free }];
+      })
+      .sort((a, b) => b.zoom - a.zoom);
+    return best && partAt(best.zoom, best.free);
+  };
+  const all = happens.reduce((sum, count) => sum + count);
+  const isBehind = (cover: Part | undefined, part: Part) =>
+    sumOf(happens, behind(cover, part, stage)) / all;
+  const isSeen = (part: Part) => !isBehind(covered, part);
+  const isReadable = (part: Part) => isBehind(words, part) <= HARDLY_ANY;
+  const closestLook = lookBeside(besideOf(covered), isSeen);
+  if (closestLook && isReadable(closestLook)) return closestLook;
+  const clearLook = lookBeside(
+    [covered, words].flatMap(besideOf),
+    (part) => isSeen(part) && isReadable(part),
+  );
+  return clearLook ?? closestLook;
 }
-/** The parts of a view that nothing lies on. */
-function freeParts(covered: Part | undefined): Part[] {
+const STEP_BACK = 0.97;
+/** The largest parts of a view that something in front of it leaves free. */
+function besideOf(cover: Part | undefined): Part[] {
   const all = { x: 0, y: 0, width: 1, height: 1 };
-  if (!covered) return [all];
-  const [right, bottom] = [
-    covered.x + covered.width,
-    covered.y + covered.height,
-  ];
+  if (!cover) return [all];
+  const { x, y, width, height } = cover;
   return [
-    { ...all, width: covered.x },
-    { ...all, height: covered.y },
-    { ...all, x: right, width: 1 - right },
-    { ...all, y: bottom, height: 1 - bottom },
-  ].filter(({ width, height }) => width > 0 && height > 0);
+    { ...all, width: x },
+    { ...all, height: y },
+    { ...all, x: x + width, width: 1 - x - width },
+    { ...all, y: y + height, height: 1 - y - height },
+  ];
 }
 
 function alike(
@@ -413,6 +510,6 @@ function alike(
   return first && second ? isSamePart(first, second) : first === second;
 }
 const isSamePart = (a: Part, b: Part) =>
-  (["x", "y", "width"] as const).every(
+  (["x", "y", "width", "height"] as const).every(
     (key) => Math.abs(a[key] - b[key]) < ALIKE,
   );

@@ -43,15 +43,13 @@ const RED_AND_BLUE: Film = {
   height: 540,
   boxes: ["x=480:y=0:w=480:h=540:color=0x0000ff"],
 };
-/** Opens a talk between them, with its video. No real search looks for faces. */
-export async function openTalk(
-  page: Page,
+/** Makes a video with some sound, and returns where it is. */
+export function makeFilm(
   testInfo: TestInfo,
-  changes: Partial<Project> = {},
-  { width, height, boxes, seconds = 12, rate = 30 } = RED_AND_BLUE,
-) {
-  await fakeFaceWorkers(page);
-  const source = testInfo.outputPath("talk.mp4");
+  { width, height, boxes, seconds = 12, rate = 30 }: Film,
+  name = "talk.mp4",
+): string {
+  const source = testInfo.outputPath(name);
   execFileSync("ffmpeg", [
     ...["-hide_banner", "-loglevel", "error", "-y"],
     ...["-f", "lavfi", "-i"],
@@ -59,11 +57,22 @@ export async function openTalk(
       `color=c=0xff0000:size=${width}x${height}:rate=${rate}:duration=${seconds}`,
       ...boxes.map((box) => `drawbox=${box}:t=fill`),
     ].join(),
-    // A tone, to have some sound.
     ...["-f", "lavfi", "-i", `sine=frequency=330:duration=${seconds}`],
     ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"],
     ...["-movflags", "+faststart", source],
   ]);
+  return source;
+}
+/** Opens a talk between them, with its video. No real search looks for faces. */
+export async function openTalk(
+  page: Page,
+  testInfo: TestInfo,
+  changes: Partial<Project> = {},
+  film: Film = RED_AND_BLUE,
+) {
+  await fakeFaceWorkers(page);
+  const source = makeFilm(testInfo, film);
+  const { width, height, seconds = 12 } = film;
   const project: Project = {
     ...createProject("Two people", seconds, "talk.mp4", width, height),
     captionStyle: "none",

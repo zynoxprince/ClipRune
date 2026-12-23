@@ -4,7 +4,7 @@ import styles from "./follow-status.module.css";
 
 /** Something that is looked for while people go on with something else. */
 export type ClipSearchStatus = ClipSearch & {
-  /** It is about which views are seen when, not only about faces in them. */
+  /** It is about what is seen when, not only about faces in it. */
   views: boolean;
   onStop: () => void;
 };
@@ -16,7 +16,7 @@ export function FollowBeforeExport(search: ClipSearchStatus) {
       <FollowStatus {...search} />
       <p className="hint">
         {search.views
-          ? "Wait a moment and the views will switch by themselves, or export it as it is."
+          ? "Wait a moment until it is clear what is seen when, or export it as it is."
           : "Wait a moment and the crop will follow them, or export it as it is."}
       </p>
     </>

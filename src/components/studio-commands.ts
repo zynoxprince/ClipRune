@@ -43,7 +43,7 @@ const TAB_WORDS: Record<InspectorTab, string> = {
 };
 const POLISH_WORDS = "finish improve auto automatic ready magic clean enhance";
 const DIRECTOR_WORDS =
-  "auto automatic automatically camera screen speaker closer change director";
+  "auto automatic automatically camera screen speaker closer change director recording tutorial cursor";
 const FACE_WORDS =
   "auto reframe track people person speaker talking center crop smart ai";
 const SHAPES: [Aspect, string][] = [
@@ -139,8 +139,7 @@ export function editorCommands({
   onPolishAll,
   onSuggestFraming,
   onFollowFaces,
-  onSwitchViews,
-  onSwitchAllViews,
+  director,
   onEvenLoudness,
   onRemoveNoise,
   onSpeed,
@@ -171,9 +170,8 @@ export function editorCommands({
   /** Absent without a video, or when nothing of it is left out. */
   onSuggestFraming?: () => void;
   onFollowFaces?: () => void;
-  /** Absent without a video, or when it has only one view. */
-  onSwitchViews?: () => void;
-  onSwitchAllViews?: () => void;
+  /** Decides what is seen when. Absent without a video. */
+  director?: { name: string; onDirect: () => void; onDirectAll?: () => void };
   onEvenLoudness: () => void;
   onRemoveNoise: () => void;
   /** Absent without a selected clip. */
@@ -352,23 +350,23 @@ export function editorCommands({
           },
         ]
       : []),
-    ...(onSwitchViews
+    ...(director
       ? [
           {
-            id: "switch-views",
-            label: "Switch views for me",
+            id: "direct",
+            label: director.name,
             group: "Tools",
             keywords: DIRECTOR_WORDS,
-            run: onSwitchViews,
+            run: director.onDirect,
           },
-          ...(onSwitchAllViews
+          ...(director.onDirectAll
             ? [
                 {
-                  id: "switch-all-views",
-                  label: "Switch views for me in all clips",
+                  id: "direct-all",
+                  label: `${director.name} in all clips`,
                   group: "Tools",
                   keywords: `${DIRECTOR_WORDS} every`,
-                  run: onSwitchAllViews,
+                  run: director.onDirectAll,
                 },
               ]
             : []),

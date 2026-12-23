@@ -69,8 +69,8 @@ export function FaceFramingTools({
           </button>
         )}
         {search
-          ? // Whatever is about both views is shown where they are switched.
-            !(split && search.views) && <FollowStatus {...search} />
+          ? // What is seen when is chosen further up, and shown there.
+            !search.views && <FollowStatus {...search} />
           : onFollowAll && (
               <button
                 className="button secondary full"

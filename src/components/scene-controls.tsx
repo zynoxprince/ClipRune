@@ -170,12 +170,7 @@ export function SceneControls({
             preview to zoom in right there.
           </p>
         ))}
-      {split && (
-        <ViewDirector
-          {...director}
-          hasScreen={project.cameraAt !== undefined}
-        />
-      )}
+      {!project.audioOnly && <ViewDirector {...director} project={project} />}
       {changes && (
         <>
           <Scenes {...{ project, clip, time, tools, stretches }} />

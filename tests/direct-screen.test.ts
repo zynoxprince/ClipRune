@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   directScreen,
+  zoomOn,
   type Part,
   type ScreenView,
   type Stage,
@@ -36,6 +37,20 @@ const flat: Stage = {
   most: { width: 1, height: 0.4 },
   closest: 1.6,
 };
+/** All of a wide screen in an upright view, with room above and below it. */
+const upright: Stage = {
+  usual: ALL,
+  most: { width: 1, height: 3 },
+  closest: 3,
+};
+/** All of an upright screen in a wide view, with room on both sides. */
+const phone: Stage = {
+  usual: ALL,
+  most: { width: 3, height: 1 },
+  closest: 3,
+};
+/** Captions in front of a view. */
+const WORDS = { x: 0, y: 0.68, width: 1, height: 0.1 };
 
 /** Somebody who talks into the camera, except from one second to another. */
 const talking = (looks: readonly ScreenLook[], [from, to] = [1e3, 1e3]) =>
@@ -432,6 +447,249 @@ describe("what is seen of a screen and a camera", () => {
     expect(seenIn(right, fields([38, 45], [3, 24]))).toHaveLength(8 * 22);
   });
 
+  it("stays there afterwards, unless it is seen from too close", () => {
+    /** Something happens for four seconds, and nothing else for a minute. */
+    const after = (stage: Stage, rows: [number, number]) => {
+      const written = fields([40, 45], rows);
+      const looks = looksAt(70, always(6, 10, written));
+      const views = directScreen(silent(looks), stage);
+      return { part: partOf(views[1]), next: shown(views.slice(2)) };
+    };
+    // The middle of the screen has nothing more to say than its right side.
+    const tall = after(cropped, [1, 25]);
+    expect(tall.part.width).toBeCloseTo(0.4, 6);
+    expect(tall.next).toEqual([]);
+    // But nobody looks at one line for a minute.
+    const small = after(cropped, [12, 14]);
+    expect(small.part.width).toBeLessThan(0.3);
+    expect(small.next).toEqual(["both"]);
+    // The face that is gone in the meantime comes back in any case.
+    const covered = { x: 0.6, y: 0, width: 0.4, height: 1 };
+    const views = directScreen(
+      silent(looksAt(70, always(6, 10, fields([44, 47], [1, 25])))),
+      { ...cropped, covered },
+    );
+    expect(shown(views)).toEqual(["both", "screen", "both"]);
+  });
+
+  it("takes the room around all of a screen first", () => {
+    const seen = (written: readonly number[]) => {
+      const looks = looksAt(24, always(6, 14, written));
+      const views = directScreen(silent(looks), upright);
+      expect(shown(views)).toEqual(["both", "closer", "both"]);
+      const part = partOf(views[1]);
+      expect(seenIn(part, written)).toEqual(written);
+      return part;
+    };
+    // The view is full once a third of the width is seen.
+    expect(seen(MENU).width).toBeCloseTo(1 / 3, 6);
+    expect(seen(MENU).height).toBe(1);
+    // Half of the width is as much closer as there is room for.
+    const line = seen(fields([12, 31], [14, 14]));
+    expect(line.width).toBeCloseTo(20 / COLUMNS + 0.12, 6);
+    expect(line.height).toBe(1);
+    // Nothing is closer when something goes from one side to the other.
+    const looks = looksAt(24, always(6, 14, fields([2, 45], [14, 14])));
+    expect(shown(directScreen(silent(looks), upright))).toEqual(["both"]);
+  });
+
+  /** Where a field of the screen is in a view of a part of it. */
+  function placeOf(field: number, part: Part, stage: Stage) {
+    const zoom = zoomOn(part, stage);
+    const [across, down] = [
+      ((field % COLUMNS) + 0.5) / COLUMNS,
+      (Math.floor(field / COLUMNS) + 0.5) / ROWS,
+    ];
+    /** Room around a part is the same on both sides. */
+    const within = (at: number, from: number, size: number, most: number) => {
+      const taken = (size * zoom) / most;
+      return (1 - taken) / 2 + ((at - from) / size) * taken;
+    };
+    return {
+      x: within(across, part.x, part.width, stage.most.width),
+      y: within(down, part.y, part.height, stage.most.height),
+    };
+  }
+  /** Which share of some fields is behind something in front of the view. */
+  const shareBehind = (
+    cover: Part,
+    written: readonly number[],
+    part: Part,
+    stage: Stage,
+  ) =>
+    written.filter((field) => {
+      const { x, y } = placeOf(field, part, stage);
+      return (
+        x > cover.x &&
+        x < cover.x + cover.width &&
+        y > cover.y &&
+        y < cover.y + cover.height
+      );
+    }).length / written.length;
+  /** What is seen while something happens there for eight seconds. */
+  function lookAt(written: readonly number[], stage: Stage): Part {
+    const looks = looksAt(24, always(6, 14, written));
+    const view = directScreen(silent(looks), stage).findLast(
+      ({ time }) => time <= 10,
+    )!;
+    const part = ("part" in view && view.part) || stage.usual;
+    expect(seenIn(part, written)).toEqual(written);
+    return part;
+  }
+
+  it.each<[string, Stage, Partial<Part>]>([
+    ["low in a wide view", stage, { y: 0.68 }],
+    ["high in a wide view", stage, { y: 0.12 }],
+    ["in the middle of a wide view", stage, { y: 0.45 }],
+    ["low in an upright view", upright, { y: 0.68 }],
+    ["high in an upright view", upright, { y: 0.2 }],
+    ["in a flat view of an upright screen", flat, { y: 0.7 }],
+    ["on the right of a phone", phone, { y: 0, height: 1, x: 0.68 }],
+    ["on the left of a phone", phone, { y: 0, height: 1, x: 0.22 }],
+  ])("does not put what happens behind captions %s", (_, seen, place) => {
+    const isBeside = place.height === 1;
+    const places = Array.from({ length: isBeside ? COLUMNS : ROWS }, (_, at) =>
+      isBeside ? fields([at, at], [10, 16]) : fields([10, 16], [at, at]),
+    );
+    const hidden = places.map((written, index) => {
+      const size = 0.08 + (index % 3) * 0.02;
+      const words = {
+        ...(isBeside ? { ...WORDS, width: size } : { ...WORDS, height: size }),
+        ...place,
+      };
+      const shareIn = (part: Part) => shareBehind(words, written, part, seen);
+      const without = lookAt(written, seen);
+      const part = lookAt(written, { ...seen, words });
+      expect(shareIn(part)).toBe(0);
+      // Nothing is different unless it has to be.
+      if (!shareIn(without)) expect(part).toEqual(without);
+      return shareIn(without);
+    });
+    // Without knowing about them, it happens now and then.
+    expect(hidden).toContain(1);
+  });
+
+  it("finds the most room next to captions", () => {
+    const written = fields([10, 16], [12, 15]);
+    // There is more room below them, or above them.
+    for (const [y, least] of [
+      [0.42, 1.75],
+      [0.48, 1.75],
+    ]) {
+      const words = { ...WORDS, y };
+      const part = lookAt(written, { ...stage, words });
+      expect(zoomOn(part, stage)).toBeGreaterThan(least);
+      expect(shareBehind(words, written, part, stage)).toBeLessThan(0.2);
+    }
+  });
+
+  it.each([
+    // Above captions that are low, and right of the camera.
+    [0.03, WORDS.y, fields([28, 41], [21, 22]), 2.3],
+    // Between the camera and the captions.
+    [0.03, WORDS.y, fields([0, 13], [12, 13]), 1.75],
+    // A little of it is behind captions in the middle.
+    [0.03, 0.46, fields([40, 47], [3, 6]), 2.2],
+    // And left of the camera.
+    [0.75, 0.46, fields([0, 7], [3, 6]), 2.2],
+  ])("finds the most room next to a camera, too", (x, y, written, least) => {
+    const covered = { x, y: 0.04, width: 0.22, height: 0.36 };
+    const words = { ...WORDS, y, height: 0.08 };
+    const seen = { ...stage, covered, words };
+    const part = lookAt(written, seen);
+    expect(zoomOn(part, stage)).toBeGreaterThan(least);
+    expect(shareBehind(covered, written, part, stage)).toBe(0);
+    expect(shareBehind(words, written, part, stage)).toBeLessThanOrEqual(0.2);
+  });
+
+  it("does not get out from behind captions where there is no way", () => {
+    const words = { ...WORDS, y: 0.5, height: 0.46 };
+    const written = fields([10, 16], [23, 24]);
+    const part = lookAt(written, { ...stage, words });
+    expect(shareBehind(words, written, ALL, stage)).toBe(1);
+    // Then it can just as well be large.
+    expect(part).toEqual(lookAt(written, stage));
+    expect(zoomOn(part, stage)).toBeCloseTo(2.4, 6);
+  });
+
+  it("only takes a step back where captions hide more than a little", () => {
+    const zoomsFor = (written: readonly number[]) =>
+      [{ ...upright, words: WORDS }, upright].map((stage) =>
+        zoomOn(lookAt(written, stage), stage),
+      );
+    // Rows 18 to 20 of a full view are behind them.
+    const [slightly, same] = zoomsFor([
+      ...fields([10, 16], [2, 9]),
+      ...fields([10, 17], [19, 19]),
+    ]);
+    expect(slightly).toBe(same);
+    const [farther, close] = zoomsFor(fields([10, 16], [17, 20]));
+    expect(close).toBe(3);
+    expect(farther).toBeLessThan(2.7);
+    expect(farther).toBeGreaterThan(2);
+  });
+
+  it("does not count what happens elsewhere for a moment", () => {
+    // Two of nine lines would be behind captions.
+    const lines = always(6, 14, fields([0, 1], [11, 19]));
+    const viewsOf = (...others: ReturnType<typeof once>[]) =>
+      directScreen(silent(looksAt(24, lines, ...others)), {
+        ...upright,
+        words: WORDS,
+      });
+    const views = viewsOf();
+    expect(zoomOn(partOf(views[1]), upright)).toBeCloseTo(3 * 0.97, 6);
+    expect(viewsOf(once(10, fields([38, 47], [0, 13])))).toEqual(views);
+  });
+
+  it("stays away where only a closer look is behind captions", () => {
+    const words = WORDS;
+    const line = fields([6, 29], [24, 25]);
+    expect(lookAt(line, { ...upright, words })).toEqual(ALL);
+    const close = lookAt(line, upright);
+    expect(zoomOn(close, upright)).toBeGreaterThan(1.5);
+    expect(shareBehind(words, line, close, upright)).toBe(1);
+    // A few lines of a page are worth it.
+    const page = fields([6, 11], [16, 25]);
+    const part = lookAt(page, { ...upright, words });
+    expect(zoomOn(part, upright)).toBeGreaterThan(2.5);
+    expect(shareBehind(words, page, part, upright)).toBeCloseTo(0.2, 6);
+  });
+
+  it.each<[string, Partial<Part>]>([
+    ["lower right", { x: 0.75, y: 0.6 }],
+    ["lower left", { x: 0.03, y: 0.6 }],
+    ["upper right", { x: 0.75, y: 0.04 }],
+    ["upper left", { x: 0.03, y: 0.04 }],
+  ])("hides nothing behind a camera in the %s corner", (_, place) => {
+    const covered = { x: 0, y: 0, width: 0.22, height: 0.36, ...place };
+    const words = { ...WORDS, y: 0.46, height: 0.08 };
+    for (const [width, height] of [
+      [4, 3],
+      [10, 3],
+      [20, 1],
+      [28, 3],
+    ])
+      for (let left = 0; left + width <= COLUMNS; left += 9)
+        for (let top = 0; top + height <= ROWS; top += 6) {
+          const written = fields(
+            [left, left + width - 1],
+            [top, top + height - 1],
+          );
+          for (const seen of [
+            { ...stage, covered },
+            { ...stage, covered, words },
+          ]) {
+            const looks = looksAt(24, always(6, 14, written));
+            const view = directScreen(silent(looks), seen)[1];
+            // Without the camera, there is nothing to be behind of.
+            if (view?.show !== "closer") continue;
+            const behind = shareBehind(covered, written, view.part, seen);
+            expect(behind).toBeLessThan(0.12);
+          }
+        }
+  });
+
   it("does not look closer than it is sharp", () => {
     const [, closer] = directScreen(silent(lesson), { ...stage, closest: 1.5 });
     expect(partOf(closer).width).toBeCloseTo(1 / 1.5, 6);
@@ -459,7 +717,11 @@ describe("what is seen of a screen and a camera", () => {
       const looks = looksAt(60, ...happenings);
       const from = random(50);
       const heard = talking(looks, [from, from + random(20)]);
-      for (const seen of [stage, corner, cropped]) {
+      for (const seen of [
+        ...[stage, corner, cropped, upright],
+        { ...corner, words: WORDS },
+        { ...upright, words: WORDS },
+      ]) {
         const views = directScreen(heard, seen);
         expect(views[0].time).toBe(0);
         for (const [index, { time, ...view }] of views.entries()) {
@@ -473,13 +735,11 @@ describe("what is seen of a screen and a camera", () => {
           expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
           expect(x + width).toBeLessThanOrEqual(1 + 1e-9);
           expect(y + height).toBeLessThanOrEqual(1 + 1e-9);
-          expect(seen.most.width / width).toBeLessThanOrEqual(
-            seen.closest + 1e-9,
-          );
-          expect(width / height).toBeCloseTo(
-            seen.most.width / seen.most.height,
-            6,
-          );
+          const zoom = zoomOn(view.part, seen);
+          expect(zoom).toBeLessThanOrEqual(seen.closest + 1e-9);
+          // It shows as much as there is room for.
+          expect(width).toBeCloseTo(Math.min(1, seen.most.width / zoom), 6);
+          expect(height).toBeCloseTo(Math.min(1, seen.most.height / zoom), 6);
         }
       }
     }

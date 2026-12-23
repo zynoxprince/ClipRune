@@ -10,8 +10,10 @@ import {
   type FinderPlace,
 } from "@/lib/clip-finder";
 import { knowsFillers, knowsPauses } from "@/lib/cuts";
+import { hasTwoViews, nothingToDirect } from "@/lib/direct-views";
 import { nothingToFollow } from "@/lib/follow-faces";
 import type { FinishOptions } from "@/lib/finish-clips";
+import { hasScreen } from "@/lib/screen-recordings";
 import { speechSizeProblem } from "@/lib/speech-limits";
 import {
   isCloudSpeechModel,
@@ -24,7 +26,7 @@ import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
 import { StyleOptions } from "./starting-style";
-import { whatSwitchingDoes } from "./view-director";
+import { whatItDoes } from "./view-director";
 import styles from "./find-clips-dialog.module.css";
 
 const PLACES: { value: FinderPlace; label: string }[] = [
@@ -98,6 +100,12 @@ export function FindClipsDialog({
   const canLevel =
     mediaBytes !== undefined || !!project.waveform?.loudness?.length;
   const canFollow = mediaBytes !== undefined && !nothingToFollow(project);
+  const twoViews = hasTwoViews(project);
+  /** Why nobody can decide what new clips show when, if so. */
+  const nothingToSee =
+    mediaBytes === undefined
+      ? `Attach the source ${source}, so ClipRune can see what happens`
+      : nothingToDirect(project);
 
   const setFinish = (changes: Partial<FinishOptions>) =>
     onOptions({ finish: { ...finish, ...changes } });
@@ -254,41 +262,42 @@ export function FindClipsDialog({
         placeholder="Practical advice for first-time founders, surprising takes, funny moments…"
       />
       <div className={styles.finish} role="group" aria-label="Ready to post">
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={options.faces && canFollow}
-            disabled={!canFollow}
-            onChange={(event) => onOptions({ faces: event.target.checked })}
-          />
-          <span>
-            Keep people in the picture
-            <small>
-              {canFollow
-                ? "The crop follows faces, and turns to whoever talks"
-                : mediaBytes === undefined
-                  ? `Attach the source ${source}, so ClipRune can look for faces`
-                  : project.audioOnly
-                    ? "For videos. A recording has nobody to follow"
-                    : "This layout shows all of the video already"}
-            </small>
-          </span>
-        </label>
-        {project.frameMode === "split" && !project.audioOnly && (
+        {/* Faces on a screen are part of what somebody shows. */}
+        {!project.screenOnly && (
           <label className="check-row">
             <input
               type="checkbox"
-              checked={options.views && canFollow}
+              checked={options.faces && canFollow}
               disabled={!canFollow}
+              onChange={(event) => onOptions({ faces: event.target.checked })}
+            />
+            <span>
+              Keep people in the picture
+              <small>
+                {canFollow
+                  ? "The crop follows faces, and turns to whoever talks"
+                  : mediaBytes === undefined
+                    ? `Attach the source ${source}, so ClipRune can look for faces`
+                    : project.audioOnly
+                      ? "For videos. A recording has nobody to follow"
+                      : "This layout shows all of the video already"}
+              </small>
+            </span>
+          </label>
+        )}
+        {(twoViews || hasScreen(project)) && !project.audioOnly && (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={options.views && !nothingToSee}
+              disabled={!!nothingToSee}
               onChange={(event) => onOptions({ views: event.target.checked })}
             />
             <span>
-              Switch between both views
-              <small>
-                {canFollow
-                  ? whatSwitchingDoes(project.cameraAt !== undefined)
-                  : `Attach the source ${source}, so ClipRune can see what happens`}
-              </small>
+              {twoViews
+                ? "Switch between both views"
+                : "Zoom in where something happens"}
+              <small>{nothingToSee ?? whatItDoes(project)}</small>
             </span>
           </label>
         )}

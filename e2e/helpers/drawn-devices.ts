@@ -6,7 +6,9 @@ import type { Page } from "@playwright/test";
  * Call it before the page opens.
  */
 export async function drawnDevices(page: Page) {
-  await page.addInitScript(() => {
+  await page.addInitScript((write) => {
+    let written = 0;
+    addEventListener(write, () => (written = 1));
     const picture = (
       width: number,
       height: number,
@@ -26,6 +28,11 @@ export async function drawnDevices(page: Page) {
         // Only a picture that changes makes new frames.
         context.fillStyle = drawn++ % 2 ? "#777" : "#888";
         context.fillRect(width / 2 - 4, 0, 8, 8);
+        if (!written) return;
+        // Six letters a second.
+        context.fillStyle = "#fff";
+        context.fillRect(width * 0.6, height * 0.7, (written / 5) * 24, 40);
+        written = Math.min(90, written + 1);
       }, 33);
       return canvas.captureStream(30).getVideoTracks();
     };
@@ -47,5 +54,9 @@ export async function drawnDevices(page: Page) {
       ]);
     navigator.mediaDevices.getDisplayMedia = async () =>
       new MediaStream(picture(1440, 900, "#f00", "#00f"));
-  });
+  }, WRITE);
 }
+const WRITE = "drawn-devices-write";
+/** Lets somebody write a white line in the lower right part of the screen. */
+export const writeOnScreen = (page: Page) =>
+  page.evaluate((write) => dispatchEvent(new Event(write)), WRITE);

@@ -5,6 +5,7 @@ import { fastStart } from "./fast-start";
 import { inspectMedia } from "./media";
 import { readArtwork } from "./picture-file";
 import { PROJECT_LIMITS } from "./project-limits";
+import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
 import { createProject, type Project } from "./types";
 
 /** A file that somebody has chosen, ready to be kept with a project. */
@@ -41,6 +42,18 @@ export function projectFrom(
     ...(artwork && { artwork }),
     frameMode: "card",
   };
+}
+
+/** A new project for a file from somewhere else. */
+export function importedProject(
+  { title, ...source }: Omit<SourceFile, "media">,
+  fileName: string,
+): Project {
+  const name = title ?? fileName.replace(/\.[^.]+$/, "");
+  const project = projectFrom(source, { name, fileName });
+  return !source.audioOnly && isScreenRecording(fileName)
+    ? { ...project, ...SCREEN_ONLY }
+    : project;
 }
 
 /** Nothing in these says where a moment is, so browsers have to guess. */

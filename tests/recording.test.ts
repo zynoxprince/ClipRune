@@ -219,9 +219,12 @@ describe("the project of a recording", () => {
   it("cuts nothing off by accident", () => {
     expect(made("camera").frameMode).toBeUndefined();
     expect(made("screen")).toMatchObject({
+      screenOnly: true,
       frameMode: "fit",
       frameBackground: "blur",
     });
+    for (const project of [made("camera"), made("both", {}, 0.64)])
+      expect(project).not.toHaveProperty("screenOnly");
     expect(made("voice", { audioOnly: true })).toMatchObject({
       frameMode: "card",
       audioOnly: true,
@@ -253,6 +256,8 @@ describe("the project of a recording", () => {
   });
 
   it("survives being saved as a file", async () => {
+    const screen = made("screen");
+    expect(projectSchema.safeParse(screen).data).toEqual(screen);
     const project = made("both", { width: 2340, height: 900 }, 1440 / 2340);
     expect(projectSchema.safeParse(project).success).toBe(true);
     const file = new File([JSON.stringify(project)], "Hello.cliprune.json");

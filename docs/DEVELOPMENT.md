@@ -44,7 +44,9 @@ Good places to start in `src/lib`:
 
 **Only the start of a view is stored.** A scene holds until the next one, so there are never gaps or overlaps to repair, and zooming in while a clip plays adds a single time. Split screens have scenes of their own (`splitScenes`), because one of theirs can show only the second view. All other layouts share `cropScenes`, so a closer look stays when somebody tries another layout. A scene without a view looks as usual. Settings that it leaves out follow from the rest of the layout, so it is right in every shape. Pictures at rest show a view the way it ends up, and only playing and exporting let it glide.
 
-**What was planned is planned again, what was chosen stays.** Focus points and views that ClipRune made for a clip look like any others. Only `planned-tracks.ts` remembers, for as long as the page is open, which ones nobody has touched. These are made anew for another layout or another shape in a batch. One change by hand, and all of them belong to that person.
+**What was planned is planned again, what was chosen stays.** Focus points and views that ClipRune made for a clip look like any others. Only `planned-tracks.ts` remembers, for as long as the page is open, which ones nobody has touched. These are made anew for another layout or another shape in a batch, and when a transcript arrives, whose captions could cover what happens. One change by hand, and all of them belong to that person.
+
+**A recorded screen has to be known as one.** Closer looks by themselves are right for a screen, and wrong for a person or a film. So nothing guesses it from the picture: `screenOnly` is set for what was recorded here, for files that are called like a recorded screen, and when somebody asks for closer looks and there is something to look closer at. Only then do **Find clips** and **Polish** zoom without being asked.
 
 **A reel is a clip.** Cuts of two seconds or more divide a clip into moments. So a reel can be edited, tightened, styled and exported like any other clip, and transitions know where to appear.
 

@@ -17,7 +17,11 @@ const readArtwork = vi.hoisted(() => vi.fn());
 vi.mock("../src/lib/media", () => ({ inspectMedia }));
 vi.mock("../src/lib/picture-file", () => ({ readArtwork }));
 
-import { projectFrom, readSourceFile } from "../src/lib/source-file";
+import {
+  importedProject,
+  projectFrom,
+  readSourceFile,
+} from "../src/lib/source-file";
 
 const ascii = (text: string) => [...text].map((letter) => letter.charCodeAt(0));
 const u32 = (value: number) =>
@@ -235,5 +239,37 @@ describe("a project for a file", () => {
     const source = { duration: 60, width: 1080, height: 1080 };
     const project = projectFrom(source, { ...names, name: "x".repeat(900) });
     expect(projectSchema.safeParse(project).success).toBe(true);
+  });
+});
+
+describe("a project for a file from somewhere else", () => {
+  const source = { duration: 60, width: 1920, height: 1080 };
+
+  it("is called like it, or like it says", () => {
+    const talk = importedProject(source, "My talk. Part 2.final.mp4");
+    expect(talk).toMatchObject({
+      name: "My talk. Part 2.final",
+      fileName: "My talk. Part 2.final.mp4",
+    });
+    for (const key of ["screenOnly", "frameMode", "title"])
+      expect(talk).not.toHaveProperty(key);
+    const show = { ...source, audioOnly: true, title: "Night people" };
+    const podcast = importedProject(show, "episode-7.mp3");
+    expect(podcast).toMatchObject({ name: "Night people", audioOnly: true });
+    expect(podcast).not.toHaveProperty("title");
+  });
+
+  it("leaves nothing out of a recorded screen", () => {
+    const name = "Screen Recording 2026-12-20 at 10.15.42.mov";
+    const project = importedProject(source, name);
+    expect(project).toMatchObject({
+      screenOnly: true,
+      ...{ frameMode: "fit", frameBackground: "blur" },
+    });
+    expect(projectSchema.safeParse(project).data).toEqual(project);
+    // The sound of one is nothing to look at.
+    const sound = importedProject({ ...source, audioOnly: true }, name);
+    expect(sound).not.toHaveProperty("screenOnly");
+    expect(sound.frameMode).toBe("card");
   });
 });

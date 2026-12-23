@@ -323,6 +323,7 @@ export const projectSchema = z
     demo: z.boolean().optional(),
     audioOnly: z.boolean().optional(),
     artwork: picture(PROJECT_LIMITS.artworkCharacters).optional(),
+    screenOnly: z.boolean().optional(),
     cameraAt: z.number().min(0.1).max(0.9).optional(),
     waveform: z
       .object({

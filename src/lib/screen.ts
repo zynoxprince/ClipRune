@@ -12,20 +12,23 @@ export type Screen = ReturnType<typeof screenIn>;
 /** A minute. What was seen is kept, piece by piece. */
 const PIECE_LOOKS = 300;
 
-/** Finds out what changes on a recorded screen, and remembers it. */
+/**
+ * Finds out what changes in a picture, like that of a recorded screen, and
+ * remembers it.
+ */
 export function screenIn({
   source,
   width,
   height,
   duration,
-  cameraAt,
+  cameraAt = 1,
 }: {
   source: Blob;
   width: number;
   height: number;
   duration: number;
-  /** Where the picture of the camera begins, as a share of the width. */
-  cameraAt: number;
+  /** Where the picture of a camera next to it begins, if there is one. */
+  cameraAt?: number;
 }) {
   let seen: Stretch[] = [];
   const looks = new Map<number, ScreenLook>();

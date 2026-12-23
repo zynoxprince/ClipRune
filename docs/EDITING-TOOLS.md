@@ -149,6 +149,19 @@ Zoom in when something matters, and out again when it is over:
 - The timeline shows what is seen when. Drag an edge to change the moment, drag a block to move both of its edges, or click it for its settings. `Delete` removes the change that you clicked. **Layout** lists the same, for everybody who prefers buttons.
 - These changes belong to one clip and use the time of the source, like focus points. Trimming, splitting or copying a clip keeps them, and a highlight reel takes them along. Another shape or layout is as many times closer as this one, and so is every shape of a batch.
 
+### Recorded screens
+
+**Zoom in for me** in **Layout** looks closer where somebody writes, points or opens something, from just before that begins, and steps back while nothing happens:
+
+- **Fit whole video** shows all of the screen in between, and a closer look can grow until it fills the frame. With **Fill frame** the picture goes to where something happens and stays there, without ever leaving room around it.
+- It never gets so close that it looks blurred, and keeps what happens out from behind captions wherever that is possible.
+- **ClipRune knows a recorded screen** if it was recorded right here, or if its file is called like one, such as "Screen Recording 2026-12-20" or "Screencast from 2026-12-20", also in other languages. Those are seen as a whole from the start.
+- For any other video, **Layout** asks whether it is one. Choose **zoom in where something happens** to say so: all of it is seen from then on, unless you have chosen something else.
+- The picture of a camera, or a film, never stands still, so nothing in it stands out. ClipRune says so and leaves it alone.
+- A new recording of your screen does it from the start. If you don't want that, turn off **Zoom in where something happens** when you look at the recording. **Find clips** has the same choice for recorded screens, and **Polish** does it for clips that don't zoom yet.
+
+These are ordinary closer looks: drag them, change them or remove them. [Views that switch by themselves](#views-that-switch-by-themselves) says more about that, and about doing it for all clips.
+
 ### Split screens
 
 - **Room for each view:** two halves, or a wide view above or below that shows all of a screen or a game, with a face in the rest of the frame. **In a corner** lets one view fill the frame, with the other one small on top of it: choose its corner, its size, and whether it is a square or a circle.
@@ -176,7 +189,7 @@ A split screen does not have to stay one. Introduce yourself alone, show both vi
 You can go on editing while it looks at the video; a line in the clip list and in Layout says how far it is, with a button to stop it. What it makes are ordinary changes of views: drag them, change them or remove them, and one step of Undo takes all of them back.
 
 - **Do this in all clips** leaves those alone where you changed the views yourself. For the selected clip, the button makes new changes in place of yours.
-- With another layout or shape, a clip gets new changes that suit it, and so does every shape of a batch. That ends as soon as you change one of them, or load the page again.
+- With another layout or shape, a clip gets new changes that suit it, and so does every shape of a batch. The same goes when it gets a transcript, so that captions don't cover what happens. That ends as soon as you change one of them, or load the page again.
 - A new recording of a screen and a camera does it from the start. If you don't want that, turn off **Switch between screen and camera for me** when you look at the recording. **Find clips** has the same choice for videos with a split screen, and **Polish** does it for clips that don't switch yet.
 
 [How it decides](FACE-FRAMING.md#switching-views) is described with face framing.
@@ -186,7 +199,7 @@ You can go on editing while it looks at the video; a line in the clip list and i
 A recording of both opens as a split screen: all of the screen, and below it whoever talks, with the crop on the face. In a 16:9 video the screen fills the frame, with the camera in a corner. ClipRune switches between the two [by itself](#views-that-switch-by-themselves) if you like. Everything about split screens works here as well, and besides:
 
 - **Swap the two views**, or choose what each of them shows, **Screen** or **Camera**. Both can show parts of the same picture.
-- With **Fill frame**, choose **What fills the picture**. Add focus points to change between the two: the picture jumps then, as with two cameras in a studio. No view ever shows a piece of both.
+- With **Fill frame**, choose **What fills the picture**. Add focus points to change between the two: the picture jumps then, as with two cameras in a studio. No view ever shows a piece of both. If it is the screen, [**Zoom in for me**](#recorded-screens) works as well.
 - **Follow the face** aims the camera's view again. Faces on the screen, in a video call for example, do not count.
 
 ## Sound

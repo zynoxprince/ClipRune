@@ -77,6 +77,14 @@ describe("what happens on a screen", () => {
     expect(find).toHaveBeenCalledOnce();
   });
 
+  it("can be everywhere in a video without a camera", async () => {
+    const screen = screenIn({ ...video, cameraAt: undefined });
+    await screen.look([[{ start: 0, end: 1 }]], { signal });
+    expect(find.mock.lastCall?.[0]).toMatchObject({
+      ...{ width: 2500, screen: 2500 },
+    });
+  });
+
   it("does not get lost between two pieces", async () => {
     const screen = screenIn(video);
     const clip = [{ start: 0, end: 90 }];

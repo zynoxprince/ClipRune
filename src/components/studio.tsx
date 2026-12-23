@@ -128,7 +128,6 @@ import {
 } from "@/lib/clip-finder";
 import { maxExportSeconds } from "@/lib/export-settings";
 import { clipOfAll, recordedProject } from "@/lib/recorded-project";
-import { usesCamera } from "@/lib/recording";
 import type { Take } from "@/lib/recording-session";
 import { removeRecording } from "@/lib/recording-store";
 import { finishClips } from "@/lib/finish-clips";
@@ -148,7 +147,7 @@ import { momentOf, sortCutaways } from "@/lib/cutaways";
 import { momentOfText } from "@/lib/text-overlays";
 import { loadLogo } from "@/lib/logo";
 import { loadArtwork } from "@/lib/artwork";
-import { projectFrom, readSourceFile } from "@/lib/source-file";
+import { importedProject, readSourceFile } from "@/lib/source-file";
 import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
 import { OfflineDialog } from "./offline-dialog";
@@ -177,7 +176,7 @@ import { useWakeLock } from "./use-wake-lock";
 import { useWorkTitle } from "./use-work-title";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
-import { cannotDirect, planAgain } from "@/lib/direct-views";
+import { cannotDirect, hasTwoViews, planAgain } from "@/lib/direct-views";
 import { cannotFollow, describeSearch } from "@/lib/follow-faces";
 import { movingPoints } from "@/lib/split-view";
 import { viewNames } from "@/lib/view-names";
@@ -221,6 +220,7 @@ import { CorrectDialog, type Correction } from "./correct-dialog";
 import { alsoInClips, useCorrections, type Corrected } from "./use-corrections";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
+import { directorName } from "./view-director";
 const misheard = (count: number) =>
   count === 1 ? "one misheard word" : `${count} misheard words`;
 /** The tools for what somebody clicks on the picture. */
@@ -641,12 +641,9 @@ export function Studio() {
     [media, width, height, duration, demo, audioOnly],
   );
   const people = useMemo(() => film && peopleIn(film), [film]);
-  // The same goes for what happens on a screen next to a camera.
+  // The same goes for what happens in it, or on a screen next to a camera.
   const screen = useMemo(
-    () =>
-      film && cameraAt !== undefined
-        ? screenIn({ ...film, cameraAt })
-        : undefined,
+    () => film && screenIn({ ...film, cameraAt }),
     [film, cameraAt],
   );
   const seen = useMemo(() => ({ people, screen }), [people, screen]);
@@ -678,7 +675,7 @@ export function Studio() {
     ...cameraWork.search,
     onStop: cameraWork.stop,
   };
-  /** The new project of somebody who has just recorded themselves. */
+  /** The new project of somebody who has just recorded something to look at. */
   const [unframed, setUnframed] = useState<{ id: string; views: boolean }>();
   const frameRecording = useEffectEvent(() => {
     setUnframed(undefined);
@@ -857,18 +854,26 @@ export function Studio() {
   const noDirecting = project
     ? cannotDirect(project, selected, !!film)
     : undefined;
-  function switchViewsIn(clips: readonly Clip[] = []) {
+  function directIn(clips: readonly Clip[] = []) {
     const ids = clips.map(({ id }) => id);
     if (ids.length && !facesHaveToWait()) cameraWork.direct(ids);
+  }
+  /** Decides what is seen when in all clips with as many views as this one. */
+  function directAll() {
+    const current = projectRef.current;
+    if (!current) return;
+    const twoViews = (clip?: Clip) =>
+      hasTwoViews(projectForClip(current, clip));
+    directIn(
+      current.clips.filter((clip) => twoViews(clip) === twoViews(selected)),
+    );
   }
   const onFollowAll =
     people && project && project.clips.length > 1
       ? () => followFacesIn(projectRef.current?.clips)
       : undefined;
-  const onSwitchAll =
-    film && project && project.clips.length > 1
-      ? () => switchViewsIn(projectRef.current?.clips)
-      : undefined;
+  const onDirectAll =
+    film && project && project.clips.length > 1 ? directAll : undefined;
   /** Move through the edit history. Media and AI results are never undone. */
   function travel(target: HistoryEntry | undefined, forward: boolean) {
     if (!target || !project) return;
@@ -1066,15 +1071,12 @@ export function Studio() {
     }
     setBusy(true);
     try {
-      const { media, title, ...source } = await readSourceFile(file);
+      const { media, ...source } = await readSourceFile(file);
       if (source.duration > 86400)
         throw new Error("Please use a file shorter than 24 hours.");
       const made = take
         ? recordedProject(source, take)
-        : projectFrom(source, {
-            name: title ?? file.name.replace(/\.[^.]+$/, ""),
-            fileName: file.name,
-          });
+        : importedProject(source, file.name);
       const p = startWith(made, await startingStyle());
       let saved = true;
       try {
@@ -1101,7 +1103,7 @@ export function Studio() {
   /** Makes a project of a recording. Only then it can leave its own place. */
   async function takeRecording(take: Take, { views }: { views: boolean }) {
     const project = await importSource(take.file, take);
-    if (project && usesCamera(take.kind))
+    if (project && take.kind !== "voice")
       setUnframed({ id: project.id, views });
     if (project?.saved) await removeRecording(take.id).catch(() => {});
   }
@@ -1768,12 +1770,12 @@ export function Studio() {
     if (!current) return false;
     const withCaptions = (found: Captions) => {
       const captions = replaceCaptions(current, { ...found, speakers });
-      const next = revise(current, {
-        ...captions,
-        cues: emphasizeNew(current, captions.cues),
-      });
+      const cues = emphasizeNew(current, captions.cues);
+      const next = revise(current, { ...captions, cues });
       // Highlights are a nicety, and must never keep captions out.
-      return mutationError(next) ? revise(current, captions) : next;
+      return mutationError(next)
+        ? revise(current, captions)
+        : planAgain(current, next, seen);
     };
     const { read, ...captions } = heard;
     const original = withCaptions(captions);
@@ -2543,8 +2545,8 @@ export function Studio() {
                 director={{
                   reason: noDirecting,
                   waiting: transcribing || listening.busy,
-                  onDirect: () => switchViewsIn(selected && [selected]),
-                  onDirectAll: onSwitchAll,
+                  onDirect: () => directIn(selected && [selected]),
+                  onDirectAll,
                   search,
                 }}
                 updateClip={updateClip}
@@ -2888,13 +2890,16 @@ export function Studio() {
                   onPolishAll: () => void polish(),
                   onSuggestFraming: noFraming ? undefined : suggestFaceFraming,
                   onFollowFaces: onFollowAll,
-                  onSwitchViews: noDirecting
+                  director: noDirecting
                     ? undefined
-                    : () => {
-                        switchViewsIn(selected && [selected]);
-                        showTool("frame");
+                    : {
+                        name: directorName(projectForClip(project, selected)),
+                        onDirect: () => {
+                          directIn(selected && [selected]);
+                          showTool("frame");
+                        },
+                        onDirectAll,
                       },
-                  onSwitchAllViews: onSwitchAll,
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
                     showTool("sound");

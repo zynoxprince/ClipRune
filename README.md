@@ -24,7 +24,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 - Your camera, your screen, both together, or only your voice, with a countdown and as many breaks as you like.
 - **Read from a script** that scrolls next to the camera, at the speed you talk. Captions get its spelling.
 - A screen and a camera stay two pictures: all of the screen, with your face above, below, beside it or in a corner, in every shape. Swap them, or show only one.
-- **It edits itself:** a closer look where you write or click, only your face while nothing happens on the screen, and time to read whatever is new. All of it can be changed.
+- **It edits itself:** a closer look where you write or click, only your face while nothing happens on the screen, and time to read whatever is new. All of it can be changed. Screens that you recorded elsewhere get closer looks, too.
 - Every few seconds are stored at once. If the browser crashes, the recording is still there.
 
 **Find the good parts**
@@ -59,7 +59,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Picture**
 
 - 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, as a card with room for words, or split between two people, or a face and a screen: in halves, with a wide view, or with one of them small in a corner.
-- **Zoom in where it matters.** Double-click something in the preview, or press `4`, and the picture glides closer to it from there on, in every layout and also while it plays. Do the same again to zoom out.
+- **Zoom in where it matters.** Double-click something in the preview, or press `4`, and the picture glides closer to it from there on, in every layout and also while it plays. Do the same again to zoom out. In recorded screens, **Zoom in for me** does it wherever something happens.
 - **Switch the views of a split screen while it plays**, like a live director: press `1` for both, `2` or `3` for one of them. They glide from one to the other, or change with a hard cut. Or let ClipRune do it, for a screen with a camera and for two people who talk.
 - **Face framing** keeps people in the picture and turns to whoever talks, or gives each view of a split screen to one of them, for one clip or for all. Or move the crop yourself with focus points.
 - **Text and emoji** at any moment and place: press `T`, write, then drag, size and turn it right on the picture. Titles, notes, labels and "Follow for more", in six looks or your own, for one clip or for all.

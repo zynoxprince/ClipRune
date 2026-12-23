@@ -1,9 +1,12 @@
 import { Clapperboard } from "lucide-react";
+import { hasTwoViews } from "@/lib/direct-views";
+import { hasScreen } from "@/lib/screen-recordings";
+import type { Project } from "@/lib/types";
 import { FollowStatus, type ClipSearchStatus } from "./follow-status";
 import styles from "./view-director.module.css";
 
 export type DirectorControls = {
-  /** Why the views of the selected clip cannot be switched, if they cannot. */
+  /** Why nobody can decide for the selected clip, if so. */
   reason?: string;
   /** The sound of the video is worked on right now. */
   waiting: boolean;
@@ -14,23 +17,40 @@ export type DirectorControls = {
   search?: ClipSearchStatus;
 };
 
-/** What switching does for a video, which can show a screen and a camera. */
-export const whatSwitchingDoes = (hasScreen: boolean) =>
-  hasScreen
-    ? "Looks closer where something happens on the screen, and shows the camera alone while nothing does"
-    : "Shows whoever talks for a while, and both of them while they talk to each other";
+/** What ClipRune does when it decides what a clip shows when. */
+export const WHAT_IT_DOES = {
+  screen:
+    "Looks closer where something happens on the screen, and steps back while nothing does",
+  filled: "Shows the part of the screen where something happens",
+  tutorial:
+    "Looks closer where something happens on the screen, and shows the camera alone while nothing does",
+  talk: "Shows whoever talks for a while, and both of them while they talk to each other",
+} as const;
+export const whatItDoes = (styled: Project) =>
+  WHAT_IT_DOES[
+    hasTwoViews(styled)
+      ? styled.cameraAt === undefined
+        ? "talk"
+        : "tutorial"
+      : styled.frameMode === "fit"
+        ? "screen"
+        : "filled"
+  ];
+/** What it is called, for a button and for the command menu. */
+export const directorName = (styled: Project) =>
+  hasTwoViews(styled) ? "Switch views for me" : "Zoom in for me";
 
-/** Lets ClipRune decide which views of a split screen are seen when. */
+/** Lets ClipRune decide what a clip shows when. */
 export function ViewDirector({
-  hasScreen,
+  project,
   reason,
   waiting,
   onDirect,
   onDirectAll,
   search,
 }: DirectorControls & {
-  /** One of the views shows a screen, and the other one a camera. */
-  hasScreen: boolean;
+  /** With the clip's own settings applied. */
+  project: Project;
 }) {
   if (search?.views)
     return (
@@ -39,6 +59,19 @@ export function ViewDirector({
       </div>
     );
   const blocked = waiting || !!search;
+  // Most other videos show people. Nobody needs a button for that there.
+  if (!hasTwoViews(project) && !hasScreen(project))
+    return (
+      !reason && (
+        <p className="hint">
+          Is this a recorded screen? Then ClipRune can{" "}
+          <button className="text-link" disabled={blocked} onClick={onDirect}>
+            zoom in where something happens
+          </button>
+          .
+        </p>
+      )
+    );
   return (
     <div className={styles.director}>
       <button
@@ -46,10 +79,10 @@ export function ViewDirector({
         disabled={!!reason || blocked}
         onClick={onDirect}
       >
-        <Clapperboard size={15} aria-hidden="true" /> Switch views for me
+        <Clapperboard size={15} aria-hidden="true" /> {directorName(project)}
       </button>
       <p className="hint">
-        {reason ?? `${whatSwitchingDoes(hasScreen)}.`}
+        {reason ?? `${whatItDoes(project)}.`}
         {onDirectAll && (
           <>
             {" "}

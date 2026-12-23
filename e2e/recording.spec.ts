@@ -1,8 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { drawnDevices } from "./helpers/drawn-devices";
-import { asked, fakeFaceWorkers, showPeople } from "./helpers/face-worker";
+import { drawnDevices, writeOnScreen } from "./helpers/drawn-devices";
+import {
+  asked,
+  faceWorkers,
+  fakeFaceWorkers,
+  showPeople,
+} from "./helpers/face-worker";
 import { backup } from "./helpers/talk";
 
 test.use({
@@ -302,6 +307,37 @@ test("whoever records decides whether ClipRune switches the views", async ({
   expect((await backup(page)).clips[0].appearance?.splitScenes).toMatchObject([
     { time: expect.closeTo(4, 0), only: 1 },
   ]);
+});
+
+test("a recorded screen zooms in where something happens", async ({ page }) => {
+  await fakeFaceWorkers(page);
+  await drawnDevices(page);
+  await choose(page, /^Screen A/);
+  await record(page, 5);
+  await writeOnScreen(page);
+  await passed(page, 9);
+  await button(page, "Finish").click();
+  await expect(
+    page.getByRole("checkbox", { name: /^Zoom in where something happens/ }),
+  ).toBeChecked();
+  await button(page, "Use this recording").click();
+  await saved(page);
+  await expect(
+    page.getByText("One clip zooms in where something happens now."),
+  ).toBeVisible();
+  // Faces on a screen are part of what somebody shows.
+  expect(await faceWorkers(page)).toHaveLength(0);
+  const { clips, ...project } = await backup(page);
+  expect(project).toMatchObject({ screenOnly: true, frameMode: "fit" });
+  const [closer] = clips[0].appearance!.cropScenes!;
+  expect(closer).toMatchObject({ only: 0, zoom: expect.any(Number) });
+  // It is there right before the first letter.
+  expect(closer.time).toBeGreaterThan(3.5);
+  expect(closer.time).toBeLessThan(6);
+  // The lower right part of the screen is seen.
+  const [{ x, y }] = closer.points!;
+  expect(x).toBeGreaterThan(50);
+  expect(y).toBeGreaterThanOrEqual(50);
 });
 
 test("a crash in the middle of a recording takes nothing away", async ({

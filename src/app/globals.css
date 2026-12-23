@@ -291,6 +291,9 @@ input[type="number"] {
     background 0.15s,
     transform 0.15s;
 }
+.button > svg {
+  flex: none;
+}
 .button:hover:not(:disabled) {
   transform: translateY(-1px);
 }

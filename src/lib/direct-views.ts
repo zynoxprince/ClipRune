@@ -1,20 +1,27 @@
 import { applyAppearance, projectForClip } from "./appearance";
-import { momentsOf, normalizeCuts, outputClock, sourceClock } from "./cuts";
-import { directScreen, type Part, type Stage } from "./direct-screen";
+import {
+  heardIn,
+  momentsOf,
+  normalizeCuts,
+  outputClock,
+  sourceClock,
+} from "./cuts";
+import { directScreen, type ScreenMoment } from "./direct-screen";
 import { directTalk } from "./direct-talk";
 import { followAgain, followFaces, seenIn } from "./follow-faces";
 import { median, type Look, type Person } from "./face-tracks";
 import type { People } from "./people";
-import { across, cropRect, pictureAt, pictureSpan } from "./pictures";
+import { pictureAt } from "./pictures";
 import { isPlanned, markPlanned } from "./planned-tracks";
 import { PROJECT_LIMITS } from "./project-limits";
 import { CAMERA_AIM } from "./recorded-project";
-import { frameSize } from "./reframe";
-import { begin, tidyScenes, type View } from "./scenes";
+import { begin, scenesOf, tidyScenes, withScenes, type View } from "./scenes";
 import type { Screen } from "./screen";
+import { neverRests } from "./screen-news";
+import { hasScreen, showAllOfIt } from "./screen-recordings";
+import { aimed, stageAlone, stageOf } from "./screen-stage";
 import { speechIn, whoTalks } from "./speaker-framing";
-import { splitPanels } from "./split-panels";
-import { closeness, isShared, standingView } from "./split-view";
+import { isShared, standingView } from "./split-view";
 import type { Clip, Project, Scene } from "./types";
 
 type Range = { start: number; end: number };
@@ -22,54 +29,83 @@ type Range = { start: number; end: number };
 export type Seen = {
   /** Absent if faces cannot be looked for. Then somebody is always there. */
   people?: Pick<People, "knows" | "sights">;
-  /** Only of recordings with a screen next to the camera. */
+  /** Of the picture of the screen, if a camera has another one next to it. */
   screen?: Pick<Screen, "knows" | "changes">;
 };
 
-/** Why the views of a clip cannot be switched for somebody, or nothing. */
+/** Why nobody can decide for somebody what a clip shows when, or nothing. */
 export function cannotDirect(
   project: Project,
   clip: Clip | undefined,
   hasSource: boolean,
 ): string | undefined {
   if (project.demo)
-    return "The sample has only one view. Import a video to split the screen.";
-  if (!clip) return "Select a clip first, then its views can be switched.";
+    return "The sample is always seen the same way. Import a video first.";
   const styled = projectForClip(project, clip);
-  if (styled.frameMode !== "split")
-    return "Choose the split screen in Layout first.";
-  if (styled.cameraAt !== undefined && !viewsOf(styled))
-    return "Both views show the same picture. Let one of them show the screen, and the other one the camera.";
-  if (!hasSource)
-    return "Reattach the source video first. Views are switched by what happens in it.";
+  const split = hasTwoViews(styled);
+  if (!clip && !project.audioOnly)
+    return `Select a clip first, then ${split ? "its views can be switched" : "it can zoom in by itself"}.`;
+  const nothing = nothingToDirect(styled);
+  if (nothing || hasSource) return nothing;
+  return `Reattach the source video first. ${split ? "Views are switched" : "Closer looks are chosen"} by what happens in it.`;
 }
-
+/** Why there is nothing to choose from in the layout of a clip, if so. */
+export function nothingToDirect(styled: Project): string | undefined {
+  if (styled.audioOnly)
+    return "A recording without a video has nothing to look closer at.";
+  if (styled.cameraAt === undefined) return;
+  if (hasTwoViews(styled))
+    return viewsOf(styled)
+      ? undefined
+      : "Both views show the same picture. Let one of them show the screen, and the other one the camera.";
+  if (styled.frameMode === "fit")
+    return "This layout shows the screen and the camera side by side. Choose another one first.";
+  if (!showsScreen(styled))
+    return "Only the camera is seen here. Let the screen fill the picture first.";
+}
+/** Clips with one view zoom in by themselves, others switch between both. */
+export const hasTwoViews = ({ frameMode }: Pick<Project, "frameMode">) =>
+  frameMode === "split";
+/** Whether the only view of a layout has the screen of a recording with both. */
+const showsScreen = ({ cropX = 50 }: Project) => pictureAt(cropX) === "screen";
+type Directed = {
+  project: Project;
+  switched: number;
+  zoomed: number;
+  /** So many clips never stand still, so nothing in them stands out. */
+  restless: number;
+};
 /**
- * Lets some clips switch between their views, and counts those that do. The
- * project stays the same if all of them did just that before.
+ * Lets some clips switch between their views, or zoom in where something
+ * happens, and counts those that do. The project stays the same if all of them
+ * did just that before.
  */
 export function directClips(
   project: Project,
   clips: readonly Clip[],
   seen: Seen,
-): { project: Project; directed: number } {
+): Directed {
   const { people } = seen;
-  let directed = 0;
+  const count = { switched: 0, zoomed: 0, restless: 0 };
   const next = clips.reduce((before, { id }) => {
     const clip = clipIn(before, id);
     if (!clip) return before;
+    const styled = projectForClip(before, clip);
+    const split = hasTwoViews(styled);
     // Whoever has aimed the views by hand knows better.
     const follow =
-      people && isUntouched(projectForClip(before, clip))
+      people && split && isUntouched(styled)
         ? (project: Project) =>
             followFaces(project, [clipIn(project, id)!], people).project
         : undefined;
     // Each view gets one person before anybody chooses between them.
     const framed =
       follow && project.cameraAt === undefined ? follow(before) : before;
-    const scenes = directViews(framed, clipIn(framed, id)!, seen) ?? [];
-    const now = projectForClip(before, clip).splitScenes;
-    if (scenes.length) directed++;
+    const plan = directViews(framed, clipIn(framed, id)!, seen);
+    if (!plan && !split) count.restless++;
+    const scenes = plan ?? [];
+    const now = scenesOf(styled);
+    if (scenes.length) count[split ? "switched" : "zoomed"]++;
     // Without a reason to switch, only an earlier plan has to go.
     else if (!now?.length || !isPlanned(now)) return before;
     if (now && isLike(now, scenes)) {
@@ -77,11 +113,32 @@ export function directClips(
       return before;
     }
     markPlanned(scenes);
-    const after = applyAppearance(framed, { splitScenes: scenes }, id);
+    const after = applyAppearance(framed, withScenes(styled, scenes), id);
     // Whoever is seen alone stays in the picture, like in both views.
     return follow ? follow(after) : followAgain(framed, after, people);
   }, project);
-  return { project: next, directed };
+  return { project: next, ...count };
+}
+
+/**
+ * Does the same for somebody who has asked for it. To let any other video zoom
+ * in is to say that it is a recorded screen. It is one from then on, as long as
+ * there is something to look closer at.
+ */
+export function directAsked(
+  project: Project,
+  clips: readonly Clip[],
+  seen: Seen,
+): Directed {
+  if (hasScreen(project)) return directClips(project, clips, seen);
+  const { project: next, ...counts } = directClips(
+    showAllOfIt(project),
+    clips,
+    seen,
+  );
+  return counts.zoomed
+    ? { ...counts, project: { ...next, screenOnly: true } }
+    : directClips(project, clips, seen);
 }
 
 /**
@@ -91,32 +148,49 @@ export function directClips(
 export function planAgain(
   before: Project,
   after: Project,
-  { people, screen }: Seen,
+  seen: Seen,
 ): Project {
+  const { people, screen } = seen;
   const followed = followAgain(before, after, people);
   const earlier = new Map(before.clips.map((clip) => [clip.id, clip]));
   const clips = followed.clips.filter((clip) => {
     const was = projectForClip(before, earlier.get(clip.id));
     const is = projectForClip(followed, clip);
-    if (!isPlanned(is.splitScenes) || cannotDirect(followed, clip, true))
+    if (!isPlanned(scenesOf(is)) || cannotDirect(followed, clip, true))
       return false;
     const ranges = momentsOf(clip);
+    const wanted = neededFor(is);
     const knows =
-      is.cameraAt === undefined
-        ? people?.knows(ranges)
-        : screen?.knows([ranges]) && (!people || people.knows(ranges));
-    return knows && basisOf(was) !== basisOf(is);
+      (!wanted.screen || screen?.knows([ranges])) &&
+      (!wanted.people || (people ? people.knows(ranges) : wanted.screen));
+    return knows && basisOf(was, clip) !== basisOf(is, clip);
   });
-  return directClips(followed, clips, { people, screen }).project;
+  return directClips(followed, clips, seen).project;
 }
-/** What a plan depends on, apart from what happens in the video. */
-function basisOf(styled: Project): string {
-  if (styled.frameMode !== "split") return "";
+/** What has to be known about a video before somebody can decide for a clip. */
+export const neededFor = (styled: Project) => ({
+  /** Without a way to look for faces, somebody always is at the camera. */
+  people: hasTwoViews(styled),
+  screen: !hasTwoViews(styled) || styled.cameraAt !== undefined,
+});
+/**
+ * What a plan depends on, apart from what happens in the video. It makes a
+ * difference whether there are captions, and who is heard when. But nobody who
+ * moves them, or tries other sizes, wants to see something else behind them.
+ */
+function basisOf(styled: Project, clip: Clip): string {
   const views = viewsOf(styled);
-  return JSON.stringify(
-    views ? [views, stageOf(styled, views.screen)] : styled.splitKeyframes,
-  );
+  return JSON.stringify([
+    isCaptioned(styled, clip),
+    !hasTwoViews(styled)
+      ? stageAlone(styled)
+      : views
+        ? [views, stageOf(styled, views.screen)]
+        : styled.splitKeyframes,
+  ]);
 }
+const isCaptioned = ({ captionStyle, cues }: Project, clip: Clip) =>
+  captionStyle !== "none" && cues.some(heardIn(clip));
 
 const clipIn = ({ clips }: Project, id: string) =>
   clips.find((clip) => clip.id === id);
@@ -147,17 +221,19 @@ const isLike = (a: readonly Scene[], b: readonly Scene[]) =>
   JSON.stringify(choicesOf(a)) === JSON.stringify(choicesOf(b));
 
 /**
- * Decides which views a clip shows when. There is no answer if one of them
- * shows nobody, so that there is nothing to choose from.
+ * Decides what a clip shows when. There is no answer if one of two views shows
+ * nobody, or if a picture never stands still, so that there is nothing to
+ * choose from.
  */
 export function directViews(
   project: Project,
   clip: Clip,
   seen: Seen,
 ): Scene[] | undefined {
-  const styled = { ...projectForClip(project, clip), splitScenes: [] };
-  const direct =
-    styled.cameraAt === undefined
+  const styled = projectForClip(project, clip);
+  const direct = !hasTwoViews(styled)
+    ? screenAlone(styled, clip, seen)
+    : styled.cameraAt === undefined
       ? conversation(styled, clip, seen)
       : tutorial(styled, clip, seen);
   if (!direct) return;
@@ -195,14 +271,12 @@ function tutorial(
     seenIn(styled, views.camera, people.sights(ranges)).flatMap(looksOf);
   const isThere = faces && presence(faces);
   const clock = outputClock(clip);
-  const moments = withoutCuts(clip, screen.changes(ranges)).map(
-    ({ time, changed }) => ({
-      time: clock(time),
-      changed,
-      talks: isSpoken(time) && (isThere?.(time) ?? true),
-    }),
+  const moments = momentsOn(
+    screen,
+    clip,
+    (time) => isSpoken(time) && (isThere?.(time) ?? true),
   );
-  const stage = stageOf(styled, views.screen);
+  const stage = stageOf(styled, views.screen, isCaptioned(styled, clip));
   const starts = speechIn(styled, clip).starts.map(clock);
   const source = inSource(clip);
   return (calm) =>
@@ -217,6 +291,48 @@ function tutorial(
         ...(part && aimed(part, stage, time)),
       };
     });
+}
+
+/** What changes on a screen, in seconds of the finished clip. */
+function momentsOn(
+  screen: NonNullable<Seen["screen"]>,
+  clip: Clip,
+  talks: (time: number) => boolean,
+): ScreenMoment[] {
+  const clock = outputClock(clip);
+  return withoutCuts(clip, screen.changes(momentsOf(clip))).map(
+    ({ time, changed }) => ({
+      time: clock(time),
+      changed,
+      talks: talks(time),
+    }),
+  );
+}
+
+/** A screen that has the frame for itself. */
+function screenAlone(
+  styled: Project,
+  clip: Clip,
+  { screen }: Seen,
+): Direct | undefined {
+  if (!screen) return;
+  const moments = momentsOn(screen, clip, () => false);
+  if (!hasScreen(styled) && neverRests(moments)) return;
+  const stage = stageAlone(styled, isCaptioned(styled, clip));
+  const source = inSource(clip);
+  return (calm) => {
+    const views = directScreen(moments, stage, [], calm);
+    // All of the screen for all of the time is no reason to change anything.
+    if (!views.some((view) => "part" in view)) return [];
+    return views.map((view): Scene => {
+      const time = source(view.time);
+      return {
+        time,
+        ...("part" in view &&
+          view.part && { only: 0, ...aimed(view.part, stage, time) }),
+      };
+    });
+  };
 }
 
 /** Two people who talk to each other. */
@@ -341,53 +457,4 @@ function withoutCuts<T extends { time: number; changed?: readonly number[] }>(
 function inSource(clip: Clip) {
   const clock = sourceClock(clip);
   return (time: number) => begin(clock(time));
-}
-
-/** A closer look has to show this many pixels of the video across. */
-const SHARP = 560;
-const CLOSEST = 2.4;
-/** What the view of a screen shows of it, and what is in front of that. */
-function stageOf(styled: Project, view: View): Stage {
-  const { width, height } = frameSize(styled);
-  const panels = splitPanels(width, height, styled);
-  const place = panels[view];
-  const other = panels[1 - view];
-  const focus = standingView(styled)[view];
-  const span = pictureSpan(styled, styled.width, focus.x);
-  const seenAt = (zoom: number) => {
-    const { sx, sy, sw, sh } = cropRect(styled, styled, place, focus, zoom);
-    return {
-      x: (sx - span.left) / span.width,
-      y: sy / styled.height,
-      width: sw / span.width,
-      height: sh / styled.height,
-    };
-  };
-  const most = seenAt(1);
-  return {
-    usual: seenAt(closeness(styled, focus)),
-    most,
-    closest: Math.max(1, Math.min(CLOSEST, (most.width * span.width) / SHARP)),
-    ...(other.radius && {
-      covered: {
-        x: (other.x - place.x) / place.width,
-        y: (other.y - place.y) / place.height,
-        width: other.width / place.width,
-        height: other.height / place.height,
-      },
-    }),
-  };
-}
-/** How a scene looks at a part of the screen. */
-function aimed(part: Part, { most }: Stage, time: number) {
-  const round = (value: number) => Math.round(value * 100) / 100;
-  /** Positions are shares of the way that a view can go. */
-  const position = (start: number, size: number) =>
-    size < 1 ? round((start / (1 - size)) * 100) : 50;
-  const x = round(across("screen", position(part.x, part.width)));
-  const y = position(part.y, part.height);
-  return {
-    zoom: round((100 * most.width) / part.width),
-    points: [{ time, x, y }],
-  };
 }

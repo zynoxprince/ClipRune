@@ -7,18 +7,25 @@ import {
   type RefObject,
 } from "react";
 import { movementIn, projectForClip } from "@/lib/appearance";
+import { describeOutcome } from "@/lib/camera-work";
 import { momentsOf } from "@/lib/cuts";
-import { cannotDirect, directClips } from "@/lib/direct-views";
+import {
+  cannotDirect,
+  directAsked,
+  hasTwoViews,
+  neededFor,
+} from "@/lib/direct-views";
 import { cannotFollow, followFaces, type ClipSearch } from "@/lib/follow-faces";
 import type { People } from "@/lib/people";
 import { isPlanned } from "@/lib/planned-tracks";
 import { scenesOf } from "@/lib/scenes";
 import type { Screen } from "@/lib/screen";
+import { hasScreen } from "@/lib/screen-recordings";
 import type { Clip, Project } from "@/lib/types";
 
 /**
- * What can be done for a clip: keep faces in its picture, or switch between
- * the views of its split screen. Without "again" only where nobody has yet.
+ * What can be done for a clip: keep faces in its picture, or let it change what
+ * it shows by itself. Without "again" only where nobody has yet.
  */
 type Wish = { again: boolean };
 type Wishes = { faces?: Wish; views?: Wish };
@@ -46,7 +53,7 @@ export function useCameraWork({
   projectRef: RefObject<Project | null>;
   /** Who is in the attached video; absent without one. */
   people?: People;
-  /** What happens on its screen, if it has one next to a camera. */
+  /** What happens in it, or on its screen if it has one next to a camera. */
   screen?: Screen;
   /** Resolves to whether the project took the change. */
   update: (changes: Partial<Project>) => boolean;
@@ -73,7 +80,7 @@ export function useCameraWork({
       const scenes = scenesOf(projectForClip(project, clip));
       return (
         wish &&
-        !cannotDirect(project, clip, true) &&
+        canDirect(project, clip, wish) &&
         (wish.again || !scenes?.length)
       );
     });
@@ -83,7 +90,9 @@ export function useCameraWork({
       return (
         wish &&
         !cannotFollow(project, clip, true) &&
-        (wish.again || !styled[movementIn(styled)]?.length)
+        // Faces on a screen are part of what somebody shows.
+        (wish.again ||
+          !(project.screenOnly || styled[movementIn(styled)]?.length))
       );
     });
     return { faces, views };
@@ -102,16 +111,16 @@ export function useCameraWork({
       const { faces, views } = project
         ? clipsOf(current, project)
         : { faces: [], views: [] };
-      const watched = views.filter(
-        (clip) => projectForClip(project!, clip).cameraAt !== undefined,
-      );
-      const ranges = [...faces, ...views].flatMap(momentsOf);
+      const needs = (clip: Clip) => neededFor(projectForClip(project!, clip));
+      const watched = views.filter((clip) => needs(clip).screen);
+      const met = views.filter((clip) => needs(clip).people);
+      const ranges = [...faces, ...met].flatMap(momentsOf);
       if (seen.people && !people.knows(ranges)) {
         try {
           await people.look(ranges, { signal, onProgress: report("faces") });
         } catch (error) {
-          const others = faces.length || watched.length < views.length;
-          if (signal.aborted || others) throw error;
+          const others = met.some((clip) => !watched.includes(clip));
+          if (signal.aborted || faces.length || others) throw error;
           seen = { screen };
         }
         continue;
@@ -137,23 +146,21 @@ export function useCameraWork({
     const { project: framed, followed } = seen.people
       ? followFaces(project, faces, seen.people)
       : { project, followed: 0 };
-    const { project: next, directed } = directClips(framed, views, seen);
-    const rest = !asked
-      ? ""
-      : followed < faces.length
-        ? " Nobody was found in the others."
-        : directed < views.length
-          ? " Nothing calls for another view in the others."
-          : "";
-    if (next !== project) {
-      const done =
-        followed || directed
-          ? `${describeWork(followed, directed)}${rest}`
-          : "Nothing calls for another view anymore. Both are seen all the time.";
-      if (update({ clips: next.clips })) notify(done, "Keep it as it was");
-    } else if (asked && (followed || directed))
-      notify(`${alreadyFor(views)}${rest}`);
-    else if (asked && faces.length + views.length) notify(nothingFor(views));
+    const { project: next, ...counts } = directAsked(framed, views, seen);
+    const split = views.filter((clip) =>
+      hasTwoViews(projectForClip(project, clip)),
+    ).length;
+    const changed = next !== project;
+    const said = describeOutcome(
+      {
+        ...{ faces: faces.length, followed },
+        ...{ split, alone: views.length - split },
+        ...counts,
+      },
+      { changed, asked },
+    );
+    if (!changed) return said && notify(said);
+    if (update(next)) notify(said!, "Keep it as it was");
   }
 
   /**
@@ -176,10 +183,11 @@ export function useCameraWork({
       asked: false,
     };
     const haveViews = new Set(
-      wishes.views &&
-        project.clips
-          .filter((clip) => !cannotDirect(project, clip, true))
-          .map(({ id }) => id),
+      project.clips
+        .filter(
+          (clip) => wishes.views && canDirect(project, clip, wishes.views),
+        )
+        .map(({ id }) => id),
     );
     for (const id of ids) {
       const known = current.wanted.get(id) ?? {};
@@ -208,9 +216,11 @@ export function useCameraWork({
     )
       return false;
     job.current = current;
+    const needsPeople = (clip: Clip) =>
+      neededFor(projectForClip(project, clip)).people;
     setSearch({
       ...aboutJob(current),
-      what: "faces",
+      what: faces.length || views.some(needsPeople) ? "faces" : "screen",
       progress: { stage: "loading", done: 0, total: 0 },
     });
     const { signal } = current.controller;
@@ -220,7 +230,7 @@ export function useCameraWork({
           notify(
             error instanceof Error
               ? error.message
-              : "Faces could not be looked for in this video.",
+              : "This video could not be looked at.",
           );
       })
       .finally(() => {
@@ -252,7 +262,10 @@ export function useCameraWork({
         },
         before,
       ),
-    /** Lets clips switch between the views of their split screen. */
+    /**
+     * Lets clips switch between the views of their split screen, or zoom in
+     * where something happens.
+     */
     direct(ids: readonly string[]) {
       const project = projectRef.current;
       if (!project || ids.length < 2)
@@ -273,8 +286,9 @@ export function useCameraWork({
       else
         notify(
           able.length
-            ? "Every clip switches between its views already. Select one of them to have that done anew."
-            : "None of your clips has a split screen. Choose it in Layout first.",
+            ? "What is seen when was chosen in every clip already. Select one of them to have that done anew."
+            : (cannotDirect(project, clipOf(project, ids[0]), true) ??
+                "There is no clip to do this in."),
         );
     },
     /** Nobody needs this for clips that are taken back. */
@@ -284,32 +298,20 @@ export function useCameraWork({
   };
 }
 
+const clipOf = ({ clips }: Project, id: string) =>
+  clips.find((clip) => clip.id === id);
+/**
+ * Whether what a clip shows can change by itself. A video that nobody has
+ * called a screen could be anything, so somebody has to ask for it.
+ */
+function canDirect(project: Project, clip: Clip, { again }: Wish): boolean {
+  if (cannotDirect(project, clip, true)) return false;
+  return (
+    again || hasScreen(project) || hasTwoViews(projectForClip(project, clip))
+  );
+}
+
 const aboutJob = ({ wanted }: Job) => ({
   ids: [...wanted.keys()],
   views: [...wanted.values()].some(({ views }) => views),
 });
-/** What has changed, in so many clips. */
-function describeWork(followed: number, directed: number) {
-  const clips = (count: number) =>
-    count === 1 ? "One clip" : `${count} clips`;
-  const keep = `${followed === 1 ? "keeps" : "keep"} people in the picture`;
-  const change = `${directed === 1 ? "switches between its" : "switch between their"} views`;
-  if (!directed) return `${clips(followed)} ${keep} now.`;
-  if (!followed) return `${clips(directed)} ${change} now.`;
-  return followed === directed
-    ? `${clips(followed)} ${keep} and ${change} now.`
-    : `${clips(followed)} ${keep} now, and ${directed} ${change}.`;
-}
-/** Why nothing has changed, for somebody who waited for it. */
-const nothingFor = ({ length }: readonly Clip[]) =>
-  !length
-    ? "Nobody was found in these clips. Their crop stays as it is."
-    : length === 1
-      ? "Nothing in this clip calls for another view. It stays as it is."
-      : "Nothing in these clips calls for another view. They stay as they are.";
-const alreadyFor = ({ length }: readonly Clip[]) =>
-  !length
-    ? "These clips keep people in the picture already."
-    : length === 1
-      ? "This clip switches between its views like that already."
-      : "These clips switch between their views like that already.";

@@ -21,7 +21,7 @@ const choices = z.object({
     .min(READING_SPEED.min)
     .max(READING_SPEED.max)
     .catch(READING_SPEED.usual),
-  /** Let ClipRune switch between a screen and a camera. */
+  /** Let ClipRune decide what is seen of a screen, and of a camera. */
   views: z.boolean().catch(true),
 });
 /** How somebody likes to record. It stays in this browser. */

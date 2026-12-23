@@ -5,6 +5,7 @@ import { across } from "./pictures";
 import { PROJECT_LIMITS } from "./project-limits";
 import type { Take } from "./recording-session";
 import { WIDE_SHAPE } from "./reframe";
+import { SCREEN_ONLY } from "./screen-recordings";
 import { projectFrom, type SourceFile } from "./source-file";
 import { uid, type Clip, type Project } from "./types";
 
@@ -36,7 +37,7 @@ function layoutOf(
   size: Pick<Project, "width" | "height">,
   { kind, cameraAt }: Pick<Take, "kind" | "cameraAt">,
 ): Partial<Project> {
-  if (kind === "screen") return { frameMode: "fit", frameBackground: "blur" };
+  if (kind === "screen") return SCREEN_ONLY;
   if (kind !== "both" || cameraAt === undefined) return {};
   return {
     cameraAt,

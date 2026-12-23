@@ -11,7 +11,7 @@ import { fileSize } from "@/lib/file-size";
 import { download } from "@/lib/media";
 import type { Take } from "@/lib/recording-session";
 import { formatTime } from "@/lib/transcript";
-import { whatSwitchingDoes } from "./view-director";
+import { WHAT_IT_DOES } from "./view-director";
 import styles from "./recording.module.css";
 
 /** Watch it once, then use it, or try again. */
@@ -29,7 +29,7 @@ export function RecordingReview({
   note?: string;
   /** A project is being made of it. */
   busy: boolean;
-  /** ClipRune switches between a screen and a camera. */
+  /** ClipRune decides when a screen is seen closer, or the camera alone. */
   switching: boolean;
   onSwitching: (switching: boolean) => void;
   onUse: () => void;
@@ -54,7 +54,7 @@ export function RecordingReview({
           </span>
         </p>
       </div>
-      {kind === "both" && (
+      {(kind === "both" || kind === "screen") && (
         <label className={`check-row ${styles.switching}`}>
           <input
             type="checkbox"
@@ -63,9 +63,12 @@ export function RecordingReview({
             onChange={(event) => onSwitching(event.target.checked)}
           />
           <span>
-            Switch between screen and camera for me
+            {kind === "both"
+              ? "Switch between screen and camera for me"
+              : "Zoom in where something happens"}
             <small>
-              {whatSwitchingDoes(true)}. You can change all of it later.
+              {WHAT_IT_DOES[kind === "both" ? "tutorial" : "screen"]}. You can
+              change all of it later.
             </small>
           </span>
         </label>
