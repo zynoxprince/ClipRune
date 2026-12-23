@@ -1,7 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Project } from "../src/lib/types";
+import { expectAccessible, showColors } from "./helpers/accessible";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -422,16 +422,8 @@ for (const [device, viewport] of [
         ),
       ).toBeLessThanOrEqual(0);
       for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        // Colors that are still changing cannot be judged.
-        await expect
-          .poll(() => page.evaluate(() => document.getAnimations().length))
-          .toBe(0);
-        const { violations } = await new AxeBuilder({ page })
-          .include(part)
-          .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-          .analyze();
-        expect(violations).toEqual([]);
+        await showColors(page, colorScheme);
+        await expectAccessible(page, part);
       }
     };
     await check(".inspector");

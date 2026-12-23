@@ -1,7 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import type { Clip, Project, SplitScene } from "../src/lib/types";
+import { expectAccessible, showColors } from "./helpers/accessible";
 import { backup, openTalk } from "./helpers/talk";
 
 /**
@@ -483,11 +483,7 @@ test("views are switched on a phone, in both themes", async ({
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    const { violations } = await new AxeBuilder({ page })
-      .include(".editor")
-      .withTags(["wcag2a", "wcag2aa"])
-      .analyze();
-    expect(violations).toEqual([]);
+    await expectAccessible(page, ".editor");
   };
   await check();
   await page
@@ -497,9 +493,6 @@ test("views are switched on a phone, in both themes", async ({
   await button(page, "Layout").click();
   await expect(list(page).getByRole("listitem")).toHaveCount(3);
   await check();
-  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  await expect
-    .poll(() => page.evaluate(() => document.getAnimations().length))
-    .toBe(0);
+  await showColors(page, "dark");
   await check();
 });

@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { getSpeechModel } from "../src/lib/speech-models";
+import { expectAccessible } from "./helpers/accessible";
 import { drawnConversation } from "./helpers/drawn-people";
 import {
   keptVersion,
@@ -246,14 +246,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await page.goto("/");
     await button(page, "Install or use offline").click();
     await expect(tools(page)).toHaveCount(4);
-    await expect
-      .poll(() => page.evaluate(() => document.getAnimations().length))
-      .toBe(0);
-    const results = await new AxeBuilder({ page })
-      .include("dialog")
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectAccessible(page, "dialog");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

@@ -118,6 +118,8 @@ test("a script is read into the camera, and becomes a project", async ({
   await expect(page).toHaveTitle(/^● 00:0\d Recording · ClipRune$/);
   await button(page, "Pause").click();
   await expect(page).toHaveTitle(/^❚❚ 00:0\d Paused · ClipRune$/);
+  // The clock looks a few times a second how long it has been.
+  await page.waitForTimeout(500);
   const stopped = await clock(page).textContent();
   await page.waitForTimeout(2_000);
   await expect(clock(page)).toHaveText(stopped!);

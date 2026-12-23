@@ -1,9 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, promises as fs, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { createProject, type Clip, type Project } from "../src/lib/types";
+import { expectAccessible, showColors } from "./helpers/accessible";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
@@ -323,14 +323,7 @@ for (const [device, viewport] of [
     );
     expect(wider).toBeLessThanOrEqual(0);
     for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      await expect
-        .poll(() => page.evaluate(() => document.getAnimations().length))
-        .toBe(0);
-      const { violations } = await new AxeBuilder({ page })
-        .include("dialog")
-        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-        .analyze();
-      expect(violations).toEqual([]);
+      await showColors(page, colorScheme);
+      await expectAccessible(page, "dialog");
     }
   });

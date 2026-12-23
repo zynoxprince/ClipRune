@@ -1,8 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Clip, type Project } from "../src/lib/types";
+import { expectAccessible, showColors } from "./helpers/accessible";
 import { decodeSound } from "./helpers/decoded-sound";
 import {
   asked,
@@ -210,12 +210,8 @@ test("a long talk becomes a short reel whose text stays easy to edit", async ({
   await button(page, "Up to 30 s").click();
   await expect(dialog).toContainText(/3 moments · 00:(2\d|30)/);
   for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
-    const { violations } = await new AxeBuilder({ page })
-      .include("dialog, [role=dialog]")
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .analyze();
-    expect(violations).toEqual([]);
+    await showColors(page, colorScheme);
+    await expectAccessible(page, "dialog");
   }
   await button(page, "Make the reel").click();
   await expect(toast(page)).toContainText(/Your reel runs 00:(2\d|30)\./);

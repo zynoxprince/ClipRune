@@ -1,7 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { expectAccessible, showColors } from "./helpers/accessible";
 import { decodeSound } from "./helpers/decoded-sound";
 
 const VIDEO = "e2e/fixtures/test-video.mp4";
@@ -354,7 +354,7 @@ test("a podcast can be edited on a phone, in light and in dark", async ({
   await expect.poll(() => inPreview(page, isRed)).toBeGreaterThan(0.2);
   await sections.getByRole("button", { name: "Style" }).click();
   for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await showColors(page, colorScheme);
     for (const name of ["Layout", "Effects"]) {
       await openTool(page, name);
       await expect(
@@ -362,14 +362,7 @@ test("a podcast can be edited on a phone, in light and in dark", async ({
           ? page.getByLabel("Card position")
           : page.getByLabel("Wave position"),
       ).toBeVisible();
-      await expect
-        .poll(() => page.evaluate(() => document.getAnimations().length))
-        .toBe(0);
-      const { violations } = await new AxeBuilder({ page })
-        .include(".editor")
-        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-        .analyze();
-      expect(violations).toEqual([]);
+      await expectAccessible(page, ".editor");
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
