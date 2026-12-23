@@ -1,3 +1,4 @@
+import type { EffectId } from "./effect-sounds";
 import type { Waveform } from "./waveform";
 
 /**
@@ -100,6 +101,8 @@ export type Clip = {
   headline?: string;
   /** Words and emoji on the picture, by source time like everything else. */
   texts?: TextOverlay[];
+  /** Sounds that somebody has put at a moment of it. */
+  sounds?: ClipSound[];
   /** Text for posting this clip, written by the user, on device, or by AI. */
   post?: PostCopy;
 };
@@ -157,6 +160,20 @@ export type TextOverlay = {
   /** "type" writes it letter by letter. */
   animation?: CaptionAnimation | "type";
 };
+/** A sound over a clip, at one moment of the source. */
+export type ClipSound = {
+  id: string;
+  time: number;
+  sound: SoundChoice;
+  /** In percent of the volume that all sounds have. */
+  volume?: number;
+  /** How long it is heard, if not all of it. */
+  seconds?: number;
+};
+/** One that ClipRune makes, or a file from this device's own collection. */
+export type SoundChoice = EffectId | MusicChoice;
+/** What can have a sound whenever it happens in a clip. */
+export type Happening = "jumps" | "views" | "pictures" | "texts" | "emoji";
 export type LookId =
   | "none"
   | "vivid"
@@ -229,6 +246,10 @@ export type SoundSettings = {
   musicDucking?: number;
   /** Seconds of the track to skip. */
   musicStart?: number;
+  /** What has a sound by itself. An empty list means nothing, as when absent. */
+  soundFor?: Happening[];
+  /** Of all sounds over a clip, in percent. */
+  soundVolume?: number;
 };
 /** How a clip looks and sounds, for the whole project or for one clip. */
 export type VisualSettings = SoundSettings & {

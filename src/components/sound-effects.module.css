@@ -1,0 +1,113 @@
+/* What has a sound: several can be chosen, unlike with a row of tabs. */
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 10px;
+}
+
+.kinds button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 15px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.kinds button:hover {
+  background: var(--hover);
+}
+
+.kinds button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--tint-ink);
+  box-shadow: inset 0 0 0 1.5px var(--tint-line);
+}
+
+.groups {
+  margin-top: 16px;
+}
+
+/* One half of each listens, the other one adds it. */
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 7px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shelf li {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--sunken);
+}
+
+.shelf button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 4px 0 8px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.shelf button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.shelf button:first-child {
+  flex: 1;
+}
+
+.shelf button:last-child {
+  flex: none;
+  justify-content: center;
+  width: 31px;
+  padding: 0;
+  border-left: 1px solid var(--line);
+}
+
+.shelf svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.shelf button:last-child svg {
+  color: inherit;
+}
+
+.shelf span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Fingers need more room than a mouse. */
+@media (hover: none) {
+  .kinds button {
+    min-height: 38px;
+    padding: 6px 13px;
+    border-radius: 19px;
+  }
+
+  .shelf {
+    grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+  }
+
+  .shelf button {
+    min-height: 44px;
+  }
+
+  .shelf button:last-child {
+    width: 46px;
+  }
+}

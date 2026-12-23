@@ -5,14 +5,10 @@ import { LOGO_DEFAULTS } from "@/lib/logo";
 import { LOOKS } from "@/lib/looks";
 import { readLogo } from "@/lib/picture-file";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
-import { shotsOf, TRANSITIONS } from "@/lib/transitions";
-import type {
-  Clip,
-  Motion,
-  Project,
-  Transition,
-  VisualSettings,
-} from "@/lib/types";
+import { soundsFor } from "@/lib/sound-settings";
+import { betweenIn, shotsOf, TRANSITIONS } from "@/lib/transitions";
+import type { Clip, Motion, Project, VisualSettings } from "@/lib/types";
+import { BetweenChoice } from "./between-choice";
 import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
 import { Choice, CornerField, Slider } from "./controls";
 import { PictureField } from "./picture-field";
@@ -147,20 +143,26 @@ export function EffectsPanel({
       {clip && shotsOf(clip, project.parts).length > 1 && (
         <>
           <h4 className={styles.section}>Between moments</h4>
-          <Choice<Transition>
+          <BetweenChoice
             label="Between moments"
-            value={project.transition ?? "none"}
-            options={TRANSITIONS}
-            onChange={(transition) => update({ transition })}
-          />
-          <p className="hint">
-            {
-              TRANSITIONS.find(
-                ({ value }) => value === (project.transition ?? "none"),
-              )!.hint
-            }{" "}
-            Play the clip to see it.
-          </p>
+            value={betweenIn(project)}
+            onChange={({ transition, sound }) =>
+              update(
+                sound === undefined
+                  ? { transition }
+                  : { soundFor: soundsFor(project.soundFor, "jumps", sound) },
+              )
+            }
+          >
+            <p className="hint">
+              {
+                TRANSITIONS.find(
+                  ({ value }) => value === (project.transition ?? "none"),
+                )!.hint
+              }{" "}
+              Play the clip to see it.
+            </p>
+          </BetweenChoice>
         </>
       )}
 

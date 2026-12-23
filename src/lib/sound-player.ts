@@ -1,10 +1,22 @@
+import type { LoadedSound } from "./mix-audio";
 import {
+  bufferOf,
   createSoundStage,
+  hush,
+  type Played,
   type SoundStage,
   type StagedMix,
 } from "./sound-stage";
 
 export type SoundPlayer = ReturnType<typeof createSoundPlayer>;
+
+/** Browsers can leave a context waiting until somebody clicks again. */
+const STARTS_WITHIN_MS = 1000;
+const started = (context: AudioContext) =>
+  Promise.race([
+    context.resume(),
+    new Promise((resolve) => setTimeout(resolve, STARTS_WITHIN_MS)),
+  ]);
 
 /**
  * Lets a video sound like its export while it plays. Without a mix the video
@@ -21,6 +33,18 @@ export function createSoundPlayer() {
   let muted = false;
   // A video can be connected only once.
   let sources = new WeakMap<HTMLVideoElement, AudioNode>();
+  /** What somebody listens to by itself, and how often they have done that. */
+  let heard: Played | undefined;
+  let asked = 0;
+
+  function awaken(): AudioContext {
+    if (context) return context;
+    context = new AudioContext();
+    // With its ring switch off, an iPhone would mute mixed sound only.
+    const { audioSession } = navigator as { audioSession?: { type: string } };
+    if (audioSession) audioSession.type = "playback";
+    return context;
+  }
 
   function attach(context: AudioContext, video?: HTMLVideoElement) {
     attached?.stage.close();
@@ -46,15 +70,9 @@ export function createSoundPlayer() {
     const stage = attachedTo(video);
     stage?.cue(time);
     if (waiting || (!staged && !stage)) return;
-    if (!context) {
-      context = new AudioContext();
-      // With its ring switch off, an iPhone would mute mixed sound only.
-      const { audioSession } = navigator as { audioSession?: { type: string } };
-      if (audioSession) audioSession.type = "playback";
-    }
-    if (stage && context.state === "running") return;
+    const running = awaken();
+    if (stage && running.state === "running") return;
     // Until the browser allows sound, a connected video would be silent.
-    const running = context;
     waiting = true;
     void running
       .resume()
@@ -95,7 +113,30 @@ export function createSoundPlayer() {
       muted = next;
       if (attached) attached.output.gain.value = next ? 0 : 1;
     },
+    /**
+     * Lets somebody hear a sound by itself, and only the last one of several.
+     * Browsers allow that right after a click, so it must not load before.
+     */
+    async hear(loading: Promise<LoadedSound>, volume: number) {
+      const turn = ++asked;
+      const running = awaken();
+      if (heard) hush(running, heard);
+      heard = undefined;
+      const [sound] = await Promise.all([loading, started(running)]);
+      // A sound that comes long after a click would only be a surprise.
+      if (turn !== asked || running.state !== "running") return;
+      const node = running.createBufferSource();
+      node.buffer = bufferOf(running, sound);
+      const gain = running.createGain();
+      gain.gain.value = volume;
+      node.connect(gain).connect(running.destination);
+      node.onended = () => gain.disconnect();
+      node.start();
+      heard = { node, gain };
+    },
     close() {
+      asked++;
+      heard = undefined;
       attached?.stage.close();
       attached = undefined;
       sources = new WeakMap();

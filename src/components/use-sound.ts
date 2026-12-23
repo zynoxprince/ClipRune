@@ -1,11 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { projectForClip } from "@/lib/appearance";
+import type { HeardSound } from "@/lib/clip-sounds";
+import { soundKey } from "@/lib/effect-sounds";
+import type { LoadedSounds } from "@/lib/mix-audio";
 import { loadMusic, type DecodedMusic } from "@/lib/music-store";
 import type { Noise } from "@/lib/noise-remover";
+import { loadSound } from "@/lib/sound-library";
 import { soundMix } from "@/lib/sound-mix";
 import { createSoundPlayer, type SoundPlayer } from "@/lib/sound-player";
-import type { Clip, Project } from "@/lib/types";
+import type { Clip, Project, SoundChoice } from "@/lib/types";
 import { lacksLevels } from "@/lib/wave-settings";
 import type { Listening } from "./use-listening";
 import type { MusicLibrary } from "./use-music";
@@ -71,18 +75,20 @@ export function useSound({
     clip,
     project?.duration,
   );
+  const { sounds, problems } = useLoadedSounds(mix?.sounds?.list, library);
   useEffect(
-    () => player.set(mix && { mix, music, noise }),
-    [player, mix, music, noise],
+    () => player.set(mix && { mix, music, noise, sounds }),
+    [player, mix, music, noise, sounds],
   );
   useEffect(() => player.mute(muted), [player, muted]);
 
-  // Leveling, and music that fits the voice, need to know how loud it is. A
-  // wave shows it.
+  // Leveling, and music or sounds that fit the voice, need to know how loud it
+  // is. A wave shows it.
   const wanted = project && projectForClip(project, clip);
   const unknown =
     !!wanted &&
-    ((!!(wanted.evenLoudness || wanted.music) && !wanted.waveform?.loudness) ||
+    ((!!(wanted.evenLoudness || wanted.music || mix?.sounds) &&
+      !wanted.waveform?.loudness) ||
       lacksLevels(wanted));
   const ready = !!media && unknown && !busy && !blocked;
   const asked = useRef<Blob | undefined>(undefined);
@@ -101,7 +107,54 @@ export function useSound({
     /** The chosen track was removed, or never was on this device. */
     missing: !!id && !!library.tracks && !track,
     error: loaded?.id === id ? loaded?.error : undefined,
+    /** Why some of the sounds in the clip cannot be heard, by their keys. */
+    problems,
   };
+}
+
+const NONE: readonly HeardSound[] = [];
+/** Everything that is heard over a clip. What cannot be loaded is left out. */
+function useLoadedSounds(
+  list = NONE,
+  { sounds: files }: MusicLibrary,
+): { sounds?: LoadedSounds; problems: ReadonlyMap<string, string> } {
+  const [loaded, setLoaded] = useState<ReturnType<typeof useLoadedSounds>>({
+    problems: new Map(),
+  });
+  // Edits make new lists all the time, mostly of what is there already.
+  const wanted = useMemo(() => {
+    const choices = new Map(list.map(({ sound }) => [soundKey(sound), sound]));
+    return JSON.stringify(
+      [...choices].map(([key, sound]) => [
+        sound,
+        // A file that somebody has added again is a new one.
+        files?.find(({ id }) => id === key)?.addedAt,
+      ]),
+    );
+  }, [list, files]);
+  useEffect(() => {
+    let current = true;
+    const choices = JSON.parse(wanted) as [SoundChoice, number?][];
+    const load = async () => {
+      const sounds = new Map();
+      const problems = new Map<string, string>();
+      await Promise.all(
+        choices.map(([sound]) =>
+          loadSound(sound).then(
+            (loaded) => sounds.set(soundKey(sound), loaded),
+            (error: Error) => problems.set(soundKey(sound), error.message),
+          ),
+        ),
+      );
+      // Until then, those from before go on.
+      if (current) setLoaded({ sounds, problems });
+    };
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [wanted]);
+  return loaded;
 }
 
 /** Somebody who trims a clip is not done with every step. */

@@ -105,8 +105,9 @@ export const lookOf = (item: TextOverlay) =>
 export const sortTexts = (items: readonly TextOverlay[]) =>
   items.length ? [...items].sort((a, b) => a.start - b.start) : undefined;
 /** The texts of a clip that somebody gets to see. */
-export const visibleTexts = (clip: Clip): TextOverlay[] =>
-  (clip.texts ?? []).filter(heardIn(clip));
+export const visibleTexts = (
+  clip: ClipRange & Pick<Clip, "texts">,
+): TextOverlay[] => (clip.texts ?? []).filter(heardIn(clip));
 
 /** The part of a text that somebody gets to see. */
 export const seenIn = (item: Range, clip: Range): Range => ({
@@ -350,7 +351,9 @@ export function copyToClips(
  * Rows for the timeline, so that no text covers another one there. Texts one
  * after another share a row.
  */
-export function rowsOf(texts: readonly TextOverlay[]): {
+export function rowsOf(
+  texts: readonly Pick<TextOverlay, "id" | "start" | "end">[],
+): {
   rows: Map<string, number>;
   count: number;
 } {

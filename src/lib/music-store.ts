@@ -1,7 +1,8 @@
 import { openDB } from "idb";
 import { amplitude, measureLoudness } from "./loudness";
-import { MIX_RATE, type LoadedMusic } from "./mix-audio";
+import { MIX_RATE, type LoadedMusic, type LoadedSound } from "./mix-audio";
 import { PROJECT_LIMITS } from "./project-limits";
+import { evenGain } from "./sound-level";
 import { TARGET_LOUDNESS } from "./sound-mix";
 import { uid, type MusicChoice } from "./types";
 
@@ -17,12 +18,20 @@ export type Track = {
   bytes: number;
   addedAt: number;
 };
+/** A short file that somebody added, to put at moments of any clip. */
+export type OwnSound = Omit<Track, "loudness"> & {
+  kind: "sound";
+  /** Makes it as loud as those that ClipRune has. */
+  gain: number;
+};
 /** A track that is decoded: for the mixer, and for the preview's player. */
 export type DecodedMusic = LoadedMusic & { id: string; buffer: AudioBuffer };
 
 const MAX_BYTES = 60 * 1024 * 1024;
 /** Decoded music takes 23 MB per minute, and it has to be in memory at once. */
 const MAX_SECONDS = 10 * 60;
+/** A longer sound is rather music. */
+const MAX_SOUND_SECONDS = 30;
 /** Quieter than this at the start or the end of a file is silence. */
 const AUDIBLE = amplitude(-50);
 
@@ -32,6 +41,15 @@ export class MissingMusicError extends Error {
       `“${name}” is not on this device. Add the file again under Sound, or choose no music.`,
     );
     this.name = "MissingMusicError";
+  }
+}
+
+export class MissingSoundError extends Error {
+  constructor(name: string) {
+    super(
+      `The sound “${name}” is not on this device. Add its file again under Sound, or take it out of the clip.`,
+    );
+    this.name = "MissingSoundError";
   }
 }
 
@@ -55,13 +73,19 @@ async function withDatabase<T>(
   }
 }
 
-export async function listTracks(): Promise<Track[]> {
+/** Everything that somebody added, by name. */
+async function listFiles(): Promise<(Track | OwnSound)[]> {
   if (typeof indexedDB === "undefined") return [];
-  const tracks = await withDatabase(
-    (database) => database.getAll("tracks") as Promise<Track[]>,
+  const files = await withDatabase(
+    (database) => database.getAll("tracks") as Promise<(Track | OwnSound)[]>,
   );
-  return tracks.sort((a, b) => a.name.localeCompare(b.name));
+  return files.sort((a, b) => a.name.localeCompare(b.name));
 }
+const isSound = (file: Track | OwnSound): file is OwnSound => "kind" in file;
+export const listTracks = async (): Promise<Track[]> =>
+  (await listFiles()).filter((file): file is Track => !isSound(file));
+export const listOwnSounds = async (): Promise<OwnSound[]> =>
+  (await listFiles()).filter(isSound);
 
 /** Under the id of a missing track, clips that use it find it again. */
 export async function addTrack(file: File, id = uid()): Promise<Track> {
@@ -77,31 +101,62 @@ export async function addTrack(file: File, id = uid()): Promise<Track> {
     throw new Error("This file is silent. Choose another one.");
   const track: Track = {
     id,
-    name:
-      file.name
-        .replace(/\.[^.]*$/, "")
-        .trim()
-        .slice(0, PROJECT_LIMITS.musicNameCharacters) || "Music",
+    name: nameOf(file) || "Music",
     from: audible.from / buffer.sampleRate,
     to: audible.to / buffer.sampleRate,
     loudness: Math.round(loudness * 10) / 10,
     bytes: file.size,
     addedAt: Date.now(),
   };
-  await withDatabase(async (database) => {
-    const transaction = database.transaction(["tracks", "files"], "readwrite");
-    await Promise.all([
-      transaction.objectStore("tracks").put(track),
-      transaction.objectStore("files").put(file, id),
-      transaction.done,
-    ]);
-  });
+  await store(track, file);
   latest = { id, music: Promise.resolve(prepare(track, buffer)) };
   return track;
 }
+const nameOf = ({ name }: File) =>
+  name
+    .replace(/\.[^.]*$/, "")
+    .trim()
+    .slice(0, PROJECT_LIMITS.musicNameCharacters);
+const store = (entry: Track | OwnSound, file: File) =>
+  withDatabase(async (database) => {
+    const transaction = database.transaction(["tracks", "files"], "readwrite");
+    await Promise.all([
+      transaction.objectStore("tracks").put(entry),
+      transaction.objectStore("files").put(file, entry.id),
+      transaction.done,
+    ]);
+  });
 
+/** Under the id of a missing sound, clips that use it find it again. */
+export async function addOwnSound(file: File, id = uid()): Promise<OwnSound> {
+  if (file.size > MAX_BYTES || (await readDuration(file)) > MAX_SOUND_SECONDS)
+    throw new Error(
+      "Choose a sound of up to 30 seconds. Add longer ones as music.",
+    );
+  const buffer = await decode(file, "a sound");
+  const channels = channelsOf(buffer);
+  const audible = audiblePart(channels);
+  if (!audible) throw new Error("This file is silent. Choose another one.");
+  const { from, to } = audible;
+  const sound: OwnSound = {
+    kind: "sound",
+    id,
+    name: nameOf(file) || "Sound",
+    from: from / buffer.sampleRate,
+    to: to / buffer.sampleRate,
+    gain: evenGain(channels.map((channel) => channel.subarray(from, to))),
+    bytes: file.size,
+    addedAt: Date.now(),
+  };
+  await store(sound, file);
+  ownSounds.set(id, Promise.resolve(cut(sound, buffer)));
+  return sound;
+}
+
+/** Takes away a track, or a sound. */
 export async function removeTrack(id: string) {
   if (latest?.id === id) latest = undefined;
+  ownSounds.delete(id);
   await withDatabase(async (database) => {
     const transaction = database.transaction(["tracks", "files"], "readwrite");
     await Promise.all([
@@ -127,14 +182,45 @@ export function loadMusic({ id, name }: MusicChoice): Promise<DecodedMusic> {
 }
 
 async function readTrack(id: string, name: string): Promise<DecodedMusic> {
-  const [track, file] = await withDatabase((database) =>
+  const [track, file] = await readFiles<Track>(id);
+  if (!track || !file) throw new MissingMusicError(name);
+  return prepare(track, await decode(file));
+}
+const readFiles = <T>(id: string) =>
+  withDatabase((database) =>
     Promise.all([
-      database.get("tracks", id) as Promise<Track | undefined>,
+      database.get("tracks", id) as Promise<T | undefined>,
       database.get("files", id) as Promise<Blob | undefined>,
     ]),
   );
-  if (!track || !file) throw new MissingMusicError(name);
-  return prepare(track, await decode(file));
+
+/** Sounds are short, so all that somebody uses stay decoded. */
+const ownSounds = new Map<string, Promise<LoadedSound>>();
+
+export function loadOwnSound(choice: MusicChoice): Promise<LoadedSound> {
+  const { id, name } = choice;
+  let sound = ownSounds.get(id);
+  if (!sound) {
+    sound = readFiles<OwnSound>(id).then(async ([entry, file]) => {
+      if (!entry || !file) throw new MissingSoundError(name);
+      return cut(entry, await decode(file));
+    });
+    ownSounds.set(id, sound);
+    sound.catch(() => ownSounds.delete(id));
+  }
+  return sound;
+}
+/** Its audible part, which begins at the moment that it is for. */
+function cut(sound: OwnSound, buffer: AudioBuffer): LoadedSound {
+  const [from, to] = [sound.from, sound.to].map((seconds) =>
+    Math.round(seconds * buffer.sampleRate),
+  );
+  return {
+    lead: 0,
+    planes: channelsOf(buffer).map((channel) =>
+      channel.slice(from, to).map((value) => value * sound.gain),
+    ),
+  };
 }
 
 function prepare(track: Track, buffer: AudioBuffer): DecodedMusic {
@@ -155,7 +241,7 @@ const channelsOf = (buffer: AudioBuffer) =>
     buffer.getChannelData(index),
   );
 
-async function decode(file: Blob): Promise<AudioBuffer> {
+async function decode(file: Blob, as = "music"): Promise<AudioBuffer> {
   try {
     // The context's own rate is what sound gets resampled to.
     return await new OfflineAudioContext(2, 1, MIX_RATE).decodeAudioData(
@@ -163,7 +249,7 @@ async function decode(file: Blob): Promise<AudioBuffer> {
     );
   } catch {
     throw new Error(
-      "This browser cannot read this file as music. Try an MP3, M4A or WAV file.",
+      `This browser cannot read this file as ${as}. Try an MP3, M4A or WAV file.`,
     );
   }
 }

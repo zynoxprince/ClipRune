@@ -26,6 +26,7 @@ export type ShortcutId =
   | "duplicate"
   | "delete"
   | "add-text"
+  | "add-sound"
   | "previous-clip"
   | "next-clip"
   | "show-both"
@@ -82,6 +83,7 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
       { id: "set-out", label: "End clip here", keys: [["O"]] },
       { id: "split", label: "Split clip here", keys: [["S"]] },
       { id: "add-text", label: "Add text here", keys: [["T"]] },
+      { id: "add-sound", label: "Add the last used sound here", keys: [["W"]] },
       { id: "new-clip", label: "New clip", keys: [["N"]] },
       { id: "duplicate", label: "Duplicate clip", keys: [["D"]] },
       { id: "delete", label: "Delete clip", keys: [["Delete"]] },
@@ -156,6 +158,7 @@ const PLAIN: Record<string, ShortcutId> = {
   o: "set-out",
   s: "split",
   t: "add-text",
+  w: "add-sound",
   n: "new-clip",
   d: "duplicate",
   delete: "delete",

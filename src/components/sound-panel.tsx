@@ -14,8 +14,10 @@ import {
   type SoundSettings,
 } from "@/lib/types";
 import { Choice, Slider } from "./controls";
+import { SoundEffects } from "./sound-effects";
 import type { ListeningControls } from "./tighten-panel";
 import type { MusicLibrary } from "./use-music";
+import type { SoundEffectTools } from "./use-sounds";
 import styles from "./inspector.module.css";
 
 export type SoundTools = {
@@ -25,6 +27,11 @@ export type SoundTools = {
   /** The chosen track is not on this device. */
   missing: boolean;
   error?: string;
+  effects: SoundEffectTools;
+  /** Why some of the sounds in the clip cannot be heard, by their keys. */
+  problems: ReadonlyMap<string, string>;
+  /** Opens a sound and goes to its moment. */
+  onShow: (id: string) => void;
 };
 
 export function SoundPanel({
@@ -33,6 +40,7 @@ export function SoundPanel({
   tools,
   listening,
   update,
+  onPlayFrom,
 }: {
   /** With the clip's own settings applied. */
   project: Project;
@@ -40,6 +48,7 @@ export function SoundPanel({
   tools: SoundTools;
   listening: ListeningControls;
   update: (changes: Partial<SoundSettings>) => void;
+  onPlayFrom: (time: number) => void;
 }) {
   const { evenLoudness = false, mono = false } = project;
   const { fadeIn = 0, fadeOut = 0 } = project;
@@ -47,7 +56,7 @@ export function SoundPanel({
     <>
       <div className="control-heading">
         <h3>Get heard.</h3>
-        <p>Loudness, noise, music and fades. Press play to listen.</p>
+        <p>Loudness, noise, music and sound effects. Press play to listen.</p>
       </div>
       <h4 className={styles.section}>Voices</h4>
       {project.demo && (
@@ -122,6 +131,17 @@ export function SoundPanel({
         clip={clip}
         tools={tools}
         update={update}
+      />
+      <h4 className={styles.section}>Sound effects</h4>
+      <SoundEffects
+        project={project}
+        clip={clip}
+        tools={tools.effects}
+        library={tools.library}
+        problems={tools.problems}
+        update={update}
+        onShow={tools.onShow}
+        onPlayFrom={onPlayFrom}
       />
       <h4 className={styles.section}>Fade the sound</h4>
       <Slider
@@ -198,7 +218,8 @@ function MusicControls({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const { music, musicStart = 0 } = project;
-  const { tracks = [], adding } = library;
+  const { tracks = [], adding, problem } = library;
+  const trouble = problem && problem.about !== "sound" ? problem.text : error;
   const track = tracks.find(({ id }) => id === music?.id);
   const length = track ? track.to - track.from : 0;
   const repeats =
@@ -234,9 +255,7 @@ function MusicControls({
           another track.
         </p>
       )}
-      {(library.error || error) && (
-        <p className="error-text">{library.error || error}</p>
-      )}
+      {trouble && <p className="error-text">{trouble}</p>}
       <input
         ref={input}
         className="sr-only"
@@ -256,7 +275,7 @@ function MusicControls({
         onClick={() => input.current?.click()}
       >
         <Music size={15} aria-hidden="true" />
-        {adding
+        {adding === "music"
           ? "Reading your music…"
           : missing
             ? "Choose the file again"

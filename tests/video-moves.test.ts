@@ -316,6 +316,32 @@ describe("the picture of a video that has moved", () => {
     expect(isLate(video)).toBe(false);
   });
 
+  it("has its time again when a video is sent there again", async () => {
+    sendTo(video, 6);
+    late.arrive();
+    expect(isLate(video)).toBe(true);
+    await after(200);
+    sendTo(video, 6);
+    await after(200);
+    late.arrive();
+    expect(isLate(video)).toBe(true);
+    await after(240);
+    expect(isLate(video)).toBe(true);
+    late.show();
+    expect(isLate(video)).toBe(false);
+  });
+
+  it("is not the one of a move that was given up", () => {
+    sendTo(video, 5);
+    sendTo(video, 9);
+    // The first one was ready already.
+    late.show(4.99);
+    late.arrive();
+    expect(isLate(video)).toBe(true);
+    late.show(8.98);
+    expect(isLate(video)).toBe(false);
+  });
+
   it("is seen before the video goes on", async () => {
     moveTo(video, 1);
     late.arrive();

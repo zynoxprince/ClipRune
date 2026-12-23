@@ -6,8 +6,9 @@ import { canCopy, fillsFrame, frameFor } from "@/lib/join-plan";
 import type { Becoming } from "@/lib/joined-project";
 import type { SourceFile } from "@/lib/source-file";
 import { USUAL_STYLE } from "@/lib/starting-style";
-import { TRANSITIONS } from "@/lib/transitions";
-import type { Project, Transition } from "@/lib/types";
+import { betweenIn, type Between } from "@/lib/transitions";
+import type { Project } from "@/lib/types";
+import { BetweenChoice } from "./between-choice";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import { counted, JoinList, JoinProgress, type Drops } from "./join-list";
@@ -48,14 +49,10 @@ export function JoinDialog({
   /** Only one of them is left. */
   onFile: (file: File) => void;
   onApart: (files: NamedSource[]) => void;
-  onJoined: (
-    joined: Joined,
-    becoming: Becoming,
-    transition: Transition,
-  ) => void;
+  onJoined: (joined: Joined, becoming: Becoming, between: Between) => void;
 }) {
   const [answer, setAnswer] = useState<Answer>("each");
-  const [transition, setTransition] = useState<Transition>("none");
+  const [between, setBetween] = useState(() => betweenIn({}));
   const joining = useJoining(() => chosen(files), {
     together: answer !== "apart",
   });
@@ -83,7 +80,7 @@ export function JoinDialog({
       onJoined(
         { source, files },
         answer,
-        answer === "all" ? transition : "none",
+        answer === "all" ? between : betweenIn({}),
       );
   }
 
@@ -113,12 +110,11 @@ export function JoinDialog({
           {answer === "all" && joining.hasPicture && (
             <>
               <span className="field-label">Between them</span>
-              <Choice
+              <BetweenChoice
                 label="Between them"
-                value={transition}
-                options={TRANSITIONS}
+                value={between}
                 disabled={working}
-                onChange={setTransition}
+                onChange={(changes) => setBetween({ ...between, ...changes })}
               />
             </>
           )}

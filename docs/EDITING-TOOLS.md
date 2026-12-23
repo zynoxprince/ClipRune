@@ -26,7 +26,7 @@ Voices are recorded as they are, without the filters for calls that browsers add
 Choose or drop several files together, or share them with the installed app. ClipRune puts them in order (2 comes before 10, and the parts of a GoPro recording stay together), and asks what they should become:
 
 - **A clip for each** makes one project with a clip of every video, called like its file. They share one look, one transcription makes all captions, and one batch export makes all files. Each clip can still have settings of its own.
-- **One clip of all** plays them one after the other. Move them with the arrows or drag them, and leave out what you don't need. A flash, fade, zoom or slide can lead from one to the next; **Between moments** in **Effects** changes it later.
+- **One clip of all** plays them one after the other. Move them with the arrows or drag them, and leave out what you don't need. A flash, fade, zoom or slide can lead from one to the next, with a whoosh if you like; **Between moments** in **Effects** changes it later.
 - **A project for each** keeps them apart, which is best for long ones such as the episodes of a podcast.
 
 For the first two, they become one file on your device. Videos that were made in the same way, by one camera for example, are joined within seconds and stay exactly as they are. Others are encoded anew, in the shape that is seen the longest; those of another shape are shown as a whole, on a blurred copy of themselves. Up to 100 files fit into a project, with 8 GB and 24 hours together. A clip has at most 30 minutes, so longer videos are there to find clips in.
@@ -238,9 +238,25 @@ A recording of both opens as a split screen: all of the screen, and below it who
 - **Background noise** turns down what sounds the same all the time: a fan, hiss, hum, a street. **Reduce** (12 dB) is hardly ever wrong. **Remove** (24 dB) is for loud noise; it may take something from music in the recording. People who talk in the background stay. Once ClipRune has listened to the video, for example because you polished a clip, it says how far the noise is below the voices. From 40 dB on it is hard to hear: publishers of audiobooks [ask for about as much](https://help.acx.com/s/article/acx-audio-submission-requirements).
 - **Same sound on both sides** repairs a microphone that is only heard left or right.
 - **Music** from your own files (up to 10 minutes and 60 MB each) repeats as long as the clip lasts, and gets quieter while somebody speaks. It returns only in breaks of at least 1.6 seconds, so it does not pump. Only use music that you may publish.
+- [**Sound effects**](#sound-effects) by themselves or wherever you want them.
 - Volume, and fades at the beginning and the end.
 
-The preview plays exactly the mix that is exported. Tracks are kept in a library in this browser, which **Device storage** lists. Projects only remember which one they use, and say so when it is missing.
+The preview plays exactly the mix that is exported. Tracks and sounds of your own are kept in a library in this browser, which **Device storage** lists. Projects only remember which ones they use, and say so when one is missing.
+
+### Sound effects
+
+**Sounds where something happens** puts them there for you, in all clips or in this one: a whoosh between moments, a swish when the view changes or a picture comes, a pop for texts and emoji, and typing for a text that types itself. Choose what should have one; ClipRune says how many there are in this clip. When several things happen at once, only the most important one is heard. Wherever a flash, fade, zoom or slide can be chosen, **With a whoosh** is right next to it.
+
+**Add your own** from 21 sounds in three groups: some that move (whoosh, riser, drum roll, boom), some that point something out (pop, ding, camera, typing), and some that react (correct, wrong, applause, trombone). Listen to one, then add it at the playhead. Press `W` to add the last one again, also while the video plays, so you can tap along.
+
+- Every sound is on the timeline. Drag it to another moment, or drag its end to make it shorter. The line in it is the moment it is made for, such as the loudest point of a whoosh, and it snaps to where something changes.
+- Typing, the clock, crickets and the heartbeat go on for as long as you drag them.
+- Each one has a volume of its own, and there is one for all of them. They are as loud as fits the voice of the recording.
+- **Add it to every clip** puts it as far from the beginning of each, which is good for a sign-off.
+- **Change them by hand** turns the sounds that came by themselves into ones that you can move.
+- **A sound of your own** can be up to 30 seconds long. Silence at its beginning is skipped, and it gets as loud as the others.
+
+Sounds belong to a moment of the video, like captions. Trimming or splitting a clip keeps them where they are, and a highlight reel takes along those of its moments. ClipRune makes its sounds by calculation, on your device. No recording is behind them, so nothing has to be licensed or credited.
 
 ## B-roll
 

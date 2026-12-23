@@ -25,11 +25,12 @@ export function describeChange(
   const some = (count: number) =>
     count === 1 ? `one ${word}` : `${count} ${word}s`;
   const added = order.filter((item) => typeof item !== "number").length;
-  const leftOut = partRanges(before).length - (order.length - added);
-  if (!added)
+  if (!added) {
+    const leftOut = partRanges(before).length - order.length;
     return leftOut
       ? `Left out ${some(leftOut)}.`
       : `Your ${word}s are in another order now.`;
+  }
   const longer =
     typeof as === "object" && after.clips.find(({ id }) => id === as.partOf);
   if (longer) return `Added ${some(added)} to “${longer.title}”.`;

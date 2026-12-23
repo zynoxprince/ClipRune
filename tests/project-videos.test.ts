@@ -114,6 +114,12 @@ describe("what goes away with a video", () => {
     expect(describeLoss({ ...project, clips: [] }, [1])).toBe(
       "What you leave out takes its captions with it.",
     );
+    // A caption that is mostly in what stays, stays.
+    const cues = [{ id: "over", start: 9.8, end: 11, text: "Good evening" }];
+    expect(describeLoss({ ...project, cues, clips: [] }, [1])).toBe("");
+    expect(describeLoss({ ...project, cues, clips: [] }, [0])).toBe(
+      "What you leave out takes its captions with it.",
+    );
   });
 
   it("is nothing as long as all of them are there", () => {

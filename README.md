@@ -73,6 +73,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 - **Removes background noise**, such as a fan, hiss, hum or a street, and leaves voices as they are.
 - Evens out quiet and loud voices to the loudness that platforms play, and puts one-sided microphones on both sides.
+- **Sound effects** where something happens in the picture: a whoosh between moments, a pop for every text. Or choose one of 21 and put it anywhere, also while the video plays (`W`). ClipRune makes them itself, so there is nothing to license; short files of your own work as well.
 - Music from your own files that gets quieter while somebody speaks, volume and fades.
 
 **Publish**

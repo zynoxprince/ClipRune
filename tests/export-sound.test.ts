@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   native: vi.fn(),
   listen: vi.fn(),
   loadMusic: vi.fn(),
+  loadSounds: vi.fn(),
   noiseOfClip: vi.fn(),
 }));
 vi.mock("../src/lib/export-webcodecs", () => ({
@@ -12,6 +13,7 @@ vi.mock("../src/lib/export-webcodecs", () => ({
 }));
 vi.mock("../src/lib/listen", () => ({ listen: state.listen }));
 vi.mock("../src/lib/music-store", () => ({ loadMusic: state.loadMusic }));
+vi.mock("../src/lib/sound-library", () => ({ loadSounds: state.loadSounds }));
 vi.mock("../src/lib/clip-noise", () => ({ noiseOfClip: state.noiseOfClip }));
 vi.mock("../src/lib/render", () => ({ drawFrame: vi.fn() }));
 
@@ -137,6 +139,28 @@ describe("the sound of an export", () => {
       "“Song” is not here.",
     );
     expect(state.native).not.toHaveBeenCalled();
+  });
+
+  it("has the sounds over its clip, as loud as fits this video", async () => {
+    const loaded = new Map([["ding", { planes: [], lead: 0 }]]);
+    state.loadSounds.mockResolvedValue(loaded);
+    const sounds = [
+      { id: "a", time: 2, sound: "ding" as const },
+      { id: "b", time: 11, sound: "boom" as const },
+    ];
+    const { sound, stages } = await run({}, { clip: { sounds } });
+    expect(stages[0]).toBe("Listening to how loud this video is");
+    expect(sound!.sounds).toBe(loaded);
+    // What is not heard is not needed.
+    const [list] = state.loadSounds.mock.lastCall!;
+    expect(list).toEqual(sound!.mix.sounds!.list);
+    expect(list).toMatchObject([{ sound: "ding", time: 2 }]);
+
+    state.loadSounds.mockRejectedValue(new Error("“Gong” is not here."));
+    await expect(
+      run({ waveform: quietVoice }, { clip: { sounds } }),
+    ).rejects.toThrow("“Gong” is not here.");
+    expect(state.native).toHaveBeenCalledOnce();
   });
 
   it("measures the noise that it removes, and only that", async () => {

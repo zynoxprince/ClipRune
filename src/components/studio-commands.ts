@@ -3,6 +3,7 @@ import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
 import { isOwnStyle, type Style } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { speedLabel } from "@/lib/cuts";
+import { EFFECTS, type EffectId } from "@/lib/effect-sounds";
 import { sourceWord, type Aspect, type Clip, type Project } from "@/lib/types";
 import type { ViewName } from "@/lib/view-names";
 import { COMMON_SPEEDS } from "./clip-speed";
@@ -14,6 +15,7 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
   play: "stop start",
   split: "cut divide",
   "add-text": "write note sticker emoji words title label callout overlay",
+  "add-sound": "effect sfx noise again same",
   "new-clip": "create add",
   duplicate: "copy",
   delete: "remove",
@@ -35,11 +37,35 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   frame:
     "crop reframe zoom split screen aspect face corner bubble picture in picture pip reaction gaming",
   effects: "look filter color progress bar handle watermark logo",
-  sound: "volume loudness music level audio mono fade mix song noise",
+  sound: "volume loudness music level audio mono fade mix song noise effects",
   tighten:
     "cut words edit by text filler um uh pause silence dead air remove speed",
   broll: "images cutaway pictures photos screenshot slide insert overlay",
   post: "write title caption hashtags description social copy publish cover thumbnail image picture",
+};
+/** What people may call a sound that has another name here. */
+const SOUND_WORDS: Record<EffectId, string> = {
+  whoosh: "swoosh transition wind fly",
+  swish: "quick transition slide page turn",
+  riser: "build up tension suspense uplifter",
+  drumroll: "tension suspense reveal crash",
+  boom: "impact bass drop hit explosion thud",
+  glitch: "error digital static broken",
+  pop: "bubble appear plop",
+  click: "mouse button press",
+  ding: "bell notification reminder",
+  sparkle: "magic shine glitter chime",
+  camera: "photo shutter picture snapshot",
+  typing: "keyboard typewriter keys",
+  clock: "tick tock timer countdown waiting",
+  correct: "right answer success win yes",
+  wrong: "answer buzzer fail no",
+  cash: "register money kaching sale price",
+  rimshot: "ba dum tss joke punchline drums",
+  applause: "clapping cheer audience crowd",
+  trombone: "sad fail wah loser disappointed",
+  crickets: "silence awkward night",
+  heartbeat: "nervous tension pulse scary",
 };
 const POLISH_WORDS = "finish improve auto automatic ready magic clean enhance";
 const DIRECTOR_WORDS =
@@ -144,6 +170,8 @@ export function editorCommands({
   director,
   onEvenLoudness,
   onRemoveNoise,
+  onSound,
+  onSoundsByThemselves,
   onSpeed,
   onClip,
   onTranscriptTab,
@@ -180,6 +208,10 @@ export function editorCommands({
   director?: { name: string; onDirect: () => void; onDirectAll?: () => void };
   onEvenLoudness: () => void;
   onRemoveNoise: () => void;
+  /** Puts a sound where the playhead is. */
+  onSound: (sound: EffectId) => void;
+  /** Gives everything a sound that happens in the picture. */
+  onSoundsByThemselves: () => void;
   /** Absent without a selected clip. */
   onSpeed?: (speed: number) => void;
   onClip: (clip: Clip) => void;
@@ -421,6 +453,20 @@ export function editorCommands({
             run: onRemoveNoise,
           },
         ]),
+    {
+      id: "sounds",
+      label: "Sounds where something happens",
+      group: "Tools",
+      keywords: "auto automatic effects sfx whoosh pop transitions",
+      run: onSoundsByThemselves,
+    },
+    ...EFFECTS.map(({ id, name }) => ({
+      id: `sound-${id}`,
+      label: `Add the sound “${name}” here`,
+      group: "Sound effects",
+      keywords: `sfx ${SOUND_WORDS[id]}`,
+      run: () => onSound(id),
+    })),
     ...(onSpeed
       ? COMMON_SPEEDS.map((speed) => ({
           id: `speed-${speed}`,

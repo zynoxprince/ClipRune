@@ -91,6 +91,22 @@ describe("splitClip", () => {
     )!;
     expect(bare.texts).toBeUndefined();
   });
+  it("gives each half the sounds that are heard in it", () => {
+    const sounds = [1, 4, 7].map((time) => ({
+      ...{ id: `${time}`, time, sound: "ding" as const },
+    }));
+    const halves = splitClip({ ...clip, sounds }, 4, { words }, "b")!;
+    expect(halves.map(({ sounds }) => sounds)).toEqual([
+      sounds.slice(0, 1),
+      sounds.slice(1),
+    ]);
+    const some = { ...clip, sounds: sounds.slice(2) };
+    const [first] = splitClip(some, 4, { words }, "b")!;
+    expect(first.sounds).toBeUndefined();
+    // A clip that gets longer again has what it had before.
+    const short = resizeClip({ ...clip, sounds }, { end: 5 }, { words });
+    expect(short.sounds).toEqual(sounds);
+  });
   it("refuses to leave a sliver behind", () => {
     expect(canSplit(clip, 0.1)).toBe(false);
     expect(splitClip(clip, 0.1, { words }, "b")).toBeNull();

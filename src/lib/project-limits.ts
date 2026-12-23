@@ -22,6 +22,7 @@ export const PROJECT_LIMITS = {
   headlineCharacters: 160,
   textsPerClip: 100,
   textCharacters: 300,
+  soundsPerClip: 200,
   handleCharacters: 40,
   /** About 300 KB, as a logo travels with backups, presets and undo. */
   logoCharacters: 400_000,

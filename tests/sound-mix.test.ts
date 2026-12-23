@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   GAIN_STEP,
   gainAt,
+  hasSounds,
+  needsLoudness,
+  soundLevel,
   soundMix,
   speechTimes,
   TARGET_LOUDNESS,
@@ -357,6 +360,82 @@ describe("even loudness", () => {
     expect(
       voiceLevels({ peaks: [1], duration: 9, quiet: [] }, [[0, 5]]),
     ).toBeUndefined();
+  });
+});
+
+describe("sounds over a clip", () => {
+  const sounds = [
+    { id: "a", time: 2, sound: "ding" as const },
+    { id: "b", time: 15, sound: "boom" as const, volume: 50 },
+  ];
+  const withSounds = { ...clip(0, 20, [[5, 10]]), sounds };
+  const level = (settings: Parameters<typeof project>[0], time = 2) =>
+    gainAt(soundMix(project(settings), withSounds)!.sounds!.gains, time);
+
+  it("are a part of the mix, and leave the voice alone", () => {
+    const mix = soundMix(project({}), withSounds)!;
+    expect(mix.sounds!.list).toEqual([
+      { sound: "ding", time: 2, gain: 1 },
+      { sound: "boom", time: 10, gain: 0.5 },
+    ]);
+    expect(mix.voice.every((gain) => gain === 1)).toBe(true);
+    expect(mix.duration).toBe(15);
+    // They can be louder together than a file can hold.
+    expect(mix.limited).toBe(true);
+    const none = { ...withSounds, sounds: [{ ...sounds[0], time: 7 }] };
+    expect(soundMix(project({}), none)).toBeUndefined();
+  });
+
+  it("are quieter than voices, and as loud as somebody likes", () => {
+    expect(db(level({}))).toBeCloseTo(-8, 0);
+    expect(level({ soundVolume: 100 })).toBeCloseTo(4 * level({}), 5);
+    expect(level({ soundVolume: 0 })).toBe(0);
+    // Whatever happens to the video's own sound.
+    expect(level({ volume: 0 })).toBe(level({}));
+  });
+
+  it("can be heard by themselves as loud as in the clip", () => {
+    const waveform = heard([[20, -24]]);
+    for (const settings of [{}, { waveform }, { waveform, soundVolume: 80 }])
+      expect(soundLevel(project(settings), withSounds)).toBeCloseTo(
+        level(settings),
+        5,
+      );
+    // A clip that has everything cut out still has sounds to choose from.
+    const none = clip(0, 20, [[0, 20]]);
+    expect(soundLevel(project({}), none)).toBeCloseTo(level({}), 5);
+  });
+
+  it("fit a quiet recording, and one that is made louder", () => {
+    const waveform = heard([[20, -24]]);
+    expect(db(level({ waveform }) / level({}))).toBeCloseTo(-10, 0);
+    expect(level({ waveform, evenLoudness: true })).toBeCloseTo(level({}), 5);
+  });
+
+  it("come and go with the clip", () => {
+    expect(level({}, 0)).toBeCloseTo(level({}), 5);
+    expect(level({}, 14.86)).toBeCloseTo(level({}), 5);
+    expect(level({}, 14.94) / level({})).toBeCloseTo(0.5, 1);
+    expect(level({}, 15)).toBeCloseTo(0, 5);
+    const faded = level({ fadeIn: 2, fadeOut: 4 }, 1);
+    expect(faded / level({})).toBeCloseTo(0.5, 2);
+    expect(level({ fadeOut: 4 }, 13) / level({})).toBeCloseTo(0.5, 2);
+  });
+
+  it("make it matter how loud a recording is", () => {
+    const quiet = { ...clip(0, 20), sounds: [] };
+    expect(needsLoudness(project({}), withSounds)).toBe(true);
+    expect(needsLoudness(project({}), quiet)).toBe(false);
+    expect(needsLoudness(project({}))).toBe(false);
+    expect(needsLoudness(project({ music }))).toBe(true);
+    expect(needsLoudness(project({ evenLoudness: true }), quiet)).toBe(true);
+    const cuts = clip(0, 20, [[5, 10]]);
+    expect(needsLoudness(project({ soundFor: ["jumps"] }), cuts)).toBe(true);
+    expect(needsLoudness(project({ soundFor: ["jumps"] }), quiet)).toBe(false);
+    expect(hasSounds(project({ soundFor: ["jumps"] }), cuts)).toBe(true);
+    expect(hasSounds(project({ music, evenLoudness: true }), quiet)).toBe(
+      false,
+    );
   });
 });
 

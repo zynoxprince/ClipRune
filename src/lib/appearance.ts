@@ -1,5 +1,5 @@
 import { SCENE_KEYS } from "./scenes";
-import { SOUND_KEYS } from "./sound-mix";
+import { SOUND_KEYS } from "./sound-settings";
 import type { Clip, Project, VisualSettings } from "./types";
 
 /** Settings can belong to one clip, separately for picture and sound. */

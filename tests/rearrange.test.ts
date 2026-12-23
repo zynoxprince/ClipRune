@@ -18,6 +18,7 @@ import {
 import {
   createProject,
   type Clip,
+  type ClipSound,
   type CropKeyframe,
   type Cut,
   type Project,
@@ -738,6 +739,40 @@ describe("some videos in another order", () => {
       // Here, everybody would see it over the new video.
       expect(texts(order, own, { partOf: "c" })).toEqual([["over", 15, 17]]);
     });
+  });
+
+  it("has every sound at what it was put to", () => {
+    const sounds = [1, 10, 19].map((time): ClipSound => ({
+      ...{ id: `${time}`, time, sound: "ding", volume: 50 },
+    }));
+    const clip = { id: "c", title: "C", start: 0, end: 20, sounds };
+    const timesIn = (order: Arrangement, clips: Clip[] = [clip]) =>
+      made(order, "nothing", { ...project, clips }).clips.map(({ sounds }) =>
+        sounds?.map(({ id, time }) => [id, time]),
+      );
+    expect(timesIn([1, 0])).toEqual([
+      [
+        ["10", 0],
+        ["19", 9],
+        ["1", 11],
+      ],
+    ]);
+    expect(timesIn([fresh("x.mp4"), 0, 1])).toEqual([
+      [
+        ["1", 6],
+        ["10", 15],
+        ["19", 24],
+      ],
+    ]);
+    // Those of a video that is left out go with it.
+    expect(timesIn([1])).toEqual([
+      [
+        ["10", 0],
+        ["19", 9],
+      ],
+    ]);
+    const first = [{ ...clip, sounds: sounds.slice(0, 1) }];
+    expect(timesIn([1], first)).toEqual([undefined]);
   });
 
   it("has room for names and titles that are very long", () => {

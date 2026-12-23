@@ -7,6 +7,7 @@ import {
   FakeAudioContext,
   FakeNode,
   FakeWorkletNode,
+  type FakeTrack,
 } from "./fixtures/fake-audio";
 
 const DURATION = 20;
@@ -50,7 +51,7 @@ function stageFor(source = new FakeNode("source")) {
     output as unknown as AudioNode,
     source as unknown as AudioNode,
   );
-  const [voice, bed] = context.gains;
+  const [voice, bed, over] = context.gains;
   const playing = () => context.tracks.filter((track) => track.plays);
   /** Playback that reports its place 50 times a second. */
   const play = (from: number, to: number, speed = 1) => {
@@ -59,7 +60,7 @@ function stageFor(source = new FakeNode("source")) {
       context.currentTime += 0.02;
     }
   };
-  return { context, output, source, stage, voice, bed, playing, play };
+  return { context, output, source, stage, voice, bed, over, playing, play };
 }
 
 describe("playing a mix", () => {
@@ -186,6 +187,157 @@ describe("playing a mix", () => {
     const { stage, source, output } = stageFor();
     stage.close();
     expect(source.reaches(output)).toBe(false);
+  });
+});
+
+/** Half a second long, with its peak after a tenth of a second. */
+const swish = {
+  planes: [new Float32Array(24_000).fill(0.5), new Float32Array(24_000)],
+  lead: 0.1,
+};
+const swishes = (...times: number[]): StagedMix => ({
+  mix: mixOf({
+    limited: true,
+    sounds: {
+      list: times.map((time) => ({ sound: "swish", time, gain: 0.8 })),
+      gains: gains((time) => (time < 15 ? 0.4 : 0.2)),
+    },
+  }),
+  sounds: new Map([["swish", swish]]),
+});
+
+/** How loud something is that has begun. */
+const gainOf = (track: FakeTrack) =>
+  ([...track.targets][0] as FakeAudioContext["gains"][0]).gain;
+
+describe("playing sounds over a clip", () => {
+  it("has the peak of each at its moment, and each of them once", () => {
+    const { stage, play, over, output, context } = stageFor();
+    stage.set(swishes(1, 3));
+    stage.cue(0);
+    expect(over.gain.value).toBeCloseTo(0.4);
+    play(0, 5);
+    expect(context.tracks).toHaveLength(2);
+    const [first, second] = context.tracks;
+    expect(first.begins).toBeCloseTo(0.9, 5);
+    expect(second.begins).toBeCloseTo(2.9, 5);
+    expect(first).toMatchObject({ startedAt: 0, loop: false });
+    expect(first.reaches(output)).toBe(true);
+    const buffer = first.buffer as AudioBuffer;
+    expect(buffer.length).toBe(24_000);
+    expect(buffer.getChannelData(0)[7]).toBe(0.5);
+    // Nobody copies the same sound twice.
+    expect(second.buffer).toBe(buffer);
+    // It begins as loud as it is, or its first moment would be missing.
+    expect(gainOf(first)).toMatchObject({ value: 0.8, glides: [] });
+    // Once it is over, nothing is left of it.
+    first.onended!();
+    expect(first.reaches(output)).toBe(false);
+  });
+
+  it("begins in the middle where playback does", () => {
+    const { stage, play, context } = stageFor();
+    stage.set(swishes(2, 1));
+    stage.cue(2.1);
+    play(2.1, 2.5);
+    // The other one is over already.
+    expect(context.tracks).toHaveLength(1);
+    expect(context.tracks[0].begins).toBeCloseTo(0, 5);
+    expect(context.tracks[0].startedAt).toBeCloseTo(0.2, 5);
+    // From its middle on, it comes without a click.
+    expect(gainOf(context.tracks[0])).toMatchObject({ glides: [0.8] });
+  });
+
+  it("gets quieter where all of them do", () => {
+    const { stage, play, over } = stageFor();
+    stage.set(swishes(1));
+    stage.cue(14);
+    expect(over.gain.value).toBeCloseTo(0.4);
+    play(14, 16);
+    expect(over.gain.value).toBeCloseTo(0.2);
+    expect(over.gain.glides.length).toBeGreaterThan(0);
+  });
+
+  it("stops with playback, and starts again from there", () => {
+    const { stage, play, playing, context } = stageFor();
+    stage.set(swishes(1));
+    stage.cue(0.5);
+    play(0.5, 1.1);
+    expect(playing()).toHaveLength(1);
+    stage.pause();
+    expect(playing()).toEqual([]);
+    stage.cue(1.1);
+    play(1.1, 1.2);
+    expect(context.tracks).toHaveLength(2);
+    expect(context.tracks[1].startedAt).toBeCloseTo(0.2, 5);
+  });
+
+  it("follows somebody who jumps, but not a cut", () => {
+    const { stage, play, playing, context } = stageFor();
+    stage.set(swishes(1, 10));
+    stage.cue(0);
+    play(0, 1);
+    // Jumping over a cut holds the picture up, and the sound goes on.
+    context.currentTime += 0.4;
+    play(1, 1.3);
+    expect(playing()).toHaveLength(1);
+    play(9.95, 10.1);
+    expect(playing()).toHaveLength(1);
+    expect(playing()[0].startedAt).toBeCloseTo(0.05, 5);
+    // The clip repeats, and so do they.
+    play(0.8, 1);
+    expect(context.tracks).toHaveLength(3);
+    expect(playing()).toHaveLength(1);
+  });
+
+  it("keeps its own tempo while somebody watches at double speed", () => {
+    const { stage, play, context } = stageFor();
+    stage.set(swishes(2));
+    stage.cue(0);
+    play(0, 4, 2);
+    expect(context.tracks).toHaveLength(1);
+    expect(context.tracks[0].begins).toBeCloseTo(0.9, 5);
+  });
+
+  it("changes while it plays", () => {
+    const { stage, play, playing, context } = stageFor();
+    stage.set(swishes(1));
+    stage.cue(0);
+    play(0, 1);
+    // The same sound at the same time goes on, maybe louder.
+    const louder = swishes(1, 5);
+    louder.mix.sounds!.list = louder.mix.sounds!.list.map((sound) => ({
+      ...sound,
+      gain: 1.5,
+    }));
+    stage.set(louder);
+    play(1, 1.1);
+    expect(context.tracks).toHaveLength(1);
+    expect(gainOf(context.tracks[0]).value).toBe(1.5);
+    // One that is gone is not heard any longer.
+    stage.set(swishes(5));
+    play(1.1, 1.2);
+    expect(playing()).toEqual([]);
+    // Taking that back brings it back, too.
+    stage.set(louder);
+    play(1.2, 1.3);
+    expect(playing()).toHaveLength(1);
+    expect(playing()[0].startedAt).toBeCloseTo(0.3, 5);
+    stage.follow(undefined);
+    stage.set(undefined);
+    expect(context.tracks).toHaveLength(2);
+  });
+
+  it("is silent about sounds that are not loaded yet", () => {
+    const { stage, play, context } = stageFor();
+    const loading = { ...swishes(1), sounds: undefined };
+    stage.set(loading);
+    stage.cue(0);
+    play(0, 1);
+    expect(context.tracks).toEqual([]);
+    stage.set(swishes(1));
+    play(1, 1.1);
+    expect(context.tracks).toHaveLength(1);
   });
 });
 
@@ -356,6 +508,66 @@ describe("the preview's sound", () => {
     expect(output.gain.value).toBe(1);
     player.pause();
     expect(track.plays).toBe(false);
+  });
+
+  it("lets somebody hear a sound by itself, also where it is muted", async () => {
+    const player = createSoundPlayer();
+    player.mute(true);
+    const { promise, resolve: load } = Promise.withResolvers<typeof swish>();
+    void player.hear(promise, 0.3);
+    // It is ready for sound while somebody clicks, which is what counts.
+    expect(context().state).toBe("running");
+    load(swish);
+    await settled();
+    const [first] = context().tracks;
+    expect(first.plays).toBe(true);
+    expect(first.reaches(context().destination)).toBe(true);
+    expect(context().gains.at(-1)!.gain.value).toBe(0.3);
+    // The next one ends it at once.
+    const next = player.hear(Promise.resolve(swish), 0.3);
+    expect(first.plays).toBe(false);
+    await next;
+    expect(context().tracks).toHaveLength(2);
+    expect(context().elements.size).toBe(0);
+  });
+
+  it("does not surprise anybody with a sound that had to wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const player = createSoundPlayer();
+      const { promise, resolve: allow } = Promise.withResolvers<void>();
+      const resume = vi
+        .spyOn(FakeAudioContext.prototype, "resume")
+        .mockReturnValue(promise);
+      const heard = player.hear(Promise.resolve(swish), 1);
+      await vi.advanceTimersByTimeAsync(1000);
+      await heard;
+      resume.mockRestore();
+      // The next click starts what was waiting, but not that sound.
+      allow();
+      await player.hear(Promise.resolve(swish), 1);
+      expect(context().tracks).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("only plays the last of several sounds that take a moment", async () => {
+    const player = createSoundPlayer();
+    const { promise, resolve: load } = Promise.withResolvers<typeof swish>();
+    void player.hear(promise, 1);
+    await player.hear(Promise.resolve(swish), 0.5);
+    load(swish);
+    await settled();
+    expect(context().tracks).toHaveLength(1);
+    // Nor does one come after somebody has left.
+    void player.hear(Promise.resolve(swish), 1);
+    player.close();
+    await settled();
+    expect(context().tracks).toHaveLength(1);
+    await expect(
+      player.hear(Promise.reject(new Error("Not there")), 1),
+    ).rejects.toThrow("Not there");
   });
 
   it("closes what it opened and can start again", async () => {

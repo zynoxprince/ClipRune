@@ -1,8 +1,15 @@
+import { clipSounds, type HeardSound } from "./clip-sounds";
 import { keptRanges, speedOf, type ClipRange } from "./cuts";
 import { amplitude, loudnessOf, overallLoudness, powerOf } from "./loudness";
 import { shared, wordedParts } from "./said";
 import { splicedDuration, type KeptParts } from "./splice";
-import type { MusicChoice, NoiseChoice, Project, SoundSettings } from "./types";
+import type {
+  Clip,
+  MusicChoice,
+  NoiseChoice,
+  Project,
+  SoundSettings,
+} from "./types";
 import type { Waveform } from "./waveform";
 
 /** Apps play posts about this loud; a quieter one sounds weak among others. */
@@ -11,19 +18,8 @@ export const SOUND_DEFAULTS = {
   volume: 100,
   musicVolume: 50,
   musicDucking: 70,
+  soundVolume: 50,
 } as const;
-export const SOUND_KEYS = [
-  "volume",
-  "evenLoudness",
-  "mono",
-  "noise",
-  "fadeIn",
-  "fadeOut",
-  "music",
-  "musicVolume",
-  "musicDucking",
-  "musicStart",
-] as const satisfies readonly (keyof SoundSettings)[];
 
 /**
  * What is left of steady noise, as a share of its amplitude: 12 or 24 dB less.
@@ -58,6 +54,12 @@ export type SoundMix = {
     /** For a track that is as loud as `TARGET_LOUDNESS`. */
     gains: Gains;
   };
+  /** Sounds on top of all that. */
+  sounds?: {
+    list: readonly HeardSound[];
+    /** The same for all of them. */
+    gains: Gains;
+  };
 };
 
 type Range = readonly [start: number, end: number];
@@ -72,16 +74,17 @@ const clamp = (value: number, limit: number) =>
 /** The mix for a clip, or undefined where its sound stays as recorded. */
 export function soundMix(
   /** With the clip's own settings applied. */
-  project: Heard & SoundSettings,
-  clip: ClipRange,
+  project: Heard & SoundSettings & Partial<Project>,
+  clip: ClipRange & Pick<Clip, "texts" | "sounds">,
 ): SoundMix | undefined {
   const { evenLoudness, music, mono = false } = project;
   const { volume = SOUND_DEFAULTS.volume, fadeIn = 0, fadeOut = 0 } = project;
   const noise = project.noise === "keep" ? undefined : project.noise;
   const louder = volume !== 100 || evenLoudness || fadeIn || fadeOut;
-  if (!louder && !mono && !noise && !music) return undefined;
   const kept = keptRanges(clip);
   if (!kept.length) return undefined;
+  const sounds = clipSounds(project, clip);
+  if (!louder && !mono && !noise && !music && !sounds.length) return undefined;
   const speed = speedOf(clip);
   const duration = splicedDuration(kept) / speed;
   const count = Math.max(1, Math.ceil(duration / GAIN_STEP) + 1);
@@ -104,16 +107,7 @@ export function soundMix(
   if (music) {
     const amount = (project.musicVolume ?? SOUND_DEFAULTS.musicVolume) / 100;
     const ducking = (project.musicDucking ?? SOUND_DEFAULTS.musicDucking) / 100;
-    // The same setting has to fit a loud recording and a quiet one.
-    const reference =
-      evenLoudness || !project.waveform?.loudness
-        ? 0
-        : clamp(
-            (clipLoudness(project.waveform, kept) ?? TARGET_LOUDNESS) -
-              TARGET_LOUDNESS,
-            MAX_REFERENCE,
-          );
-    const level = amount ** 2 * amplitude(reference);
+    const level = amount ** 2 * fitting(project, kept);
     const speech = ducking
       ? duckedTimes(speechTimes(project, kept, speed), count)
       : undefined;
@@ -129,15 +123,57 @@ export function soundMix(
     }
     under = { choice: music, start: project.musicStart ?? 0, gains };
   }
+  let over: SoundMix["sounds"];
+  if (sounds.length) {
+    const level = soundLevel(project, clip);
+    const gains = new Float32Array(count);
+    for (let index = 0; index < count; index++) {
+      const time = index * GAIN_STEP;
+      gains[index] = level * fade(time, 0, SOUND_ENDING) * faded(time);
+    }
+    over = { list: sounds, gains };
+  }
   return {
     duration,
     voice,
     mono,
     noise,
-    limited: volume > 100 || !!evenLoudness || !!music,
+    limited: volume > 100 || !!evenLoudness || !!music || !!sounds.length,
     music: under,
+    sounds: over,
   };
 }
+
+/** The same setting has to fit a loud recording and a quiet one. */
+function fitting({ evenLoudness, waveform }: Levels, kept: KeptParts) {
+  if (evenLoudness || !waveform?.loudness) return 1;
+  const loudness = clipLoudness(waveform, kept) ?? TARGET_LOUDNESS;
+  return amplitude(clamp(loudness - TARGET_LOUDNESS, MAX_REFERENCE));
+}
+type Levels = Pick<Project, "waveform"> & SoundSettings;
+
+/** Over a voice, sounds can be this many times as loud as it. */
+const LOUDEST_SOUNDS = 1.6;
+/** How loud a sound is that is as loud as usual, over a clip. */
+export function soundLevel(project: Levels, clip: ClipRange): number {
+  const { soundVolume = SOUND_DEFAULTS.soundVolume } = project;
+  const kept = keptRanges(clip);
+  const level = LOUDEST_SOUNDS * (soundVolume / 100) ** 2;
+  return kept.length ? level * fitting(project, kept) : level;
+}
+type Mixed = Parameters<typeof soundMix>;
+/** Whether anything is heard over the recording, or instead of it. */
+export const hasSounds = (project: Mixed[0], clip?: Mixed[1]): boolean =>
+  !!clip && clipSounds(project, clip).length > 0;
+/**
+ * Whether it matters how loud a recording is: to make it louder or quieter, or
+ * for whatever is heard together with it.
+ */
+export const needsLoudness = (project: Mixed[0], clip?: Mixed[1]): boolean =>
+  !!project.evenLoudness || !!project.music || hasSounds(project, clip);
+
+/** What is still heard when a clip is over leaves with it. */
+const SOUND_ENDING = 0.12;
 
 /** Music never stops dead, whether or not the whole clip fades out. */
 const MUSIC_ENDING = 1.5;

@@ -1,4 +1,5 @@
 import { movementIn, projectForClip } from "./appearance";
+import { soundsIn, sortSounds } from "./clip-sounds";
 import { cropFocusAtTime, MAX_CROP_KEYFRAMES } from "./crop-motion";
 import {
   heardIn,
@@ -27,16 +28,19 @@ import {
   SPLIT_KEYS,
   splitViewAt,
 } from "./split-view";
+import { soundsBetween } from "./sound-edits";
+import { soundsFor } from "./sound-settings";
 import { closes, sortTexts } from "./text-overlays";
+import { betweenIn, type Between } from "./transitions";
 import type {
   Clip,
+  ClipSound,
   Cue,
   Cut,
   Project,
   SplitKeyframe,
   Scene,
   TextOverlay,
-  Transition,
   VisualSettings,
 } from "./types";
 
@@ -173,7 +177,7 @@ function unionOf(parts: readonly ReelPart[]): Range[] {
 export function makeReel(
   project: Project,
   parts: readonly ReelPart[],
-  { id, transition }: { id: string; transition: Transition },
+  { id, transition, sound }: { id: string } & Between,
 ): Clip | undefined {
   const shown = unionOf(parts);
   if (!shown.length) return;
@@ -192,7 +196,12 @@ export function makeReel(
     ...framingOf({ ...project, ...look }, project, parts, range),
     ...(transition !== (project.transition ?? "none") && { transition }),
   };
+  // Other things may have a sound in all of them, too.
+  const styled = { ...project, ...look };
+  if (sound !== betweenIn(styled).sound)
+    appearance.soundFor = soundsFor(styled.soundFor, "jumps", sound);
   const texts = textsOf(parts);
+  const sounds = soundsOf(parts);
   const names = new Set(project.clips.map(({ title }) => title));
   let title = "Highlights";
   for (let count = 2; names.has(title); count++) title = `Highlights ${count}`;
@@ -206,6 +215,7 @@ export function makeReel(
     cuts: normalizeCuts(cuts, range),
     ...(reelSpeed(parts) !== 1 && { speed: reelSpeed(parts) }),
     ...(texts && { texts }),
+    ...(sounds && { sounds }),
     ...(Object.keys(appearance).length > 0 && { appearance }),
   };
 }
@@ -224,6 +234,17 @@ function textsOf(parts: readonly ReelPart[]) {
       )
         texts.set(item.id, item);
   return sortTexts([...texts.values()].slice(0, PROJECT_LIMITS.textsPerClip));
+}
+/** Each sound in what the reel has of its clip. */
+function soundsOf(parts: readonly ReelPart[]) {
+  const sounds = new Map<string, ClipSound>();
+  for (const { clip, ranges } of parts)
+    for (const range of ranges)
+      for (const item of soundsBetween(soundsIn(clip), range) ?? [])
+        sounds.set(item.id, item);
+  return sortSounds(
+    [...sounds.values()].slice(0, PROJECT_LIMITS.soundsPerClip),
+  );
 }
 
 const countClips = (count: number) => `${count} clip${count === 1 ? "" : "s"}`;

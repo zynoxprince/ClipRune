@@ -8,9 +8,11 @@ import { isReel, makeReel, planReel, reelSeconds } from "@/lib/highlight-reel";
 import { projectSchema } from "@/lib/project-schema";
 import { frameSize } from "@/lib/reframe";
 import { splitKeyframesError, splitPlaces } from "@/lib/split-view";
+import type { Between } from "@/lib/transitions";
 import {
   createProject,
   type Clip,
+  type ClipSound,
   type Cue,
   type Project,
   type Scene,
@@ -55,7 +57,14 @@ const make = (project: Project, seconds?: number, clips = project.clips) =>
   makeReel(project, planReel(project, clips, seconds), {
     id: "reel",
     transition: "fade",
+    sound: false,
   })!;
+/** The settings of a reel that goes from one moment to the next like this. */
+const madeWith = (project: Project, between: Partial<Between>) =>
+  makeReel(project, planReel(project, project.clips), {
+    ...{ id: "reel", transition: "none", sound: false },
+    ...between,
+  })!.appearance;
 const pairs = (clip: Clip) => keptRanges(clip).map(([a, b]) => [a, b]);
 
 describe("the texts of a reel", () => {
@@ -95,6 +104,40 @@ describe("the texts of a reel", () => {
     // None of the strongest lines of this one is at the end of the clip.
     const late = shown.some(([from, to]) => to > 1250 && from < 1254);
     expect(!!names(strongest)?.includes("fact")).toBe(late);
+  });
+});
+
+describe("the sounds of a reel", () => {
+  const sound = (time: number): ClipSound => ({
+    ...{ id: `sound ${time}`, time, sound: "ding" },
+  });
+  const sounding = (): Project => {
+    const project = talk();
+    const [late, early, middle] = project.clips;
+    return {
+      ...project,
+      clips: [
+        late,
+        // One of them was trimmed away, and is not heard in the clip either.
+        { ...early, sounds: [sound(1), sound(66)] },
+        { ...middle, sounds: [sound(1252)] },
+        { ...early, id: "copy", sounds: [sound(66)] },
+      ],
+    };
+  };
+  it("are those of its moments, each of them once", () => {
+    const { sounds } = make(sounding());
+    expect(sounds).toEqual([sound(66), sound(1252)]);
+    expect(make(talk()).sounds).toBeUndefined();
+  });
+  it("are left out with the lines that they were for", () => {
+    const strongest = make(sounding(), 30);
+    const shown = pairs(strongest);
+    const isShown = (time: number) =>
+      shown.some(([from, to]) => time >= from && time < to);
+    expect((strongest.sounds ?? []).map(({ time }) => time)).toEqual(
+      [66, 1252].filter(isShown),
+    );
   });
 });
 
@@ -156,11 +199,24 @@ describe("a reel of whole clips", () => {
   it("does not repeat the project's own transition", () => {
     const project = { ...talk(), transition: "fade" as const };
     expect(make(project).appearance).toBeUndefined();
-    const { appearance } = makeReel(project, planReel(project, project.clips), {
-      id: "reel",
-      transition: "none",
-    })!;
-    expect(appearance).toEqual({ transition: "none" });
+    expect(madeWith(project, {})).toEqual({ transition: "none" });
+  });
+
+  it("can have a sound between its moments", () => {
+    const project = talk();
+    expect(madeWith(project, {})).toBeUndefined();
+    expect(madeWith(project, { sound: true })).toEqual({ soundFor: ["jumps"] });
+    // What else has a sound keeps it.
+    const sounding: Project = { ...project, soundFor: ["jumps", "texts"] };
+    expect(madeWith(sounding, { sound: true })).toBeUndefined();
+    expect(madeWith(sounding, {})).toEqual({ soundFor: ["texts"] });
+    let alike = project;
+    for (const { id } of project.clips)
+      alike = applyAppearance(alike, { soundFor: ["emoji"] }, id);
+    expect(madeWith(alike, {})).toEqual({ soundFor: ["emoji"] });
+    expect(madeWith(alike, { sound: true })).toEqual({
+      soundFor: ["jumps", "emoji"],
+    });
   });
 });
 
@@ -270,16 +326,10 @@ describe("the look of a reel", () => {
     let project = talk();
     for (const { id } of project.clips)
       project = applyAppearance(project, { transition: "slide" }, id);
-    const change = (transition: "none" | "zoom") =>
-      projectForClip(
-        project,
-        makeReel(project, planReel(project, project.clips), {
-          id: "reel",
-          transition,
-        })!,
-      ).transition ?? "none";
-    expect(change("zoom")).toBe("zoom");
-    expect(change("none")).toBe("none");
+    expect(madeWith(project, { transition: "zoom" })).toEqual({
+      transition: "zoom",
+    });
+    expect(madeWith(project, { transition: "none" })).toBeUndefined();
   });
 
   it("frames every moment like its clip", () => {

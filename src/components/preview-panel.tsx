@@ -28,6 +28,7 @@ import { outputDuration, outputTimeAt } from "@/lib/cuts";
 import { comparedWithUsual } from "@/lib/reframe";
 import { sceneAt, scenesOf } from "@/lib/scenes";
 import { LARGE_STEP } from "@/lib/shortcuts";
+import { hasSounds } from "@/lib/sound-mix";
 import { isOwn } from "@/lib/split-view";
 import { formatTime } from "@/lib/transcript";
 import {
@@ -219,7 +220,8 @@ export function PreviewPanel({
             />
             {project.demo && (
               <span className={styles.badge}>
-                Animated sample{!project.music && <span> · no audio</span>}
+                Animated sample
+                {isSilent(project, clip) && <span> · no audio</span>}
               </span>
             )}
             {(sourceUrl || isDrawn(project)) && (
@@ -283,6 +285,10 @@ export function PreviewPanel({
     </section>
   );
 }
+
+/** The sample has no sound of its own, only what somebody adds to it. */
+const isSilent = (project: Project, clip?: Clip) =>
+  !!project.demo && !project.music && !hasSounds(project, clip);
 
 const samePlaces = (a: TextPlacement, b: TextPlacement) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -400,7 +406,7 @@ function Transport({
           aria-label="Mute"
           aria-pressed={muted}
           title={hint(muted ? "Unmute" : "Mute", "mute")}
-          disabled={project.demo && !project.music}
+          disabled={isSilent(project, clip)}
           onClick={() => playback.setMuted(!muted)}
         >
           {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}

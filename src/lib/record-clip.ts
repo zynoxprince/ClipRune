@@ -9,6 +9,7 @@ import {
   type ExportResolution,
 } from "./export-settings";
 import { abortableMediaTask, waitForMediaEvent } from "./media-wait";
+import { addsSound } from "./mix-audio";
 import { drawFrame } from "./render";
 import type { SoundStage, StagedMix } from "./sound-stage";
 import type { Clip, Project } from "./types";
@@ -136,7 +137,7 @@ export async function recordClip({
     await prepareFrame(clip.start);
     drawFrame(ctx, video ?? null, project, clip.start, width, height, clip);
     stream = canvas.captureStream(30);
-    if (video || sound?.music) {
+    if (video || addsSound(sound)) {
       audio = new AudioContext();
       const source = video ? audio.createMediaElementSource(video) : undefined;
       const destination = audio.createMediaStreamDestination();
@@ -274,8 +275,8 @@ export async function recordClip({
         // The jump over a cut takes a moment that nobody should see or hear.
         jumping = true;
         if (running.state === "recording") running.pause();
-        // Music goes on afterwards where it was interrupted.
-        const held = sound?.music && audio;
+        // Music and sounds go on afterwards where they were interrupted.
+        const held = addsSound(sound) ? audio : undefined;
         if (held) void held.suspend();
         const land = async () => {
           await itsPicture(source);

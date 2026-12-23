@@ -6,7 +6,7 @@ import type { Clip, Project } from "./types";
 import { drawFrame } from "./render";
 import { keptRanges, outputDuration, speedOf } from "./cuts";
 import { loadLogo } from "./logo";
-import { soundMix } from "./sound-mix";
+import { needsLoudness, soundMix } from "./sound-mix";
 import type { StagedMix } from "./sound-stage";
 import { loadArtwork } from "./artwork";
 import { lacksLevels } from "./wave-settings";
@@ -21,14 +21,15 @@ import { boundedExportBytes, CAPTURE_MAX_OUTPUT_BYTES } from "./export-budget";
 /** The project with everything known about its sound that this clip needs. */
 async function hearSound(
   project: Project,
+  clip: Clip,
   source: Blob | undefined,
   signal: AbortSignal,
   onStage?: (stage: string) => void,
 ): Promise<Project> {
-  const { evenLoudness, music, waveform, duration } = project;
+  const { evenLoudness, waveform, duration } = project;
   const wave = lacksLevels(project);
   // Music needs to know the voice's level as well, but can do without.
-  const level = (evenLoudness || music) && !waveform?.loudness;
+  const level = !waveform?.loudness && needsLoudness(project, clip);
   if (!source || !(wave || level)) return project;
   onStage?.(
     project.audioOnly
@@ -77,6 +78,11 @@ async function prepareSound(
     onStage?.("Loading your music");
     const { loadMusic } = await import("./music-store");
     sound.music = await loadMusic(mix.music.choice);
+    signal.throwIfAborted();
+  }
+  if (mix.sounds) {
+    const { loadSounds } = await import("./sound-library");
+    sound.sounds = await loadSounds(mix.sounds.list);
     signal.throwIfAborted();
   }
   return sound;
@@ -161,7 +167,7 @@ async function renderClip(
   await loadFonts(neededFonts(styled, clip));
   await Promise.all([loadLogo(styled.logo), loadArtwork(styled)]);
   signal.throwIfAborted();
-  const project = await hearSound(styled, sourceBlob, signal, onStage);
+  const project = await hearSound(styled, clip, sourceBlob, signal, onStage);
   const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
   if (engine === "auto" && sourceBlob && !project.demo) {
     const { exportWithWebCodecs } = await import("./export-webcodecs");

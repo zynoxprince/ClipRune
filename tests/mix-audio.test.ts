@@ -6,6 +6,7 @@ import {
   mixAudio,
   MIX_RATE,
   type LoadedMusic,
+  type LoadedSounds,
 } from "@/lib/mix-audio";
 import { measureNoise } from "@/lib/noise-remover";
 import { GAIN_STEP, type SoundMix } from "@/lib/sound-mix";
@@ -201,6 +202,185 @@ describe("a finished mix", () => {
     // Before it and a while after it, everything is as loud as ever.
     expect(peakOf(samples.slice(0, MIX_RATE - 400))).toBeCloseTo(0.3, 3);
     expect(peakOf(samples.slice(-MIX_RATE / 10))).toBeCloseTo(0.3, 2);
+  });
+});
+
+describe("sounds over a clip", () => {
+  /** A sound of two samples a peak, so that it is clear where it is. */
+  const loaded: LoadedSounds = new Map([
+    ["pop", { planes: [Float32Array.of(0.5, 0.25, 0.1)], lead: 0 }],
+    [
+      "whoosh",
+      {
+        planes: [
+          Float32Array.from({ length: 4800 }, () => 0.2),
+          Float32Array.from({ length: 4800 }, () => 0.1),
+        ],
+        lead: 0.05,
+      },
+    ],
+  ]);
+  const over = (
+    list: NonNullable<SoundMix["sounds"]>["list"],
+    seconds: number,
+    gain = 1,
+  ) => mixOf(seconds, { sounds: { list, gains: constant(gain, seconds) } });
+
+  it("are heard at the very sample of their moment", async () => {
+    const voice = new Float32Array(MIX_RATE).fill(0.1);
+    const mix = over(
+      [
+        { sound: "pop", time: 0.2, gain: 1 },
+        { sound: "pop", time: 0.6, gain: 0.5 },
+      ],
+      1,
+      0.8,
+    );
+    const [left, right] = await render(
+      mixAudio(reader([voice]), mix, undefined, loaded),
+    );
+    expect(left).toHaveLength(MIX_RATE);
+    const added = left.map((value) => value - 0.1);
+    const at = (time: number) =>
+      added.slice(time * MIX_RATE - 1, time * MIX_RATE + 4);
+    for (const [index, value] of [0, 0.4, 0.2, 0.08, 0].entries())
+      expect(at(0.2)[index]).toBeCloseTo(value, 5);
+    for (const [index, value] of [0, 0.2, 0.1, 0.04, 0].entries())
+      expect(at(0.6)[index]).toBeCloseTo(value, 5);
+    expect(added.filter((value) => Math.abs(value) > 1e-6)).toHaveLength(6);
+    // One channel is heard on both sides.
+    expect(right).toEqual(left);
+  });
+
+  it("have their peak at that moment, on the right side", async () => {
+    const mix = over([{ sound: "whoosh", time: 0.5, gain: 1 }], 1);
+    // Also over a video that has no sound of its own.
+    const [left, right] = await render(
+      finishedSound(undefined, [[0, 1]], { mix, sounds: loaded })!,
+    );
+    const heard = (samples: number[]) => [
+      samples.findIndex((value) => value > 0) / MIX_RATE,
+      (samples.findLastIndex((value) => value > 0) + 1) / MIX_RATE,
+    ];
+    expect(heard(left)).toEqual([0.45, 0.55]);
+    expect(heard(right)).toEqual([0.45, 0.55]);
+    expect(left[MIX_RATE / 2]).toBeCloseTo(0.2, 5);
+    expect(right[MIX_RATE / 2]).toBeCloseTo(0.1, 5);
+  });
+
+  it("get quieter with the clip", async () => {
+    const list = [0.2, 0.5, 0.8].map((time) => ({
+      ...{ sound: "whoosh" as const, time, gain: 1 },
+    }));
+    const mix = over(list, 1);
+    const { gains } = mix.sounds!;
+    for (let index = 0; index < gains.length; index++)
+      gains[index] = 1 - index / (gains.length - 1);
+    const [left] = await render(mixAudio(undefined, mix, undefined, loaded));
+    const at = (time: number) => left[Math.round(time * MIX_RATE)];
+    for (const { time } of list)
+      expect(at(time)).toBeCloseTo(0.2 * (1 - time), 2);
+  });
+
+  it("can have begun before the clip, and go on after it", async () => {
+    const mix = over(
+      [
+        { sound: "whoosh", time: 0.02, gain: 1 },
+        { sound: "whoosh", time: 0.98, gain: 1 },
+      ],
+      1,
+    );
+    const [left] = await render(mixAudio(undefined, mix, undefined, loaded));
+    expect(left).toHaveLength(MIX_RATE);
+    const heard = left.flatMap((value, index) => (value > 0 ? [index] : []));
+    expect(heard[0]).toBe(0);
+    expect(left.lastIndexOf(0) + 1).toBe(Math.round(0.93 * MIX_RATE));
+    expect(left.indexOf(0)).toBe(Math.round(0.07 * MIX_RATE));
+  });
+
+  it("add up, also with music and faster voices", async () => {
+    const beat = new Float32Array(MIX_RATE).fill(0.05);
+    const music = { planes: [beat, beat], from: 0, to: MIX_RATE, gain: 1 };
+    const mix = {
+      ...over(
+        [
+          { sound: "whoosh", time: 0.5, gain: 1 },
+          { sound: "whoosh", time: 0.55, gain: 1 },
+        ],
+        1,
+      ),
+      music: {
+        ...{ choice: { id: "song", name: "Song" }, start: 0 },
+        gains: constant(1, 1),
+      },
+    };
+    const voice = new Float32Array(2 * MIX_RATE).fill(0.1);
+    const [left] = await render(
+      finishedSound(
+        reader([voice]),
+        [[0, 2]],
+        { mix, music, sounds: loaded },
+        2,
+      )!,
+    );
+    expect(left).toHaveLength(MIX_RATE);
+    const at = (time: number) => left[Math.round(time * MIX_RATE)];
+    expect(at(0.4)).toBeCloseTo(0.15, 3);
+    expect(at(0.47)).toBeCloseTo(0.35, 3);
+    expect(at(0.52)).toBeCloseTo(0.55, 3);
+    expect(at(0.58)).toBeCloseTo(0.35, 3);
+    expect(at(0.7)).toBeCloseTo(0.15, 3);
+  });
+
+  it("last as long as they should, and then leave without a click", async () => {
+    const mix = over(
+      [
+        { sound: "whoosh", time: 0.1, gain: 1, seconds: 0.05 },
+        // One that is over sooner is not heard again.
+        { sound: "whoosh", time: 0.6, gain: 1, seconds: 0.25 },
+      ],
+      1,
+    );
+    const [left] = await render(mixAudio(undefined, mix, undefined, loaded));
+    const at = (time: number) => left[Math.round(time * MIX_RATE)];
+    expect(at(0.04)).toBe(0);
+    expect(at(0.08)).toBeCloseTo(0.2, 5);
+    expect(at(0.0925)).toBeCloseTo(0.1, 2);
+    expect(at(0.101)).toBe(0);
+    expect(at(0.64)).toBeCloseTo(0.2, 5);
+    expect(at(0.66)).toBe(0);
+  });
+
+  it("go on without a gap if they are of that kind", async () => {
+    const mix = over([{ sound: "clock", time: 0.1, gain: 1, seconds: 0.5 }], 1);
+    // Its end is still heard when it begins again.
+    const plane = Float32Array.from({ length: 0.12 * MIX_RATE }, (_, at) =>
+      at < 0.1 * MIX_RATE ? 0.3 : 0.1,
+    );
+    const clock = { planes: [plane], lead: 0, every: 0.1 };
+    const [left] = await render(
+      mixAudio(undefined, mix, undefined, new Map([["clock", clock]])),
+    );
+    const at = (time: number) => left[Math.round(time * MIX_RATE)];
+    expect(at(0.09)).toBe(0);
+    expect(at(0.15)).toBeCloseTo(0.3, 5);
+    for (const time of [0.21, 0.31, 0.41, 0.51])
+      expect(at(time)).toBeCloseTo(0.4, 5);
+    expect(at(0.45)).toBeCloseTo(0.3, 5);
+    expect(at(0.5925)).toBeCloseTo(0.15, 2);
+    expect(at(0.601)).toBe(0);
+  });
+
+  it("are nothing if they are not there", async () => {
+    const mix = over([{ sound: "ding", time: 0.5, gain: 1 }], 1);
+    expect(finishedSound(undefined, [[0, 1]], { mix, sounds: new Map() })).toBe(
+      undefined,
+    );
+    const voice = new Float32Array(MIX_RATE).fill(0.1);
+    const [left] = await render(
+      mixAudio(reader([voice]), mix, undefined, loaded),
+    );
+    expect(Math.max(...left)).toBeCloseTo(0.1, 5);
   });
 });
 

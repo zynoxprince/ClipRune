@@ -9,6 +9,7 @@ import {
 } from "../src/lib/project-backup";
 import {
   createProject,
+  type ClipSound,
   type Project,
   type TextOverlay,
 } from "../src/lib/types";
@@ -194,6 +195,51 @@ describe("portable project backups", () => {
     await expect(
       back({ ...project, clips: [{ ...clip, texts: many }] }),
     ).rejects.toThrow();
+  });
+
+  it("keeps the sounds of a clip, and takes none that nobody knows", async () => {
+    const [clip, ...others] = demoProject().clips;
+    const sounds: ClipSound[] = [
+      { id: "a", time: 3, sound: "whoosh" },
+      { id: "b", time: 4.25, sound: "typing", volume: 120, seconds: 0.8 },
+      { id: "c", time: 9, sound: { id: "own", name: "Our jingle" } },
+    ];
+    const project: Project = {
+      ...demoProject(),
+      soundFor: ["jumps", "texts"],
+      soundVolume: 70,
+      clips: [
+        { ...clip, sounds, appearance: { soundFor: [], soundVolume: 30 } },
+        ...others,
+      ],
+    };
+    const back = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    expect(await back(project)).toEqual(project);
+    expect("sounds" in (await back(demoProject())).clips[0]).toBe(false);
+    const wrong: Record<string, unknown>[] = [
+      { sound: "vuvuzela" },
+      { sound: { id: "", name: "Nothing" } },
+      { sound: undefined },
+      { time: -1 },
+      { volume: 900 },
+      { seconds: 0 },
+    ];
+    for (const changes of wrong)
+      await expect(
+        back({
+          ...project,
+          clips: [{ ...clip, sounds: [{ ...sounds[0], ...changes }] }],
+        }),
+        JSON.stringify(changes),
+      ).rejects.toThrow();
+    const many = Array.from({ length: 201 }, () => sounds[0]);
+    for (const changes of [
+      { clips: [{ ...clip, sounds: many }] },
+      { soundFor: ["everything"] },
+      { soundVolume: 101 },
+    ])
+      await expect(back({ ...project, ...changes })).rejects.toThrow();
   });
 
   it("keeps how two views divide the frame, for all clips and for one", async () => {

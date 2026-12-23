@@ -48,7 +48,10 @@ export class FakeTrack extends FakeNode {
   /** Where in the track it began, and when it was told to stop. */
   startedAt?: number;
   stoppedAt?: number;
-  start(_when: number, offset: number) {
+  /** When it was told to begin. */
+  begins = 0;
+  start(when = 0, offset = 0) {
+    this.begins = when;
     this.startedAt = offset;
   }
   stop(when: number) {
@@ -110,6 +113,17 @@ export class FakeAudioContext {
     const node = new FakeTrack("track");
     this.tracks.push(node);
     return node;
+  }
+  createBuffer(channels: number, length: number, sampleRate: number) {
+    const planes = Array.from(
+      { length: channels },
+      () => new Float32Array(length),
+    );
+    return {
+      sampleRate,
+      length,
+      getChannelData: (side: number) => planes[side],
+    };
   }
   createMediaElementSource(element: object) {
     if (this.elements.has(element))

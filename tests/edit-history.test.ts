@@ -25,6 +25,7 @@ import {
   createProject,
   type AnalysisRun,
   type Clip,
+  type ClipSound,
   type Cue,
   type Project,
   type SplitPart,
@@ -295,6 +296,29 @@ describe("undo grouping", () => {
     expect(after(a)).toBeNull();
     expect(editSignature(project, before)).toBeNull();
   });
+  it("keeps moving one sound together, or trying how loud it should be", () => {
+    const sounds: ClipSound[] = [
+      { id: "a", time: 1, sound: "pop" },
+      { id: "b", time: 2, sound: "ding" },
+    ];
+    const before = withClip({ sounds });
+    const after = (...sounds: ClipSound[]) =>
+      editSignature(before, withClip({ sounds }, before));
+    const [a, b] = sounds;
+    expect(after({ ...a, time: 1.5 }, b)).toBe("sound:a:time");
+    expect(after(a, { ...b, volume: 70 })).toBe("sound:b:volume");
+    expect(after(a, { ...b, seconds: 0.5 })).toBe("sound:b:seconds");
+    expect(after(a, { ...b, sound: "boom" })).toBeNull();
+    expect(after(a)).toBeNull();
+    expect(editSignature(project, before)).toBeNull();
+    expect(
+      editSignature(before, applyAppearance(before, { soundVolume: 80 })),
+    ).toBe(editSignature(before, applyAppearance(before, { soundVolume: 90 })));
+    // Switching a kind of them on or off is a step for itself.
+    expect(
+      editSignature(before, applyAppearance(before, { soundFor: ["texts"] })),
+    ).toBeNull();
+  });
   it("keeps typing a name together, or trying colors for one person", () => {
     const before: Project = { ...project, speakers: [{ name: "Anna" }] };
     const after = (speakers: Project["speakers"], changes = {}) =>
@@ -420,8 +444,13 @@ describe("a step back or forward", () => {
 
   it("keeps what has been found out about the video since", () => {
     const waveform = { peaks: [0.1], duration: 10 };
+    // Nobody was heard in the second one.
+    const parts = [
+      { name: "a.mp4", start: 0 },
+      { name: "b.mp4", start: 5, speechless: true as const },
+    ];
     const here: Project = {
-      ...{ ...before, clips: [], name: "Changed", waveform },
+      ...{ ...before, clips: [], name: "Changed", waveform, parts },
       ...{ analyses: [found("new", 2)], translations: [] },
       ...{ script: "What was read", fileName: "again.mp4", width: 1280 },
     };
@@ -429,7 +458,7 @@ describe("a step back or forward", () => {
     expect(back).toMatchObject({
       ...{ id, name: "Talk", clips: before.clips, cues: before.cues },
       ...{ waveform, analyses: here.analyses, script: "What was read" },
-      ...{ fileName: "again.mp4", width: 1280 },
+      ...{ fileName: "again.mp4", width: 1280, parts },
     });
   });
 

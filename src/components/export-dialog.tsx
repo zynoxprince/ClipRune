@@ -24,6 +24,7 @@ import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
 import { tellOutside } from "@/lib/done-notice";
 import { needsTab } from "@/lib/export-stages";
+import { hasSounds } from "@/lib/sound-mix";
 import { followShare } from "@/lib/time-left";
 import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
@@ -32,6 +33,15 @@ import { SharePost } from "./share-post";
 import styles from "./export-dialog.module.css";
 import { useWakeLock } from "./use-wake-lock";
 import { useExportTitle } from "./use-work-title";
+
+/** What an exported sample sounds like, which has no sound of its own. */
+const heardOf = (project: Project, clip: Clip) =>
+  project.music
+    ? "your music"
+    : hasSounds(project, clip)
+      ? "your sounds"
+      : "no audio";
+
 export function ExportDialog({
   project: currentProject,
   clip: currentClip,
@@ -243,7 +253,7 @@ export function ExportDialog({
           ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(seconds)} seconds.`
           : "Automatic is the fastest way your browser has. If something looks wrong, try compatibility recording."}{" "}
         {project.demo &&
-          `The sample exports an animated visual with captions and ${project.music ? "your music" : "no audio"}.`}
+          `The sample exports an animated visual with captions and ${heardOf(project, clip)}.`}
       </p>
       <div className="divider" />
       <h4>Take your captions with you</h4>

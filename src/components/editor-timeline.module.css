@@ -340,6 +340,48 @@
   padding: 0 3px;
 }
 
+/* The moment of a sound is where it is loudest: it often has begun before. */
+.sound {
+  --fill: var(--sounds);
+  --fill-ink: var(--sounds-ink);
+  top: calc(var(--row) * var(--text-row) + 2px);
+  height: calc(var(--text-row) - 3px);
+  min-width: 17px;
+  padding: 0 7px;
+  /* One often begins where another one ends. */
+  outline: 1px solid var(--track);
+  pointer-events: auto;
+}
+
+.sound.narrow {
+  justify-content: center;
+  padding: 0;
+}
+
+.sound svg {
+  flex: none;
+}
+
+.peaks:not(.narrow)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--peak);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--fill-ink);
+  opacity: 0.45;
+}
+
+.byItself {
+  --fill: var(--track);
+  --fill-ink: var(--text);
+  border: 1px dashed var(--sounds);
+}
+
+.byItself,
+.byItself:active,
 .fixed,
 .fixed:active {
   cursor: pointer;

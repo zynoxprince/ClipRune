@@ -26,12 +26,12 @@ import {
   type AnalysisRun,
   type Broll,
   type Clip,
+  type ClipSound,
   type Cue,
   type PostCopy,
   type SpeakerInfo,
   type Scene,
   type TextOverlay,
-  type Transition,
   type VisualSettings,
   revise,
   sourceWord,
@@ -133,6 +133,7 @@ import { clipOfAll, recordedProject } from "@/lib/recorded-project";
 import type { Take } from "@/lib/recording-session";
 import { removeRecording } from "@/lib/recording-store";
 import { finishClips } from "@/lib/finish-clips";
+import type { Between } from "@/lib/transitions";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips, takenMoments } from "@/lib/local-suggestions";
 import {
@@ -144,6 +145,7 @@ import {
 import { clipOfEach, partRanges, rangeAt } from "@/lib/parts";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
+import { HAPPENINGS } from "@/lib/sound-settings";
 import { addCaptions } from "@/lib/added-captions";
 import { listenedTo } from "@/lib/excerpts";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
@@ -184,6 +186,7 @@ import { useMusic } from "./use-music";
 import { usePolish } from "./use-polish";
 import { useStyles } from "./use-styles";
 import { useSound, useSoundPlayer } from "./use-sound";
+import { useSounds } from "./use-sounds";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useScrollPlaces } from "./use-scroll-places";
@@ -396,12 +399,20 @@ export function Studio() {
     styledProject && movedScenes
       ? { ...styledProject, ...withScenes(styledProject, movedScenes) }
       : styledProject;
-  // The same for a text.
+  // The same for a text, and for a sound.
   const [movedTexts, setMovedTexts] = useState<TextOverlay[] | null>(null);
+  const [movedSounds, setMovedSounds] = useState<ClipSound[] | null>(null);
   const shownClip = useMemo(
     () =>
-      selected && movedTexts ? { ...selected, texts: movedTexts } : selected,
-    [selected, movedTexts],
+      selected &&
+      (movedTexts || movedSounds
+        ? {
+            ...selected,
+            ...(movedTexts && { texts: movedTexts }),
+            ...(movedSounds && { sounds: movedSounds }),
+          }
+        : selected),
+    [selected, movedTexts, movedSounds],
   );
   const notify = useCallback(
     (message: string, undo?: string, offer?: Notice["offer"]) =>
@@ -880,6 +891,23 @@ export function Studio() {
     // Two drags are two steps back, however soon one follows the other.
     onChange: (items) => void texts.put(items, updateAlone),
   };
+  const effects = useSounds({
+    projectRef,
+    clipId: selected?.id,
+    now: playback.now,
+    playing,
+    player,
+    library,
+    update,
+    notify,
+  });
+  /** Shows a sound with its settings, or how some come by themselves. */
+  function openSound(id?: string) {
+    const item = selected?.sounds?.find((sound) => sound.id === id);
+    effects.open(item?.id);
+    showTool("sound");
+    if (item) seek(item.time);
+  }
   const listeningBlocked = transcribing || !!faceFraming.session?.busy;
   /** Somebody waits for what is heard. */
   const isListening = transcribing || (listening.busy && !listening.canWait);
@@ -1197,11 +1225,11 @@ export function Studio() {
   async function importJoined(
     { source, files }: Joined,
     becoming: Becoming,
-    transition: Transition,
+    between: Between,
   ): Promise<void> {
     setBusy(true);
     try {
-      const made = joinedProject(source, files, becoming, transition);
+      const made = joinedProject(source, files, becoming, between);
       const { saved } = await beginWith(made, source.media);
       const all = `Your ${files.length} ${sourceWord(made)}s are`;
       if (saved)
@@ -1770,13 +1798,20 @@ export function Studio() {
   }
   /** What somebody works on, like a text, or else the whole clip. */
   function deleteWhatIsOpen(clip: Clip) {
-    const { opened } = inspector === "broll" ? pictures : texts;
+    const { opened } =
+      inspector === "broll"
+        ? pictures
+        : inspector === "sound"
+          ? effects
+          : texts;
     const isOpen = ({ id }: { id: string }) => id === opened;
     const change =
       inspector === "frame"
         ? scenes.openedAt(scenesOf(projectForClip(project!, clip)), time)
         : undefined;
     if (inspector === "text" && clip.texts?.some(isOpen)) texts.remove(opened!);
+    else if (inspector === "sound" && clip.sounds?.some(isOpen))
+      effects.remove(opened!);
     else if (change !== undefined) scenes.remove(change);
     else if (inspector === "broll" && project?.broll?.some(isOpen))
       pictures.remove(opened!);
@@ -1891,9 +1926,9 @@ export function Studio() {
     notify("Clip duplicated. Try another cut or style on the copy.");
   }
   /** Resolves what stands in the way, if anything, for the dialog to show. */
-  function addReel(parts: ReelPart[], transition: Transition) {
+  function addReel(parts: ReelPart[], between: Between) {
     const current = projectRef.current;
-    const reel = current && makeReel(current, parts, { id: uid(), transition });
+    const reel = current && makeReel(current, parts, { id: uid(), ...between });
     if (!reel) return "There is nothing to put together. Choose other clips.";
     const next = { ...current, clips: [...current.clips, reel] };
     const problem = mutationError(next);
@@ -2003,6 +2038,8 @@ export function Studio() {
         return selected ? deleteWhatIsOpen(selected) : false;
       case "add-text":
         return texts.add();
+      case "add-sound":
+        return effects.add();
       case "show-both":
         return scenes.show();
       case "show-first":
@@ -2833,6 +2870,15 @@ export function Studio() {
                   onChange: (items) => update({ broll: sortCutaways(items) }),
                 }}
                 texts={{ ...written, onDraft: setMovedTexts }}
+                sounds={{
+                  project: visualProject ?? project,
+                  own: library.sounds,
+                  opened: inspector === "sound" ? effects.opened : undefined,
+                  onOpen: openSound,
+                  onDraft: setMovedSounds,
+                  // Two drags are two steps back.
+                  onChange: (items) => void effects.put(items, updateAlone),
+                }}
                 views={
                   visualProject && !visualProject.demo
                     ? {
@@ -2903,6 +2949,8 @@ export function Studio() {
                   // The panel shows what is wrong with a file.
                   onAddMusic: (file, missing) =>
                     void addMusic(file, missing).catch(() => {}),
+                  effects,
+                  onShow: openSound,
                 }}
                 texts={texts}
                 onShowText={openText}
@@ -3310,6 +3358,11 @@ export function Studio() {
                   },
                   onRemoveNoise: () => {
                     updateAppearance({ noise: "remove" });
+                    showTool("sound");
+                  },
+                  onSound: effects.add,
+                  onSoundsByThemselves: () => {
+                    updateAppearance({ soundFor: [...HAPPENINGS] });
                     showTool("sound");
                   },
                   onSpeed:

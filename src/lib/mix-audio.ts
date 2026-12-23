@@ -1,5 +1,6 @@
 import { MAX_CHUNK_FRAMES, type AudioReader } from "./audio-reader";
 import { cleanAudio } from "./clean-audio";
+import { soundKey } from "./effect-sounds";
 import { createLimiter } from "./limiter";
 import type { Noise } from "./noise-remover";
 import { foldToStereo, resampleAudio } from "./resample";
@@ -21,8 +22,29 @@ export type LoadedMusic = {
   gain: number;
 };
 
-/** A mix together with the music it asks for, and the noise it removes. */
-export type LoadedMix = { mix: SoundMix; music?: LoadedMusic; noise?: Noise };
+/** A sound that is ready to be heard over a clip. */
+export type LoadedSound = {
+  /** One or two channels at `MIX_RATE`. */
+  planes: readonly Float32Array[];
+  /** Seconds until its peak. */
+  lead: number;
+  /** One that can go on begins again after so many seconds. */
+  every?: number;
+};
+/** Those that a mix asks for, by the `soundKey` of each. */
+export type LoadedSounds = ReadonlyMap<string, LoadedSound>;
+
+/** A mix together with all that it asks for, and the noise it removes. */
+export type LoadedMix = {
+  mix: SoundMix;
+  music?: LoadedMusic;
+  noise?: Noise;
+  sounds?: LoadedSounds;
+};
+
+/** Whether something is heard that is not in the video itself. */
+export const addsSound = ({ music, sounds }: Partial<LoadedMix> = {}) =>
+  !!music || !!sounds?.size;
 
 /**
  * The sound of the kept parts of a source as it goes into a file, or undefined
@@ -31,7 +53,7 @@ export type LoadedMix = { mix: SoundMix; music?: LoadedMusic; noise?: Noise };
 export function finishedSound(
   source: AudioReader | undefined,
   parts: KeptParts,
-  { mix, music, noise }: Partial<LoadedMix> = {},
+  { mix, music, noise, sounds }: Partial<LoadedMix> = {},
   speed = 1,
 ): AudioReader | undefined {
   const recorded = source && atMixRate(spliceAudio(source, parts));
@@ -41,7 +63,9 @@ export function finishedSound(
       : recorded;
   const voice = clean && stretchAudio(clean, speed);
   // Music under a faster clip keeps its own tempo.
-  return mix && (voice || music) ? mixAudio(voice, mix, music) : voice;
+  return mix && (voice || addsSound({ music, sounds }))
+    ? mixAudio(voice, mix, music, sounds)
+    : voice;
 }
 export const atMixRate = (source: AudioReader) =>
   resampleAudio(foldToStereo(source), MIX_RATE);
@@ -51,6 +75,52 @@ export const musicFrame = (
   { from, to }: Pick<LoadedMusic, "from" | "to">,
   frame: number,
 ) => from + (frame % (to - from));
+
+/** A sound with all that is heard of it. */
+export type PlacedSound = LoadedSound & {
+  /** The same for as long as nobody changes anything about it. */
+  key: string;
+  /** When its peak is heard, in seconds of the finished clip. */
+  time: number;
+  gain: number;
+};
+/** All sounds of a mix that are there, in the order of their peaks. */
+export const placedSounds = (
+  { sounds }: SoundMix,
+  loaded?: LoadedSounds,
+): PlacedSound[] =>
+  (sounds?.list ?? []).flatMap(({ sound, time, gain, seconds }) => {
+    const key = soundKey(sound);
+    const found = loaded?.get(key);
+    if (!found) return [];
+    return [
+      {
+        ...(seconds ? lasting(found, seconds) : found),
+        time,
+        gain,
+        key: [key, time, seconds].join(),
+      },
+    ];
+  });
+/** Seconds in which a sound leaves that would still go on. */
+const LEAVING = 0.015;
+/** So many seconds of a sound, again and again if it is one that can go on. */
+export function lasting(sound: LoadedSound, seconds: number): LoadedSound {
+  const frames = Math.round(seconds * MIX_RATE);
+  const leaving = Math.min(frames, LEAVING * MIX_RATE);
+  const again = sound.every ? Math.round(sound.every * MIX_RATE) : frames;
+  const planes = sound.planes.map((plane) => {
+    const heard = new Float32Array(frames);
+    // The end of one can still be there when the next has begun.
+    for (let from = 0; from < frames; from += again)
+      for (let at = from; at < Math.min(frames, from + plane.length); at++)
+        heard[at] += plane[at - from];
+    for (let left = 0; left < leaving; left++)
+      heard[frames - 1 - left] *= (left + 1) / leaving;
+    return heard;
+  });
+  return { ...sound, planes };
+}
 
 /** Multiplies each sample with the gain that belongs to its moment. */
 function applyGains(plane: Float32Array, gains: Gains, start: number) {
@@ -67,16 +137,22 @@ function applyGains(plane: Float32Array, gains: Gains, start: number) {
 
 /**
  * The finished sound of a clip that starts at zero, as one run of frames: its
- * voice, the music under it, and nothing louder than a file can hold. A video
- * without sound can still have music.
+ * voice, the music under it, the sounds over it, and nothing louder than a file
+ * can hold. A video without sound can still have all others.
  */
 export function mixAudio(
   voice: AudioReader | undefined,
   mix: SoundMix,
   music?: LoadedMusic,
+  sounds?: LoadedSounds,
 ): AudioReader {
   const source = voice && atMixRate(voice);
-  const numberOfChannels = music ? 2 : (source?.metadata.numberOfChannels ?? 1);
+  const placed = placedSounds(mix, sounds).map((sound) => {
+    const from = Math.round((sound.time - sound.lead) * MIX_RATE);
+    return { ...sound, from, to: from + sound.planes[0].length };
+  });
+  const numberOfChannels =
+    music || placed.length ? 2 : (source?.metadata.numberOfChannels ?? 1);
   return {
     metadata: { sampleRate: MIX_RATE, numberOfChannels },
     async decode(consume, { onProgress } = {}) {
@@ -130,6 +206,22 @@ export function mixAudio(
             applyGains(bed, mix.music.gains, mixed);
             for (let index = 0; index < frames; index++)
               plane[index] += bed[index];
+          }
+        const heard = placed.filter(
+          ({ from, to }) => from < mixed + frames && to > mixed,
+        );
+        if (heard.length && mix.sounds)
+          for (const [side, plane] of planes.entries()) {
+            const over = new Float32Array(frames);
+            for (const { planes, from, to, gain } of heard) {
+              const sound = planes[side] ?? planes[0];
+              const end = Math.min(frames, to - mixed);
+              for (let index = Math.max(0, from - mixed); index < end; index++)
+                over[index] += gain * sound[mixed + index - from];
+            }
+            applyGains(over, mix.sounds.gains, mixed);
+            for (let index = 0; index < frames; index++)
+              plane[index] += over[index];
           }
         await finish(planes);
       };

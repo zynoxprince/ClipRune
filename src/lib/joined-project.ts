@@ -9,8 +9,10 @@ import {
 import { PROJECT_LIMITS } from "./project-limits";
 import { clipOfAll } from "./recorded-project";
 import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
+import { soundsFor } from "./sound-settings";
 import { projectFrom, readSourceFile, type SourceFile } from "./source-file";
-import type { Part, Project, Transition } from "./types";
+import type { Between } from "./transitions";
+import type { Part, Project } from "./types";
 
 type Facts = Omit<SourceFile, "media">;
 /** What several files become: a clip for each of them, or one with all. */
@@ -22,7 +24,7 @@ export function joinedProject(
   files: readonly (Facts & { name: string })[],
   becoming: Becoming,
   /** What happens where one of them ends and the next begins. */
-  transition: Transition = "none",
+  { transition = "none", sound = false }: Partial<Between> = {},
 ): Project {
   const names = files.map(({ name }) => name);
   const starts = startsOf(files.map(({ duration }) => duration));
@@ -54,6 +56,7 @@ export function joinedProject(
     return {
       ...project,
       ...(transition !== "none" && { transition }),
+      ...(sound && { soundFor: soundsFor([], "jumps", true) }),
       ...(fitsOneClip(project.duration) && { clips: [clipOfAll(project)] }),
     };
   const titles = files.map(({ title }) => title);

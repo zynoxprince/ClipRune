@@ -10,9 +10,10 @@ import {
   reelSpeed,
   type ReelPart,
 } from "@/lib/highlight-reel";
-import { TRANSITIONS } from "@/lib/transitions";
 import { formatTime } from "@/lib/transcript";
-import type { Project, Transition } from "@/lib/types";
+import { betweenIn, type Between } from "@/lib/transitions";
+import type { Project } from "@/lib/types";
+import { BetweenChoice } from "./between-choice";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 
@@ -34,7 +35,7 @@ export function ReelDialog({
 }: {
   project: Project;
   /** Tells what stands in the way, if anything does. */
-  onMake: (parts: ReelPart[], transition: Transition) => string | undefined;
+  onMake: (parts: ReelPart[], between: Between) => string | undefined;
   onClose: () => void;
 }) {
   const { clips, cues, parts: videos } = project;
@@ -53,9 +54,10 @@ export function ReelDialog({
       : "whole",
   );
   const [length, setLength] = useState<(typeof LENGTHS)[number]>("60");
-  const [transition, setTransition] = useState<Transition>(
-    project.transition ?? "fade",
-  );
+  const [between, setBetween] = useState<Between>(() => ({
+    ...betweenIn(project),
+    transition: project.transition ?? "fade",
+  }));
   const [refusal, setRefusal] = useState("");
   const lines = portion === "lines" && cues.length > 0;
   const parts = useMemo(
@@ -105,11 +107,10 @@ export function ReelDialog({
         </>
       )}
       <span className="field-label">Between moments</span>
-      <Choice
+      <BetweenChoice
         label="Between moments"
-        value={transition}
-        options={TRANSITIONS}
-        onChange={setTransition}
+        value={between}
+        onChange={(changes) => setBetween({ ...between, ...changes })}
       />
       <div className="batch-list" role="group" aria-label="Clips for the reel">
         {clips.map((clip) => {
@@ -159,7 +160,7 @@ export function ReelDialog({
         <button
           className="button primary full"
           disabled={!enough || tooLong}
-          onClick={() => setRefusal(onMake(parts, transition) ?? "")}
+          onClick={() => setRefusal(onMake(parts, between) ?? "")}
         >
           <Film size={17} /> Make the reel
         </button>

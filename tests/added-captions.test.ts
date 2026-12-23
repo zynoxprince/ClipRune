@@ -144,6 +144,12 @@ describe("the people in a file with captions", () => {
       [1, 0],
       [1.5, 2],
     ]);
+    // By the time of what they say, both have been taken for each other.
+    const other = add([cue(4, 0), cue(1, 1)], [{ name: "Anna" }], [0]);
+    expect(who(other.cues).slice(0, 2)).toEqual([
+      [1, 2],
+      [4, 0],
+    ]);
   });
 
   it("have a number, even if there are too many of them", () => {

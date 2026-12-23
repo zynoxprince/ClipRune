@@ -8,7 +8,7 @@ import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
 import { AUDIO_BITRATE } from "./export-settings";
 import { fastStart } from "./fast-start";
 import { fileSize } from "./file-size";
-import { finishedSound, type LoadedMix } from "./mix-audio";
+import { addsSound, finishedSound, type LoadedMix } from "./mix-audio";
 import { MAX_SOURCE_PIXELS, openFilm } from "./source-film";
 import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
 import { createWatchdog } from "./watchdog";
@@ -221,7 +221,7 @@ export async function exportWithWebCodecs(
     checkRunning();
     if (!film && !options.audioOnly) return null;
     if (
-      (audioTrack || options.sound?.music) &&
+      (audioTrack || addsSound(options.sound)) &&
       (typeof AudioEncoder === "undefined" ||
         typeof AudioDecoder === "undefined")
     )

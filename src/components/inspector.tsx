@@ -272,6 +272,7 @@ export function Inspector({
             tools={sound}
             listening={listening}
             update={updateStyle}
+            onPlayFrom={onPlayFrom}
           />
         )}
         {tab === "frame" && (

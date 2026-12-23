@@ -52,6 +52,19 @@ export function textsAt(
 export const standing = (texts: readonly TextOverlay[] | undefined) =>
   texts?.map((item): TextOverlay => ({ ...item, animation: "none" }));
 
+/** Whether somebody sees how it is written. */
+export const isTyped = ({ animation, text }: TextOverlay) =>
+  animation === "type" && !isSticker(text);
+/** Letters per second, for a text that is there for so many seconds. */
+const typingPace = (text: string, seconds: number) =>
+  Math.max(
+    TYPING,
+    graphemes(text).length / Math.max(seconds * TYPING_SHARE, SAME),
+  );
+/** How long it takes until all of it is written. */
+export const typingSeconds = (text: string, seconds: number) =>
+  graphemes(text).length / typingPace(text, seconds);
+
 /** How much of a text is there, in seconds that somebody watches. */
 function presence(item: TextOverlay, range: ClipRange, time: number) {
   const { animation = "none", start, end, text } = item;
@@ -67,10 +80,8 @@ function presence(item: TextOverlay, range: ClipRange, time: number) {
       : Math.max(0, Math.min(1, (clock(end) - now) / LEAVING));
   // What went on before the clip begins is there already.
   if (start < range.start - SAME) return { ...all, alpha };
-  if (animation === "type" && !isSticker(text)) {
-    const count = graphemes(text).length;
-    const seconds = (clock(end) - clock(start)) * TYPING_SHARE;
-    const pace = Math.max(TYPING, count / Math.max(seconds, SAME));
+  if (isTyped(item)) {
+    const pace = typingPace(text, clock(end) - clock(start));
     return { ...all, alpha, typed: Math.floor(since * pace) + 1 };
   }
   const entrance = captionEntrance(

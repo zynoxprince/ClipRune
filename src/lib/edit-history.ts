@@ -5,6 +5,7 @@ import {
   revise,
   type Broll,
   type Clip,
+  type ClipSound,
   type CropKeyframe,
   type Project,
   type SpeakerInfo,
@@ -124,6 +125,7 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "logoOpacity",
   "logoSize",
   "saturation",
+  "soundVolume",
   "splitCornerSize",
   "splitShape",
   "splitShape2",
@@ -154,6 +156,11 @@ const CONTINUOUS_BROLL: ReadonlySet<string> = new Set<keyof Broll>([
   "y",
 ]);
 
+const CONTINUOUS_SOUND: ReadonlySet<string> = new Set<keyof ClipSound>([
+  "seconds",
+  "time",
+  "volume",
+]);
 const CONTINUOUS_TEXT: ReadonlySet<string> = new Set<keyof TextOverlay>([
   "angle",
   "color",
@@ -379,6 +386,13 @@ export function editSignature(before: Project, after: Project): string | null {
       clip.before.texts,
       clip.after.texts,
       CONTINUOUS_TEXT,
+    );
+  if (fields.length === 1 && fields[0] === "sounds")
+    return entrySignature(
+      "sound",
+      clip.before.sounds,
+      clip.after.sounds,
+      CONTINUOUS_SOUND,
     );
   // What follows the clip's edges is a part of moving them.
   if (fields.includes("start") || fields.includes("end"))

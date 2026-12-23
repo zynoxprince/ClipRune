@@ -1,9 +1,11 @@
 import { projectForClip } from "./appearance";
+import { sortSounds } from "./clip-sounds";
 import { SHORTEST_CUTAWAY, sortCutaways } from "./cutaways";
 import { keptRanges, keptSeconds, normalizeCuts } from "./cuts";
 import { fitsOneClip } from "./export-settings";
 import {
   connected,
+  momentAfter,
   movedRanges,
   movedTime,
   movesFor,
@@ -121,6 +123,13 @@ function movedClip(
   if (next.cuts && !next.cuts.length) delete next.cuts;
   if (keptSeconds(next) < MIN_CLIP_SECONDS) return;
   if (clip.texts) next.texts = movedTexts(clip, next, moves);
+  if (clip.sounds)
+    next.sounds = sortSounds(
+      clip.sounds.flatMap((sound) => {
+        const time = momentAfter(moves, sound.time);
+        return time === undefined ? [] : [{ ...sound, time }];
+      }),
+    );
   if (clip.appearance)
     next.appearance = {
       ...clip.appearance,

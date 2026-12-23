@@ -91,6 +91,10 @@
   margin-top: 12px;
 }
 
+.controls > :global(.field-label):first-child {
+  margin-top: 8px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -19,7 +19,13 @@ vi.mock("../src/lib/open-sound", async (original) => ({
 /** So slow that every moment of it sounds different from those around it. */
 const soundAt = (time: number) => Math.sin(time * 2 * Math.PI * 3) / 2;
 /** A file with that sound, which also goes on after its end, as many do. */
-function recording(sampleRate: number, duration: number, channels = 2) {
+function recording(
+  sampleRate: number,
+  duration: number,
+  channels = 2,
+  /** Reads what it could leave out as well. */
+  isThorough = false,
+) {
   const asked: Parameters<AudioReader["decode"]>[1][] = [];
   let read = 0;
   const reader: AudioReader = {
@@ -31,7 +37,8 @@ function recording(sampleRate: number, duration: number, channels = 2) {
         Math.round(time * sampleRate),
       ) as [number, number];
       range[1] += 900;
-      for (const [first, last] of framesToRead(range, skip, sampleRate))
+      const left = isThorough ? [] : skip;
+      for (const [first, last] of framesToRead(range, left, sampleRate))
         for (let at = first; at < last; at += 4096) {
           const frames = Math.min(4096, last - at);
           const sound = Float32Array.from({ length: frames }, (_, index) =>
@@ -146,6 +153,12 @@ describe("listening to a file", () => {
       const heard = await hear(60, excerpt);
       expect(mistake(heard, excerpt)).toBeLessThan(0.002);
     }
+  });
+
+  it("takes no more than that from a reader that leaves out nothing", async () => {
+    recording(48_000, 9, 2, true);
+    const excerpt = excerptOf(TRIP, [0, 2]);
+    expect(mistake(await hear(9, excerpt), excerpt)).toBeLessThan(0.002);
   });
 
   it("hears the same as somebody who takes it from all of the sound", async () => {

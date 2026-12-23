@@ -11,6 +11,7 @@ vi.mock("../src/lib/source-file", async (original) => ({
 }));
 vi.mock("../src/lib/join-sources", () => ({ joinSources }));
 
+import { addedSounds } from "../src/lib/clip-sounds";
 import { filesOf, joinAgain, joinedProject } from "../src/lib/joined-project";
 import { projectSchema } from "../src/lib/project-schema";
 
@@ -81,19 +82,28 @@ describe("a project of several files", () => {
     expect(ranges(project)).toEqual([[0, 12, "Beach"]]);
     expect(project.parts).toHaveLength(3);
     expect(project).not.toHaveProperty("transition");
-    expect(joinedProject(joined(), files, "all", "none")).not.toHaveProperty(
-      "transition",
-    );
-    const faded = joinedProject(joined(), files, "all", "fade");
+    expect(
+      joinedProject(joined(), files, "all", { transition: "none" }),
+    ).not.toHaveProperty("transition");
+    const faded = joinedProject(joined(), files, "all", { transition: "fade" });
     expect(faded.transition).toBe("fade");
+    expect(faded).not.toHaveProperty("soundFor");
     expect(projectSchema.safeParse(faded).success).toBe(true);
+    const heard = joinedProject(joined(), files, "all", { sound: true });
+    expect(heard.soundFor).toEqual(["jumps"]);
+    expect(addedSounds(heard, heard.clips[0])).toMatchObject([
+      { sound: "whoosh", time: heard.parts![1].start },
+      { sound: "whoosh", time: heard.parts![2].start },
+    ]);
   });
 
   it("has no clip of all of them if nobody could export that", () => {
     const long = [file("Talk 1.mp4", 1200), file("Talk 2.mp4", 1200)];
     const source = joined({ duration: 2400 });
     expect(joinedProject(source, long, "all").clips).toEqual([]);
-    expect(joinedProject(source, long, "all", "fade").transition).toBe("fade");
+    expect(
+      joinedProject(source, long, "all", { transition: "fade" }).transition,
+    ).toBe("fade");
     expect(joinedProject(source, long, "each").clips).toHaveLength(2);
   });
 

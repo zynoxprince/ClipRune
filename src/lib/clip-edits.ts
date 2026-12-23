@@ -1,6 +1,7 @@
 import { normalizeCuts, retighten, type Sound } from "./cuts";
 import { edgeAt } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
+import { soundsBetween } from "./sound-edits";
 import { followEdges, sortTexts } from "./text-overlays";
 import { MIN_CLIP_SECONDS } from "./timeline";
 import type { Clip, Project } from "./types";
@@ -36,7 +37,11 @@ export function splitClip(
 ): [Clip, Clip] | null {
   if (!canSplit(clip, time)) return null;
   const half = (whole: Clip): Clip => {
-    const part = whole.texts ? { ...whole, texts: textsOf(whole) } : whole;
+    const part = {
+      ...whole,
+      ...(whole.texts && { texts: textsOf(whole) }),
+      ...(whole.sounds && { sounds: soundsBetween(whole.sounds, whole) }),
+    };
     if (part.tighten) return { ...part, cuts: retighten(part, source) };
     if (!part.cuts?.length) return part;
     const cuts = normalizeCuts(part.cuts, part);

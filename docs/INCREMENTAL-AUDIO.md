@@ -43,7 +43,7 @@ Browsers without a streaming decoder (`AudioDecoder`) fall back to Web Audio, wh
 2. `resample.ts` folds surround sound to stereo and changes the sample rate.
 3. `clean-audio.ts`, if the clip asks for it, takes steady noise out.
 4. `stretch.ts`, for a clip with a speed of its own, takes more or less time for the same sound without changing how high it is.
-5. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech, and holds peaks below −1.5 dB with a limiter that sees them coming.
+5. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech and [sound effects](#sound-effects), and holds peaks below −1.5 dB with a limiter that sees them coming.
 
 **Without the noise of the room.** `noise-remover.js` divides the sound into pitches, about 23 Hz wide, and learns how loud each of them is when nobody speaks. It starts with the quietest moments in the first four seconds of the clip (`clip-noise.ts`), so that nothing has to fade away first, and goes on listening. For every pitch and moment it then asks how likely it is that somebody is heard there, looking at its neighbors in time and pitch as well. What is a voice passes as it is, everything else gets 12 dB (**Reduce**) or 24 dB (**Remove**) quieter. Silence teaches it nothing, so a muted stretch does not make it forget.
 
@@ -75,7 +75,17 @@ Compared with FFmpeg's `atempo`, on generated speech and on 132 short bursts of 
 | 1.5×  | 0.55 dB (0.93)                                        | 0 (9)                             |
 | 2×    | 0.84 dB (1.36)                                        | 0 (27)                            |
 
-The preview plays the same plan through Web Audio (`sound-player.ts`), so both sound alike.
+### Sound effects
+
+`clip-sounds.ts` says what is heard when: the sounds that somebody has put into a clip, and those that come by themselves. The latter are never stored. They follow from the clip, so they are right after every trim, and `asOwnSounds()` turns them into stored ones when somebody wants to move them.
+
+**Each sound is made for a moment.** A whoosh is loudest 0.42 s after it begins, and that is what has to fall on the cut. So every sound has a `lead`, and the time that is stored is the time of its peak. Files of somebody's own begin at their moment, because nobody can say what they are.
+
+**They are calculated.** `synthesizer.ts` makes all 21 from noise, tones and filters, in about a second for all of them together and only when one is needed. The same code gives the same samples on every device, so an export sounds like the preview. A noise with a fixed beginning takes the place of chance. Four of them (typing, the clock, crickets, the heartbeat) are made so that their end leads into their beginning, and can go on without a gap.
+
+**They are as loud as the recording is.** `evenGain()` brings all of them to the same loudness, except for a few that should be quieter by nature. Then they follow the level of the voice, like music: at the default of 50%, they are about 8 dB below it.
+
+The preview plays the same plan through Web Audio (`sound-player.ts`), so both sound alike. Music and sounds are started 0.15 s ahead there, since a timer that is late would be heard.
 
 `export-audio-pump.ts` passes the finished sound to the encoder in step with the picture. **Browsers without an AAC encoder** get their MP4 like this: the sound alone is encoded as Opus, FFmpeg.wasm turns it into AAC, and the packets go into the video while the picture is encoded. That way the video is written once, and a converter that cannot load fails at the start and not at the end. The intermediate file is a WebM, because the converter only leaves out an encoder's run-up when the container says how long it is.
 

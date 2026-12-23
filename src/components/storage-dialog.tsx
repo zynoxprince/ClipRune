@@ -13,6 +13,7 @@ import { download, safeName } from "@/lib/media";
 import { sourceWord, type Project } from "@/lib/types";
 import { serializeProjectBackup } from "@/lib/project-backup";
 import { fileSize } from "@/lib/file-size";
+import type { OwnSound, Track } from "@/lib/music-store";
 import { formatTime } from "@/lib/transcript";
 import type { MusicLibrary } from "./use-music";
 export function StorageDialog({
@@ -291,7 +292,23 @@ export function StorageDialog({
           })}
         </div>
       )}
-      <StoredMusic library={music} />
+      {music.problem?.about === "storage" && (
+        <p className="error-text" role="alert">
+          {music.problem.text}
+        </p>
+      )}
+      <StoredFiles
+        title="Your music"
+        files={music.tracks}
+        question="Remove this track from this browser? Projects that use it will ask for the file again."
+        onRemove={music.remove}
+      />
+      <StoredFiles
+        title="Your sounds"
+        files={music.sounds}
+        question="Remove this sound from this browser? Projects that use it will ask for the file again."
+        onRemove={music.remove}
+      />
       <p className="hint">
         Backups contain edits and AI results, not the original video, music or
         API keys. Clearing browser data removes local projects even with
@@ -304,42 +321,42 @@ export function StorageDialog({
   );
 }
 
-function StoredMusic({
-  library: { tracks = [], error, remove },
+/** Files that somebody has added for the sound of their clips. */
+function StoredFiles({
+  title,
+  files = [],
+  question,
+  onRemove,
 }: {
-  library: MusicLibrary;
+  title: string;
+  files?: readonly (Track | OwnSound)[];
+  /** Asked before one of them is removed. */
+  question: string;
+  onRemove: (id: string) => Promise<void>;
 }) {
   const [confirm, setConfirm] = useState<string>();
-  if (!tracks.length) return null;
+  if (!files.length) return null;
   return (
-    <section className="storage-music" aria-label="Your music">
-      <h3>Your music</h3>
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-      {tracks.map((track) => (
-        <article className="storage-project" key={track.id}>
+    <section className="storage-music" aria-label={title}>
+      <h3>{title}</h3>
+      {files.map((file) => (
+        <article className="storage-project" key={file.id}>
           <div className="storage-track">
-            <h3>{track.name}</h3>
+            <h3>{file.name}</h3>
             <span>
-              {formatTime(track.to - track.from)} · {fileSize(track.bytes)}
+              {formatTime(file.to - file.from)} · {fileSize(file.bytes)}
             </span>
             <button
               className="text-link"
-              aria-label={`Remove ${track.name}`}
-              onClick={() => setConfirm(track.id)}
+              aria-label={`Remove ${file.name}`}
+              onClick={() => setConfirm(file.id)}
             >
               Remove
             </button>
           </div>
-          {confirm === track.id && (
+          {confirm === file.id && (
             <div className="storage-confirm">
-              <p>
-                Remove this track from this browser? Projects that use it will
-                ask for the file again.
-              </p>
+              <p>{question}</p>
               <button
                 className="button secondary"
                 onClick={() => setConfirm(undefined)}
@@ -348,7 +365,7 @@ function StoredMusic({
               </button>
               <button
                 className="button danger"
-                onClick={() => void remove(track.id)}
+                onClick={() => void onRemove(file.id)}
               >
                 Remove it
               </button>

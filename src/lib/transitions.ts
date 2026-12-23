@@ -1,5 +1,5 @@
 import { JUMP_SECONDS, keptRanges, speedOf, type ClipRange } from "./cuts";
-import type { Part, Transition } from "./types";
+import type { Part, SoundSettings, Transition, VisualSettings } from "./types";
 
 export const TRANSITIONS: {
   value: Transition;
@@ -16,6 +16,17 @@ export const TRANSITIONS: {
     hint: "The next moment comes in sideways.",
   },
 ];
+/** What is seen and heard where one moment ends and the next begins. */
+export type Between = { transition: Transition; sound: boolean };
+export const betweenIn = ({
+  transition = "none",
+  soundFor,
+}: Pick<VisualSettings, "transition"> &
+  Pick<SoundSettings, "soundFor">): Between => ({
+  transition,
+  sound: !!soundFor?.includes("jumps"),
+});
+
 /** Seconds of the finished clip that a change takes, up to a jump and after it. */
 const LENGTHS = {
   flash: { before: 0.08, after: 0.32 },

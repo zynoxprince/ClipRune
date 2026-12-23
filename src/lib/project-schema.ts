@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LANGUAGES } from "./translation";
 import type { Scene } from "./types";
 import { CLIP_SPEED } from "./cuts";
+import { EFFECTS } from "./effect-sounds";
 import { PROJECT_LIMITS } from "./project-limits";
 import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
 import {
@@ -13,6 +14,7 @@ import {
 } from "./split-view";
 import { MAX_QUIET_RANGES } from "./quiet";
 import { LEVELS_PER_SECOND } from "./sound-levels";
+import { HAPPENINGS } from "./sound-settings";
 import { TEXT_SIZE } from "./text-overlays";
 
 const seconds = z.number().finite().nonnegative();
@@ -139,6 +141,11 @@ const captionFont = z.enum([
 const PICTURE = /^(data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2})?$/;
 const picture = (characters: number) =>
   z.string().max(characters).regex(PICTURE);
+/** Music or a sound that somebody has on their device. */
+const ownFile = z.object({
+  id: z.string().min(1).max(80),
+  name: z.string().max(PROJECT_LIMITS.musicNameCharacters),
+});
 // New fields must stay optional and without defaults: older projects and
 // backups have to round-trip byte for byte.
 const visualSchema = z.object({
@@ -236,16 +243,12 @@ const visualSchema = z.object({
   noise: z.enum(["keep", "reduce", "remove"]).optional(),
   fadeIn: z.number().min(0).max(10).optional(),
   fadeOut: z.number().min(0).max(10).optional(),
-  music: z
-    .object({
-      id: z.string().min(1).max(80),
-      name: z.string().max(PROJECT_LIMITS.musicNameCharacters),
-    })
-    .nullable()
-    .optional(),
+  music: ownFile.nullable().optional(),
   musicVolume: percent.optional(),
   musicDucking: percent.optional(),
   musicStart: seconds.max(86400).optional(),
+  soundFor: z.array(z.enum(HAPPENINGS)).max(HAPPENINGS.length).optional(),
+  soundVolume: percent.optional(),
 });
 const text = z
   .object({
@@ -264,6 +267,13 @@ const text = z
     animation: z.enum(["none", "pop", "fade", "rise", "type"]).optional(),
   })
   .refine((t) => t.end > t.start);
+const sound = z.object({
+  id: z.string().max(80),
+  time: seconds,
+  sound: z.enum(EFFECTS.map(({ id }) => id)).or(ownFile),
+  volume: z.number().min(0).max(200).optional(),
+  seconds: z.number().positive().max(60).optional(),
+});
 const postCopy = z.object({
   title: z.string().max(PROJECT_LIMITS.postTitleCharacters),
   caption: z.string().max(PROJECT_LIMITS.postCaptionCharacters),
@@ -292,6 +302,7 @@ const clip = z
     appearance: visualSchema.partial().optional(),
     headline: z.string().max(PROJECT_LIMITS.headlineCharacters).optional(),
     texts: z.array(text).max(PROJECT_LIMITS.textsPerClip).optional(),
+    sounds: z.array(sound).max(PROJECT_LIMITS.soundsPerClip).optional(),
     post: postCopy.optional(),
   })
   .refine((c) => c.end > c.start);

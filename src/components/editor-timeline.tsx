@@ -18,11 +18,14 @@ import {
   MoveHorizontal,
   Plus,
   Scissors,
+  Volume2,
 } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { dragCutaway } from "@/lib/cutaways";
+import { extentOf, soundName } from "@/lib/effect-sounds";
+import type { OwnSound } from "@/lib/music-store";
 import { filesIn } from "@/lib/parts";
 import {
   moveScene,
@@ -32,6 +35,12 @@ import {
   type Stretch,
 } from "@/lib/scenes";
 import { FRAME_STEP } from "@/lib/shortcuts";
+import {
+  dragSound,
+  soundBlocks,
+  soundSpans,
+  type SoundBlock,
+} from "@/lib/sound-edits";
 import { speakerColor, speakersIn } from "@/lib/speakers";
 import {
   dragText,
@@ -58,10 +67,12 @@ import {
   type TimelineView,
 } from "@/lib/timeline";
 import { formatTime } from "@/lib/transcript";
+import { shotsOf } from "@/lib/transitions";
 import {
   sourceWord,
   type Broll,
   type Clip,
+  type ClipSound,
   type Project,
   type Scene,
   type TextOverlay,
@@ -101,6 +112,8 @@ const MAX_LABELS = 160;
 const MIN_EDGES_WIDTH = 28;
 /** Texts at the same time have rows of their own, but not without an end. */
 const MAX_TEXT_ROWS = 3;
+/** The same for sounds. Most of them are over before the next one comes. */
+const MAX_SOUND_ROWS = 2;
 
 /** Shows what is dragged where it will be; null returns to what is saved. */
 type Draft<T> = { onDraft: (items: T[] | null) => void };
@@ -124,6 +137,19 @@ export type ViewTools = Draft<Scene> & {
   onChange: (scenes: Scene[], index: number) => void;
 };
 
+/** And for the sounds over the clip. */
+export type SoundTrack = Draft<ClipSound> & {
+  /** With the clip's own settings applied, and with a drag in progress. */
+  project: Project;
+  /** What somebody has added, to know how long each of these files is. */
+  own?: readonly OwnSound[];
+  opened?: string;
+  /** Without an id, it is about those that come by themselves. */
+  onOpen: (id?: string) => void;
+  /** Called once per finished drag. */
+  onChange: (items: ClipSound[]) => void;
+};
+
 export function EditorTimeline({
   ref,
   project,
@@ -144,6 +170,7 @@ export function EditorTimeline({
   cutaways,
   texts,
   views,
+  sounds,
   listening,
   blocked = false,
 }: {
@@ -172,6 +199,7 @@ export function EditorTimeline({
   texts: WrittenTexts & Draft<TextOverlay>;
   /** Absent without a clip, and for the sample. */
   views?: ViewTools;
+  sounds: SoundTrack;
   listening: Listening;
   blocked?: boolean;
 }) {
@@ -411,6 +439,36 @@ export function EditorTimeline({
       move: (to) => placed(items, item, dragText(item, part, to, clip)),
     });
   }
+  function dragSoundBlock(
+    event: ReactPointerEvent<HTMLElement>,
+    { item, ...block }: SoundBlock,
+    part: "whole" | "end",
+    clip: Clip,
+  ) {
+    const extent = extentOf(item.sound, sounds.own);
+    const spans = soundSpans(clip);
+    const { time } = item;
+    dragBlock(event, part, {
+      ...sounds,
+      onOpen: () => sounds.onOpen(item.id),
+      // What counts is the moment of a sound, and not when it can be heard.
+      seen: part === "end" ? block : { start: time, end: time },
+      targets: soundMoments(sounds.project, clip),
+      move: (to) => {
+        const next = dragSound(item, part, to, clip, extent);
+        const { start, end } =
+          part === "end"
+            ? spans(next, extent)
+            : { start: next.time, end: next.time + FRAME_STEP };
+        return {
+          items: (clip.sounds ?? []).map((other) =>
+            other.id === item.id ? next : other,
+          ),
+          range: { start, end },
+        };
+      },
+    });
+  }
   /**
    * Lets views change at another moment. What is seen in between stays as long
    * as it is when all of it is dragged.
@@ -534,6 +592,20 @@ export function EditorTimeline({
   const hasViews = project.clips.some(
     (clip) => scenesOf(projectForClip(project, clip))?.length,
   );
+  // And for sounds, whether somebody has put them there or not.
+  const { own } = sounds;
+  const soundRows = useMemo(() => {
+    const styled = project.clips.map((clip) => projectForClip(project, clip));
+    const count = Math.max(
+      Number(styled.some(({ soundFor }) => soundFor?.length)),
+      ...project.clips.map((clip) => rowsOf(soundBlocks(clip, own)).count),
+    );
+    const index = project.clips.findIndex(({ id }) => id === selected?.id);
+    const { rows } = rowsOf(
+      index < 0 ? [] : soundBlocks(project.clips[index], own, styled[index]),
+    );
+    return { rows, count: Math.min(count, MAX_SOUND_ROWS) };
+  }, [project, own, selected?.id]);
   const shown = selected && {
     ...selected,
     ...drag,
@@ -559,7 +631,11 @@ export function EditorTimeline({
     <section
       ref={root}
       className={`${styles.timeline} ${filmed ? styles.filmed : ""}`}
-      style={{ "--rows": rows.count + Number(hasViews) } as CSSProperties}
+      style={
+        {
+          "--rows": rows.count + Number(hasViews) + soundRows.count,
+        } as CSSProperties
+      }
       aria-label="Timeline"
     >
       <div className={styles.toolbar}>
@@ -784,7 +860,7 @@ export function EditorTimeline({
             )}
           </div>
         )}
-        {selected && shown && (rows.count > 0 || hasViews) && (
+        {selected && shown && (
           <div className={styles.texts} aria-hidden="true">
             {hasViews &&
               views &&
@@ -809,6 +885,34 @@ export function EditorTimeline({
                     }
                     onDrag={(event, part) =>
                       dragView(event, stretch, part, selected, views)
+                    }
+                  />
+                ))}
+            {soundRows.count > 0 &&
+              soundBlocks(shown, own, sounds.project)
+                .filter(inView)
+                .map((block) => (
+                  <SoundMark
+                    key={block.id}
+                    block={block}
+                    lead={extentOf(block.item.sound, own).lead}
+                    opened={sounds.opened === block.id}
+                    narrow={isNarrow(block)}
+                    style={
+                      {
+                        ...place(block),
+                        "--row":
+                          rows.count +
+                          Number(hasViews) +
+                          Math.min(
+                            soundRows.rows.get(block.id) ?? 0,
+                            soundRows.count - 1,
+                          ),
+                      } as CSSProperties
+                    }
+                    onOpen={() => sounds.onOpen()}
+                    onDrag={(event, part) =>
+                      dragSoundBlock(event, block, part, selected)
                     }
                   />
                 ))}
@@ -947,6 +1051,61 @@ function ViewBlock({
     </div>
   );
 }
+
+/** A sound over the clip, from when to when it is heard. */
+function SoundMark({
+  block: { item, start, end, byItself },
+  lead,
+  opened,
+  narrow,
+  style,
+  onOpen,
+  onDrag,
+}: {
+  block: SoundBlock;
+  /** Seconds before its moment, which is marked then. */
+  lead: number;
+  opened: boolean;
+  narrow: boolean;
+  style: CSSProperties;
+  /** Goes to where sounds are switched on that come by themselves. */
+  onOpen: () => void;
+  onDrag: (
+    event: ReactPointerEvent<HTMLElement>,
+    part: "whole" | "end",
+  ) => void;
+}) {
+  const name = soundName(item.sound);
+  const peak = `${((item.time - start) / (end - start)) * 100}%`;
+  return (
+    <div
+      className={`${styles.block} ${styles.sound} ${byItself ? styles.byItself : ""} ${lead ? styles.peaks : ""} ${opened ? styles.opened : ""} ${narrow ? styles.narrow : ""}`}
+      style={{ ...style, "--peak": peak } as CSSProperties}
+      title={
+        byItself
+          ? `${name}, by itself: click to change`
+          : `${name}: drag to move, click to change`
+      }
+      onPointerDown={(event) => {
+        if (!byItself) return onDrag(event, "whole");
+        event.stopPropagation();
+        followPointer(event, { move: () => undefined, done: onOpen });
+      }}
+    >
+      {/* Most sounds are too short for their names, and a letter says little. */}
+      {narrow ? <Volume2 size={11} /> : <span>{name}</span>}
+      {!byItself && (
+        <i data-edge="end" onPointerDown={(event) => onDrag(event, "end")} />
+      )}
+    </div>
+  );
+}
+/** Where something happens in the picture that a sound could be for. */
+const soundMoments = (project: Project, clip: Clip) => [
+  ...shotsOf(clip, project.parts).map(({ start }) => start),
+  ...(scenesOf(project) ?? []).map(({ time }) => time),
+  ...(clip.texts ?? []).map(({ start }) => start),
+];
 
 /** All that there are, after one of them has moved. */
 const placed = <T extends { id: string }>(
