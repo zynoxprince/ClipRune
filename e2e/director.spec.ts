@@ -92,6 +92,10 @@ async function holdWatching(page: Page) {
       (window as unknown as { __watch: () => void }).__watch(),
     );
 }
+/** The film is really watched, which takes long on a busy machine. */
+const WATCHED = { timeout: 30_000 };
+const says = (page: Page, message: string) =>
+  expect(page.getByText(message)).toBeVisible(WATCHED);
 /** The list of clips tells what is going on, and on wide screens the panel. */
 const watching = (page: Page) =>
   page
@@ -125,9 +129,7 @@ test("a screen and a camera take turns by themselves", async ({
 
   await watch();
   await director.click();
-  await expect(
-    page.getByText("One clip switches between its views now."),
-  ).toBeVisible();
+  await says(page, "One clip switches between its views now.");
   // Nobody has to look for the same faces again.
   expect(await faceWorkers(page)).toHaveLength(1);
   await expect(list(page).getByRole("listitem")).toHaveText([
@@ -183,9 +185,7 @@ test("the views of many clips change, except where somebody chose them", async (
   await button(page, "Do this in all clips").click();
   await asked(page, 0);
   await showPeople(page, 0, [TEACHER]);
-  await expect(
-    page.getByText("2 clips switch between their views now."),
-  ).toBeVisible();
+  await says(page, "2 clips switch between their views now.");
   const [first, second, third] = await scenesOf(page);
   expect(first).toHaveLength(3);
   expect(second!.map(({ only, closer }) => ({ only, closer }))).toEqual([
@@ -296,11 +296,10 @@ test("new clips switch their views if somebody wants that", async ({
   await button(page, "Undo").click();
 
   await find(true);
-  await expect(
-    page.getByText(
-      "One clip keeps people in the picture and switches between its views now.",
-    ),
-  ).toBeVisible();
+  await says(
+    page,
+    "One clip keeps people in the picture and switches between its views now.",
+  );
   expect((await scenesOf(page))[0]!.length).toBeGreaterThan(1);
 });
 
@@ -337,7 +336,7 @@ for (const [device, viewport] of [
     await expect(watching(page)).toBeVisible();
     await check();
     await watch();
-    await expect(list(page)).toBeVisible();
+    await expect(list(page)).toBeVisible(WATCHED);
     await list(page).scrollIntoViewIfNeeded();
     await check();
   });
