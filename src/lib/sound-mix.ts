@@ -1,6 +1,6 @@
 import { hiddenTimes } from "./bleep-times";
 import { clipSounds, type HeardSound } from "./clip-sounds";
-import { keptRanges, speedOf, type ClipRange } from "./cuts";
+import { keptRanges, speedOf, type ClipRange, type Sound } from "./cuts";
 import { amplitude, loudnessOf, overallLoudness, powerOf } from "./loudness";
 import { shared, wordedParts } from "./said";
 import { splicedDuration, type KeptParts } from "./splice";
@@ -67,12 +67,29 @@ export type SoundMix = {
 
 export type Range = readonly [start: number, end: number];
 /** What is known about when somebody speaks, and how loud. */
-type Heard = Pick<Project, "words" | "waveform" | "cues" | "parts">;
+type Heard = Pick<Project, "cues"> & Sound;
 
 const smooth = (share: number) =>
   Math.sin((Math.min(1, Math.max(0, share)) * Math.PI) / 2) ** 2;
 const clamp = (value: number, limit: number) =>
   Math.min(limit, Math.max(-limit, value));
+
+/** One for every step of a finished clip, and one more for its end. */
+export const stepsIn = (duration: number) =>
+  Math.max(1, Math.ceil(duration / GAIN_STEP) + 1);
+/** How all of a clip comes and goes, by its time. */
+export function fadesOf(
+  { fadeIn = 0, fadeOut = 0 }: SoundSettings,
+  duration: number,
+): (time: number) => number {
+  // Fades that are longer than the clip share it.
+  const squeeze = Math.min(1, duration / Math.max(fadeIn + fadeOut, 1e-6));
+  return fade(duration, fadeIn * squeeze, fadeOut * squeeze);
+}
+const fade =
+  (duration: number, fadeIn: number, fadeOut: number) => (time: number) =>
+    (fadeIn ? smooth(time / fadeIn) : 1) *
+    (fadeOut ? smooth((duration - time) / fadeOut) : 1);
 
 /** The mix for a clip, or undefined where its sound stays as recorded. */
 export function soundMix(
@@ -92,14 +109,8 @@ export function soundMix(
   if (!louder && !changes) return undefined;
   const speed = speedOf(clip);
   const duration = splicedDuration(kept) / speed;
-  const count = Math.max(1, Math.ceil(duration / GAIN_STEP) + 1);
-  // Fades that are longer than the clip share it.
-  const squeeze = Math.min(1, duration / Math.max(fadeIn + fadeOut, 1e-6));
-  const fade = (time: number, fadeIn: number, fadeOut: number) =>
-    (fadeIn ? smooth(time / fadeIn) : 1) *
-    (fadeOut ? smooth((duration - time) / fadeOut) : 1);
-  const faded = (time: number) =>
-    fade(time, fadeIn * squeeze, fadeOut * squeeze);
+  const count = stepsIn(duration);
+  const faded = fadesOf(project, duration);
 
   const voice = new Float32Array(count).fill(volume / 100);
   const evened = evenLoudness
@@ -114,16 +125,17 @@ export function soundMix(
     const ducking = (project.musicDucking ?? SOUND_DEFAULTS.musicDucking) / 100;
     const level = amount ** 2 * fitting(project, kept);
     const speech = ducking
-      ? duckedTimes(speechTimes(project, kept, speed), count)
+      ? roomFor(speechTimes(project, kept, speed), count)
       : undefined;
     const ending = Math.min(MUSIC_ENDING, duration / 4);
+    const comesAndGoes = fade(duration, MUSIC_BEGINNING, ending);
     const gains = new Float32Array(count);
     for (let index = 0; index < count; index++) {
       const time = index * GAIN_STEP;
       gains[index] =
         level *
         (1 - ducking * (speech?.[index] ?? 0)) *
-        fade(time, MUSIC_BEGINNING, ending) *
+        comesAndGoes(time) *
         faded(time);
     }
     under = { choice: music, start: project.musicStart ?? 0, gains };
@@ -140,10 +152,9 @@ export function soundMix(
   let over: SoundMix["sounds"];
   if (list.length) {
     const gains = new Float32Array(count);
-    for (let index = 0; index < count; index++) {
-      const time = index * GAIN_STEP;
-      gains[index] = fade(time, 0, SOUND_ENDING) * faded(time);
-    }
+    const leaves = fade(duration, 0, SOUND_ENDING);
+    for (let index = 0; index < count; index++)
+      gains[index] = leaves(index * GAIN_STEP) * faded(index * GAIN_STEP);
     over = { list: list.sort((a, b) => a.time - b.time), gains };
   }
   return {
@@ -220,7 +231,7 @@ export function speechTimes(
   kept: KeptParts,
   speed = 1,
 ): Range[] {
-  const times: [number, number][] = [];
+  const times: Range[] = [];
   const spoken = spokenRanges(project, [kept[0][0], kept[kept.length - 1][1]]);
   let next = 0;
   let before = 0;
@@ -229,15 +240,22 @@ export function speechTimes(
     for (let at = next; at < spoken.length && spoken[at][0] < to; at++) {
       const start = (Math.max(from, spoken[at][0]) - from + before) / speed;
       const end = (Math.min(to, spoken[at][1]) - from + before) / speed;
-      if (end <= start) continue;
-      const last = times[times.length - 1];
-      if (last && start - last[1] < SHORTEST_BREAK)
-        last[1] = Math.max(last[1], end);
-      else times.push([start, end]);
+      if (end > start) times.push([start, end]);
     }
     before += to - from;
   }
-  return times;
+  return withoutBreaks(times);
+}
+/** The same times, in order, with short breaks as a part of what is said. */
+export function withoutBreaks(times: readonly Range[]): Range[] {
+  const joined: [number, number][] = [];
+  for (const [start, end] of times) {
+    const last = joined[joined.length - 1];
+    if (last && start - last[1] < SHORTEST_BREAK)
+      last[1] = Math.max(last[1], end);
+    else joined.push([start, end]);
+  }
+  return joined;
 }
 /**
  * Words say it best; without them silence does, or else the captions. Each
@@ -267,8 +285,8 @@ function* between(ranges: readonly Range[], [start, end]: Range) {
   if (cursor < end) yield [cursor, end] as const;
 }
 
-/** For every step how far the music has made room, from 0 to 1. */
-function duckedTimes(speech: readonly Range[], count: number) {
+/** For every step how far anything else has made room for it, from 0 to 1. */
+export function roomFor(speech: readonly Range[], count: number) {
   const amount = new Float32Array(count);
   for (const [start, end] of speech) {
     const until = end + DUCK_AFTER + DUCK_RETURN;
@@ -329,6 +347,16 @@ function clipLoudness(waveform: Waveform, kept: KeptParts) {
   const { levels, used } = windowsOf(waveform, kept);
   return overallLoudness(levels.filter((_, index) => used[index]));
 }
+/** How far a voice follows a recording that is louder or quieter than usual. */
+const LOUDER = 2;
+const QUIETER = 6;
+/** How loud another voice should be to fit into a clip, in LUFS. */
+export const loudnessBeside = (
+  { waveform }: Pick<Project, "waveform">,
+  clip: ClipRange,
+): number =>
+  TARGET_LOUDNESS -
+  Math.min(QUIETER, Math.max(-LOUDER, loudnessGain(waveform, clip) ?? 0));
 /** How many decibels louder leveling makes a clip, if that is known. */
 export function loudnessGain(
   waveform: Waveform | undefined,

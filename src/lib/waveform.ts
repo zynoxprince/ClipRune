@@ -126,7 +126,8 @@ export function createWaveformAccumulator(
   };
 }
 
-const SOUND_RATE = 16_000;
+/** Everything here is found out about sound at this rate. */
+export const SOUND_RATE = 16_000;
 /** Longer sources get more detail, up to what a project may store. */
 const peakCount = (seconds: number) =>
   Math.min(4096, Math.max(1200, Math.round(seconds * 2)));

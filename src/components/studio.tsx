@@ -141,6 +141,7 @@ import {
   movesBack,
   type Arrangement,
   type Newcomer,
+  type Range,
 } from "@/lib/moves";
 import { clipOfEach, partRanges, rangeAt } from "@/lib/parts";
 import { peopleIn } from "@/lib/people";
@@ -167,7 +168,7 @@ import {
   joinedProject,
   type Becoming,
 } from "@/lib/joined-project";
-import { describeChange, nameVideos } from "@/lib/project-videos";
+import { describeChange, nameStretches } from "@/lib/project-videos";
 import { rearranged, type NewcomersAs } from "@/lib/rearrange";
 import {
   importedProject,
@@ -2174,9 +2175,7 @@ export function Studio() {
             ? addCaptions(current, captions, only)
             : replaceCaptions(current, captions),
         );
-        return complete && next.parts
-          ? { ...next, parts: listenedTo(next, only) }
-          : next;
+        return complete ? { ...next, ...listenedTo(next, only) } : next;
       };
       const next = take(emphasizeNew(current, found.cues));
       // Highlights are a nicety, and must never keep captions out.
@@ -2211,7 +2210,7 @@ export function Studio() {
     const { names, open, corrected: count } = named;
     const { length } = only ? named.captions.cues : next.cues;
     const added = [
-      `Added ${length} caption ${length === 1 ? "segment" : "segments"}${only ? ` to ${nameVideos(current, only)}` : ""}`,
+      `Added ${length} caption ${length === 1 ? "segment" : "segments"}${only ? ` to ${nameStretches(current, only).names}` : ""}`,
     ];
     if (people > 1) added.push(`spoken by ${people} people`);
     if (next !== original) {
@@ -2246,15 +2245,17 @@ export function Studio() {
     );
     return true;
   }
-  /** Nobody talks in these videos. That is no edit, either. */
-  function rememberSilence(only?: readonly number[]) {
+  /** Nobody talks in these stretches. That is no edit, either. */
+  function rememberSilence(only?: readonly Range[]) {
     const current = projectRef.current;
-    if (!current?.parts) return;
-    const next = revise(current, { parts: listenedTo(current, only) });
+    if (!current) return;
+    const next = revise(current, listenedTo(current, only));
     if (!mutationError(next)) commit(next);
     if (!only) return;
     setModal((open) => (isAboutCaptions(open) ? null : open));
-    notify(`Nobody was heard talking in ${nameVideos(current, only)}.`);
+    notify(
+      `Nobody was heard talking in ${nameStretches(current, only).names}.`,
+    );
   }
   /** Remembers what was read. That is no edit, so there is nothing to undo. */
   function keepScript(text: string) {
@@ -2311,7 +2312,7 @@ export function Studio() {
     language: string,
     model: TranscriptionModelId,
     /** Videos that get captions, while those of the others stay. */
-    only?: readonly number[],
+    only?: readonly Range[],
   ): Promise<Transcribed> {
     if (transcription.isRunning() || !mediaRef.current) return;
     if (faceFraming.session?.busy || !listening.givesWay()) {
@@ -2349,7 +2350,7 @@ export function Studio() {
     place: FinderPlace,
     model: TranscriptionModelId,
     /** Videos to listen to first, next to others that have captions. */
-    only?: readonly number[],
+    only?: readonly Range[],
   ) {
     if (place === "ai" && !settings.key) {
       setModal("settings");

@@ -24,6 +24,7 @@ export const PROJECT_LIMITS = {
   textCharacters: 300,
   soundsPerClip: 200,
   bleeps: 2_000,
+  unwritten: 2_000,
   bleepWords: 200,
   bleepWordCharacters: 60,
   bleepTextCharacters: 300,

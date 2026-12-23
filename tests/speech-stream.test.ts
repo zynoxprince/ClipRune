@@ -4,6 +4,7 @@ import { framesToRead } from "../src/lib/audio-stretches";
 import {
   excerptFrom,
   excerptOf,
+  videosOf,
   samplesOf,
   type Excerpt,
 } from "../src/lib/excerpts";
@@ -128,7 +129,7 @@ describe("listening to a file", () => {
     async (rate) => {
       for (const wanted of [[0], [1], [2], [0, 1], [1, 2], [0, 2]]) {
         const { asked, seconds } = recording(rate, 9, rate > 16_000 ? 2 : 1);
-        const excerpt = excerptOf(TRIP, wanted);
+        const excerpt = excerptOf(TRIP, videosOf(TRIP, wanted));
         const heard = await hear(9, excerpt);
         // A sixteenth of a millisecond would make 0.0006.
         expect(mistake(heard, excerpt), wanted.join()).toBeLessThan(0.002);
@@ -157,7 +158,7 @@ describe("listening to a file", () => {
 
   it("takes no more than that from a reader that leaves out nothing", async () => {
     recording(48_000, 9, 2, true);
-    const excerpt = excerptOf(TRIP, [0, 2]);
+    const excerpt = excerptOf(TRIP, videosOf(TRIP, [0, 2]));
     expect(mistake(await hear(9, excerpt), excerpt)).toBeLessThan(0.002);
   });
 
@@ -165,7 +166,7 @@ describe("listening to a file", () => {
     recording(16_000, 9, 1);
     const all = await hear(9);
     for (const wanted of [[1], [0, 2]]) {
-      const excerpt = excerptOf(TRIP, wanted);
+      const excerpt = excerptOf(TRIP, videosOf(TRIP, wanted));
       recording(16_000, 9, 1);
       expect(await hear(9, excerpt)).toEqual(samplesOf(all, excerpt, 16_000));
     }

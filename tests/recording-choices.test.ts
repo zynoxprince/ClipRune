@@ -11,6 +11,7 @@ const usual: RecordingChoices = {
   script: "",
   speed: 140,
   views: true,
+  headphones: false,
 };
 let stored: Record<string, string> = {};
 beforeEach(() => {
@@ -30,6 +31,7 @@ it("remembers how somebody likes to record", () => {
     script: "Hello there",
     speed: 180,
     views: false,
+    headphones: true,
   };
   keepChoices(own);
   expect(readChoices()).toEqual(own);
@@ -43,6 +45,7 @@ it("keeps everything that still makes sense, and only that", () => {
     script: "Still good",
     speed: 9_000,
     views: "sometimes",
+    headphones: 2,
     more: true,
   });
   expect(readChoices()).toEqual({ ...usual, script: "Still good" });

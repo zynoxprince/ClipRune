@@ -1,4 +1,5 @@
-import { excerptOf, inSource, partOf } from "./excerpts";
+import { excerptOf, inSource, saidWithin, videosOf } from "./excerpts";
+import type { Range } from "./moves";
 import type { Parts } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
 import {
@@ -14,22 +15,22 @@ import {
 import type { Cue, SpeakerInfo, Word } from "./types";
 
 /**
- * Captions for some videos of a source, next to those of the others. Whoever
- * listened to them has given people the numbers that they have already. A file
- * only has names for them, and may have none: then they are somebody new.
+ * Captions for some stretches of a source, such as one of its videos, next to
+ * those of all the rest. Whoever listened to them has given people the numbers
+ * that they have already. A file only has names for them, and may have none:
+ * then they are somebody new.
  */
 export function addCaptions(
-  before: Spoken & Parts,
+  before: Spoken,
   added: Spoken,
-  /** The videos that they are for, by their numbers. */
-  only: readonly number[],
+  /** What they are for. */
+  only: readonly Range[],
 ): Spoken {
-  const part = partOf(before);
+  const isOwn = saidWithin(only);
   const split = <T extends Cue | Word>(said: readonly T[] = []) => {
     const own: T[] = [];
     const others: T[] = [];
-    for (const item of said)
-      (only.includes(part(item)) ? own : others).push(item);
+    for (const item of said) (isOwn(item) ? own : others).push(item);
     return { own, others };
   };
   const [cues, words] = [split(before.cues), split(before.words)];
@@ -63,14 +64,14 @@ export const captionsTogether = (
   [...files]
     .sort((a, b) => a.part - b.part)
     .reduce(
-      (before, { cues, speakers = [], part }) => ({
-        speakers: [],
-        ...addCaptions(
-          { ...before, parts: source.parts, duration: source.duration },
-          { cues: inSource(excerptOf(source, [part]), cues), speakers },
-          [part],
-        ),
-      }),
+      (before, { cues, speakers = [], part }) => {
+        const video = videosOf(source, [part]);
+        const own = inSource(excerptOf(source, video), cues);
+        return {
+          speakers: [],
+          ...addCaptions(before, { cues: own, speakers }, video),
+        };
+      },
       { cues: [] as Cue[], speakers: [] as SpeakerInfo[] },
     );
 

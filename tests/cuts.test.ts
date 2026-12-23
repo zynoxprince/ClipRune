@@ -334,6 +334,27 @@ describe("pauses that were heard instead of read", () => {
       ).toEqual([]);
     });
 
+    it("never takes a voice that came later for a pause", () => {
+      const unwritten = [{ start: 4.5, end: 6.5 }];
+      const range = { start: 0, end: 9.999 };
+      const cuts = findCuts({ words, parts, unwritten }, range, options);
+      expect(cuts).toEqual([
+        { kind: "pause", start: expect.closeTo(4.12), end: 4.5 },
+        { kind: "filler", start: 6.5, end: expect.closeTo(7.33) },
+      ]);
+      const sound = { words, parts, unwritten };
+      expect(knowsFillers(sound, range)).toBe(true);
+      expect(knowsPauses(sound, range)).toBe(false);
+      expect(knowsPauses(sound, { start: 0, end: 4 })).toBe(true);
+      // Somebody has listened to it: there is a pause in the voice, too.
+      const quiet: QuietRange[] = [[5, 6]];
+      const waveform = { peaks: [1], duration: 30, quiet };
+      expect(findCuts({ ...sound, waveform }, range, options)).toContainEqual({
+        ...{ kind: "pause", start: expect.closeTo(5.1) },
+        end: expect.closeTo(5.9),
+      });
+    });
+
     it("listens to those without words", () => {
       const quiet: QuietRange[] = [
         [4, 7],

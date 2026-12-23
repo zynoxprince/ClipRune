@@ -31,7 +31,7 @@ import { viewsAt } from "../src/lib/views";
 const FRAME = { width: 720, height: 1280 };
 /** What all of them have become together. Its length is that of its parts. */
 const joined = {
-  media: { type: "video/mp4" },
+  media: { type: "video/mp4", size: 1000 },
   width: 1920,
   height: 1080,
   duration: Infinity,
@@ -464,12 +464,35 @@ describe("some videos in another order", () => {
       { name: "Trip 3.mp4", start: 10 },
       { name: "Trip 1.mp4", start: 15 },
     ]);
-    const media = { type: "video/webm" };
+    const media = { type: "video/webm", size: 1000 };
     expect(
       made([1, 0], "nothing", project, { ...joined, media }).fileName,
     ).toBe("Trip.webm");
     // The name of a project is somebody's own.
     expect(more.name).toBe("Trip");
+  });
+
+  it("still knows that no other file has the voice of somebody", () => {
+    const spoken: Project = {
+      ...{ ...project, fileName: "Trip with voice-over.mp4" },
+      voiceOver: { bytes: 500 },
+    };
+    const more = made([1, fresh("Trip 3.mp4"), 0], "nothing", spoken);
+    expect(more.fileName).toBe("Trip with voice-over.mp4");
+    expect(more.voiceOver).toEqual({ bytes: joined.media.size });
+    // Its parts are called like the files that they are from.
+    const one = { ...spoken, parts: undefined };
+    const two = made([0, fresh("Beach.mp4")], "nothing", one);
+    expect(namesIn(two)).toEqual(["Trip.mp4", "Beach.mp4"]);
+    expect(two.fileName).toBe("Trip and 1 more with voice-over.mp4");
+    // Even alone, it is not the file that it once was.
+    const [first] = project.parts!;
+    const alone = made([0], "nothing", spoken);
+    expect(alone.parts).toBeUndefined();
+    expect(alone.fileName).toBe(
+      first.name.replace(".mp4", " with voice-over.mp4"),
+    );
+    expect(made([1, 0])).not.toHaveProperty("voiceOver");
   });
 
   it("still knows in which of them nobody talks", () => {
@@ -485,6 +508,28 @@ describe("some videos in another order", () => {
       undefined,
     ]);
     expect(next.parts![1]).not.toHaveProperty("speechless");
+  });
+
+  it("still knows which voices nobody has written down yet", () => {
+    const before: Project = {
+      ...project,
+      unwritten: [
+        { start: 2, end: 4 },
+        { start: 8, end: 12 },
+      ],
+    };
+    const next = made([1, fresh("New.mp4"), 0], "nothing", before);
+    expect(next.unwritten).toEqual([
+      { start: 0, end: 2 },
+      { start: 17, end: 19 },
+      { start: 23, end: 25 },
+    ]);
+    expect(made([1], "nothing", before).unwritten).toEqual([
+      { start: 0, end: 2 },
+    ]);
+    const first = { ...before, unwritten: [{ start: 2, end: 4 }] };
+    expect(made([1], "nothing", first).unwritten).toBeUndefined();
+    expect(made([1, 0])).not.toHaveProperty("unwritten");
   });
 
   it("is a video like any other if only one of them is left", () => {

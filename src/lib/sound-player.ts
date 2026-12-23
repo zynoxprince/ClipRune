@@ -1,3 +1,4 @@
+import { startsToPlay } from "./audio-session";
 import type { LoadedSound } from "./mix-audio";
 import {
   bufferOf,
@@ -40,9 +41,7 @@ export function createSoundPlayer() {
   function awaken(): AudioContext {
     if (context) return context;
     context = new AudioContext();
-    // With its ring switch off, an iPhone would mute mixed sound only.
-    const { audioSession } = navigator as { audioSession?: { type: string } };
-    if (audioSession) audioSession.type = "playback";
+    startsToPlay();
     return context;
   }
 

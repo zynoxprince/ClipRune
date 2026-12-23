@@ -3,7 +3,7 @@ import {
   retryPolicy,
   runCloudTranscription,
 } from "../src/lib/cloud-transcription";
-import { excerptOf, inSource, samplesOf } from "../src/lib/excerpts";
+import { excerptOf, inSource, samplesOf, videosOf } from "../src/lib/excerpts";
 import { knownVoices } from "../src/lib/known-voices";
 import { SoundUnsupportedError } from "../src/lib/open-sound";
 import type { streamSpeech16k } from "../src/lib/speech-stream";
@@ -74,7 +74,7 @@ function service() {
 function run(
   changes: Partial<Parameters<typeof runCloudTranscription>[0]> = {},
 ) {
-  const excerpt = excerptOf(SOURCE, [1]);
+  const excerpt = excerptOf(SOURCE, videosOf(SOURCE, [1]));
   const onWaveform = vi.fn();
   const onPartial = vi.fn();
   const result = runCloudTranscription({
@@ -195,7 +195,7 @@ describe("transcribing one of several videos", () => {
     vi.stubGlobal("AudioDecoder", class {});
     service();
     const long = { parts: SOURCE.parts, duration: day };
-    const excerpt = excerptOf(long, [0]);
+    const excerpt = excerptOf(long, videosOf(long, [0]));
     state.stream.mockImplementation(async (_, { onChunk }) => {
       for (let at = 0; at < 30; at++)
         await onChunk(sound.slice(at * RATE, (at + 1) * RATE), at * RATE);

@@ -395,6 +395,16 @@ export type Project = VisualSettings & {
   cues: Cue[];
   /** Word-level timing from the speech model; powers filler/pause cuts. */
   words?: Word[];
+  /**
+   * Stretches with a voice that is newer than the captions: nobody knows yet
+   * when it says what.
+   */
+  unwritten?: { start: number; end: number }[];
+  /**
+   * Somebody talks over some of the source. Only one file has that voice in it,
+   * and it is so long.
+   */
+  voiceOver?: { bytes: number };
   /** What is known about the people who talk, in the order of their numbers. */
   speakers?: SpeakerInfo[];
   /** What somebody read in it, which is how its captions are written. */

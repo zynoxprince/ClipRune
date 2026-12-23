@@ -487,6 +487,19 @@ describe("a step back or forward", () => {
     });
   });
 
+  it("knows which file is there, whichever that was before", () => {
+    const voiceOver = { bytes: 500 };
+    const entry = (project: Project) => ({ project, selectedId: null });
+    // Somebody has attached the original again since, or the one with a voice.
+    const original = stepTo(entry({ ...before, voiceOver }), before);
+    expect(original.voiceOver).toBeUndefined();
+    expect(original.fileName).toBe(before.fileName);
+    expect(
+      stepTo(entry(before), { ...before, fileName: "over.mp4", voiceOver }),
+    ).toMatchObject({ voiceOver, fileName: "over.mp4" });
+    expect(stepTo(entry(before), before)).not.toHaveProperty("voiceOver");
+  });
+
   it("undoes the choice of a picture for a recording", () => {
     const podcast = { ...before, audioOnly: true, width: 1000, height: 1000 };
     const here = { ...podcast, width: 1920, height: 1080, artwork: "data:," };
@@ -502,7 +515,10 @@ describe("a step back or forward", () => {
     const { project: made, moves } = rearranged(
       before,
       [{ name: "intro.mp4", duration: 5 }, 0],
-      { media: { type: "video/mp4" }, duration: 15, width: 1920, height: 1080 },
+      {
+        ...{ media: { type: "video/mp4", size: 1000 }, duration: 15 },
+        ...{ width: 1920, height: 1080 },
+      },
       "clips",
     );
     const entry: HistoryEntry = {
@@ -547,7 +563,7 @@ describe("a step back or forward", () => {
         { ...before, ...own },
         [{ name: "intro.mp4", duration: 5 }, 0],
         {
-          ...{ media: { type: "video/mp4" }, duration: 15 },
+          ...{ media: { type: "video/mp4", size: 1000 }, duration: 15 },
           ...{ width: 1920, height: 1080 },
         },
       ).project;

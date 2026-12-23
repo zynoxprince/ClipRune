@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addCaptions, captionsTogether } from "../src/lib/added-captions";
+import { videosOf } from "../src/lib/excerpts";
 import type { Cue, SpeakerInfo, Word } from "../src/lib/types";
 
 /** Three videos of ten seconds each. */
@@ -14,6 +15,7 @@ const word = (start: number, speaker?: number): Word => ({
 });
 const who = (said: readonly { start: number; speaker?: number }[] = []) =>
   said.map(({ start, speaker }) => [start, speaker]);
+const videos = (...numbers: number[]) => videosOf(TRIP, numbers);
 const NAMES: SpeakerInfo[] = [{ name: "Anna" }, { name: "Ben" }];
 /** The first and the last video have captions. */
 const before = {
@@ -26,7 +28,7 @@ const before = {
 describe("captions for some of the videos", () => {
   it("leave those of the others alone", () => {
     const added = [cue(12, 1), cue(15, 2)];
-    const next = addCaptions(before, { cues: added }, [1]);
+    const next = addCaptions(before, { cues: added }, videos(1));
     expect(who(next.cues)).toEqual([
       [1, 0],
       [4, 1],
@@ -41,23 +43,27 @@ describe("captions for some of the videos", () => {
 
   it("come with their words", () => {
     const words = [word(12, 1), word(12.5, 1)];
-    const next = addCaptions(before, { cues: [cue(12, 1)], words }, [1]);
+    const next = addCaptions(before, { cues: [cue(12, 1)], words }, videos(1));
     expect(next.words).toEqual([...before.words, ...words]);
     // Those of a video that comes sooner are in front of the others.
     const first = [word(0.5, 1), word(2, 0)];
     const later = { ...before, words };
     expect(
-      addCaptions(later, { cues: [cue(1)], words: first }, [0]).words,
+      addCaptions(later, { cues: [cue(1)], words: first }, videos(0)).words,
     ).toEqual([...first, ...words]);
     // Where nothing has any, there is nothing to say about them.
     const none = { ...before, words: undefined };
-    expect(addCaptions(none, { cues: [cue(12)] }, [1])).not.toHaveProperty(
-      "words",
-    );
+    expect(
+      addCaptions(none, { cues: [cue(12)] }, videos(1)),
+    ).not.toHaveProperty("words");
   });
 
   it("take the place of those that these videos have", () => {
-    const next = addCaptions(before, { cues: [cue(2, 0, "New")] }, [0, 1]);
+    const next = addCaptions(
+      before,
+      { cues: [cue(2, 0, "New")] },
+      videos(0, 1),
+    );
     expect(next.cues.map(({ text }) => text)).toEqual(["New", "At 22"]);
     // It is still known when each word was said, and by whom.
     expect(who(next.words)).toEqual([
@@ -67,7 +73,7 @@ describe("captions for some of the videos", () => {
   });
 
   it("are said by whoever talked at that time, if they do not know it", () => {
-    const next = addCaptions(before, { cues: [cue(1), cue(4)] }, [0]);
+    const next = addCaptions(before, { cues: [cue(1), cue(4)] }, videos(0));
     expect(who(next.cues)).toEqual([
       [1, 0],
       [4, 1],
@@ -76,17 +82,16 @@ describe("captions for some of the videos", () => {
     // Nothing else has to be known for that.
     const plain = { ...before, words: undefined };
     expect(
-      who(addCaptions(plain, { cues: [cue(1), cue(4)] }, [0]).cues),
+      who(addCaptions(plain, { cues: [cue(1), cue(4)] }, videos(0)).cues),
     ).toEqual([
       [1, 0],
       [4, 1],
       [22, 1],
     ]);
     // Nobody is known in the second one.
-    expect(who(addCaptions(before, { cues: [cue(12)] }, [1]).cues)[2]).toEqual([
-      12,
-      undefined,
-    ]);
+    expect(
+      who(addCaptions(before, { cues: [cue(12)] }, videos(1)).cues)[2],
+    ).toEqual([12, undefined]);
   });
 });
 
@@ -96,7 +101,7 @@ describe("the people in a file with captions", () => {
     speakers: SpeakerInfo[],
     only = [1],
     known: Parameters<typeof addCaptions>[0] = before,
-  ) => addCaptions(known, { cues, speakers }, only);
+  ) => addCaptions(known, { cues, speakers }, videos(...only));
 
   it("are recognized by their names", () => {
     const next = add(
@@ -208,7 +213,7 @@ describe("captions from several files", () => {
 
   it("can be added to a project as they are", () => {
     const together = captionsTogether(TRIP, [{ part: 1, cues: [cue(2, 0)] }]);
-    const next = addCaptions(before, together, [1]);
+    const next = addCaptions(before, together, videos(1));
     // A number that somebody else has already does not make them the same.
     expect(who(next.cues)[2]).toEqual([12, 2]);
   });

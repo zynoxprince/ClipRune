@@ -1,6 +1,7 @@
 import { openDB } from "idb";
+import { channelsOf, decodeAudio, readSeconds } from "./decode-audio";
 import { amplitude, measureLoudness } from "./loudness";
-import { MIX_RATE, type LoadedMusic, type LoadedSound } from "./mix-audio";
+import type { LoadedMusic, LoadedSound } from "./mix-audio";
 import { PROJECT_LIMITS } from "./project-limits";
 import { evenGain } from "./sound-level";
 import { TARGET_LOUDNESS } from "./sound-mix";
@@ -91,9 +92,9 @@ export const listOwnSounds = async (): Promise<OwnSound[]> =>
 export async function addTrack(file: File, id = uid()): Promise<Track> {
   if (file.size > MAX_BYTES)
     throw new Error("Choose a music file of up to 60 MB.");
-  if ((await readDuration(file)) > MAX_SECONDS)
+  if ((await readSeconds(file)) > MAX_SECONDS)
     throw new Error("Choose music of up to 10 minutes.");
-  const buffer = await decode(file);
+  const buffer = await decodeAudio(file);
   const channels = channelsOf(buffer);
   const loudness = measureLoudness(channels, buffer.sampleRate);
   const audible = audiblePart(channels);
@@ -129,11 +130,11 @@ const store = (entry: Track | OwnSound, file: File) =>
 
 /** Under the id of a missing sound, clips that use it find it again. */
 export async function addOwnSound(file: File, id = uid()): Promise<OwnSound> {
-  if (file.size > MAX_BYTES || (await readDuration(file)) > MAX_SOUND_SECONDS)
+  if (file.size > MAX_BYTES || (await readSeconds(file)) > MAX_SOUND_SECONDS)
     throw new Error(
       "Choose a sound of up to 30 seconds. Add longer ones as music.",
     );
-  const buffer = await decode(file, "a sound");
+  const buffer = await decodeAudio(file, "a sound");
   const channels = channelsOf(buffer);
   const audible = audiblePart(channels);
   if (!audible) throw new Error("This file is silent. Choose another one.");
@@ -184,7 +185,7 @@ export function loadMusic({ id, name }: MusicChoice): Promise<DecodedMusic> {
 async function readTrack(id: string, name: string): Promise<DecodedMusic> {
   const [track, file] = await readFiles<Track>(id);
   if (!track || !file) throw new MissingMusicError(name);
-  return prepare(track, await decode(file));
+  return prepare(track, await decodeAudio(file));
 }
 const readFiles = <T>(id: string) =>
   withDatabase((database) =>
@@ -203,7 +204,7 @@ export function loadOwnSound(choice: MusicChoice): Promise<LoadedSound> {
   if (!sound) {
     sound = readFiles<OwnSound>(id).then(async ([entry, file]) => {
       if (!entry || !file) throw new MissingSoundError(name);
-      return cut(entry, await decode(file));
+      return cut(entry, await decodeAudio(file));
     });
     ownSounds.set(id, sound);
     sound.catch(() => ownSounds.delete(id));
@@ -234,44 +235,6 @@ function prepare(track: Track, buffer: AudioBuffer): DecodedMusic {
     to: frame(track.to),
     gain: amplitude(TARGET_LOUDNESS - track.loudness),
   };
-}
-
-const channelsOf = (buffer: AudioBuffer) =>
-  Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, index) =>
-    buffer.getChannelData(index),
-  );
-
-async function decode(file: Blob, as = "music"): Promise<AudioBuffer> {
-  try {
-    // The context's own rate is what sound gets resampled to.
-    return await new OfflineAudioContext(2, 1, MIX_RATE).decodeAudioData(
-      await file.arrayBuffer(),
-    );
-  } catch {
-    throw new Error(
-      `This browser cannot read this file as ${as}. Try an MP3, M4A or WAV file.`,
-    );
-  }
-}
-
-/** The length of a file without decoding it; 0 if the browser cannot tell. */
-function readDuration(file: Blob): Promise<number> {
-  return new Promise((resolve) => {
-    const audio = new Audio();
-    const url = URL.createObjectURL(file);
-    const finish = () => {
-      clearTimeout(timer);
-      const seconds = audio.duration;
-      audio.removeAttribute("src");
-      URL.revokeObjectURL(url);
-      resolve(Number.isFinite(seconds) ? seconds : 0);
-    };
-    const timer = setTimeout(finish, 5000);
-    audio.preload = "metadata";
-    audio.onloadedmetadata = finish;
-    audio.onerror = finish;
-    audio.src = url;
-  });
 }
 
 /** Where sound begins and ends, in frames. */

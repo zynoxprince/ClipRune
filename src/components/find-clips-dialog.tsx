@@ -14,7 +14,8 @@ import { hasTwoViews, nothingToDirect } from "@/lib/direct-views";
 import { excerptOf, uncaptioned } from "@/lib/excerpts";
 import { nothingToFollow } from "@/lib/follow-faces";
 import type { FinishOptions } from "@/lib/finish-clips";
-import { nameVideos } from "@/lib/project-videos";
+import type { Range } from "@/lib/moves";
+import { nameStretches } from "@/lib/project-videos";
 import { hasScreen } from "@/lib/screen-recordings";
 import { speechSizeProblem } from "@/lib/speech-limits";
 import {
@@ -71,7 +72,7 @@ export function FindClipsDialog({
     place: FinderPlace,
     model: TranscriptionModelId,
     /** The videos to listen to first, unless those are all of them. */
-    only?: readonly number[],
+    only?: readonly Range[],
   ) => void;
   onTranscript: () => void;
   onSettings: () => void;
@@ -87,8 +88,9 @@ export function FindClipsDialog({
 
   // Without captions, listening comes first. Start from a model that can.
   const silent = !project.cues.length;
-  /** Those that have come in after the others got theirs. */
+  /** What has come in after all the rest got its captions. */
   const waiting = uncaptioned(project);
+  const late = nameStretches(project, waiting);
   const [leavesOut, setLeavesOut] = useState(false);
   const only =
     waiting.length && !leavesOut && mediaBytes !== undefined
@@ -155,11 +157,11 @@ export function FindClipsDialog({
                 onChange={(event) => setLeavesOut(!event.target.checked)}
               />
               <span>
-                Listen to {nameVideos(project, waiting)} first
+                Listen to {late.names} first
                 <small>
                   {mediaBytes === undefined
                     ? `Attach the source ${source}, so ClipRune can listen`
-                    : `Without captions, no clips are found in ${waiting.length === 1 ? "it" : "them"}`}
+                    : `Without captions, no clips are found in ${late.isOne ? "it" : "them"}`}
                 </small>
               </span>
             </label>

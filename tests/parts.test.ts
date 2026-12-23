@@ -8,8 +8,10 @@ import {
   nameTogether,
   partNamed,
   partRanges,
+  plainFileName,
   rangeAt,
   startsOf,
+  talkedOverFileName,
   titleOf,
 } from "../src/lib/parts";
 
@@ -190,6 +192,30 @@ describe("the file that several videos become", () => {
     expect(joinedFileName("Trip", { type: "video/webm" })).toBe("Trip.webm");
     expect(joinedFileName("Talk", { type: "audio/webm" })).toBe("Talk.webm");
     expect(joinedFileName("Talk", { type: "audio/mp4" })).toBe("Talk.mp4");
+  });
+});
+
+describe("the file that also has a voice in it", () => {
+  const named = (fileName: string, voiceOver?: { bytes: number }) =>
+    talkedOverFileName(plainFileName({ fileName, voiceOver }), {
+      type: "video/mp4",
+    });
+  it("has a name of its own, however often somebody talks over it", () => {
+    expect(named("Trip.mov")).toBe("Trip with voice-over.mp4");
+    expect(named("Trip with voice-over.mp4", { bytes: 1 })).toBe(
+      "Trip with voice-over.mp4",
+    );
+    // This one was called like that before anybody talked over it here.
+    expect(named("Trip with voice-over.mp4")).toBe(
+      "Trip with voice-over with voice-over.mp4",
+    );
+    expect(named("x".repeat(400)).length).toBeLessThanOrEqual(300);
+  });
+  it("still tells what it was called before", () => {
+    const voiceOver = { bytes: 1 };
+    const fileName = "Trip with voice-over.webm";
+    expect(plainFileName({ fileName, voiceOver })).toBe("Trip.webm");
+    expect(plainFileName({ fileName })).toBe(fileName);
   });
 });
 

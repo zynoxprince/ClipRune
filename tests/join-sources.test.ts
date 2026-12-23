@@ -2,16 +2,20 @@ import {
   ALL_FORMATS,
   BlobSource,
   BufferTarget,
+  CustomAudioEncoder,
   EncodedPacket,
   EncodedPacketSink,
   EncodedVideoPacketSource,
   Input,
   Mp4OutputFormat,
   Output,
+  registerEncoder,
   WebMOutputFormat,
+  type AudioSample,
   type Rotation,
 } from "mediabunny";
 import { describe, expect, it, vi } from "vitest";
+import type { AudioReader } from "../src/lib/audio-reader";
 import { encodingOf as encodingOfFilm } from "../src/lib/join-pictures";
 import { canCopy } from "../src/lib/join-plan";
 import { joinSources, lookInto, type Joining } from "../src/lib/join-sources";
@@ -326,6 +330,93 @@ describe("putting videos together", () => {
     );
     expect(await turned.track.getRotation()).toBe(90);
     expect(turned.packets).toHaveLength(20);
+  });
+
+  it("lets somebody make another sound for the same pictures", async () => {
+    // Node has no encoder. This one only remembers what it gets.
+    const heard: number[] = [];
+    registerEncoder(
+      class extends CustomAudioEncoder {
+        static override supports = (
+          codec: string,
+          { numberOfChannels }: AudioEncoderConfig,
+        ) => codec === "opus" && numberOfChannels === 1;
+        init() {}
+        encode(sample: AudioSample) {
+          const plane = new Float32Array(sample.numberOfFrames);
+          sample.copyTo(plane, { planeIndex: 0, format: "f32-planar" });
+          heard.push(...plane);
+          const { timestamp, duration } = sample;
+          this.onPacket(
+            new EncodedPacket(new Uint8Array(3), "key", timestamp, duration),
+            {
+              decoderConfig: {
+                codec: "opus",
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+              },
+            },
+          );
+        }
+        flush() {}
+        close() {}
+      },
+    );
+    /** Something that counts its frames. */
+    const counting = (frames: number, numberOfChannels = 1): AudioReader => ({
+      metadata: { sampleRate: 48_000, numberOfChannels },
+      async decode(consume) {
+        for (let from = 0; from < frames; from += 4096) {
+          const count = Math.min(4096, frames - from);
+          await consume({
+            startFrame: from,
+            sampleRate: 48_000,
+            numberOfChannels,
+            numberOfFrames: count,
+            planes: Array.from({ length: numberOfChannels }, () =>
+              Float32Array.from(
+                { length: count },
+                (_, index) => (from + index) / frames,
+              ),
+            ),
+          });
+        }
+      },
+    });
+    const change = vi.fn((_: AudioReader | undefined, seconds: number) =>
+      counting(seconds * 48_000),
+    );
+    const plain = await film({ content: 7 });
+    const joined = await joinSources([source("a.mp4", plain)], {
+      ...options(),
+      change,
+    });
+    // It was silent before.
+    expect(change).toHaveBeenCalledExactlyOnceWith(undefined, 1);
+    expect(heard).toHaveLength(48_000);
+    expect(heard[24_000]).toBeCloseTo(0.5, 5);
+    const { packets, track } = await packetsOf(joined);
+    expect(packets.map(({ data }) => data[5])).toEqual(Array(10).fill(7));
+    expect(packets.map(({ timestamp }) => timestamp)).toEqual(
+      steady.map(({ time }) => expect.closeTo(time, 4)),
+    );
+    expect(await track.computeDuration()).toBeCloseTo(1, 3);
+    const sound = await track.input.getPrimaryAudioTrack();
+    expect(await sound?.computeDuration()).toBeCloseTo(1, 3);
+    // Without any, there is none.
+    const silent = await joinSources([source("a.mp4", plain)], {
+      ...options(),
+      change: () => undefined,
+    });
+    const { input } = (await packetsOf(silent)).track;
+    expect(await input.getPrimaryAudioTrack()).toBeNull();
+    // What cannot be written is no reason to go on without it.
+    await expect(
+      joinSources([source("a.mp4", plain)], {
+        ...options(),
+        change: (_, seconds) => counting(seconds * 48_000, 2),
+      }),
+    ).rejects.toThrow("This browser cannot write the sound of a video.");
   });
 
   it("puts the index of a file in front, where players look first", async () => {

@@ -9,7 +9,7 @@ import {
 import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
 import type { Captions } from "@/lib/correct-captions";
-import { excerptOf, inSource, partOf, type Excerpt } from "@/lib/excerpts";
+import { excerptOf, inSource, saidWithin, type Excerpt } from "@/lib/excerpts";
 import { knownVoices } from "@/lib/known-voices";
 import type { Range } from "@/lib/moves";
 import { captionsOfParts } from "@/lib/part-captions";
@@ -33,8 +33,8 @@ const NOBODY_HEARD =
 /** Captions as they were heard, and how the script has them if it was read. */
 export type HeardCaptions = Captions & {
   read?: Captions & { corrected: number };
-  /** The videos that they are for, by their numbers. Absent for all of them. */
-  only?: readonly number[];
+  /** The stretches that they are for. Absent for all of the source. */
+  only?: readonly Range[];
   /** All of these were listened to, so nobody talks where there are none. */
   complete?: boolean;
 };
@@ -51,7 +51,7 @@ type Job = {
   project: Project;
   /** What is listened to, unless that is all of the source. */
   excerpt?: Excerpt;
-  only?: readonly number[];
+  only?: readonly Range[];
   chunks: SpeechChunk[];
   words: Word[];
 };
@@ -113,8 +113,8 @@ export function useTranscription({
   notify: (message: string) => void;
   /** Returns whether the captions are in the project now. */
   onCaptions: (captions: HeardCaptions) => boolean;
-  /** Gets the videos in which nobody talks, or nothing if that is everywhere. */
-  onNothingSaid: (only?: readonly number[]) => void;
+  /** Gets where nobody talks, or nothing if that is everywhere. */
+  onNothingSaid: (only?: readonly Range[]) => void;
   onWaveform: (waveform: Waveform, source: Blob) => void;
 }) {
   /** What is happening, or undefined when nothing is. */
@@ -145,8 +145,8 @@ export function useTranscription({
   async function start(
     language: string,
     model: TranscriptionModelId,
-    /** Videos that get captions, while those of the others stay. */
-    only?: readonly number[],
+    /** What gets captions, while all the others stay as they are. */
+    only?: readonly Range[],
   ): Promise<Transcribed> {
     const source = sourceRef.current;
     const project = projectRef.current;
@@ -196,7 +196,7 @@ export function useTranscription({
             await import("@/lib/cloud-transcription")
           ).runCloudTranscription({
             ...options,
-            // Whoever talks in the other videos, too, is the same person.
+            // Whoever talks in the rest of it, too, is the same person.
             known: only && knownVoices(project),
             key: apiKey,
             model: cloudModel,
@@ -210,16 +210,19 @@ export function useTranscription({
       const captions = { ...captionsOf(heard, own), complete: true };
       if (!captions.cues.length) {
         if (source === sourceRef.current) editor.current.onNothingSaid(only);
-        // In some of the videos that is an answer. In all of them, it is odd.
+        // For a part of it that is an answer. For all of it, it is odd.
         if (!only) fail(NOBODY_HEARD);
         return "nothing said";
       }
       const current = projectRef.current!;
-      const part = partOf(current);
-      // Captions of other videos can be corrected in the meantime.
+      // Captions of all the rest can be corrected in the meantime.
+      const [before, now] = [project, current].map(({ cues }) =>
+        only ? cues.filter(saidWithin(only)) : cues,
+      );
       const isTaken = only
-        ? current.cues.some((cue) => only.includes(part(cue)))
-        : current.cues !== project.cues;
+        ? before.length !== now.length ||
+          before.some((cue, at) => cue !== now[at])
+        : before !== now;
       const changed = isTaken || sourceRef.current !== source;
       if (!changed && editor.current.onCaptions(captions)) {
         tellOutside("Your captions are ready", project.name);

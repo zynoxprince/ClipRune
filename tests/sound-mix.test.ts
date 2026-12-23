@@ -3,6 +3,7 @@ import {
   GAIN_STEP,
   gainAt,
   hasSounds,
+  loudnessBeside,
   needsLoudness,
   soundLevel,
   soundMix,
@@ -173,6 +174,24 @@ describe("music", () => {
     expect(
       soundMix(project({ music: null, volume: 50 }), clip(0, 5))!.music,
     ).toBeUndefined();
+  });
+});
+
+describe("another voice for a clip", () => {
+  const beside = (...levels: [seconds: number, loudness: number][]) =>
+    loudnessBeside({ waveform: heard(levels) }, clip(0, 20));
+  it("is as loud as what else is said there, within limits", () => {
+    expect(beside([20, -14])).toBeCloseTo(-14, 1);
+    expect(beside([20, -17])).toBeCloseTo(-17, 1);
+    // Nobody should have to turn it up, or down, for another voice.
+    expect(beside([20, -31])).toBeCloseTo(-20, 5);
+    expect(beside([20, -6])).toBeCloseTo(-12, 5);
+    // What is outside of the clip does not matter.
+    expect(beside([20, -17], [20, -6])).toBeCloseTo(-17, 1);
+  });
+  it("is as loud as usual where nothing is known, or nothing is heard", () => {
+    expect(loudnessBeside({}, clip(0, 20))).toBe(TARGET_LOUDNESS);
+    expect(beside([20, -100])).toBe(TARGET_LOUDNESS);
   });
 });
 

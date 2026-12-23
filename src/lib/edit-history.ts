@@ -52,12 +52,13 @@ export function stepTo(
       script,
     });
   }
-  const { fileName, duration, parts, demo, waveform } = here;
+  const { fileName, voiceOver, duration, parts, demo, waveform } = here;
   const { analyses, translations, width, height } = here;
   return revise(project, {
     // Those of a recording belong to its cover art, which is an edit.
     ...(!here.audioOnly && { width, height }),
     ...{ fileName, duration, parts, demo, waveform },
+    ...((voiceOver || project.voiceOver) && { voiceOver }),
     ...{ analyses, translations, script },
   });
 }

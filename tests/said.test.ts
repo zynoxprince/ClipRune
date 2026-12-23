@@ -38,6 +38,50 @@ describe("what is known about the words of a source", () => {
     // Words that somebody else has put into another order.
     expect(known(25, 3)).toEqual([true, false, true]);
   });
+
+  it("is nothing where a voice came later than the words", () => {
+    const known = (
+      unwritten: { start: number; end: number }[],
+      words = [word("Hi", 5)],
+    ) =>
+      wordedParts({ words, unwritten }).map(({ start, end, hasWords }) => [
+        ...[start, end, hasWords],
+      ]);
+    expect(known([{ start: 2, end: 8 }])).toEqual([
+      [0, 2, true],
+      [2, 8, false],
+      // Nobody says a word there, and that is known.
+      [8, Infinity, true],
+    ]);
+    expect(
+      known([
+        { start: 0, end: 1 },
+        { start: 1, end: 3 },
+        { start: 4, end: Infinity },
+      ]),
+    ).toEqual([
+      [0, 1, false],
+      [1, 3, false],
+      [3, 4, true],
+      [4, Infinity, false],
+    ]);
+    // Without any words, there is nothing to tell apart.
+    expect(known([{ start: 2, end: 8 }], [])).toEqual([[0, Infinity, false]]);
+    // It can go on from one video into the next one.
+    expect(
+      wordedParts({
+        parts,
+        words: [word("Hi", 1), word("Ho", 11)],
+        unwritten: [{ start: 8, end: 12 }],
+      }).map(({ start, end, hasWords }) => [start, end, hasWords]),
+    ).toEqual([
+      [0, 8, true],
+      [8, 9.999, false],
+      [10, 12, false],
+      [12, 19.999, true],
+      [20, Infinity, false],
+    ]);
+  });
 });
 
 describe("what is said in a range", () => {

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listen, type ListenRequest, type ListenResponse } from "@/lib/listen";
+import {
+  listen,
+  listenToClip,
+  type ListenRequest,
+  type ListenResponse,
+} from "@/lib/listen";
 import { MAX_AUDIO_PREPARATION_BYTES } from "@/lib/audio-preparation";
 import { NoAudioError } from "@/lib/no-audio-error";
 
@@ -144,5 +149,60 @@ describe("listening to a source", () => {
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(worker.onmessage).toBeNull();
     expect(state.prepare).not.toHaveBeenCalled();
+  });
+});
+
+describe("listening to a clip", () => {
+  const clip = {
+    ...{ start: 10, end: 20, speed: 1.5 },
+    cuts: [{ kind: "manual" as const, start: 12, end: 15 }],
+  };
+  const start = (blob = source) =>
+    listenToClip(blob, clip, {
+      duration: 60,
+      signal: new AbortController().signal,
+    });
+
+  it("hears only what is seen of the source", async () => {
+    const work = start();
+    expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({
+      source,
+      duration: 60,
+      excerpt: {
+        duration: 7,
+        stretches: [
+          { start: 0, end: 2, from: { start: 10, end: 12 } },
+          { start: 2, end: 7, from: { start: 15, end: 20 } },
+        ],
+      },
+    });
+    reply({ type: "heard", waveform });
+    const heard = await work;
+    expect(heard.waveform).toBe(waveform);
+    // The clip is all of that, as long as it is in the end.
+    expect(heard.range).toEqual({ start: 0, end: 7, speed: 1.5 });
+    // Nobody else takes that for the whole source.
+    void listen(source, {
+      duration: 60,
+      signal: new AbortController().signal,
+    });
+    expect(Worker).toHaveBeenCalledTimes(2);
+  });
+  it("does the same with what only Web Audio can read", async () => {
+    // It gets louder every second.
+    const all = Float32Array.from(
+      { length: 60 * 16_000 },
+      (_, at) => Math.floor(at / 16_000) / 100,
+    );
+    state.prepare.mockResolvedValue(all);
+    const work = start();
+    reply({ type: "failed", message: "Unknown format.", untimed: false });
+    const { peaks, duration } = (await work).waveform;
+    expect(duration).toBe(7);
+    const second = (time: number) => peaks[Math.floor((time / 7) * 1200)] * 19;
+    expect(second(0.5)).toBeCloseTo(10, 1);
+    expect(second(1.5)).toBeCloseTo(11, 1);
+    expect(second(2.5)).toBeCloseTo(15, 1);
+    expect(second(6.5)).toBeCloseTo(19, 1);
   });
 });

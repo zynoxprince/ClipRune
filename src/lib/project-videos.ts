@@ -1,4 +1,5 @@
-import { movesFor, placeOf, type Arrangement } from "./moves";
+import { videosIn } from "./excerpts";
+import { movesFor, placeOf, type Arrangement, type Range } from "./moves";
 import { nameOf, partRanges } from "./parts";
 import { clipsWithout, type NewcomersAs } from "./rearrange";
 import { sourceWord, type Project } from "./types";
@@ -12,6 +13,34 @@ export function nameVideos(
   return names.length > 2
     ? `${names.length} ${sourceWord(project)}s`
     : names.join(" and ");
+}
+
+/** Stretches of a source in words: its videos, or a voice in some of them. */
+export function nameStretches(
+  project: Pick<Project, "parts" | "duration" | "audioOnly">,
+  stretches: readonly Range[],
+): {
+  /** To go on with in a sentence, */
+  names: string;
+  /** or to begin one with, together with what it has or not. */
+  subject: string;
+  isOne: boolean;
+  /** Whether some of it is only a part of a video. */
+  hasVoice: boolean;
+} {
+  const videos = project.parts ? videosIn(project, stretches) : [];
+  const hasVoice = stretches.length > videos.length;
+  const names = [
+    ...(videos.length ? [nameVideos(project, videos)] : []),
+    ...(hasVoice ? ["your voice-over"] : []),
+  ].join(" and ");
+  const isOne = videos.length + Number(hasVoice) === 1;
+  return {
+    names,
+    subject: `${names.charAt(0).toUpperCase()}${names.slice(1)} ${isOne ? "has" : "have"}`,
+    isOne,
+    hasVoice,
+  };
 }
 
 /** What has been done with the videos of a project, in words. */

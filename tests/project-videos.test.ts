@@ -3,6 +3,7 @@ import type { Arrangement } from "../src/lib/moves";
 import {
   describeChange,
   describeLoss,
+  nameStretches,
   nameVideos,
 } from "../src/lib/project-videos";
 import { rearranged, type NewcomersAs } from "../src/lib/rearrange";
@@ -22,7 +23,7 @@ const project: Project = {
   ],
 };
 const file = {
-  media: { type: "video/mp4" },
+  media: { type: "video/mp4", size: 1000 },
   duration: Infinity,
   width: 1920,
   height: 1080,
@@ -94,6 +95,40 @@ it("says which videos are meant, or how many", () => {
   expect(nameVideos({ parts }, [0, 1, 2])).toBe("3 videos");
   const podcast = { parts, audioOnly: true as const };
   expect(nameVideos(podcast, [0, 1, 2])).toBe("3 recordings");
+});
+
+describe("some stretches of a source", () => {
+  const voice = { start: 2, end: 4 };
+  const [first, second] = [
+    { start: 0, end: 9.999 },
+    { start: 10, end: 20 },
+  ];
+
+  it("are called like the videos that they are", () => {
+    expect(nameStretches(project, [second])).toEqual({
+      ...{ names: "“b”", subject: "“b” has" },
+      ...{ isOne: true, hasVoice: false },
+    });
+    expect(nameStretches(project, [first, second])).toEqual({
+      ...{ names: "“a” and “b”", subject: "“a” and “b” have" },
+      ...{ isOne: false, hasVoice: false },
+    });
+  });
+  it("are a voice-over if they are only some of a video", () => {
+    const alone = {
+      ...{ names: "your voice-over", subject: "Your voice-over has" },
+      ...{ isOne: true, hasVoice: true },
+    };
+    expect(nameStretches({ duration: 20 }, [voice])).toEqual(alone);
+    // However many pieces it has, it is the same one.
+    const later = { start: 6, end: 7 };
+    expect(nameStretches(project, [voice, later])).toEqual(alone);
+    expect(nameStretches(project, [voice, second])).toEqual({
+      names: "“b” and your voice-over",
+      subject: "“b” and your voice-over have",
+      ...{ isOne: false, hasVoice: true },
+    });
+  });
 });
 
 describe("what goes away with a video", () => {

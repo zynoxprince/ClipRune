@@ -47,7 +47,7 @@ export const withSpeed = (clip: Clip, speed: number): Clip => ({
   speed: speed === 1 ? undefined : speed,
 });
 /** What is known about when somebody speaks and when it is silent. */
-export type Sound = Pick<Project, "words" | "waveform" | "parts">;
+export type Sound = Pick<Project, "words" | "waveform" | "parts" | "unwritten">;
 const ALL: Range = { start: 0, end: Infinity };
 /** Fillers are words, so somebody has to know those of some video in a range. */
 export const knowsFillers = (sound: Sound, range = ALL) =>

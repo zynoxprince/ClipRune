@@ -31,7 +31,7 @@ export function splicedFrameTimes(parts: KeptParts, frameRate: number) {
 }
 
 /** Half of a crossfade, in seconds: too short to hear, long enough not to click. */
-const HALF_FADE = 0.005;
+export const HALF_FADE = 0.005;
 
 type Part = { from: number; to: number; lead: number; trail: number };
 

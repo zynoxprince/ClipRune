@@ -17,7 +17,7 @@ import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { download, safeName } from "@/lib/media";
 import { plainTranscript } from "@/lib/plain-transcript";
 import { uncaptioned } from "@/lib/excerpts";
-import { nameVideos } from "@/lib/project-videos";
+import { nameStretches } from "@/lib/project-videos";
 import { countMatches, replaceInCues } from "@/lib/replace-text";
 import { wordsOf } from "@/lib/sentences";
 import {
@@ -302,8 +302,7 @@ export function TranscriptPanel({
       {!short && speakerList}
       {waiting.length > 0 && onListen && !brief && (
         <p className={styles.waiting}>
-          {nameVideos(project, waiting)} {waiting.length === 1 ? "has" : "have"}{" "}
-          no captions yet.{" "}
+          {nameStretches(project, waiting).subject} no captions yet.{" "}
           <button className="text-link" onClick={onListen}>
             Add them
           </button>

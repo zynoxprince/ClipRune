@@ -1,3 +1,4 @@
+import { startsToListen } from "./audio-session";
 import { canCombine, combine, type Combined } from "./combine-pictures";
 import {
   cameraRequest,
@@ -126,9 +127,13 @@ export async function openCapture(
   },
 ): Promise<Capture> {
   let silent: string | undefined;
+  const stopsToListen = startsToListen();
   const own = await openDevices(kind, devices).catch((error) => {
     // A screen can be worth recording without a voice.
-    if (kind !== "screen") throw error;
+    if (kind !== "screen") {
+      stopsToListen();
+      throw error;
+    }
     silent = deviceProblem(error, kind);
     return new MediaStream();
   });
@@ -140,6 +145,7 @@ export async function openCapture(
     for (const track of [...shared, ...own.getTracks()]) track.onended = null;
     for (const track of own.getTracks()) track.stop();
     void context?.close().catch(() => {});
+    stopsToListen();
   };
   try {
     for (const track of shared) track.onended = () => onLost("screen");

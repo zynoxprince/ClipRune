@@ -47,7 +47,6 @@ export function startRecorder(
   recorder.ondataavailable = ({ data }) => {
     if (data.size) onPart(data);
   };
-  recorder.onstart = goOn;
   recorder.onpause = hold;
   recorder.onresume = goOn;
   // After an error the browser stops as well, and what it has is still good.
@@ -57,6 +56,9 @@ export function startRecorder(
     onEnd();
   };
   recorder.start(PART_MS);
+  // The file begins right now. Browsers only say so with its first sound, which
+  // is some hundredths of a second later.
+  goOn();
   return {
     seconds: () =>
       (recorded + (since === undefined ? 0 : performance.now() - since)) / 1000,

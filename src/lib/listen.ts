@@ -1,9 +1,18 @@
 import { prepareAudioSamples } from "./audio-preparation";
+import { keptRanges, type ClipRange } from "./cuts";
+import { excerptFrom, samplesOf, type Excerpt } from "./excerpts";
 import { NoAudioError } from "./no-audio-error";
 import { fitsInMemory } from "./speech-limits";
-import { profileSound, sketchSound, type Waveform } from "./waveform";
+import {
+  profileSound,
+  sketchSound,
+  SOUND_RATE,
+  type Waveform,
+} from "./waveform";
 
-export type ListenRequest = { source: Blob; duration: number };
+/** Only this is wanted of a source, as if there was nothing else. */
+type Only = { excerpt?: Pick<Excerpt, "duration" | "stretches"> };
+export type ListenRequest = { source: Blob; duration: number } & Only;
 export type ListenResponse =
   | { type: "progress"; share: number }
   | { type: "heard"; waveform: Waveform }
@@ -46,8 +55,30 @@ export async function listen(
   return waveform;
 }
 
-async function hear(source: Blob, options: ListenOptions): Promise<Waveform> {
-  const { duration, signal } = options;
+/** What is heard in a clip, and which part of that the clip is. */
+export type HeardClip = { waveform: Waveform; range: ClipRange };
+/** Hears only what a clip shows, which takes a moment in any source. */
+export async function listenToClip(
+  source: Blob,
+  clip: ClipRange,
+  options: ListenOptions,
+): Promise<HeardClip> {
+  options.signal.throwIfAborted();
+  const excerpt = excerptFrom(
+    keptRanges(clip).map(([start, end]) => ({ start, end })),
+  );
+  return {
+    waveform: await hear(source, { ...options, excerpt }),
+    // Nothing is left out anymore, but it still plays at the same speed.
+    range: { start: 0, end: excerpt.duration, speed: clip.speed },
+  };
+}
+
+async function hear(
+  source: Blob,
+  options: ListenOptions & Only,
+): Promise<Waveform> {
+  const { duration, signal, excerpt } = options;
   try {
     return await listenInWorker(source, options);
   } catch (error) {
@@ -57,7 +88,7 @@ async function hear(source: Blob, options: ListenOptions): Promise<Waveform> {
       throw new Error(
         `${error.message} Re-export the video as MP4 with AAC audio to see and tighten its sound.`,
       );
-    const samples = await prepareAudioSamples(source, {
+    const all = await prepareAudioSamples(source, {
       duration,
       signal,
     }).catch(() => {
@@ -66,13 +97,14 @@ async function hear(source: Blob, options: ListenOptions): Promise<Waveform> {
         "This browser could not decode an audio track. Try an MP4 with AAC audio.",
       );
     });
+    const samples = excerpt ? samplesOf(all, excerpt, SOUND_RATE) : all;
     return error.untimed ? sketchSound(samples) : profileSound(samples);
   }
 }
 
 function listenInWorker(
   source: Blob,
-  { duration, signal, onProgress }: ListenOptions,
+  { duration, signal, excerpt, onProgress }: ListenOptions & Only,
 ): Promise<Waveform> {
   const worker = new Worker(new URL("../workers/listen.ts", import.meta.url), {
     type: "module",
@@ -106,6 +138,10 @@ function listenInWorker(
     };
     worker.onerror = () =>
       fail(new ListenError("The audio reader could not start.", false));
-    worker.postMessage({ source, duration } satisfies ListenRequest);
+    worker.postMessage({
+      source,
+      duration,
+      ...(excerpt && { excerpt }),
+    } satisfies ListenRequest);
   });
 }

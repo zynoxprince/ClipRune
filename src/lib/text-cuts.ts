@@ -5,6 +5,7 @@ import {
   normalizeCuts,
   retighten,
   type ClipRange,
+  type Sound,
 } from "./cuts";
 import type { QuietRange } from "./quiet";
 import { shared, wordedParts } from "./said";
@@ -15,7 +16,7 @@ import { lettersOf } from "./word-likeness";
 import { followCaption, spread, spreadSpeech, wordsDuring } from "./word-times";
 
 type Range = { start: number; end: number };
-type Spoken = Pick<Project, "cues" | "words" | "waveform" | "parts">;
+type Spoken = Pick<Project, "cues"> & Sound;
 
 /** A word, or a whole sentence where the timing of single words is unknown. */
 export type Piece = Range & { text: string; speaker?: number };

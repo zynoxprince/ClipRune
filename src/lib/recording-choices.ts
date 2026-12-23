@@ -23,6 +23,8 @@ const choices = z.object({
     .catch(READING_SPEED.usual),
   /** Let ClipRune decide what is seen of a screen, and of a camera. */
   views: z.boolean().catch(true),
+  /** A clip can be heard while somebody talks over it. */
+  headphones: z.boolean().catch(false),
 });
 /** How somebody likes to record. It stays in this browser. */
 export type RecordingChoices = z.infer<typeof choices>;

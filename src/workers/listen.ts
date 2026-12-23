@@ -2,20 +2,20 @@ import type { ListenRequest, ListenResponse } from "../lib/listen";
 import { NoAudioError } from "../lib/no-audio-error";
 import { SoundUnsupportedError } from "../lib/open-sound";
 import { streamSpeech16k } from "../lib/speech-stream";
-import { createSoundProfile } from "../lib/waveform";
-
-const RATE = 16_000;
+import { createSoundProfile, SOUND_RATE } from "../lib/waveform";
 
 // One worker reads one source; its owner terminates it to cancel.
 self.onmessage = async ({ data }: MessageEvent<ListenRequest>) => {
   const post = (message: ListenResponse) => self.postMessage(message);
   try {
-    const { source, duration } = data;
-    const frames = Math.max(1, Math.round(duration * RATE));
+    const { source, duration, excerpt } = data;
+    const seconds = excerpt?.duration ?? duration;
+    const frames = Math.max(1, Math.round(seconds * SOUND_RATE));
     const profile = createSoundProfile(frames);
     let reported = 0;
     await streamSpeech16k(source, {
       duration,
+      excerpt,
       signal: new AbortController().signal,
       onChunk(samples, startFrame) {
         profile.add(samples, startFrame);

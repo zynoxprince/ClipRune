@@ -335,6 +335,15 @@ export const projectSchema = z
     height: z.number().positive(),
     cues: z.array(cue).max(PROJECT_LIMITS.cues),
     words: z.array(word).max(PROJECT_LIMITS.words).optional(),
+    unwritten: z
+      .array(
+        z
+          .object({ start: seconds, end: seconds })
+          .refine(({ start, end }) => end > start),
+      )
+      .max(PROJECT_LIMITS.unwritten)
+      .optional(),
+    voiceOver: z.object({ bytes: z.number().int().positive() }).optional(),
     speakers: z
       .array(
         z.object({

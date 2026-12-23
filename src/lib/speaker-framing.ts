@@ -1,4 +1,5 @@
 import { bestPath } from "./best-path";
+import type { Sound } from "./cuts";
 import type { Look, Person } from "./face-tracks";
 import { saidIn } from "./said";
 import type { Project } from "./types";
@@ -20,7 +21,7 @@ const SENTENCE_END = /[.!?…]["'”’»)]*$/;
 
 /** What is known about when people start to talk, and whose voice it is. */
 export function speechIn(
-  project: Pick<Project, "words" | "cues" | "waveform" | "parts">,
+  project: Pick<Project, "cues"> & Sound,
   range: { start: number; end: number },
 ): Speech {
   const starts: number[] = [];

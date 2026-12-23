@@ -8,12 +8,12 @@ import {
   type Range,
 } from "./moves";
 import { partRanges, rangeAt, type Parts } from "./parts";
-import { isSilent } from "./said";
+import { isSilent, shared } from "./said";
 import type { Project } from "./types";
 
 /** A stretch of a file, and when that is heard in an excerpt from it. */
 export type Stretch = Range & { from: Range };
-/** Some of the videos of a source, as if there were no others. */
+/** Some stretches of a source, as if there was nothing else in it. */
 export type Excerpt = {
   /** How long they are together. */
   duration: number;
@@ -24,10 +24,35 @@ export type Excerpt = {
   back: Moves;
 };
 
-/** Some of the videos of a source. Each of them is named by its number. */
-export function excerptOf(source: Parts, wanted: readonly number[]): Excerpt {
-  const order = [...new Set(wanted)].sort((a, b) => a - b);
-  const there = movesFor(source, order);
+/** The videos of a source with these numbers, as stretches of it. */
+export function videosOf(source: Parts, numbers: readonly number[]): Range[] {
+  const ranges = partRanges(source);
+  return numbers.map((number) => ranges[number]);
+}
+
+/** Closer than this, two moments are the same one for a video. */
+const SAME = 0.0015;
+/** The same source in more parts, so that each stretch is made of whole ones. */
+function dividedBy({ parts, duration }: Parts, stretches: readonly Range[]) {
+  const starts = parts?.length ? parts.map(({ start }) => start) : [0];
+  for (const time of stretches.flatMap(({ start, end }) => [start, end]))
+    if (
+      time < duration - SAME &&
+      starts.every((start) => Math.abs(start - time) >= SAME)
+    )
+      starts.push(time);
+  starts.sort((a, b) => a - b);
+  return { parts: starts.map((start) => ({ start })), duration };
+}
+
+/** Some stretches of a source, such as a few of its videos. */
+export function excerptOf(source: Parts, wanted: readonly Range[]): Excerpt {
+  const divided = dividedBy(source, wanted);
+  const isWanted = saidWithin(wanted);
+  const there = movesFor(
+    divided,
+    partRanges(divided).flatMap((part, at) => (isWanted(part) ? [at] : [])),
+  );
   return {
     duration: there.places.at(-1)!.end,
     parts: there.places.map(({ start }) => ({ start })),
@@ -89,42 +114,76 @@ export const inSource = <T extends Range>(
     return { ...item, start, end };
   });
 
+/** A video ends one millisecond before the next one begins. */
+const TICK = 0.001;
+/** Tells whether something belongs to one of these stretches of a source. */
+export const saidWithin =
+  (stretches: readonly Range[]) =>
+  (item: Range): boolean => {
+    const time = middle(item);
+    return stretches.some(
+      ({ start, end }) => time >= start && time < end + TICK,
+    );
+  };
 /** Tells in which video of a source something is, by its number. */
 export function partOf(source: Parts): (item: Range) => number {
   const ranges = partRanges(source);
   return (item) => ranges.indexOf(rangeAt(ranges, middle(item)));
 }
+
 /**
- * The numbers of the videos that wait for captions, next to others that have
- * some. Where nothing has any, there is nothing to keep either.
+ * What waits for captions, next to all that has some: whole videos, and voices
+ * that somebody has recorded over others. Where nothing has any, there is
+ * nothing to keep either.
  */
 export function uncaptioned(
-  project: Pick<Project, "cues" | "parts" | "duration" | "waveform">,
-): number[] {
-  const { cues, parts } = project;
-  if (!cues.length || !parts?.length) return [];
+  project: Pick<
+    Project,
+    "cues" | "parts" | "duration" | "waveform" | "unwritten"
+  >,
+): Range[] {
+  const { cues, parts = [], unwritten = [] } = project;
+  if (!cues.length) return [];
   const captioned = new Set(cues.map(partOf(project)));
-  const ranges = partRanges(project);
-  return parts.flatMap(({ speechless }, part) =>
-    captioned.has(part) || speechless || isSilent(project, ranges[part])
-      ? []
-      : [part],
-  );
+  return partRanges(project).flatMap((video, part) => {
+    if (!captioned.has(part))
+      return parts[part]?.speechless || isSilent(project, video) ? [] : [video];
+    return unwritten.flatMap((voice) => {
+      const inside = shared(voice, video);
+      // Somebody can have written down what it says, or what was said before.
+      return inside && !cues.some(saidWithin([inside])) ? [inside] : [];
+    });
+  });
 }
+/** The numbers of the videos that are in some stretches as a whole. */
+export const videosIn = (source: Parts, stretches: readonly Range[]) =>
+  partRanges(source).flatMap(({ start, end }, part) =>
+    stretches.some((range) => range.start <= start && range.end >= end)
+      ? [part]
+      : [],
+  );
 /**
- * Remembers in which videos nobody talks, after all of these were listened to.
- * Nobody has to be asked again whether they should have captions.
+ * Remembers what was listened to, and in which videos nobody talks. Nobody has
+ * to be asked again whether these should have captions.
  */
 export function listenedTo(
-  { cues, parts, duration }: Pick<Project, "cues" | "parts" | "duration">,
-  only?: readonly number[],
-): Project["parts"] {
-  if (!parts) return;
-  const captioned = new Set(cues.map(partOf({ parts, duration })));
-  return parts.map(({ speechless, ...part }, index) => {
-    const isKnown = only && !only.includes(index);
-    return (isKnown ? speechless : !captioned.has(index))
-      ? { ...part, speechless: true }
-      : part;
-  });
+  project: Pick<Project, "cues" | "parts" | "duration" | "unwritten">,
+  /** All of it, if nobody says anything else. */
+  only?: readonly Range[],
+): Pick<Project, "parts" | "unwritten"> {
+  const { cues, parts, unwritten } = project;
+  const rest = only
+    ? unwritten?.filter((voice) => !saidWithin(only)(voice))
+    : undefined;
+  const heard = only && videosIn(project, only);
+  const captioned = new Set(cues.map(partOf(project)));
+  return {
+    unwritten: rest?.length ? rest : undefined,
+    parts: parts?.map(({ speechless, ...part }, index) => {
+      const isKnown = heard && !heard.includes(index);
+      return (isKnown ? speechless : !captioned.has(index))
+        ? { ...part, speechless: true }
+        : part;
+    }),
+  };
 }

@@ -2,9 +2,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FileText, Upload, Mic, LoaderCircle } from "lucide-react";
 import { captionsTogether, type PartCaptions } from "@/lib/added-captions";
-import { excerptOf, uncaptioned } from "@/lib/excerpts";
+import { excerptOf, partOf, uncaptioned, videosOf } from "@/lib/excerpts";
+import type { Range } from "@/lib/moves";
 import { nameOf, partNamed } from "@/lib/parts";
-import { nameVideos } from "@/lib/project-videos";
+import { nameStretches } from "@/lib/project-videos";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import {
@@ -70,10 +71,10 @@ export function TranscriptDialog({
   onImport: (
     cues: Cue[],
     speakers?: SpeakerInfo[],
-    only?: readonly number[],
+    only?: readonly Range[],
   ) => void;
   /** New captions are written like the script, unless that is empty. */
-  onTranscribe: (script: string, only?: readonly number[]) => void;
+  onTranscribe: (script: string, only?: readonly Range[]) => void;
   hasKey: boolean;
   problem: TranscriptionProblem | null;
   onKeepBegun: () => void;
@@ -84,13 +85,17 @@ export function TranscriptDialog({
 }) {
   const { duration, script: known = "", parts: videos = [] } = project;
   const word = sourceWord(project);
-  /** Videos without captions, next to others that have some. */
+  /** What has no captions, next to all the rest that has some. */
   const waiting = uncaptioned(project);
+  const late = nameStretches(project, waiting);
   const [listensTo, setListensTo] = useState<"waiting" | "all">("waiting");
   const only = waiting.length && listensTo === "waiting" ? waiting : undefined;
   /** The video that captions are for, if somebody has said so. */
   const [target, setTarget] = useState<number | "all">();
-  const usual = waiting.length === 1 ? waiting[0] : "all";
+  const usual =
+    waiting.length === 1 && !late.hasVoice
+      ? partOf(project)(waiting[0])
+      : "all";
   const cloudModel = getCloudSpeechModel(model);
   const cloud = cloudModel !== null;
   const [tab, setTab] = useState<"file" | "local">(
@@ -129,11 +134,13 @@ export function TranscriptDialog({
   );
   /** Captions for one of the videos have the times of that one. */
   const lengthOf = (video: number | "all") =>
-    video === "all" ? duration : excerptOf(project, [video]).duration;
+    video === "all"
+      ? duration
+      : excerptOf(project, videosOf(project, [video])).duration;
   const importCues = (
     cues: Cue[],
     speakers?: SpeakerInfo[],
-    only?: readonly number[],
+    only?: readonly Range[],
   ) => {
     const limitError = transcriptLimitError(cues);
     if (limitError) {
@@ -150,7 +157,7 @@ export function TranscriptDialog({
   ) => {
     if (video === "all") return importCues(cues, speakers);
     const own = captionsTogether(project, [{ part: video, cues, speakers }]);
-    importCues(own.cues, own.speakers, [video]);
+    importCues(own.cues, own.speakers, videosOf(project, [video]));
   };
   /** The captions in a text, unless there is something wrong with them. */
   const read = (value: string, video: number | "all") => {
@@ -207,11 +214,8 @@ export function TranscriptDialog({
       found.push({ ...own, part });
     }
     const { cues, speakers } = captionsTogether(project, found);
-    importCues(
-      cues,
-      speakers,
-      found.map(({ part }) => part).sort((a, b) => a - b),
-    );
+    const parts = found.map(({ part }) => part).sort((a, b) => a - b);
+    importCues(cues, speakers, videosOf(project, parts));
   }
   const readDropped = useEffectEvent(readFiles);
   useEffect(() => {
@@ -376,15 +380,24 @@ export function TranscriptDialog({
                 options={[
                   {
                     value: "waiting",
-                    label: `The ${waiting.length === 1 ? "one" : waiting.length} without captions`,
+                    label: !late.hasVoice
+                      ? `The ${late.isOne ? "one" : waiting.length} without captions`
+                      : late.isOne
+                        ? "Only your voice-over"
+                        : "What has none yet",
                   },
-                  { value: "all", label: `All ${videos.length} ${word}s` },
+                  {
+                    value: "all",
+                    label: videos.length
+                      ? `All ${videos.length} ${word}s`
+                      : `All of the ${word}`,
+                  },
                 ]}
                 onChange={setListensTo}
               />
               <p className="hint">
                 {only
-                  ? `${nameVideos(project, waiting)} ${waiting.length === 1 ? "has" : "have"} no captions yet. Those of the others stay as they are.`
+                  ? `${late.subject} no captions yet. ${late.hasVoice ? "The other ones" : "Those of the others"} stay as they are.`
                   : "New captions take the place of the ones you have."}
               </p>
             </>

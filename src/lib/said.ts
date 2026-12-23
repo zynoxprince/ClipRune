@@ -2,15 +2,17 @@ import { partRanges } from "./parts";
 import type { Cue, Project, Word } from "./types";
 
 type Range = { start: number; end: number };
-export type Worded = Pick<Project, "words" | "parts">;
+export type Worded = Pick<Project, "words" | "parts" | "unwritten">;
 
 /**
  * The videos of a source, and whether it is known when each of their words is
- * said. One that has come in later may still wait for its transcript.
+ * said. One that has come in later may still wait for its transcript, and so
+ * may a voice that somebody has recorded over some of it.
  */
 export function wordedParts({
   words = [],
   parts,
+  unwritten = [],
 }: Worded): (Range & { hasWords: boolean })[] {
   const ranges = partRanges({ parts, duration: Infinity });
   const hasWords = ranges.map(() => false);
@@ -20,10 +22,23 @@ export function wordedParts({
     while (ranges[at + 1]?.start <= start) at++;
     hasWords[at] = true;
   }
-  return ranges.map((range, index) => ({
-    ...range,
-    hasWords: hasWords[index],
-  }));
+  return ranges.flatMap((video, index) => {
+    const known = { hasWords: hasWords[index] };
+    const pieces: (Range & { hasWords: boolean })[] = [];
+    let from = video.start;
+    if (known.hasWords)
+      for (const voice of unwritten) {
+        const inside = shared(voice, { start: from, end: video.end });
+        if (!inside) continue;
+        if (inside.start > from)
+          pieces.push({ start: from, end: inside.start, ...known });
+        pieces.push({ ...inside, hasWords: false });
+        from = inside.end;
+      }
+    return from < video.end
+      ? [...pieces, { start: from, end: video.end, ...known }]
+      : pieces;
+  });
 }
 
 /** Codecs can make a noise where a video without any sound begins or ends. */

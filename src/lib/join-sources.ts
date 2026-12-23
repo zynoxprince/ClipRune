@@ -83,11 +83,20 @@ export async function joinSources(
   sources: readonly Joining[],
   {
     like,
+    change,
     signal,
     onProgress,
   }: {
     /** The shape that the frame has to have, because somebody has seen it. */
     like?: Size;
+    /**
+     * Makes something else of their sound, which is at `MIX_RATE` and without
+     * gaps from the first second to the last. Without any, there is none.
+     */
+    change?: (
+      sound: AudioReader | undefined,
+      seconds: number,
+    ) => AudioReader | undefined;
     signal: AbortSignal;
     /** From 0 to 1. */
     onProgress: (share: number) => void;
@@ -130,13 +139,14 @@ export async function joinSources(
     const report = (part: number) => onProgress(share.done + part * share.rest);
     const pictures = await picturesOf(films, facts);
     check();
-    const sound = joinSound(
+    const joined = joinSound(
       sources.map(({ media, duration: length }, index) => {
         const { from, duration } = wanted[index];
         const until = Math.min(length, from + duration);
         return { from, duration, until, sound: heard.get(media) };
       }),
     );
+    const sound = change ? change(joined, total) : joined;
     return write(pictures, { seconds: total, sound, report });
 
     /** The pictures of all videos, if there are any. */

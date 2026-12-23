@@ -65,12 +65,12 @@ export function TightenPanel({
   onFindBleeps: () => void;
   onTranscribe: () => void;
 }) {
-  const { cues, words, waveform, parts } = project;
+  const { cues, words, waveform, parts, unwritten } = project;
   const start = clip?.start ?? 0;
   const end = clip?.end ?? 0;
   const text = useMemo(
-    () => clipText({ cues, words, waveform, parts }, { start, end }),
-    [cues, words, waveform, parts, start, end],
+    () => clipText({ cues, words, waveform, parts, unwritten }, { start, end }),
+    [cues, words, waveform, parts, unwritten, start, end],
   );
   const [purpose, setPurpose] = useState<"cut" | "bleep">("cut");
   if (!clip)
@@ -170,7 +170,7 @@ function AutomaticCuts({
   onChange: (changes: Partial<Clip>) => void;
   onTranscribe: () => void;
 }) {
-  const { words, waveform, parts } = sound;
+  const { words, waveform, parts, unwritten } = sound;
   const { start, end } = clip;
   const options = clip.tighten ?? {
     fillers: false,
@@ -181,7 +181,7 @@ function AutomaticCuts({
   const found = useMemo(() => {
     const count = (choice: CutOptions) =>
       findCuts(
-        { words, waveform, parts },
+        { words, waveform, parts, unwritten },
         { start, end },
         { ...choice, maxPause },
       ).length;
@@ -189,7 +189,7 @@ function AutomaticCuts({
       fillers: count({ fillers: true, pauses: false }),
       pauses: count({ fillers: false, pauses: true }),
     };
-  }, [words, waveform, parts, start, end, maxPause]);
+  }, [words, waveform, parts, unwritten, start, end, maxPause]);
   const apply = (changes: Partial<typeof options>, known: Sound = sound) => {
     const next = { ...options, ...changes };
     const automatic = next.fillers || next.pauses;
@@ -201,7 +201,7 @@ function AutomaticCuts({
   async function togglePauses(pauses: boolean) {
     if (!pauses || knowsPauses(sound, clip)) return apply({ pauses });
     const heard = await listening.start();
-    if (heard?.quiet) apply({ pauses }, { words, parts, waveform: heard });
+    if (heard?.quiet) apply({ pauses }, { ...sound, waveform: heard });
   }
   const fillers = knowsFillers(sound, clip);
   const pauses = knowsPauses(sound, clip);

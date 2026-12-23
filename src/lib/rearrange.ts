@@ -16,7 +16,13 @@ import {
   type Range,
 } from "./moves";
 import { movedTracks } from "./moved-tracks";
-import { joinedFileName, nameTogether, titleOf } from "./parts";
+import {
+  joinedFileName,
+  nameTogether,
+  plainFileName,
+  talkedOverFileName,
+  titleOf,
+} from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { isScreenRecording } from "./screen-recordings";
 import type { SourceFile } from "./source-file";
@@ -74,6 +80,15 @@ function movedSaid<T extends Range>(said: T[], moves: Moves): T[] {
       : [];
   });
   return kept(said, moved.sort(byStart));
+}
+
+/** Voices that nobody has written down yet, where they are still heard. */
+function movedVoices(
+  voices: readonly Range[],
+  moves: Moves,
+): Project["unwritten"] {
+  const moved = voices.flatMap((voice) => movedRanges(moves, voice));
+  return moved.length ? moved.sort(byStart) : undefined;
 }
 
 /** What nobody gets to hear, together with the words that it is about. */
@@ -232,7 +247,7 @@ export function rearranged(
   order: Arrangement,
   /** All of them, put together in this order. */
   source: Pick<SourceFile, "duration" | "width" | "height"> & {
-    media: Pick<Blob, "type">;
+    media: Pick<Blob, "type" | "size">;
   },
   as: NewcomersAs = "nothing",
 ): { project: Project; moves: Moves } {
@@ -243,7 +258,7 @@ export function rearranged(
   const project = before.audioOnly ? before : { ...before, width, height };
   const names = order.map((item) =>
     typeof item === "number"
-      ? (project.parts?.[item].name ?? project.fileName)
+      ? (project.parts?.[item].name ?? plainFileName(project))
       : item.name.slice(0, PROJECT_LIMITS.fileNameCharacters),
   );
   const files = order.flatMap((item, index) =>
@@ -273,13 +288,16 @@ export function rearranged(
     }
   // A list in another order was sorted by something else, such as by a score.
   if (isSorted(project.clips)) clips.sort(byStart);
-  const { cues, words, bleeps, broll, screenOnly } = project;
+  const { cues, words, bleeps, broll, screenOnly, unwritten } = project;
+  const { media } = source;
   const only = names.length === 1 ? names[0] : undefined;
+  const fileName = only ?? joinedFileName(nameTogether(names), media);
   const next = revise(project, {
     ...movedTracks(project, project, moves, () => true),
     ...movedResults(project, moves),
     cues: movedSaid(cues, moves),
     ...(words && { words: movedSaid(words, moves) }),
+    ...(unwritten && { unwritten: movedVoices(unwritten, moves) }),
     ...(bleeps && { bleeps: movedBleeps(bleeps, moves) }),
     ...(broll && {
       broll: sortCutaways(
@@ -295,7 +313,13 @@ export function rearranged(
     }),
     clips,
     duration: places.at(-1)!.end,
-    fileName: only ?? joinedFileName(nameTogether(names), source.media),
+    // The files that all of it is from do not have the voice.
+    ...(project.voiceOver
+      ? {
+          fileName: talkedOverFileName(fileName, media),
+          voiceOver: { bytes: media.size },
+        }
+      : { fileName }),
     parts: only
       ? undefined
       : places.map(({ start }, index) => {
