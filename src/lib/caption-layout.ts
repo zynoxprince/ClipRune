@@ -1,3 +1,5 @@
+import { wordsOf } from "./sentences";
+
 const segmenter =
   typeof Intl.Segmenter === "function"
     ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
@@ -22,8 +24,7 @@ export function wrapCaption(
       lines.push({ text: words.map((w) => w.text).join(" "), words });
     words = [];
   };
-  const tokens = text.trim().split(/\s+/).filter(Boolean);
-  tokens.forEach((token, index) => {
+  wordsOf(text).forEach((token, index) => {
     if (measure(token) > maxWidth) {
       flush();
       let part = "";

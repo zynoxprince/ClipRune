@@ -1,4 +1,5 @@
 import { normalizeToken } from "./emphasis";
+import { wordsOf } from "./sentences";
 import type { Cue } from "./types";
 
 export type FindOptions = { matchCase?: boolean; wholeWords?: boolean };
@@ -50,7 +51,7 @@ export function replaceInCues(
       const text = swapped.replace(/ {2,}/g, " ").trim();
       if (!text) return [];
       if (!cue.keywords) return [{ ...cue, text }];
-      const present = new Set(text.split(/\s+/).map(normalizeToken));
+      const present = new Set(wordsOf(text).map(normalizeToken));
       const keywords = cue.keywords
         .map((word) => (present.has(word) ? word : normalizeToken(swap(word))))
         .filter((word, index, all) => word && all.indexOf(word) === index)

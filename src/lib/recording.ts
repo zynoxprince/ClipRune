@@ -1,3 +1,5 @@
+import { wordsOf } from "./sentences";
+
 /** What a new recording is made from. */
 export type RecordingKind = "camera" | "screen" | "both" | "voice";
 export const usesCamera = (kind: RecordingKind) =>
@@ -161,7 +163,6 @@ export function recordingName(startedAt: number, script = ""): string {
 
 /** How fast people read aloud. */
 export const READING_SPEED = { min: 80, max: 220, usual: 140 } as const;
-export const wordsIn = (script: string) =>
-  script.trim() ? script.trim().split(/\s+/).length : 0;
+export const wordsIn = (script: string) => wordsOf(script).length;
 export const readingSeconds = (script: string, wordsPerMinute: number) =>
   (wordsIn(script) / wordsPerMinute) * 60;

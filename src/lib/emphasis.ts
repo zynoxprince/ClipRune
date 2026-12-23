@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { askForJson } from "./openrouter";
+import { wordsOf } from "./sentences";
 import type { Cue, Project, VisualSettings } from "./types";
 
 export type Emphasis = { keywords: string[]; emoji?: string };
@@ -159,7 +160,7 @@ export function heuristicEmphasis(cues: readonly Cue[]): Map<string, Emphasis> {
   const result = new Map<string, Emphasis>();
   let sinceEmoji = 3;
   for (const cue of cues) {
-    const tokens = cue.text.trim().split(/\s+/).filter(Boolean);
+    const tokens = wordsOf(cue.text);
     const ranked = tokens
       .map((token, index) => ({
         word: normalizeToken(token),
@@ -218,7 +219,7 @@ export function parseEmphasisResponse(
   for (const item of parsed.data.items) {
     const cue = batch[item.i];
     if (!cue) continue;
-    const present = new Set(cue.text.split(/\s+/).map(normalizeToken));
+    const present = new Set(wordsOf(cue.text).map(normalizeToken));
     const keywords = [
       ...new Set(
         item.keywords.map(normalizeToken).filter((w) => present.has(w)),

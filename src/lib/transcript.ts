@@ -1,5 +1,6 @@
 import { decodeHTML, decodeHTMLStrict } from "entities/decode";
 import { PROJECT_LIMITS } from "./project-limits";
+import { wordsOf } from "./sentences";
 import { givenName, nameFrom, speakerLabels } from "./speakers";
 import type { Cue, SpeakerInfo } from "./types";
 
@@ -357,7 +358,7 @@ export function speechChunksToCues(
   // Whisper Tiny's compact ONNX export provides segment timestamps. Subdivide
   // long segments proportionally; individual word positions remain estimates.
   chunks = chunks.flatMap((chunk, index) => {
-    const words = chunk.text.trim().split(/\s+/);
+    const words = wordsOf(chunk.text);
     if (words.length <= maxWords) return [chunk];
     const start = chunk.timestamp[0] ?? 0;
     const end = Math.min(
@@ -407,7 +408,7 @@ export function speechChunksToCues(
       start >= duration
     )
       continue;
-    const words = text.split(/\s+/);
+    const words = wordsOf(text);
     if (
       group &&
       (chunk.speaker !== group.speaker ||
@@ -426,7 +427,7 @@ export function speechChunksToCues(
 }
 
 export function splitCue(cue: Cue, at: number): [Cue, Cue] | null {
-  const words = cue.text.trim().split(/\s+/);
+  const words = wordsOf(cue.text);
   if (at <= cue.start || at >= cue.end || words.length < 2) return null;
   const pivot = Math.max(
     1,
@@ -449,7 +450,7 @@ export function splitCue(cue: Cue, at: number): [Cue, Cue] | null {
 /** Split long segments without changing their total duration; new boundaries are estimates. */
 export function reflowCues(cues: Cue[], maxWords = 6): Cue[] {
   return cues.flatMap((cue) => {
-    const words = cue.text.trim().split(/\s+/).filter(Boolean);
+    const words = wordsOf(cue.text);
     if (words.length <= maxWords) return [cue];
     const result: Cue[] = [];
     for (let i = 0; i < words.length; i += maxWords) {

@@ -259,7 +259,10 @@ export function drawCaption(
   if (style === "wordpop") {
     // One word at a time, big, with a quick pop as each word lands.
     const raw = tokens[active] ?? "";
-    const text = applyCase(raw.replace(/[.,;:!?…]+$/u, "") || raw, project);
+    const text = applyCase(
+      raw.replace(/\s*[-–—.,;:!?…]+$/u, "") || raw,
+      project,
+    );
     ctx.direction = direction;
     ctx.font = fontFor(project, size);
     while (ctx.measureText(text).width > width * 0.9 && size > width * 0.03) {

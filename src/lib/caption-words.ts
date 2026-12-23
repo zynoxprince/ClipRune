@@ -1,4 +1,5 @@
 import { isFiller } from "./cuts";
+import { wordsOf } from "./sentences";
 import type { Cue, Cut, Project, Word } from "./types";
 
 const WORD_SLACK = 0.08;
@@ -93,7 +94,7 @@ export function captionWords(
   cue: Pick<Cue, "start" | "end" | "text">,
   cuts?: readonly Cut[],
 ): CaptionWords {
-  const tokens = cue.text.trim().split(/\s+/);
+  const tokens = wordsOf(cue.text);
   const spoken = spokenWords(project, cue, tokens.length);
   const exact: Array<[number, number]> | null =
     spoken?.map((word) => [word.start, word.end]) ?? null;

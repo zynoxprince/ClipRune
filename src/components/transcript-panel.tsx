@@ -16,6 +16,7 @@ import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { download, safeName } from "@/lib/media";
 import { plainTranscript } from "@/lib/plain-transcript";
 import { countMatches, replaceInCues } from "@/lib/replace-text";
+import { wordsOf } from "@/lib/sentences";
 import {
   formatTime,
   reflowCues,
@@ -254,7 +255,7 @@ export function TranscriptPanel({
         />
       )}
       {!short && speakerList}
-      {cues.some((cue) => cue.text.trim().split(/\s+/).length > 12) && (
+      {cues.some((cue) => wordsOf(cue.text).length > 12) && (
         <button
           className={`text-link ${styles.reflow}`}
           onClick={() =>
@@ -447,7 +448,7 @@ export function TranscriptPanel({
                       disabled={
                         time <= cue.start ||
                         time >= cue.end ||
-                        cue.text.trim().split(/\s+/).length < 2
+                        wordsOf(cue.text).length < 2
                       }
                       onClick={() => splitCaption(cue)}
                     >
