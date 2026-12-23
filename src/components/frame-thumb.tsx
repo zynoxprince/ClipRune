@@ -86,13 +86,17 @@ export function useFonts(needed: readonly NeededFont[]) {
 }
 /** The same for everything that is written on a clip. */
 export function useClipFonts(
-  { captionFont, cues, handle }: Project,
+  { captionFont, captionNames, cues, handle, speakers }: Project,
   clip?: Clip,
 ) {
   return useFonts(
     useMemo(
-      () => neededFonts({ captionFont, cues, handle }, clip),
-      [captionFont, cues, handle, clip],
+      () =>
+        neededFonts(
+          { captionFont, captionNames, cues, handle, speakers },
+          clip,
+        ),
+      [captionFont, captionNames, cues, handle, speakers, clip],
     ),
   );
 }

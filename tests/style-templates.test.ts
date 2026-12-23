@@ -68,6 +68,8 @@ describe("brand presets", () => {
       waveStyle: "ribbon" as const,
       waveColor: "#ff8800",
       wavePosition: 30,
+      captionSpeakers: true,
+      captionNames: false,
       cropX: 12,
     };
     const preset = { id: "p", name: "Mine", ...presetFromSettings(source) };
@@ -80,6 +82,8 @@ describe("brand presets", () => {
       logoSize: 24,
       waveStyle: "ribbon",
       waveColor: "#ff8800",
+      captionSpeakers: true,
+      captionNames: false,
       cropX: 50,
     });
     // This depends on what else is in the frame.

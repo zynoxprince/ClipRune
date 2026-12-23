@@ -85,7 +85,7 @@ export function captionFontSpec(
 
 /** Every distinct character a clip can draw, so only needed subsets load. */
 export function captionFontText(
-  project: Pick<Project, "cues" | "handle">,
+  project: Pick<Project, "captionNames" | "cues" | "handle" | "speakers">,
   clip?: Pick<Clip, "start" | "end" | "headline">,
 ): string {
   const characters = new Set<string>();
@@ -96,6 +96,8 @@ export function captionFontText(
     if (!clip || (cue.end > clip.start && cue.start < clip.end)) add(cue.text);
   add(clip?.headline);
   add(project.handle);
+  if (project.captionNames)
+    for (const { name } of project.speakers ?? []) add(name);
   const text = [...characters].join("");
   // Uppercase styles draw letters that never appear in the transcript itself.
   return text + text.toUpperCase() + text.toLowerCase();
@@ -105,7 +107,10 @@ export function captionFontText(
 export type NeededFont = [font: CaptionFont, letters: string];
 /** Every font of a clip that has to be loaded before it can be drawn. */
 export function neededFonts(
-  project: Pick<Project, "captionFont" | "cues" | "handle">,
+  project: Pick<
+    Project,
+    "captionFont" | "captionNames" | "cues" | "handle" | "speakers"
+  >,
   clip?: Pick<Clip, "start" | "end" | "headline" | "texts">,
 ): NeededFont[] {
   const { captionFont = "auto" } = project;

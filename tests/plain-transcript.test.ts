@@ -80,6 +80,22 @@ describe("plain transcripts", () => {
     expect(plainTranscript([])).toBe("");
   });
 
+  it("calls people by their names", () => {
+    const cues = [
+      { ...cue(0, 1, "Hi."), speaker: 0 },
+      { ...cue(1, 2, "Hello."), speaker: 1 },
+    ];
+    const speakers = [{ name: "Anna" }];
+    expect(plainTranscript(cues, { speakers, times: true })).toBe(
+      "[00:00] Anna: Hi.\n\n[00:01] Speaker 2: Hello.\n",
+    );
+    expect(plainTranscript(cues.slice(0, 1), { speakers })).toBe("Hi.\n");
+    const clip = { start: 0, end: 2 };
+    expect(clipTranscript({ cues, speakers }, clip)).toBe(
+      "Anna: Hi.\n\nSpeaker 2: Hello.\n",
+    );
+  });
+
   it("has only the words a finished clip has", () => {
     const project = {
       cues: [

@@ -12,7 +12,12 @@ import {
 
 /** Records drawn text with 10 px per character, whatever the font. */
 function canvas() {
-  const calls: Array<{ text: string; color: unknown; alpha: number }> = [];
+  const calls: Array<{
+    text: string;
+    color: unknown;
+    alpha: number;
+    y: number;
+  }> = [];
   const states: Array<{ alpha: number }> = [];
   const context = {
     globalAlpha: 1,
@@ -21,11 +26,12 @@ function canvas() {
     font: "",
     canvas: { width: 1000, height: 1000 },
     measureText: (text: string) => ({ width: text.length * 10 }),
-    fillText: (text: string) =>
+    fillText: (text: string, _x: number, y: number) =>
       calls.push({
         text,
         color: context.fillStyle,
         alpha: context.globalAlpha,
+        y,
       }),
     save: () => states.push({ alpha: context.globalAlpha }),
     restore: () => {
@@ -165,6 +171,177 @@ describe("caption drawing", () => {
     expect(box!.y + box!.height / 2).toBeCloseTo(500);
     expect(draw(project(), 9).box).toBeUndefined();
     expect(draw(project({ captionStyle: "none" }), 1).box).toBeUndefined();
+  });
+});
+
+describe("captions of several people", () => {
+  /** Everybody says the same, with "really" as a key word. */
+  const talk = (changes: Partial<Project> = {}): Project =>
+    project({
+      captionSpeakers: true,
+      captionKeywords: true,
+      captionColor: undefined,
+      cues: [
+        { id: "a", start: 0, end: 5, text, speaker: 0, keywords: ["really"] },
+        { id: "b", start: 5, end: 10, text, speaker: 1, keywords: ["really"] },
+        { id: "c", start: 10, end: 15, text, keywords: ["really"] },
+      ],
+      words: undefined,
+      speakers: [{ name: "Anna" }, { name: "Ben", color: "#ff0000" }],
+      ...changes,
+    });
+  const colorsAt = (time: number, changes: Partial<Project>) => [
+    ...new Set(draw(talk(changes), time).calls.map(({ color }) => color)),
+  ];
+
+  it("have the color of whoever talks where a style has one to give", () => {
+    const [accent, white, red] = ["#d4f77d", "#ffffff", "#ff0000"];
+    /** The text and its key word, for Anna and for Ben. */
+    const expected = {
+      pop: [accent, white, red, white],
+      clean: [accent, white, red, white],
+      boxed: [accent, white, red, white],
+      serif: [accent, white, red, white],
+      impact: [accent, white, red, white],
+      // These mark the word that is spoken, or the light around all of them.
+      karaoke: [white, accent, white, red],
+      highlight: [white, "#12180f", white, "#12180f"],
+      glow: [accent, white, red, white],
+    } as const;
+    for (const [captionStyle, colors] of Object.entries(expected))
+      expect(
+        [2, 7].flatMap((time) =>
+          colorsAt(time, {
+            captionStyle: captionStyle as Project["captionStyle"],
+          }),
+        ),
+        captionStyle,
+      ).toEqual(colors);
+    const loud = (time: number) => colorsAt(time, { captionStyle: "wordpop" });
+    expect([loud(0.5), loud(3.5), loud(5.5)]).toEqual([
+      [accent],
+      [white],
+      [red],
+    ]);
+  });
+
+  it("still tell key words apart from somebody in white", () => {
+    const speakers = [{ color: "#FFFFFF" }];
+    for (const captionStyle of ["clean", "pop"] as const)
+      expect(colorsAt(2, { captionStyle, speakers })).toEqual([
+        "#ffffff",
+        "#d4f77d",
+      ]);
+  });
+
+  it("look like all others without the setting, or without a speaker", () => {
+    for (const captionStyle of ["pop", "clean", "karaoke", "glow"] as const) {
+      const usual = colorsAt(2, { captionStyle, captionSpeakers: false });
+      expect(colorsAt(7, { captionStyle, captionSpeakers: false })).toEqual(
+        usual,
+      );
+      expect(colorsAt(12, { captionStyle })).toEqual(usual);
+    }
+  });
+
+  describe("with names", () => {
+    const named = (changes: Partial<Project> = {}) =>
+      talk({
+        aspect: "1:1",
+        captionNames: true,
+        captionKeywords: false,
+        ...changes,
+      });
+    const nameAt = (time: number, changes: Partial<Project> = {}) => {
+      const { calls, box, context } = draw(named(changes), time);
+      const found = calls.find((call) => /Anna|Ben/.test(call.text));
+      const [, y, , height] = context.roundRect.mock.calls.at(-1) ?? [];
+      return { found, box: box!, calls, tag: { from: y, to: y + height } };
+    };
+
+    it("say who talks above the caption, in their color", () => {
+      const { found, box, tag } = nameAt(7);
+      expect(found).toMatchObject({ text: "Ben", color: "#12180f" });
+      expect(tag.to).toBeLessThan(box.y);
+      expect(tag.from).toBeGreaterThan(box.y - 120);
+      expect(found!.y).toBeGreaterThan(tag.from);
+      expect(found!.y).toBeLessThan(tag.to);
+      // It does not belong to what can be dragged.
+      expect(box).toEqual(draw(named({ captionNames: false }), 7).box);
+    });
+
+    it("are only those that somebody has been given", () => {
+      expect(nameAt(12).found).toBeUndefined();
+      const { calls } = nameAt(2, { speakers: [{ color: "#ff0000" }] });
+      expect(calls.map((call) => call.text)).toEqual([text]);
+    });
+
+    it("stay where they are, however much is said", () => {
+      const long = `${text} and it goes on `.repeat(3).trim();
+      const cues = [text, long].map((text, i) => ({
+        ...{ id: `${i}`, start: i, end: i + 1 },
+        ...{ text, speaker: 0 },
+      }));
+      const [short, tall] = [0.5, 1.5].map((time) => nameAt(time, { cues }));
+      expect(tall.box.height).toBeCloseTo(short.box.height * 2);
+      expect(tall.tag).toEqual(short.tag);
+      // Nor do they move with the words that arrive.
+      const { calls } = nameAt(0.05, { cues, captionAnimation: "fade" });
+      expect(calls.map(({ alpha }) => alpha < 1)).toEqual([true, false]);
+    });
+
+    it("go below captions at the very top, and never into them", () => {
+      const styles = ["clean", "impact", "wordpop"] as const;
+      for (const captionStyle of styles)
+        for (const captionPosition of [10, 20, 50, 90]) {
+          const what = `${captionStyle} at ${captionPosition}`;
+          const changes = { captionStyle, captionPosition };
+          const { box, tag } = nameAt(7, changes);
+          const above = tag.to < box.y;
+          expect(above || tag.from > box.y + box.height, what).toBe(true);
+          expect(above, what).toBe(captionPosition > 10);
+          expect(tag.from, what).toBeGreaterThan(0);
+          // Everything else that needs room knows about it.
+          const [from, to] = captionSpan(named(changes))!;
+          expect(tag.from, what).toBeGreaterThanOrEqual(from * 10 - 1e-6);
+          expect(tag.to, what).toBeLessThanOrEqual(to * 10 + 1e-6);
+          const plain = captionSpan(named({ ...changes, speakers: [] }))!;
+          expect(to - from, what).toBeGreaterThan(plain[1] - plain[0]);
+        }
+    });
+
+    it("have emoji above them", () => {
+      for (const captionStyle of ["clean", "wordpop"] as const) {
+        const emojiAt = (captionNames: boolean) => {
+          const cues = talk().cues.map((cue) => ({ ...cue, emoji: "🎬" }));
+          const { context } = draw(
+            named({ captionNames, captionStyle, captionEmoji: true, cues }),
+            7,
+          );
+          return context.translate.mock.calls.at(-1)![1];
+        };
+        const { tag } = nameAt(7, { captionStyle });
+        expect(emojiAt(true)).toBeLessThan(tag.from);
+        expect(emojiAt(false)).toBeGreaterThan(emojiAt(true) + 50);
+      }
+    });
+
+    it("get smaller letters where they would not fit", () => {
+      const fonts = (name: string) => {
+        const { calls, context } = canvas();
+        const used: string[] = [];
+        const { fillText } = context;
+        context.fillText = (text: string, x: number, y: number) => {
+          used.push(context.font);
+          return fillText(text, x, y) as never;
+        };
+        drawCaption(context, named({ speakers: [{ name }] }), 2, 300, 1000);
+        const index = calls.findIndex((call) => call.text === name);
+        return Number(/(\d+(\.\d+)?)px/.exec(used[index])![1]);
+      };
+      expect(fonts("Anna")).toBeCloseTo(300 * 0.06 * 0.55);
+      expect(fonts("x".repeat(48))).toBeCloseTo((300 * 0.06 * 0.55) / 2);
+    });
   });
 });
 

@@ -28,6 +28,7 @@ import {
   type Clip,
   type Cue,
   type PostCopy,
+  type SpeakerInfo,
   type SplitScene,
   type TextOverlay,
   type Transition,
@@ -132,6 +133,7 @@ import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
+import { replaceCaptions, speakersIn } from "@/lib/speakers";
 import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
 import type { Style } from "@/lib/style-templates";
 import { startingStyle, startWith } from "@/lib/starting-style";
@@ -1721,15 +1723,22 @@ export function Studio() {
   usePicturePaste((files) => {
     if (project && !modal && !deleteId && !busy) void pictures.add(files);
   });
-  function importCues(cues: Cue[], words?: Word[]) {
+  function importCues(
+    cues: Cue[],
+    words?: Word[],
+    /** Those whom the captions name. */
+    speakers?: SpeakerInfo[],
+  ) {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
     if (!current) return false;
-    const added = (captions: Cue[]) =>
-      revise(current, { cues: captions, ...(words ? { words } : {}) });
-    let next = added(emphasizeNew(current, cues));
+    const captions = replaceCaptions(current, { cues, words, speakers });
+    let next = revise(current, {
+      ...captions,
+      cues: emphasizeNew(current, captions.cues),
+    });
     // Highlights are a nicety, and must never keep captions out.
-    if (mutationError(next)) next = added(cues);
+    if (mutationError(next)) next = revise(current, captions);
     const error = transcriptLimitError(cues) ?? mutationError(next);
     if (error) {
       notify(error);
@@ -1748,8 +1757,9 @@ export function Studio() {
       currentModal === "transcript" ? null : currentModal,
     );
     setTab("transcript");
+    const people = speakersIn(captions.cues).length;
     notify(
-      `Added ${cues.length} caption segments. Review the timing before exporting.`,
+      `Added ${cues.length} caption segments${people > 1 ? `, spoken by ${people} people` : ""}. Review the timing before exporting.`,
     );
     return true;
   }
@@ -2544,7 +2554,7 @@ export function Studio() {
             setDroppedCaptions(undefined);
             setModal(null);
           }}
-          onImport={(cues) => {
+          onImport={(cues, speakers) => {
             const current = projectRef.current;
             if (
               current?.id !== project.id ||
@@ -2556,7 +2566,7 @@ export function Studio() {
               );
               return;
             }
-            importCues(cues);
+            importCues(cues, undefined, speakers);
           }}
           onTranscribe={() => transcribe(speechLanguage, speechModel)}
           {...speech}

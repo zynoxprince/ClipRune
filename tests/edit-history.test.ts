@@ -287,6 +287,22 @@ describe("undo grouping", () => {
     expect(after(a)).toBeNull();
     expect(editSignature(project, before)).toBeNull();
   });
+  it("keeps typing a name together, or trying colors for one person", () => {
+    const before: Project = { ...project, speakers: [{ name: "Anna" }] };
+    const after = (speakers: Project["speakers"], changes = {}) =>
+      editSignature(before, { ...before, speakers, ...changes });
+    expect(after([{ name: "Anna L" }])).toBe("speaker:0:name");
+    // The first letter of a name, and deleting the last one.
+    expect(after([{ name: "Anna" }, {}, { name: "B" }])).toBe("speaker:2:name");
+    expect(after(undefined)).toBe("speaker:0:name");
+    expect(after([{ name: "Anna", color: "#ffffff" }])).toBe("speaker:0:color");
+    expect(after([{ name: "Ben", color: "#ffffff" }])).toBeNull();
+    // Saying who talks, or joining two people, is one step for itself.
+    const [first, ...rest] = project.cues;
+    const cues = [{ ...first, speaker: 0 }, ...rest];
+    expect(after([{ name: "Ben" }], { cues })).toBeNull();
+    expect(after(before.speakers, { cues })).toBeNull();
+  });
   it("treats the texts that follow an edge as part of moving it", () => {
     const [clip] = project.clips;
     const texts: TextOverlay[] = [

@@ -1,4 +1,5 @@
 import { prepareAudioSamples } from "./audio-preparation";
+import { PROJECT_LIMITS } from "./project-limits";
 import { fitsInMemory, speechSizeProblem } from "./speech-limits";
 import {
   CLOUD_SPEECH_MODEL,
@@ -13,6 +14,7 @@ import type {
   TranscriptionOutput,
 } from "./transcription-protocol";
 import type { Word } from "./types";
+import { createPeople, describeVoice, type Range, type Voice } from "./voices";
 import { createSoundProfile, profileSound, type Waveform } from "./waveform";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/audio/transcriptions";
@@ -254,7 +256,83 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", abort, { once: true });
   });
 
-type WindowResult = { chunks: SpeechChunk[]; text: string; wordLevel: boolean };
+type WindowResult = {
+  chunks: SpeechChunk[];
+  text: string;
+  wordLevel: boolean;
+  /** What the speakers of this window sound like, as it numbers them. */
+  voices: Map<number, Voice>;
+};
+
+/** A gap this short between two words of one person still sounds like them. */
+const BREATH = 0.3;
+/**
+ * When everybody talks alone whom a window tells apart, in seconds from its
+ * start and in the order in which people were first heard.
+ */
+export function turnsIn(
+  chunks: readonly SpeechChunk[],
+  /** Seconds at which the window starts. */
+  offset: number,
+): Map<number, Range[]> {
+  const words = chunks
+    .flatMap(({ speaker, timestamp: [start, end] }) =>
+      speaker === undefined || start === null || end === null || end <= start
+        ? []
+        : [{ speaker, start: start - offset, end: end - offset }],
+    )
+    .sort((a, b) => a.start - b.start);
+  const turns = new Map<number, Range[]>(
+    chunks.flatMap(({ speaker }) =>
+      speaker === undefined ? [] : [[speaker, []]],
+    ),
+  );
+  /** Until when each of them has talked so far. */
+  const until = new Map<number, number>();
+  words.forEach(({ speaker, start, end }, index) => {
+    let alone = true;
+    for (const [other, stop] of until)
+      if (other !== speaker && stop > start) alone = false;
+    for (let next = index + 1; words[next]?.start < end; next++)
+      if (words[next].speaker !== speaker) alone = false;
+    const own = turns.get(speaker)!;
+    const last = own.at(-1);
+    if (
+      alone &&
+      last &&
+      last.end === until.get(speaker) &&
+      start - last.end < BREATH
+    )
+      last.end = Math.max(last.end, end);
+    else if (alone) own.push({ start, end });
+    until.set(speaker, Math.max(until.get(speaker) ?? 0, end));
+  });
+  return turns;
+}
+
+/**
+ * Every window numbers its speakers anew. Told in the order of the recording,
+ * this gives the same people the same number in all of them.
+ */
+function createSpeakerNumbers() {
+  const people = createPeople();
+  return (result: WindowResult): WindowResult => {
+    const numbers = people.recognize([...result.voices.values()]);
+    const numberOf = new Map(
+      [...result.voices.keys()].map((speaker, index) => [
+        speaker,
+        Math.min(numbers[index], PROJECT_LIMITS.speakers - 1),
+      ]),
+    );
+    return {
+      ...result,
+      chunks: result.chunks.map((chunk) => {
+        const number = numberOf.get(chunk.speaker ?? -1);
+        return number === undefined ? chunk : { ...chunk, speaker: number };
+      }),
+    };
+  };
+}
 
 /** One request, retried for rate limits, server errors and dropped connections. */
 async function transcribeWindow(
@@ -309,13 +387,21 @@ async function transcribeWindow(
           throw new Error(
             "Cloud transcription returned an unreadable response.",
           );
+        const offset = window.startFrame / SAMPLE_RATE;
+        const chunks = responseToChunks(parsed, offset);
         return {
-          chunks: responseToChunks(parsed, window.startFrame / SAMPLE_RATE),
+          chunks,
           text:
             typeof parsed.text === "string" && parsed.text.trim()
               ? parsed.text.trim()
               : "",
           wordLevel: Array.isArray(parsed.words) && parsed.words.length > 0,
+          voices: new Map(
+            [...turnsIn(chunks, offset)].map(([speaker, turns]) => [
+              speaker,
+              describeVoice(window.samples, turns),
+            ]),
+          ),
         };
       }
       failure = requestError(response.status, parsed);
@@ -381,6 +467,7 @@ export async function transcribeStream(
     ? Math.max(1, Math.ceil(totalSeconds / WINDOW_SECONDS))
     : undefined;
   const results: WindowResult[] = [];
+  const numberSpeakers = createSpeakerNumbers();
   const inFlight = new Set<Promise<void>>();
   let failure: unknown;
   let submitted = 0;
@@ -393,7 +480,9 @@ export async function transcribeStream(
     // Windows finish in any order, but are passed on in the order of speech.
     for (; settled[passedOn]; passedOn++) {
       const result = results[passedOn] as WindowResult | undefined;
-      if (result?.chunks.length) onPartial?.(assemble([result]));
+      if (!result?.chunks.length) continue;
+      results[passedOn] = numberSpeakers(result);
+      onPartial?.(assemble([results[passedOn]]));
     }
   };
 

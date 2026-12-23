@@ -31,6 +31,12 @@ export type Cue = {
   /** One emoji shown with this caption when emoji captions are on. */
   emoji?: string;
 };
+/** Somebody who talks. Captions and words know them by their number. */
+export type SpeakerInfo = {
+  name?: string;
+  /** Without one of their own, they get one that others do not have. */
+  color?: string;
+};
 /** One recognized word with source-time bounds (seconds). */
 export type Word = {
   text: string;
@@ -238,6 +244,10 @@ export type VisualSettings = SoundSettings & {
   captionOutline?: number;
   /** Text color for styles that do not take it from the accent. */
   captionColor?: string;
+  /** Captions in the color of whoever talks. */
+  captionSpeakers?: boolean;
+  /** The name of whoever talks above their captions. */
+  captionNames?: boolean;
   accent: string;
   captionPosition: number;
   fontSize: number;
@@ -326,6 +336,8 @@ export type Project = VisualSettings & {
   cues: Cue[];
   /** Word-level timing from the speech model; powers filler/pause cuts. */
   words?: Word[];
+  /** What is known about the people who talk, in the order of their numbers. */
+  speakers?: SpeakerInfo[];
   /** Cutaways by source time; the pictures live in browser storage. */
   broll?: Broll[];
   clips: Clip[];

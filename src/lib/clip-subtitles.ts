@@ -31,11 +31,13 @@ export function clipCues(
 
 /** SRT or WebVTT that stays in sync with the exported video, cuts and speed included. */
 export function serializeClipSubtitles(
-  project: Pick<Project, "cues" | "words">,
+  project: Pick<Project, "cues" | "words" | "speakers">,
   clip: ClipRange,
   vtt = false,
 ): string {
+  const { cues, speakers } = project;
   if (!normalizeCuts(clip.cuts ?? [], clip).length && speedOf(clip) === 1)
-    return serializeSubtitles(project.cues, clip.start, clip.end, vtt);
-  return serializeSubtitles(clipCues(project, clip), 0, Infinity, vtt);
+    return serializeSubtitles(cues, clip.start, clip.end, vtt, speakers);
+  const heard = clipCues(project, clip);
+  return serializeSubtitles(heard, 0, Infinity, vtt, speakers);
 }

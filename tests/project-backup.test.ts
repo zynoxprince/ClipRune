@@ -235,6 +235,29 @@ describe("portable project backups", () => {
       ).rejects.toThrow();
   });
 
+  it("keeps who talks, with names and colors", async () => {
+    const [first, ...cues] = demoProject().cues;
+    const project: Project = {
+      ...demoProject(),
+      cues: [{ ...first, speaker: 99 }, ...cues],
+      speakers: [{ name: "Zoë" }, {}, { color: "#A1b2C3" }],
+      captionSpeakers: true,
+      captionNames: false,
+    };
+    const read = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    expect(await read(project)).toEqual(project);
+    for (const speakers of [
+      [{ name: "x".repeat(61) }],
+      [{ color: "red" }],
+      Array(101).fill({}),
+      ["Anna"],
+    ])
+      await expect(read({ ...project, speakers })).rejects.toThrow();
+    const wrong = { ...project, cues: [{ ...first, speaker: 100 }] };
+    await expect(read(wrong)).rejects.toThrow();
+  });
+
   it("keeps the speed of a clip, and none where there was none", async () => {
     const [clip, ...others] = demoProject().clips;
     const project = { ...demoProject(), clips: [{ ...clip, speed: 1.25 }] };

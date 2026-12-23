@@ -84,7 +84,7 @@ const createWindow = (size) =>
  * swapped it goes the other way, up to a factor of `size`.
  * @param {number} size a power of two
  */
-function createTransform(size) {
+export function createTransform(size) {
   const bits = Math.log2(size);
   const cosines = new Float64Array(size);
   const sines = new Float64Array(size);

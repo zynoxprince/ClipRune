@@ -3,6 +3,7 @@ import type {
   Clip,
   CropKeyframe,
   Project,
+  SpeakerInfo,
   SplitKeyframe,
   SplitScene,
   TextOverlay,
@@ -243,6 +244,20 @@ function styleSignature(
     : null;
 }
 
+/** Typing the name of somebody who talks, or trying colors for them. */
+function speakerEdit(
+  before: readonly SpeakerInfo[] = [],
+  after: readonly SpeakerInfo[] = [],
+): string | null {
+  const longer = before.length > after.length ? before : after;
+  const edits = longer.flatMap((_, speaker) =>
+    changedKeys(before[speaker] ?? {}, after[speaker] ?? {}).map(
+      (field) => `speaker:${speaker}:${field}`,
+    ),
+  );
+  return edits.length === 1 ? edits[0] : null;
+}
+
 /** One entry of a list that changes little by little. */
 function entrySignature<T extends { id: string }>(
   kind: string,
@@ -269,6 +284,8 @@ export function editSignature(before: Project, after: Project): string | null {
   if (own.length) {
     if (keys.includes("cues")) return null;
     if (own.length === 1 && own[0] === "name") return "name";
+    if (own.length === 1 && own[0] === "speakers")
+      return speakerEdit(before.speakers, after.speakers);
     if (own.length === 1 && own[0] === "broll")
       return entrySignature(
         "broll",

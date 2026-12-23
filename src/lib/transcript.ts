@@ -1,6 +1,7 @@
 import { decodeHTML, decodeHTMLStrict } from "entities/decode";
 import { PROJECT_LIMITS } from "./project-limits";
-import type { Cue } from "./types";
+import { givenName, nameFrom, speakerLabels } from "./speakers";
+import type { Cue, SpeakerInfo } from "./types";
 
 export const MAX_SUBTITLE_MARKUP_TOKENS = 20_000;
 
@@ -35,7 +36,7 @@ export function parseTime(value: string): number {
   return parts.reduce((sum, n) => sum * 60 + n, 0);
 }
 
-type SubtitleTag = { name: string; closing: boolean };
+type SubtitleTag = { name: string; closing: boolean; annotation?: string };
 type SubtitleToken = {
   start: number;
   end: number;
@@ -69,16 +70,17 @@ function subtitleTag(value: string, vtt: boolean): SubtitleTag | null {
   const annotation = opening[3]?.trim();
   const requiresAnnotation = opening[1] === "v" || opening[1] === "lang";
   if (requiresAnnotation ? !annotation : opening[3] !== undefined) return null;
-  return { name: opening[1], closing: false };
+  return { name: opening[1], closing: false, annotation };
 }
 
+/** What a caption says, and who does according to its voice tags. */
 function subtitleText(
   value: string,
   vtt: boolean,
   cueStart: number,
   cueEnd: number,
   cueNumber: number,
-): string {
+): { text: string; voices: string[] } {
   const tokens: SubtitleToken[] = [];
   const stack: number[] = [];
   let previousTimestamp = cueStart;
@@ -174,7 +176,12 @@ function subtitleText(
     cursor = token.end;
   }
   append(value.slice(cursor));
-  return text.join("").trim();
+  const voices = tokens.flatMap(({ remove, tag }) =>
+    remove && tag?.name === "v" && tag.annotation
+      ? decode(tag.annotation).replace(/\s+/g, " ").trim()
+      : [],
+  );
+  return { text: text.join("").trim(), voices: [...new Set(voices)] };
 }
 
 function* subtitleBlocks(value: string) {
@@ -186,19 +193,45 @@ function* subtitleBlocks(value: string) {
   yield value.slice(start);
 }
 
-export function parseSubtitles(input: string, duration = Infinity): Cue[] {
+/** A caption of a file, and who talks in it according to that file. */
+type Line = { cue: Cue; voice?: string };
+/** Some transcripts begin every caption with the name of whoever talks. */
+const NAMED = /^(\p{L}[\p{L}\p{M}\p{N}_.,'’()/& -]{0,59}?)\s*[:：]\s*(?=\S)/u;
+/** With fewer captions than this, a colon can be a part of what is said. */
+const LEAST_NAMED = 3;
+/** Takes such names out of the captions, if really all of them have one. */
+function takeNames(lines: Line[]): Line[] {
+  const names = lines.flatMap(({ cue }) => NAMED.exec(cue.text)?.[1] ?? []);
+  const isScript =
+    lines.length >= LEAST_NAMED &&
+    names.length === lines.length &&
+    // In a conversation, people say more than one thing.
+    new Set(names).size * 2 <= lines.length;
+  return isScript
+    ? lines.map(({ cue }, index) => ({
+        cue: { ...cue, text: cue.text.replace(NAMED, "") },
+        voice: names[index],
+      }))
+    : lines;
+}
+
+/** The captions of an SRT or VTT file, and who talks in them if it says so. */
+export function readSubtitles(
+  input: string,
+  duration = Infinity,
+): { cues: Cue[]; speakers?: SpeakerInfo[] } {
   const normalized = input
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")
     .trim();
   const vtt = /^WEBVTT(?:[ \t][^\n]*)?(?:\n|$)/.test(normalized);
-  const cues: Cue[] = [];
+  let lines: Line[] = [];
   for (const block of subtitleBlocks(normalized)) {
-    const lines = block.split("\n");
-    if (vtt && /^NOTE(?:[ \t]|$)/.test(lines[0])) continue;
-    const index = lines.findIndex((line) => line.includes("-->"));
+    const rows = block.split("\n");
+    if (vtt && /^NOTE(?:[ \t]|$)/.test(rows[0])) continue;
+    const index = rows.findIndex((row) => row.includes("-->"));
     if (index < 0) continue;
-    const [a, b] = lines[index].split("-->");
+    const [a, b] = rows[index].split("-->");
     const start = parseTime(a),
       originalEnd = parseTime(b.trim().split(/\s/)[0]),
       end = Math.min(originalEnd, duration);
@@ -209,21 +242,40 @@ export function parseSubtitles(input: string, duration = Infinity): Cue[] {
       end <= start
     )
       continue;
-    const text = subtitleText(
-      lines.slice(index + 1).join(" "),
+    const { text, voices } = subtitleText(
+      rows.slice(index + 1).join(" "),
       vtt,
       start,
       originalEnd,
-      cues.length + 1,
+      lines.length + 1,
     );
     if (!text) continue;
-    if (cues.length >= PROJECT_LIMITS.cues)
+    if (lines.length >= PROJECT_LIMITS.cues)
       throw new SubtitleLimitError(
         "A project can contain up to 20,000 captions. Use a shorter transcript or remove some captions first.",
       );
-    cues.push({ id: `cue-${cues.length}`, start, end, text });
+    lines.push({
+      cue: { id: `cue-${lines.length}`, start, end, text },
+      // Several people in one caption cannot be told apart.
+      ...(voices.length === 1 && { voice: voices[0] }),
+    });
   }
-  return cues.sort((a, b) => a.start - b.start);
+  lines.sort((a, b) => a.cue.start - b.cue.start);
+  if (!lines.some(({ voice }) => voice)) lines = takeNames(lines);
+  const labels = [...new Set(lines.flatMap(({ voice }) => voice ?? []))].slice(
+    0,
+    PROJECT_LIMITS.speakers,
+  );
+  const names = labels.map(nameFrom);
+  return {
+    cues: lines.map(({ cue, voice = "" }) => {
+      const speaker = labels.indexOf(voice);
+      return speaker < 0 ? cue : { ...cue, speaker };
+    }),
+    ...(names.some(Boolean) && {
+      speakers: names.map((name) => (name ? { name } : {})),
+    }),
+  };
 }
 function subtitleTime(seconds: number, vtt: boolean) {
   const ms = Math.round(Math.max(0, seconds) * 1000);
@@ -234,30 +286,40 @@ function subtitleTime(seconds: number, vtt: boolean) {
       "0",
     )}:${(Math.floor(ms / 60000) % 60).toString().padStart(2, "0")}:${(Math.floor(ms / 1000) % 60).toString().padStart(2, "0")}${vtt ? "." : ","}${(ms % 1000).toString().padStart(3, "0")}`;
 }
+const escapeMarkup = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function subtitlePayload(text: string) {
   // A blank payload line terminates a cue in both SRT and VTT. Preserve every
   // nonblank line while keeping paragraph spacing from splitting the cue.
-  return text
-    .split(/\r\n?|\n/)
-    .filter((line) => line.trim().length > 0)
-    .join("\n")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return escapeMarkup(
+    text
+      .split(/\r\n?|\n/)
+      .filter((line) => line.trim().length > 0)
+      .join("\n"),
+  );
 }
 export function serializeSubtitles(
   cues: Cue[],
   start = 0,
   end = Infinity,
   vtt = false,
+  /** Only VTT can say who talks. */
+  speakers?: SpeakerInfo[],
 ): string {
   const selected = cues.filter((c) => c.end > start && c.start < end);
+  const label = speakerLabels(selected, { speakers });
+  const payload = ({ text, speaker }: Cue) => {
+    const name = label(speaker) || givenName({ speakers }, speaker);
+    return vtt && name
+      ? `<v ${escapeMarkup(name)}>${subtitlePayload(text)}</v>`
+      : subtitlePayload(text);
+  };
   return (
     (vtt ? "WEBVTT\n\n" : "") +
     selected
       .map(
         (c, i) =>
-          `${i + 1}\n${subtitleTime(Math.max(0, c.start - start), vtt)} --> ${subtitleTime(Math.min(c.end, end) - start, vtt)}\n${subtitlePayload(c.text)}`,
+          `${i + 1}\n${subtitleTime(Math.max(0, c.start - start), vtt)} --> ${subtitleTime(Math.min(c.end, end) - start, vtt)}\n${payload(c)}`,
       )
       .join("\n\n") +
     "\n"

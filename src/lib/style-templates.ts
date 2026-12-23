@@ -236,6 +236,8 @@ export const matchingTemplate = (
 /** Settings a saved preset carries: the look plus the creator's own marks. */
 const PRESET_KEYS = [
   ...STYLE_KEYS,
+  "captionSpeakers",
+  "captionNames",
   "handle",
   "handlePosition",
   "logo",

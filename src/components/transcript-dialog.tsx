@@ -3,8 +3,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FileText, Upload, Mic, LoaderCircle } from "lucide-react";
 import { Dialog } from "./dialog";
 import {
-  parseSubtitles,
   plainTextCues,
+  readSubtitles,
   SubtitleLimitError,
 } from "@/lib/transcript";
 import { transcriptLimitError } from "@/lib/project-limits";
@@ -13,7 +13,7 @@ import { getCloudSpeechModel } from "@/lib/speech-models";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
 import { TranscriptionFailure } from "./transcription-status";
 import type { TranscriptionProblem } from "./use-transcription";
-import type { Cue } from "@/lib/types";
+import type { Cue, SpeakerInfo } from "@/lib/types";
 
 const MAX_PASTE = 300000;
 const MAX_FILE_BYTES = 2000000;
@@ -44,7 +44,8 @@ export function TranscriptDialog({
   hasMedia: boolean;
   mediaBytes?: number;
   onClose: () => void;
-  onImport: (c: Cue[]) => void;
+  /** The people are the ones that a file names. */
+  onImport: (cues: Cue[], speakers?: SpeakerInfo[]) => void;
   onTranscribe: () => void;
   hasKey: boolean;
   problem: TranscriptionProblem | null;
@@ -76,19 +77,19 @@ export function TranscriptDialog({
     onClose();
   };
   const tooLarge = speechSizeProblem({ duration, bytes: mediaBytes ?? 0 });
-  const importCues = (cues: Cue[]) => {
+  const importCues = (cues: Cue[], speakers?: SpeakerInfo[]) => {
     const limitError = transcriptLimitError(cues);
     if (limitError) {
       setError(limitError);
       return;
     }
     setError("");
-    onImport(cues);
+    onImport(cues, speakers);
   };
   const parse = (value: string) => {
-    let cues: Cue[];
+    let found: ReturnType<typeof readSubtitles>;
     try {
-      cues = parseSubtitles(value, duration);
+      found = readSubtitles(value, duration);
     } catch (error) {
       setError(
         error instanceof SubtitleLimitError
@@ -97,13 +98,13 @@ export function TranscriptDialog({
       );
       return;
     }
-    if (!cues.length) {
+    if (!found.cues.length) {
       setError(
         "No valid timed captions found. Import an SRT or VTT file, or paste plain text below.",
       );
       return;
     }
-    importCues(cues);
+    importCues(found.cues, found.speakers);
   };
   async function readFile(chosen: File) {
     const version = ++readVersion.current;

@@ -14,6 +14,7 @@ import {
   type OverlayBox,
   type Span,
 } from "./overlay-render";
+import { givenName, speakerColor } from "./speakers";
 import { activeCue } from "./transcript";
 import { ASPECTS, type Clip, type Cue, type Project } from "./types";
 
@@ -42,18 +43,73 @@ const LOUDER: Partial<Record<Project["captionStyle"], number>> = {
   // One word at a time.
   wordpop: 1.55,
 };
-/** The place of captions with two lines, or of one loud word. */
-export function captionSpan({
-  aspect,
-  captionPosition,
-  captionStyle,
-  fontSize,
-}: Pick<Project, "aspect" | "captionPosition" | "captionStyle" | "fontSize">):
-  Span | undefined {
-  if (captionStyle === "none") return;
-  const letters = fontSize * ASPECTS[aspect] * (LOUDER[captionStyle] ?? 1);
+/** Captions with two lines, or one loud word, in percent of the height. */
+function usualSpan(
+  {
+    captionPosition,
+    captionStyle,
+  }: Pick<Project, "captionPosition" | "captionStyle">,
+  letters: number,
+): Span {
   const lines = captionStyle === "wordpop" ? 1 : 2;
-  return spanAround(captionPosition, letters * LINE * lines, 4);
+  const loud = letters * (LOUDER[captionStyle] ?? 1);
+  return spanAround(captionPosition, loud * LINE * lines, 4);
+}
+
+/** A tag with the name of whoever talks, in letters of the captions. */
+const NAME = { letters: 0.55, height: 0.92, gap: 0.24, edge: 2 } as const;
+/** It goes above the captions if there is room, or else below them. */
+function nameSpan([top, bottom]: Span, letters: number): Span {
+  const [height, gap] = [NAME.height * letters, NAME.gap * letters];
+  const from =
+    top - gap - height >= NAME.edge ? top - gap - height : bottom + gap;
+  return [from, from + height];
+}
+
+/** The place of captions, and of the names that belong to them. */
+export function captionSpan(
+  project: Pick<
+    Project,
+    | "aspect"
+    | "captionNames"
+    | "captionPosition"
+    | "captionStyle"
+    | "fontSize"
+    | "speakers"
+  >,
+): Span | undefined {
+  if (project.captionStyle === "none") return;
+  const letters = project.fontSize * ASPECTS[project.aspect];
+  const words = usualSpan(project, letters);
+  const named =
+    project.captionNames &&
+    project.speakers?.some((_, speaker) => givenName(project, speaker));
+  if (!named) return words;
+  const name = nameSpan(words, letters);
+  return [Math.min(words[0], name[0]), Math.max(words[1], name[1])];
+}
+
+/** The colors of a caption: its text, its key words, and what it marks. */
+function inkOf(
+  project: Project,
+  { speaker }: Cue,
+): { text: string; key: string; accent: string } {
+  const { accent, captionColor: text = "#ffffff", captionStyle } = project;
+  if (!project.captionSpeakers || speaker === undefined)
+    return { text, accent, key: captionStyle === "pop" ? text : accent };
+  const own = speakerColor(project, speaker);
+  // Key words must still be different.
+  const other = own === text.toLowerCase() ? accent : text;
+  switch (captionStyle) {
+    case "pop":
+      return { text, accent: own, key: other };
+    case "glow":
+    case "karaoke":
+    case "highlight":
+      return { text, accent: own, key: own };
+    default:
+      return { text: own, accent, key: other };
+  }
 }
 
 const easeOutBack = (t: number) => {
@@ -121,6 +177,46 @@ function drawEmoji(
 }
 
 /**
+ * Draws who talks, at a place that does not depend on how much they say.
+ * Returns the room that it takes above the caption, in percent of the height.
+ */
+function drawName(
+  ctx: CanvasRenderingContext2D,
+  project: Project,
+  { speaker }: Cue,
+  /** What the caption covers, in percent of the height. */
+  words: Span,
+  width: number,
+  height: number,
+): number {
+  const name = project.captionNames && givenName(project, speaker);
+  if (!name || speaker === undefined) return 0;
+  const size = (width * project.fontSize) / 100;
+  const letters = (size / height) * 100;
+  const usual = usualSpan(project, letters);
+  const [from, to] = nameSpan(
+    [Math.min(words[0], usual[0]), Math.max(words[1], usual[1])],
+    letters,
+  );
+  const [top, bottom] = [(height * from) / 100, (height * to) / 100];
+  const color = speakerColor(project, speaker);
+  ctx.save();
+  ctx.direction = captionDirection(name);
+  ctx.font = fontFor(project, size * NAME.letters);
+  const fit = Math.min(1, (width * 0.8) / ctx.measureText(name).width);
+  if (fit < 1) ctx.font = fontFor(project, size * NAME.letters * fit);
+  const wide = ctx.measureText(name).width + size * 0.6;
+  roundedRect(ctx, (width - wide) / 2, top, wide, bottom - top, size * 0.26);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.fillStyle = contrastInk(color);
+  // Most letters are high ones, so their middle is above that of a line.
+  ctx.fillText(name, width / 2, (top + bottom) / 2 + size * 0.03);
+  ctx.restore();
+  return from < words[0] ? words[0] - from + NAME.gap * letters : 0;
+}
+
+/**
  * Draw the active caption (and its emoji) for `time` over a rendered frame.
  * With a clip, words its cuts removed from the audio are left out of the text.
  * Returns where the text was drawn, or undefined when nothing was.
@@ -149,12 +245,16 @@ export function drawCaption(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const outline = (project.captionOutline ?? 100) / 100;
-  const textColor = project.captionColor ?? "#ffffff";
+  const ink = inkOf(project, cue);
   const keywordOn =
     !!project.captionKeywords && style !== "karaoke" && style !== "highlight";
   const isKey = (index: number) => keywordOn && isKeyword(cue, tokens[index]);
-  const keyColor = style === "pop" ? textColor : project.accent;
   const direction = captionDirection(cue.text);
+  /** Returns how much higher everything has to be that is above the words. */
+  const nameAt = (top: number, bottom: number) => {
+    const words: Span = [(top / height) * 100, (bottom / height) * 100];
+    return (drawName(ctx, project, cue, words, width, height) * height) / 100;
+  };
 
   if (style === "wordpop") {
     // One word at a time, big, with a quick pop as each word lands.
@@ -185,7 +285,7 @@ export function drawCaption(
       ctx.lineWidth = size * 0.2 * outline;
       ctx.strokeText(text, 0, 0);
     }
-    ctx.fillStyle = isKey(active) ? project.accent : textColor;
+    ctx.fillStyle = isKey(active) ? ink.key : ink.text;
     ctx.fillText(text, 0, 0);
     ctx.restore();
     const measured = ctx.measureText(text).width;
@@ -195,7 +295,7 @@ export function drawCaption(
       cue,
       since(cue.start),
       width,
-      y - size * 1.25,
+      y - size * 1.25 - nameAt(y - half, y + half),
       size * 0.7,
     );
     return {
@@ -325,8 +425,8 @@ export function drawCaption(
     }
     if (style === "glow") {
       ctx.save();
-      ctx.shadowColor = project.accent;
-      ctx.fillStyle = project.accent;
+      ctx.shadowColor = ink.accent;
+      ctx.fillStyle = ink.accent;
       for (const blur of [0.9, 0.45, 0.2]) {
         ctx.shadowBlur = size * blur;
         ctx.fillText(text, width / 2, y);
@@ -338,13 +438,13 @@ export function drawCaption(
       ctx.lineWidth = size * (impact ? 0.2 : 0.12) * outline;
       ctx.strokeText(text, width / 2, y);
     }
-    ctx.fillStyle = style === "pop" ? project.accent : textColor;
+    ctx.fillStyle = style === "pop" ? ink.accent : ink.text;
     ctx.fillText(text, width / 2, y);
     // Shape the full line once so cursive scripts and bidi text keep their order.
     line.words.forEach((word, position) => {
       if (style === "karaoke") {
         if (word.index === active)
-          paintWord(line, position, y, measured, project.accent);
+          paintWord(line, position, y, measured, ink.accent);
       } else if (style === "highlight") {
         if (word.index !== active) return;
         const box = wordBox(line, measured, position, 1);
@@ -358,14 +458,14 @@ export function drawCaption(
           lineHeight * 0.98,
           size * 0.22,
         );
-        ctx.fillStyle = project.accent;
+        ctx.fillStyle = ink.accent;
         ctx.fill();
         ctx.clip();
-        ctx.fillStyle = contrastInk(project.accent);
+        ctx.fillStyle = contrastInk(ink.accent);
         ctx.fillText(text, width / 2, y);
         ctx.restore();
       } else if (isKey(word.index))
-        paintWord(line, position, y, measured, keyColor);
+        paintWord(line, position, y, measured, ink.key);
     });
     if (revealed) ctx.restore();
   }
@@ -376,7 +476,7 @@ export function drawCaption(
     cue,
     since(cue.start),
     width,
-    top - size * 0.95,
+    top - size * 0.95 - nameAt(top, top + blockHeight),
     size,
   );
   return {

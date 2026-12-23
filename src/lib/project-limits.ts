@@ -8,6 +8,8 @@ export const PROJECT_LIMITS = {
   cutsPerClip: 2_000,
   broll: 200,
   captionCharacters: 20_000,
+  speakers: 100,
+  speakerNameCharacters: 60,
   clips: 1_000,
   analysisRuns: 1_000,
   projectNameCharacters: 300,

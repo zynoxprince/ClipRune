@@ -15,13 +15,18 @@ import { LEVELS_PER_SECOND } from "./sound-levels";
 import { TEXT_SIZE } from "./text-overlays";
 
 const seconds = z.number().finite().nonnegative();
+const speaker = z
+  .number()
+  .int()
+  .min(0)
+  .max(PROJECT_LIMITS.speakers - 1);
 const cue = z
   .object({
     id: z.string(),
     start: seconds,
     end: seconds,
     text: z.string().max(PROJECT_LIMITS.captionCharacters),
-    speaker: z.number().int().min(0).max(99).optional(),
+    speaker: speaker.optional(),
     keywords: z.array(z.string().max(60)).max(4).optional(),
     emoji: z.string().max(16).optional(),
   })
@@ -31,7 +36,7 @@ const word = z
     text: z.string().max(100),
     start: seconds,
     end: seconds,
-    speaker: z.number().int().min(0).max(99).optional(),
+    speaker: speaker.optional(),
   })
   .refine((w) => w.end >= w.start);
 const broll = z
@@ -148,6 +153,8 @@ const visualSchema = z.object({
   captionWordLimit: z.number().int().min(0).max(8).optional(),
   captionOutline: z.number().min(0).max(200).optional(),
   captionColor: hexColor.optional(),
+  captionSpeakers: z.boolean().optional(),
+  captionNames: z.boolean().optional(),
   accent: hexColor,
   captionPosition: z.number().min(10).max(90),
   fontSize: z.number().min(3).max(12),
@@ -288,6 +295,15 @@ export const projectSchema = z
     height: z.number().positive(),
     cues: z.array(cue).max(PROJECT_LIMITS.cues),
     words: z.array(word).max(PROJECT_LIMITS.words).optional(),
+    speakers: z
+      .array(
+        z.object({
+          name: z.string().max(PROJECT_LIMITS.speakerNameCharacters).optional(),
+          color: hexColor.optional(),
+        }),
+      )
+      .max(PROJECT_LIMITS.speakers)
+      .optional(),
     broll: z.array(broll).max(PROJECT_LIMITS.broll).optional(),
     clips: z.array(clip).max(PROJECT_LIMITS.clips),
     ...visualSchema.shape,

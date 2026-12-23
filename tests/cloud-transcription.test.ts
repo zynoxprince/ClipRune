@@ -5,6 +5,7 @@ import {
   retryPolicy,
   responseToChunks,
   transcribeSamples,
+  turnsIn,
   windowBoundaries,
 } from "@/lib/cloud-transcription";
 import { speechChunksToCues } from "@/lib/transcript";
@@ -15,6 +16,8 @@ import {
   isCloudSpeechModel,
   speechLanguageCode,
 } from "@/lib/speech-models";
+import type { SpeechChunk } from "@/lib/transcript";
+import { ANNA, BEN, CEM, conversation } from "./helpers/voices";
 
 const tone = (seconds: number, amplitude = 0.3) =>
   Float32Array.from(
@@ -332,6 +335,131 @@ describe("streaming transcription", () => {
       }),
     ).rejects.toThrow(/out of credits/);
     expect(heard).toEqual(["w0", "w1", "w2"]);
+  });
+
+  describe("with several people", () => {
+    // Anna and Ben talk in turns. Cem joins them for the last two minutes.
+    const turns = Array.from({ length: 34 }, (_, index) => ({
+      who: index % 2 ? BEN : index > 20 && index % 4 === 0 ? CEM : ANNA,
+      start: index * 11,
+      end: index * 11 + 10.4,
+    }));
+    const samples = conversation(374, turns);
+    /**
+     * Numbers people like the service does: anew in every request, by who is
+     * heard first in it. The first window can also be the last to answer.
+     */
+    function service(delays: number[] = []) {
+      let sent = 0;
+      let index = 0;
+      const requests: { from: number; labels: unknown[] }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: string, init: RequestInit) => {
+          const { input_audio } = JSON.parse(init.body as string);
+          const seconds =
+            (Buffer.from(input_audio.data, "base64").length - 44) / 32_000;
+          const from = sent;
+          sent += seconds;
+          const labels: unknown[] = [];
+          requests.push({ from, labels });
+          const words = turns.flatMap(({ who, start, end }) => {
+            if (end <= from || start >= from + seconds) return [];
+            if (!labels.includes(who)) labels.push(who);
+            const speaker = labels.indexOf(who);
+            return Array.from({ length: 26 }, (_, word) => ({
+              word: `w${word}`,
+              start: start + word * 0.4 - from,
+              end: start + word * 0.4 + 0.38 - from,
+              speaker,
+            })).filter((word) => word.start >= 0 && word.end <= seconds);
+          });
+          await new Promise((done) => setTimeout(done, delays[index++] ?? 0));
+          return Response.json({ text: "words", words });
+        }),
+      );
+      return requests;
+    }
+    const whoAt = (time: number) =>
+      turns.find(({ start, end }) => time >= start && time < end)?.who;
+
+    it("gives everybody one number in all windows", async () => {
+      const requests = service([40, 0, 10]);
+      const heard: SpeechChunk[] = [];
+      const { words, chunks } = await transcribeSamples(samples, {
+        ...options(),
+        onPartial: (part) => heard.push(...part.chunks),
+      });
+      expect(requests.length).toBeGreaterThanOrEqual(3);
+      // Otherwise this would prove nothing.
+      expect(
+        new Set(requests.map(({ labels }) => labels.indexOf(BEN))).size,
+      ).toBeGreaterThan(1);
+      expect(words!.length).toBeGreaterThan(800);
+      const people = [ANNA, BEN, CEM];
+      for (const { start, speaker } of words!)
+        expect(speaker).toBe(people.indexOf(whoAt(start + 0.01)!));
+      // Whatever was passed on before is the same.
+      expect(heard).toEqual(chunks);
+    });
+
+    it("keeps to numbers that a project can store", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json({
+            text: "words",
+            // More people than anybody could follow, with odd numbers.
+            words: Array.from({ length: 110 }, (_, index) => ({
+              word: "w",
+              start: index,
+              end: index + 0.9,
+              speaker: 5_000 - index,
+            })),
+          }),
+        ),
+      );
+      const { words } = await transcribeSamples(
+        samples.subarray(0, 112 * 16_000),
+        options(),
+      );
+      expect(words!.map(({ speaker }) => speaker)).toEqual(
+        Array.from({ length: 110 }, (_, index) => Math.min(index, 99)),
+      );
+    });
+  });
+
+  it("listens only to moments in which one person talks", () => {
+    const word = (speaker: number | undefined, start: number, end: number) =>
+      ({ text: "w", timestamp: [start, end], speaker }) as SpeechChunk;
+    const turns = turnsIn(
+      [
+        word(4, 100, 100.4),
+        word(4, 100.5, 101),
+        // Ben talks over what Anna says, and she over one of his words.
+        word(4, 101.1, 103),
+        word(1, 101.5, 101.8),
+        word(1, 102, 102.3),
+        word(4, 103.5, 104),
+        word(1, 104, 104.5),
+        word(undefined, 104.5, 105),
+        word(1, 104.6, 105.2),
+        { text: "w", timestamp: [106, null], speaker: 7 },
+      ],
+      90,
+    );
+    expect([...turns.keys()]).toEqual([4, 1, 7]);
+    const rounded = [...turns.values()].map((ranges) =>
+      ranges.map(({ start, end }) => [start, end].map((x) => +x.toFixed(3))),
+    );
+    expect(rounded).toEqual([
+      [
+        [10, 11],
+        [13.5, 14],
+      ],
+      [[14, 15.2]],
+      [],
+    ]);
   });
 
   it("stops everything when one window fails", async () => {

@@ -36,6 +36,13 @@ describe("the fonts that a clip is drawn with", () => {
       expect(needed.get("anton"), letter).toContain(letter);
     expect(captionFontFace("anton")).toBeDefined();
   });
+  it("have the letters of names that are shown", () => {
+    const speakers = [{ name: "Łucja" }, {}];
+    const lettersOf = (captionNames: boolean) =>
+      neededFonts({ cues, captionFont: "rubik", captionNames, speakers })[0][1];
+    expect(lettersOf(true)).toContain("Ł");
+    expect(lettersOf(false)).not.toContain("Ł");
+  });
   it("are known without a clip, too", () => {
     const [[font, letters]] = neededFonts({ cues, captionFont: "rubik" });
     expect(font).toBe("rubik");

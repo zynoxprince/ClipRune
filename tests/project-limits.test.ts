@@ -7,7 +7,7 @@ import {
 } from "../src/lib/project-limits";
 import { projectSchema } from "../src/lib/storage";
 import {
-  parseSubtitles,
+  readSubtitles,
   plainTextCues,
   reflowCues,
   splitCue,
@@ -95,8 +95,8 @@ describe("editor and backup limits", () => {
     );
     const source = blocks.join("\n\n");
     expect(new Blob([source]).size).toBeLessThan(2_000_000);
-    expect(() => parseSubtitles(source, 30_000)).toThrow(SubtitleLimitError);
-    const cues = parseSubtitles(
+    expect(() => readSubtitles(source, 30_000)).toThrow(SubtitleLimitError);
+    const { cues } = readSubtitles(
       blocks.slice(0, PROJECT_LIMITS.cues).join("\n\n"),
       30_000,
     );

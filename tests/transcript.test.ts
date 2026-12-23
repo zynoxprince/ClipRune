@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  parseSubtitles,
+  readSubtitles,
   serializeSubtitles,
   parseTime,
   formatTime,
@@ -8,6 +8,9 @@ import {
   activeCue,
   SubtitleLimitError,
 } from "../src/lib/transcript";
+/** Only the captions of a file. */
+const parseSubtitles = (...file: Parameters<typeof readSubtitles>) =>
+  readSubtitles(...file).cues;
 const srt =
   "1\n00:00:01,250 --> 00:00:03,500\nHello world.\n\n2\n00:00:04,000 --> 00:00:07,000\nA second\nline.";
 describe("subtitle imports", () => {
@@ -459,6 +462,132 @@ describe("subtitle parsing limits", () => {
     expect(() => parseSubtitles(cue("<unknown>".repeat(20_001)))).toThrow(
       "A caption contains too much subtitle markup. Simplify its formatting and import it again.",
     );
+  });
+});
+
+describe("who talks in a subtitle file", () => {
+  const vtt = (...payloads: string[]) =>
+    `WEBVTT\n\n${payloads
+      .map((payload, i) => `00:0${i}.000 --> 00:0${i + 1}.000\n${payload}`)
+      .join("\n\n")}`;
+
+  it("is known from the voices of a VTT file", () => {
+    const { cues, speakers } = readSubtitles(
+      vtt(
+        "<v Ben O'Neil>Welcome back.</v>",
+        "<v.loud  Anna   &amp; Co. >Thank you",
+        "Applause",
+        "<v Ben O'Neil>So</v> <i>tell me</i>",
+      ),
+    );
+    expect(cues.map(({ text, speaker }) => [text, speaker])).toEqual([
+      ["Welcome back.", 0],
+      ["Thank you", 1],
+      ["Applause", undefined],
+      ["So tell me", 0],
+    ]);
+    expect(cues[2]).not.toHaveProperty("speaker");
+    expect(speakers).toEqual([{ name: "Ben O'Neil" }, { name: "Anna & Co." }]);
+  });
+
+  it("stays open where one caption has several voices, or broken ones", () => {
+    const { cues, speakers } = readSubtitles(
+      vtt(
+        "<v Anna>Hi</v> <v Ben>Hello</v>",
+        "Well <v Anna>this stays",
+        "<v Anna>One</v> <v Anna>person</v>",
+      ),
+    );
+    expect(cues.map(({ text, speaker }) => [text, speaker])).toEqual([
+      ["Hi Hello", undefined],
+      ["Well <v Anna>this stays", undefined],
+      ["One person", 0],
+    ]);
+    expect(speakers).toEqual([{ name: "Anna" }]);
+  });
+
+  it("does not take a number for a name", () => {
+    const { cues, speakers } = readSubtitles(
+      vtt("<v Speaker 2>One", "<v SPEAKER_01>Two", "<v Speaker 2>Three"),
+    );
+    expect(cues.map(({ speaker }) => speaker)).toEqual([0, 1, 0]);
+    expect(speakers).toBeUndefined();
+    const named = readSubtitles(vtt("<v Speaker 1>One", "<v Anna>Two"));
+    expect(named.speakers).toEqual([{}, { name: "Anna" }]);
+  });
+
+  it.each([true, false])(
+    "is known where every caption begins with a name (VTT: %s)",
+    (isVtt) => {
+      const said = [
+        "Anna Smith: Welcome back.",
+        "Ben: Thank you: it is good to be here.",
+        "Anna Smith : So?",
+        "Ben:12 weeks",
+      ];
+      const file = vtt(...said);
+      const { cues, speakers } = readSubtitles(
+        isVtt
+          ? file
+          : file.replace("WEBVTT\n\n", "").replaceAll(".000", ",000"),
+      );
+      expect(cues.map(({ text, speaker }) => [text, speaker])).toEqual([
+        ["Welcome back.", 0],
+        ["Thank you: it is good to be here.", 1],
+        ["So?", 0],
+        ["12 weeks", 1],
+      ]);
+      expect(speakers).toEqual([{ name: "Anna Smith" }, { name: "Ben" }]);
+    },
+  );
+
+  it("leaves colons alone that may be a part of what is said", () => {
+    const untouched = [
+      // Not everybody has a name.
+      ["Anna: Hi", "Ben: Hello", "Anna: So", "Remember this"],
+      // Three things that are said once.
+      ["First: plan", "Second: build", "Third: rest"],
+      // Too few to know.
+      ["Anna: Hi", "Anna: Hello"],
+      // Not even letters.
+      ["10: ten", "10: ten", "10: ten"],
+    ];
+    for (const said of untouched) {
+      const { cues, speakers } = readSubtitles(vtt(...said));
+      expect(cues.map(({ text }) => text)).toEqual(said);
+      expect(cues.some((cue) => "speaker" in cue)).toBe(false);
+      expect(speakers).toBeUndefined();
+    }
+  });
+
+  it("goes into a VTT file and comes back", () => {
+    const cues = ["One", "Two <3", "Three"].map((text, i) => ({
+      id: `cue-${i}`,
+      start: i,
+      end: i + 1,
+      text,
+      speaker: i % 2,
+    }));
+    const speakers = [{ name: "Anna <A> & Co.", color: "#ffffff" }];
+    const file = serializeSubtitles(cues, 0, Infinity, true, speakers);
+    expect(file).toContain("<v Anna &lt;A&gt; &amp; Co.>One</v>");
+    // Whoever has no name yet is somebody else all the same.
+    expect(file).toContain("<v Speaker 2>Two &lt;3</v>");
+    const again = readSubtitles(file);
+    expect(again.cues).toEqual(cues);
+    expect(again.speakers).toEqual([{ name: "Anna <A> & Co." }, {}]);
+    // SRT has no way to say it.
+    expect(serializeSubtitles(cues, 0, Infinity, false, speakers)).toBe(
+      serializeSubtitles(cues.map((cue) => ({ ...cue, speaker: undefined }))),
+    );
+  });
+
+  it("is only said of somebody alone who has a name", () => {
+    const cues = [{ id: "a", start: 0, end: 1, text: "Hi", speaker: 0 }];
+    expect(serializeSubtitles(cues, 0, 9, true)).not.toContain("<v");
+    expect(
+      serializeSubtitles(cues, 0, 9, true, [{ name: " Anna\nLee " }]),
+    ).toContain("<v Anna Lee>Hi</v>");
   });
 });
 

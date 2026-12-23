@@ -1,8 +1,9 @@
 import { clipCues } from "./clip-subtitles";
 import type { ClipRange } from "./cuts";
 import { ENDS_SENTENCE, joinSentences, wordsOf } from "./sentences";
+import { speakerLabels } from "./speakers";
 import { formatTime } from "./transcript";
-import type { Cue, Project } from "./types";
+import type { Cue, Project, SpeakerInfo } from "./types";
 
 /** Readers expect a new paragraph after a silence of this many seconds… */
 const PARAGRAPH_PAUSE = 2;
@@ -48,17 +49,15 @@ function paragraphsOf(cues: readonly Cue[]): Paragraph[] {
 /** What is said, as text to read, quote or turn into an article. */
 export function plainTranscript(
   cues: readonly Cue[],
-  { times = false }: { times?: boolean } = {},
+  { times, speakers }: { times?: boolean; speakers?: SpeakerInfo[] } = {},
 ): string {
   const paragraphs = paragraphsOf(cues);
-  const conversation = new Set(paragraphs.map(({ speaker }) => speaker)).size;
+  const label = speakerLabels(paragraphs, { speakers });
   return paragraphs
     .map(({ start, speaker, text }) =>
       [
         ...(times ? [`[${formatTime(start)}]`] : []),
-        ...(conversation > 1 && speaker !== undefined
-          ? [`Speaker ${speaker + 1}:`]
-          : []),
+        ...(label(speaker) ? [`${label(speaker)}:`] : []),
         `${text.replace(UNSPACED, "")}\n`,
       ].join(" "),
     )
@@ -67,6 +66,6 @@ export function plainTranscript(
 
 /** What is said in a finished clip, without the words that were cut. */
 export const clipTranscript = (
-  project: Pick<Project, "cues" | "words">,
+  project: Pick<Project, "cues" | "words" | "speakers">,
   clip: ClipRange,
-) => plainTranscript(clipCues(project, clip));
+) => plainTranscript(clipCues(project, clip), { speakers: project.speakers });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { captionGroup, captionWords } from "../src/lib/caption-words";
 import { clipCues, serializeClipSubtitles } from "../src/lib/clip-subtitles";
 import { outputDuration } from "../src/lib/cuts";
-import { parseSubtitles, serializeSubtitles } from "../src/lib/transcript";
+import { readSubtitles, serializeSubtitles } from "../src/lib/transcript";
 import type { Clip, Cue, Word } from "../src/lib/types";
 
 const say = (text: string, from: number, step = 0.5): Word[] =>
@@ -63,7 +63,7 @@ describe("subtitles for tightened clips", () => {
     expect(result[2].start).toBeCloseTo(6 - 0.38 - 2.8, 6);
     expect(result[2].end).toBeCloseTo(8 - 0.38 - 2.8, 6);
     const file = serializeClipSubtitles({ cues, words }, tightened);
-    const reread = parseSubtitles(file, outputDuration(tightened));
+    const reread = readSubtitles(file, outputDuration(tightened)).cues;
     expect(reread.map((entry) => entry.text)).toEqual(
       result.map((entry) => entry.text),
     );
