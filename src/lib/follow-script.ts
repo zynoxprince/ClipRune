@@ -27,7 +27,7 @@ export type Reading = {
 };
 
 /** A word and what is around it. */
-type Heard = {
+export type Heard = {
   opening: string;
   word: string;
   closing: string;
@@ -93,12 +93,12 @@ const isCapital = (text: string) => /^\p{Lu}/u.test(text);
 const isPlain = (text: string) => /^\p{Lu}[^\p{Lu}]*$/u.test(text);
 /** In English, this word is always written with a capital. */
 const isI = (text: string) => /^I(?:['’]\p{L}+)?$/u.test(text);
-const withCapital = (text: string) =>
+export const withCapital = (text: string) =>
   text.replace(/^\p{L}/u, (letter) => letter.toUpperCase());
 const withoutCapital = (text: string) =>
   text.replace(/^\p{L}/u, (letter) => letter.toLowerCase());
 
-function readWords(texts: readonly string[]): Heard[] {
+export function readWords(texts: readonly string[]): Heard[] {
   let begins = true;
   return texts.map((text) => {
     const [opening] = OPENING.exec(text)!;
@@ -573,7 +573,7 @@ function write(
   });
 }
 /** Several words with the signs between them. */
-const textOf = (words: readonly Heard[]) =>
+export const textOf = (words: readonly Heard[]) =>
   words
     .map(({ opening, word, closing }, at) =>
       [at ? opening : "", word, at < words.length - 1 ? closing : ""].join(""),

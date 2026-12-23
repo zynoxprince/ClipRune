@@ -99,35 +99,56 @@ export function soundOf(letters: string): string {
 }
 const isNumber = (letters: string) => /\p{N}/u.test(letters);
 
-const weightOf = (sound: string) => (/[aiuh]/.test(sound) ? 0.5 : 1);
+/** What there is to hear of single sounds that count less than others. */
+const WEIGHTS = new Float64Array(128).fill(1);
+for (const letter of "aiuh") WEIGHTS[letter.charCodeAt(0)] = 0.5;
+/** Sounds that are easily taken for each other have the same number. */
+const GROUPS = new Uint8Array(128);
+["aiu", "mn", "sx"].forEach((letters, at) => {
+  for (const letter of letters) GROUPS[letter.charCodeAt(0)] = at + 1;
+});
+const weightAt = (sound: string, at: number) =>
+  WEIGHTS[sound.charCodeAt(at)] ?? 1;
 /** How much there is to hear of something. */
-export const amountOf = (sound: string) =>
-  [...sound].reduce((sum, letter) => sum + weightOf(letter), 0);
-/** Sounds that are easily taken for each other. */
-const NEARLY = ["aiu", "mn", "sx"];
-const between = (one: string, other: string) =>
-  one === other
-    ? 0
-    : NEARLY.some((group) => group.includes(one) && group.includes(other))
-      ? 0.5
-      : 1;
+export function amountOf(sound: string): number {
+  let amount = 0;
+  for (let at = 0; at < sound.length; at++) amount += weightAt(sound, at);
+  return amount;
+}
 
 /** How much has to be changed, taken out or put in. */
 function changes(one: string, other: string): number {
-  let row = [0];
-  for (const letter of other) row.push(row[row.length - 1] + weightOf(letter));
-  for (const letter of one) {
-    const next = [row[0] + weightOf(letter)];
-    for (let j = 1; j <= other.length; j++)
-      next[j] = Math.min(
-        row[j] + weightOf(letter),
-        next[j - 1] + weightOf(other[j - 1]),
-        row[j - 1] + between(letter, other[j - 1]),
+  const width = other.length;
+  let row = new Float64Array(width + 1);
+  let next = new Float64Array(width + 1);
+  for (let j = 0; j < width; j++) row[j + 1] = row[j] + weightAt(other, j);
+  for (let i = 0; i < one.length; i++) {
+    const letter = one.charCodeAt(i);
+    const weight = weightAt(one, i);
+    const group = GROUPS[letter];
+    next[0] = row[0] + weight;
+    for (let j = 0; j < width; j++) {
+      const another = other.charCodeAt(j);
+      const between =
+        letter === another ? 0 : group && group === GROUPS[another] ? 0.5 : 1;
+      next[j + 1] = Math.min(
+        row[j + 1] + weight,
+        next[j] + weightAt(other, j),
+        row[j] + between,
       );
-    row = next;
+    }
+    [row, next] = [next, row];
   }
-  return row[other.length];
+  return row[width];
 }
+/** How much two sounds are alike, from 0 to 1. */
+export const soundsAlike = (one: string, other: string) =>
+  one === other
+    ? 1
+    : Math.max(
+        0,
+        1 - changes(one, other) / Math.max(amountOf(one), amountOf(other), 1),
+      );
 
 /** Beginnings that make another word, often the opposite, in some languages. */
 const TURNS =
@@ -200,6 +221,5 @@ export function likeness(one: string, other: string): number {
   if (one === other) return 1;
   if (!one || !other || isNumber(one) || isNumber(other)) return 0;
   if (changesMeaning(one, other)) return 0;
-  const [a, b] = [soundOf(one), soundOf(other)];
-  return Math.max(0, 1 - changes(a, b) / Math.max(amountOf(a), amountOf(b), 1));
+  return soundsAlike(soundOf(one), soundOf(other));
 }

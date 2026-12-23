@@ -1,19 +1,78 @@
 import { isFiller } from "./cuts";
 import { wordsOf } from "./sentences";
 import type { Cue, Cut, Project, Word } from "./types";
+import { lettersOf } from "./word-likeness";
 
 /** Captions are not always as exact as their words, but nearly. */
 const WHOLE = 0.9;
 
+/** Longer captions than this are whole texts, which nobody corrects. */
+const LONGEST = 80;
+/** From which share on a word belongs to a caption that says other words. */
+const MOSTLY = 0.5;
+
+/** Some words of a caption, and what was heard there. */
+type Said = { heard: Word[]; written: string[] };
+/** The words of both in order, with all that they have in common. */
+function align(heard: Word[], written: readonly string[]): Said[] | null {
+  if (!heard.length || heard.length > LONGEST || written.length > LONGEST)
+    return null;
+  const said = heard.map(({ text }) => lettersOf(text));
+  const letters = written.map(lettersOf);
+  /** How many words are the same from here on. */
+  const same = Array.from({ length: said.length + 1 }, () =>
+    new Array<number>(letters.length + 1).fill(0),
+  );
+  for (let i = said.length - 1; i >= 0; i--)
+    for (let j = letters.length - 1; j >= 0; j--)
+      same[i][j] =
+        said[i] === letters[j]
+          ? same[i + 1][j + 1] + 1
+          : Math.max(same[i + 1][j], same[i][j + 1]);
+  // A translation has hardly any of the words that were heard.
+  const isSame = said.join("") === letters.join("");
+  if (same[0][0] * 2 < Math.min(heard.length, written.length) && !isSame)
+    return null;
+  const pieces: Said[] = [];
+  let other: Said = { heard: [], written: [] };
+  const finish = () => {
+    if (other.heard.length || other.written.length) pieces.push(other);
+    other = { heard: [], written: [] };
+  };
+  for (let i = 0, j = 0; i < said.length || j < letters.length;) {
+    if (said[i] === letters[j]) {
+      finish();
+      pieces.push({ heard: [heard[i++]], written: [written[j++]] });
+    } else if (
+      j === letters.length ||
+      (i < said.length && same[i + 1][j] >= same[i][j + 1])
+    )
+      other.heard.push(heard[i++]);
+    else other.written.push(written[j++]);
+  }
+  finish();
+  // What nobody heard was said along with the word before it, or after it.
+  return pieces.reduce<Said[]>((all, piece) => {
+    const before = all.at(-1);
+    if (before && (!piece.heard.length || !before.heard.length)) {
+      before.heard.push(...piece.heard);
+      before.written.push(...piece.written);
+    } else all.push(piece);
+    return all;
+  }, []);
+}
+
 /**
- * The recognized words behind a caption, when there is exactly one per written
- * word. Captions edited to a different length have no usable match.
+ * What was heard during a caption, along with what it says. Words that somebody
+ * has corrected belong to the ones that were heard in their place. Null where a
+ * caption says something else, such as a translation.
  */
-export function spokenWords(
+export function followCaption(
   { words }: Pick<Project, "words">,
   cue: Pick<Cue, "start" | "end" | "speaker">,
-  count: number,
-): Word[] | null {
+  written: readonly string[],
+): Said[] | null {
+  const count = written.length;
   if (!words?.length || count < 1) return null;
   let low = 0;
   let high = words.length;
@@ -41,24 +100,65 @@ export function spokenWords(
     .filter(({ share }) => share < WHOLE)
     .sort((a, b) => a.share - b.share)
     .slice(0, Math.max(0, heard.length - count));
-  if (heard.length - edges.length !== count) return null;
-  return heard.filter((item) => !edges.includes(item)).map(({ word }) => word);
+  if (heard.length - edges.length !== count)
+    return align(
+      heard.filter(({ share }) => share >= MOSTLY).map(({ word }) => word),
+      written,
+    );
+  return heard
+    .filter((item) => !edges.includes(item))
+    .map(({ word }, at) => ({ heard: [word], written: [written[at]] }));
+}
+
+/** Shares a time among words, as long ones take longer than short ones. */
+export function spread(
+  start: number,
+  end: number,
+  words: readonly string[],
+): Array<[number, number]> {
+  const total = words.reduce((sum, { length }) => sum + length, 0);
+  let before = 0;
+  return words.map(({ length }) => {
+    const from = start + ((end - start) * before) / total;
+    before += length;
+    return [from, start + ((end - start) * before) / total];
+  });
+}
+
+/** What was heard for each word of a caption, or null if nobody knows. */
+export function spokenWords(
+  project: Pick<Project, "words">,
+  cue: Pick<Cue, "start" | "end" | "speaker">,
+  written: readonly string[],
+): Word[] | null {
+  const said = followCaption(project, cue, written);
+  return (
+    said?.flatMap(({ heard, written }) => {
+      if (heard.length === 1 && written.length === 1) return heard;
+      const text = heard.map((word) => word.text).join(" ");
+      const { start } = heard[0];
+      const { end } = heard[heard.length - 1];
+      return spread(start, end, written).map(([start, end]) => ({
+        ...heard[0],
+        text,
+        start,
+        end,
+      }));
+    }) ?? null
+  );
 }
 
 /**
- * Exact per-word seconds when the speech model's words still line up with this
- * caption (same count, in order). Edited captions fall back to estimates.
+ * Exact seconds for each word of a caption, or null where they can only be
+ * estimated.
  */
-export function wordTimes(
+export const wordTimes = (
   project: Pick<Project, "words">,
   cue: Pick<Cue, "start" | "end" | "speaker">,
-  count: number,
-): Array<[number, number]> | null {
-  return (
-    spokenWords(project, cue, count)?.map((word) => [word.start, word.end]) ??
-    null
-  );
-}
+  written: readonly string[],
+): Array<[number, number]> | null =>
+  spokenWords(project, cue, written)?.map(({ start, end }) => [start, end]) ??
+  null;
 
 /** An even split of the caption, used whenever exact timing is unavailable. */
 export function estimatedWordTimes(
@@ -113,7 +213,7 @@ export function captionWords(
   cuts?: readonly Cut[],
 ): CaptionWords {
   const tokens = wordsOf(cue.text);
-  const spoken = spokenWords(project, cue, tokens.length);
+  const spoken = spokenWords(project, cue, tokens);
   const exact: Array<[number, number]> | null =
     spoken?.map((word) => [word.start, word.end]) ?? null;
   const touching = cuts?.filter(

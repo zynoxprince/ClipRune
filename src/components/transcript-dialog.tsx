@@ -7,6 +7,7 @@ import {
   readSubtitles,
   SubtitleLimitError,
 } from "@/lib/transcript";
+import { namesOf } from "@/lib/names";
 import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { wordsOf } from "@/lib/sentences";
 import { speechSizeProblem } from "@/lib/speech-limits";
@@ -15,6 +16,7 @@ import { goOnAt } from "./go-on-at";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
 import styles from "./transcript-dialog.module.css";
 import { TranscriptionFailure } from "./transcription-status";
+import { NAME_LIST_CHARACTERS, useNameList } from "./use-name-list";
 import type { TranscriptionProblem } from "./use-transcription";
 import type { Cue, SpeakerInfo } from "@/lib/types";
 
@@ -79,6 +81,8 @@ export function TranscriptDialog({
     !text.includes("-->") &&
     text.length <= PROJECT_LIMITS.scriptCharacters;
   const scriptWords = wordsOf(script).length;
+  const names = useNameList();
+  const nameCount = namesOf(names.text).length;
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   const readVersion = useRef(0);
@@ -265,8 +269,29 @@ export function TranscriptDialog({
             onLanguageChange={onLanguageChange}
             disabled={busy}
           />
+          <details className={styles.more}>
+            <summary>
+              Names and terms
+              {nameCount > 0 && ` · ${nameCount.toLocaleString("en-US")}`}
+            </summary>
+            <textarea
+              aria-label="Names and terms"
+              dir="auto"
+              rows={4}
+              value={names.text}
+              readOnly={busy}
+              maxLength={NAME_LIST_CHARACTERS}
+              placeholder={"ClipRune\nAnna Kowalski\nNext.js"}
+              onChange={(event) => names.change(event.target.value)}
+            />
+            <p className="hint">
+              One on each line, for all of your videos. Captions get them right,
+              also where a speech model has never heard of them. They stay on
+              this device.
+            </p>
+          </details>
           <details
-            className={styles.script}
+            className={styles.more}
             open={showsScript}
             onToggle={(event) => setShowsScript(event.currentTarget.open)}
           >

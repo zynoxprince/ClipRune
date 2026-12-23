@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { spokenWords } from "@/lib/caption-words";
-import {
-  captionsFromScript,
-  compareWithScript,
-  type Decided,
-} from "@/lib/script-captions";
+import type { Decided } from "@/lib/correct-captions";
+import { captionsFromScript, compareWithScript } from "@/lib/script-captions";
 import { wordsOf } from "@/lib/sentences";
 import { speechChunksToCues, type SpeechChunk } from "@/lib/transcript";
 import type { Cue, Project, Word } from "@/lib/types";
@@ -73,7 +70,7 @@ describe("captions in the words of a script", () => {
       { text: "Today,", start: 2, end: 2.4 },
     ]);
     expect(found.words).toHaveLength(10);
-    expect(found.differences).toEqual([
+    expect(found.differences).toMatchObject([
       {
         key: "clip rune → cliprune",
         said: "clip rune",
@@ -110,9 +107,7 @@ describe("captions in the words of a script", () => {
     // Each word lights up when it is said, as before.
     for (const cue of found.cues)
       expect(
-        texts(spokenWords(found, cue, wordsOf(cue.text).length) ?? []).join(
-          " ",
-        ),
+        texts(spokenWords(found, cue, wordsOf(cue.text)) ?? []).join(" "),
       ).toBe(cue.text);
   });
   it("are estimated where nobody knows the time of single words", () => {
@@ -164,7 +159,7 @@ describe("captions in the words of a script", () => {
       { text: "form", start: 1.2, end: 1.4 },
     ]);
     expect(
-      spokenWords(found, found.cues[0], wordsOf(found.cues[0].text).length),
+      spokenWords(found, found.cues[0], wordsOf(found.cues[0].text)),
     ).toHaveLength(9);
   });
   it("keep their lines, colors of speakers and stressed words", () => {
@@ -259,6 +254,30 @@ describe("captions in the words of a script", () => {
     expect(texts(signed)).toEqual(["So I love it, and you do as well."]);
     expect(signs).toBe(3);
   });
+  it("are the same everywhere once a word was recognized", () => {
+    const words = speak(
+      "we made it with clique rune for you. Clique rune is free for everybody",
+    );
+    const script =
+      "We made it with ClipRune for you. ClipRune is free for everybody.";
+    // With a capital, it takes more to be a misheard name than without.
+    const { differences, cues } = followScript(
+      { cues: captions(words, 8, 6), words },
+      script,
+    );
+    expect(
+      differences.map(({ key, same, count }) => [key, same, count]),
+    ).toEqual([["clique rune → cliprune", true, 2]]);
+    expect(texts(cues)).toEqual([
+      "We made it with ClipRune for you.",
+      "ClipRune is free for everybody.",
+    ]);
+    const chunks = words.map(({ text, start, end }): SpeechChunk => ({
+      text,
+      timestamp: [start, end],
+    }));
+    expect(captionsFromScript({ chunks }, script, 60)?.corrected).toBe(2);
+  });
   it("show what is around a difference", () => {
     const words = speak("clip rune is what I use and I do love it all");
     const { differences } = compareWithScript(
@@ -276,11 +295,12 @@ describe("captions in the words of a script", () => {
     const words = speak(HEARD);
     const [first, ...rest] = captions(words, 5, 6);
     const cues = [{ ...first, text: "Welcome to ClipRune! Today," }, ...rest];
-    // One word was heard as two, so their times are of no use for this caption.
-    expect(spokenWords({ words }, cues[0], 4)).toBeNull();
+    const heardIn = (words: Word[]) =>
+      texts(spokenWords({ words }, cues[0], wordsOf(cues[0].text)) ?? []);
+    expect(heardIn(words)).toEqual(["welcome", "to", "clip rune", "today"]);
     const found = followScript({ cues, words }, SCRIPT);
     expect(found.cues[0]).toBe(cues[0]);
-    expect(texts(spokenWords(found, found.cues[0], 4) ?? [])).toEqual([
+    expect(heardIn(found.words!)).toEqual([
       "Welcome",
       "to",
       "ClipRune!",
@@ -361,9 +381,7 @@ describe("new captions for a recording that was read from a script", () => {
     });
     for (const cue of found.cues)
       expect(
-        texts(spokenWords(found, cue, wordsOf(cue.text).length) ?? []).join(
-          " ",
-        ),
+        texts(spokenWords(found, cue, wordsOf(cue.text)) ?? []).join(" "),
       ).toBe(cue.text);
   });
   it("work for models that only know when a sentence was said", () => {

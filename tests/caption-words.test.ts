@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { captionWords, spokenWords } from "@/lib/caption-words";
 import { wordsOf } from "@/lib/sentences";
 import { speechChunksToCues } from "@/lib/transcript";
-import type { Cue, Word } from "@/lib/types";
+import type { Cue, Cut, Word } from "@/lib/types";
 import dialogue from "./fixtures/dialogue-words.json";
 
 const SPOKEN =
@@ -27,7 +27,7 @@ const captionsOf = (words: readonly Word[]) =>
     100,
   );
 const heardIn = (words: Word[], cue: Omit<Cue, "id">) =>
-  spokenWords({ words }, cue, wordsOf(cue.text).length)
+  spokenWords({ words }, cue, wordsOf(cue.text))
     ?.map(({ text }) => text)
     .join(" ");
 
@@ -81,10 +81,121 @@ describe("the words behind a caption", () => {
     expect(says("It is warm.", 0.4, 1.35)).toBe("It is warm.");
     expect(says("It is warm.", 1, 1.95)).toBe("It is warm.");
     expect(says("And dry.", 1.5, 3)).toBe("And dry.");
-    // Other words than those that were said have no times of their own.
-    expect(says("It is not warm.", 1, 1.8)).toBeUndefined();
-    expect(says("It's warm.", 1, 1.8)).toBeUndefined();
+    // Nobody says anything at this time.
     expect(says("Later", 3, 4)).toBeUndefined();
+  });
+
+  describe("after somebody has corrected it", () => {
+    const words: Word[] =
+      "Today um I show you clip rune and super base on cooper netties"
+        .split(" ")
+        .map((text, at) => ({ text, start: at, end: at + 0.8 }));
+    const cue = { start: 0, end: 12.8 };
+    /** Each word that is written, along with what was heard then. */
+    const follow = (text: string, during = cue) =>
+      spokenWords({ words }, during, wordsOf(text))?.map(
+        ({ text, start, end }) => [
+          text,
+          Math.round(start * 100) / 100,
+          Math.round(end * 100) / 100,
+        ],
+      );
+
+    it("still has the times of all other words", () => {
+      expect(
+        follow("Today, I show you ClipRune and Supabase on Kubernetes."),
+      ).toEqual([
+        ["Today", 0, 0.8],
+        ["I", 2, 2.8],
+        ["show", 3, 3.8],
+        ["you", 4, 4.8],
+        ["clip rune", 5, 6.8],
+        ["and", 7, 7.8],
+        ["super base", 8, 9.8],
+        ["on", 10, 10.8],
+        ["cooper netties", 11, 12.8],
+      ]);
+    });
+
+    it("shares the time of a word among those that are there instead", () => {
+      const during = { start: 5, end: 7.8 };
+      expect(follow("clip rune and", during)).toHaveLength(3);
+      // More of them than were heard, and less.
+      expect(follow("our clip rune, and", during)).toEqual([
+        ["clip", 5, 5.34],
+        ["clip", 5.34, 5.8],
+        ["rune", 6, 6.8],
+        ["and", 7, 7.8],
+      ]);
+      expect(follow("clip rune and that", during)).toEqual([
+        ["clip", 5, 5.8],
+        ["rune", 6, 6.8],
+        ["and", 7, 7.34],
+        ["and", 7.34, 7.8],
+      ]);
+      expect(follow("clip and", during)).toEqual([
+        ["clip", 5, 5.8],
+        ["and", 7, 7.8],
+      ]);
+      // One word is enough if it has the same letters.
+      expect(follow("ClipRune!", { start: 5, end: 6.8 })).toEqual([
+        ["clip rune", 5, 6.8],
+      ]);
+      expect(follow("Kubernetes!", { start: 11, end: 12.8 })).toBeUndefined();
+    });
+
+    it("has no times if it says something else", () => {
+      expect(
+        follow("Hoy les muestro ClipRune y Supabase en Kubernetes."),
+      ).toBeUndefined();
+      expect(follow("Hoy les muestro")).toBeUndefined();
+      // The one word that is the same in both does not mean much.
+      expect(
+        follow("sur cooper, clair et net", { start: 7, end: 12.8 }),
+      ).toBeUndefined();
+      // Nobody corrects single words in a whole text.
+      const long: Word[] = Array.from({ length: 90 }, (_, at) => ({
+        ...{ text: `word${at}`, start: at, end: at + 1 },
+      }));
+      const text = long.map(({ text }) => text);
+      const during = { start: 0, end: 90 };
+      expect(spokenWords({ words: long }, during, text)).toEqual(long);
+      expect(spokenWords({ words: long }, during, text.slice(1))).toBeNull();
+    });
+
+    it("leaves the end of a word before it to the other caption", () => {
+      expect(follow("ClipRune and", { start: 4.7, end: 7.8 })).toEqual([
+        ["clip rune", 5, 6.8],
+        ["and", 7, 7.8],
+      ]);
+      expect(follow("ClipRune", { start: 4.7, end: 6.8 })).toEqual([
+        ["clip rune", 5, 6.8],
+      ]);
+    });
+
+    it("shows only what is heard once words are cut", () => {
+      const text = "Today I show you ClipRune and Supabase";
+      const during = { text, start: 0, end: 9.8 };
+      const cut = (start: number, end: number, kind: Cut["kind"] = "manual") =>
+        captionWords({ words }, during, [{ kind, start, end }]);
+      expect(cut(4.9, 6.9)).toEqual({
+        tokens: ["Today", "I", "show", "you", "and", "Supabase"],
+        timings: [
+          [0, 0.8],
+          [2, 2.8],
+          [3, 3.8],
+          [4, 4.8],
+          [7, 7.8],
+          [8, 9.8],
+        ],
+        trimmed: true,
+      });
+      // Nobody reads this word, so nothing of the caption is gone.
+      expect(cut(0.9, 1.9, "filler")).toMatchObject({
+        tokens: text.split(" "),
+        trimmed: false,
+      });
+    });
   });
 
   it("leave out what takes no time, as its captions do", () => {

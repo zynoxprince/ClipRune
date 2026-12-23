@@ -6,7 +6,7 @@ import type { Cue, Project, VisualSettings } from "./types";
 export type Emphasis = { keywords: string[]; emoji?: string };
 
 const STOP = new Set(
-  `a about above after again all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its just like me more most my no nor not now of off on once only or other our out over own really same she should so some such than that the their them then there these they this those through to too under until up very was we were what when where which while who why will with would you your yours yeah okay right know going gonna got get one thing things way lot much many even still actually basically literally`.split(
+  `a about above after again all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its just like me more most my no nor not now of off on once only or other our out over own really same she should so some such than that the their them then there these they this those through to too under until up very was we were what when where which while who why will with would you your yours yeah okay right know going gonna got get one thing things way lot much many even still actually basically literally let can't won't ain't`.split(
     /\s+/,
   ),
 );
@@ -16,8 +16,13 @@ const POWER = new Set(
     /\s+/,
   ),
 );
+/** "I'm", "you'll" and "don't" are as common as the words in them. */
+const CONTRACTION = /(?:n't|'(?:m|re|ve|ll|d))$/u;
 /** Everyday words that say little on their own. */
-export const isStopWord = (word: string) => STOP.has(normalizeToken(word));
+export function isStopWord(word: string): boolean {
+  const plain = normalizeToken(word).replace(/’/g, "'");
+  return STOP.has(plain) || STOP.has(plain.replace(CONTRACTION, ""));
+}
 /** Words that carry weight in a spoken sentence. */
 export const isPowerWord = (word: string) => POWER.has(normalizeToken(word));
 /** Prefix keys match plurals and -ing/-ed forms ("mistakes", "winning"). */
@@ -144,7 +149,7 @@ function emojiFor(tokens: string[]): string | undefined {
 
 function score(token: string, position: number, total: number): number {
   const word = normalizeToken(token);
-  if (!word || STOP.has(word)) return 0;
+  if (!word || isStopWord(token)) return 0;
   let value = 0;
   if (/\d/.test(token)) value += 5;
   if (POWER.has(word)) value += 4;

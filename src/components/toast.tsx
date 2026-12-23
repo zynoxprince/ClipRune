@@ -6,6 +6,8 @@ export type Notice = {
   message: string;
   /** Offers to take back what was just done. */
   undo?: string;
+  /** Offers what goes well with it. */
+  offer?: { label: string; accept: () => void };
 };
 
 /** Long enough to read, and to decide where there is something to decide. */
@@ -29,7 +31,8 @@ export function Toast({
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held || covered) return;
-    const timer = setTimeout(onDismiss, notice.undo ? OFFERED_MS : SHOWN_MS);
+    const hasChoice = !!notice.undo || !!notice.offer;
+    const timer = setTimeout(onDismiss, hasChoice ? OFFERED_MS : SHOWN_MS);
     return () => clearTimeout(timer);
   }, [notice, held, covered, onDismiss]);
   return (
@@ -41,12 +44,29 @@ export function Toast({
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
     >
-      <span>{notice.message}</span>
-      {notice.undo && (
-        <button className="text-link" onClick={onUndo}>
-          {notice.undo}
-        </button>
-      )}
+      <div className="toast-text">
+        <span>{notice.message}</span>
+        {(notice.offer || notice.undo) && (
+          <span className="toast-choices">
+            {notice.offer && (
+              <button
+                className="text-link"
+                onClick={() => {
+                  onDismiss();
+                  notice.offer?.accept();
+                }}
+              >
+                {notice.offer.label}
+              </button>
+            )}
+            {notice.undo && (
+              <button className="text-link" onClick={onUndo}>
+                {notice.undo}
+              </button>
+            )}
+          </span>
+        )}
+      </div>
       <button
         aria-label="Dismiss notification"
         className="icon-button"

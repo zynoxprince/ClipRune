@@ -44,6 +44,19 @@ What sounds different is offered, and never changed without being asked. In list
 
 A script of an hour is compared in 0.4 seconds, one of four hours in about a second.
 
+### A list of names
+
+Without a script there is nothing around a name to go by. So `names.ts` looks at every one to four words in a row, and compares how they sound with each name. This is where ordinary words get in the way: "nation" sounds like Notion, "button" like Python, "with" like Vite.
+
+- **Sure** is what has the same letters ("clip rune"), or several words that sound at least 0.9 alike and have no everyday word among them ("cooper netties"). Only that is changed without being asked.
+- **A question** is everything from 0.74 to 0.86 on, depending on how long it is, how many words it has, and whether the model has written it with a capital like a name. A single word is always a question, as Steven is not Stephen. Names with little to hear, such as Vite or Zoom, are only looked for where there is a name already.
+- **Remembered** is what somebody has answered. A spelling that was confirmed is sure from then on, however it sounds ("win" for Nguyen), unless it is an ordinary word. Then new captions ask again, with the answer ticked.
+- Capitals say nothing in German, where every noun has one, or in captions that have them everywhere. This is noticed by how many of the different words have one.
+
+With 81 names of products and people, and with how often the 60,000 most frequent English words and their pairs are said, one name leads to 0.2 questions in an hour of speech on average, and to one wrong change without a question in about 2,000 hours. Of 88 ways to mishear these names it finds 68, and is sure about 30 of them. The names and the mistakes are lists that were made for this; no speech model was measured.
+
+Twenty names take 0.4 seconds for an hour of speech. The names stay in the browser's storage and are never sent, not even to a cloud model that would take a list of terms.
+
 ## Selection and recovery
 
 The editor keeps language and model choices in the current tab. Starting transcription captures both once. Closing and reopening the transcript dialog shows the active choices; controls are disabled while that job runs. Compatibility audio preparation retains the same selection.

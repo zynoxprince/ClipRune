@@ -7,6 +7,11 @@ import { backup, openTalk } from "./helpers/talk";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
+/** Compares captions with a text. That is where it begins if there is one. */
+async function openText(page: Page) {
+  await button(page, "Correct misheard words").click();
+  await button(page, "What was read").click();
+}
 const dialog = (page: Page) =>
   page.getByRole("dialog", { name: "Correct misheard words" });
 const text = (page: Page) => page.getByLabel("What was read");
@@ -75,7 +80,7 @@ test("captions get the names, signs and spelling of what was read", async ({
 }, testInfo) => {
   await openMisheard(page, testInfo);
   const heard = await captions(page);
-  await button(page, "Correct misheard words").click();
+  await openText(page);
   await expect(dialog(page)).toContainText("It stays on this device.");
   const correct = button(page, "Correct captions");
   await expect(correct).toBeDisabled();
@@ -110,7 +115,7 @@ test("captions get the names, signs and spelling of what was read", async ({
   await correct.click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(toast(page)).toContainText(
-    "Corrected 4 misheard words, also in the titles and posts of one clip.",
+    "Corrected 4 misheard words, also in the title or post of one clip.",
   );
   expect(await captions(page)).toEqual([
     "Welcome to ClipRune! Today,",
@@ -178,7 +183,7 @@ test("the dialog says why there is nothing to correct", async ({
   page,
 }, testInfo) => {
   await openMisheard(page, testInfo);
-  await button(page, "Correct misheard words").click();
+  await openText(page);
   const correct = button(page, "Correct captions");
   for (const [read, answer] of [
     [

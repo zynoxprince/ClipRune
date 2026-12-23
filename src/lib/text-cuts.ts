@@ -1,4 +1,4 @@
-import { spokenWords } from "./caption-words";
+import { followCaption, spread } from "./caption-words";
 import {
   MIN_CUT_SECONDS,
   MIN_KEPT_SECONDS,
@@ -7,11 +7,11 @@ import {
   retighten,
   type ClipRange,
 } from "./cuts";
-import { normalizeToken } from "./emphasis";
 import type { QuietRange } from "./quiet";
 import { joinSentences, wordsOf } from "./sentences";
 import { MIN_CLIP_SECONDS } from "./timeline";
 import type { Clip, Cut, Project, Word } from "./types";
+import { lettersOf } from "./word-likeness";
 
 type Range = { start: number; end: number };
 type Spoken = Pick<Project, "cues" | "words" | "waveform">;
@@ -56,30 +56,49 @@ export function clipText(project: Spoken, range: Range): ClipText {
   return { pieces: settle(pieces, project.waveform?.quiet), exact: false };
 }
 
+const lettersIn = (texts: readonly string[]) => texts.map(lettersOf).join("");
 /** Show words the way somebody corrected them in the captions. */
 function correctSpelling(project: Spoken, words: readonly Word[]): Piece[] {
-  const corrected = new Map<Word, string>();
+  /** What to show from a word on, with nothing for others that belong to it. */
+  const corrected = new Map<Word, Piece[]>();
+  const own = new Set(words);
   const from = words[0].start;
   const to = words[words.length - 1].end;
   for (const cue of project.cues) {
     if (cue.end < from || cue.start > to) continue;
     const written = wordsOf(cue.text);
-    const spoken = spokenWords(project, cue, written.length);
-    if (!spoken) continue;
-    const same = spoken.filter(
-      (word, index) =>
-        normalizeToken(word.text) === normalizeToken(written[index]),
-    ).length;
+    const said = followCaption(project, cue, written);
+    if (!said) continue;
+    const same = said
+      .filter(
+        ({ heard, written }) =>
+          lettersIn(heard.map(({ text }) => text)) === lettersIn(written),
+      )
+      .reduce((sum, { written }) => sum + written.length, 0);
     // A translation can have as many words, but they are not the same ones.
-    if (same * 2 >= written.length)
-      spoken.forEach((word, index) => corrected.set(word, written[index]));
+    if (same * 2 < written.length) continue;
+    for (const { heard, written } of said) {
+      // What somebody has left out of the caption is still heard.
+      if (!written.length || !heard.every((word) => own.has(word))) continue;
+      const [{ start, speaker }] = heard;
+      const { end } = heard[heard.length - 1];
+      const pieces = spread(start, end, written).map(
+        ([start, end], at): Piece => ({
+          ...{ text: written[at], start, end, speaker },
+        }),
+      );
+      heard.forEach((word, at) => corrected.set(word, at ? [] : pieces));
+    }
   }
-  return words.map((word) => ({
-    text: corrected.get(word) ?? word.text,
-    start: word.start,
-    end: word.end,
-    speaker: word.speaker,
-  }));
+  return words.flatMap(
+    (word) =>
+      corrected.get(word) ?? {
+        text: word.text,
+        start: word.start,
+        end: word.end,
+        speaker: word.speaker,
+      },
+  );
 }
 
 /** Captions end somewhere near their speech; silences show exactly where. */

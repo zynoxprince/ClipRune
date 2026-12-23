@@ -532,6 +532,22 @@ input[type="number"] {
   line-height: 1.5;
   transform: translateX(-50%);
 }
+/* What there is to choose goes below where it would leave little room. */
+.toast-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 15px;
+}
+.toast-text > :first-child {
+  flex: 1 1 240px;
+  max-width: max-content;
+}
+.toast-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 15px;
+}
 .toast .icon-button {
   color: #c9dbb7;
 }

@@ -8,7 +8,8 @@ import {
 } from "react";
 import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
-import { captionsFromScript, type Captions } from "@/lib/script-captions";
+import type { Captions } from "@/lib/correct-captions";
+import { captionsFromScript } from "@/lib/script-captions";
 import {
   getCloudSpeechModel,
   getSpeechModel,

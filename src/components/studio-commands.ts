@@ -65,6 +65,7 @@ export type StudioDialog =
   | "reel"
   | "translate"
   | "correct"
+  | "names"
   | "offline"
   | "storage";
 
@@ -273,6 +274,13 @@ export function editorCommands({
             "correct",
             "Correct misheard words",
             "script text read teleprompter names spelling typos wrong mistakes captions transcript",
+            "Project",
+          ),
+          dialogCommand(
+            open,
+            "names",
+            "Names and terms that are always written right",
+            "misheard spelling brand product jargon dictionary vocabulary glossary list",
             "Project",
           ),
           {

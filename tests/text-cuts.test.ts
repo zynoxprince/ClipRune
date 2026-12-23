@@ -56,6 +56,36 @@ describe("the words of a clip", () => {
     const translated = cue(1.8, 2.78, "Bienvenidos otra vez al programa.");
     expect(clipText({ cues: [translated], words }, clip)).toEqual(text);
   });
+
+  it("shows a name as one word, even if it was heard as several", () => {
+    const said: Word[] = "we um love clip rune and cooper netties"
+      .split(" ")
+      .map((text, at) => ({ text, start: at, end: at + 0.8, speaker: 1 }));
+    const all = { ...clip, start: 0, end: 8 };
+    const cues = [
+      { ...cue(0, 2.8, "We love"), speaker: 1 },
+      { ...cue(3, 4.8, "ClipRune"), speaker: 1 },
+      { ...cue(5, 7.8, "and Kubernetes."), speaker: 1 },
+    ];
+    const { pieces } = clipText({ cues, words: said }, all);
+    expect(pieces.map(({ text }) => text)).toEqual([
+      "We",
+      // Nobody reads this, but everybody hears it.
+      "um",
+      "love",
+      "ClipRune",
+      "and",
+      "Kubernetes.",
+    ]);
+    expect(pieces[3]).toEqual({
+      ...{ text: "ClipRune", start: 3, end: 4.8, speaker: 1 },
+    });
+    // A clip that begins in the middle of a name has what is left of it.
+    const later = { ...all, start: 4 };
+    expect(
+      clipText({ cues, words: said }, later).pieces.map(({ text }) => text)[0],
+    ).toBe("rune");
+  });
 });
 
 describe("cutting words", () => {

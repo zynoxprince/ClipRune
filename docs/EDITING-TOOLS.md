@@ -68,18 +68,28 @@ Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed wh
 
 ### Misheard words
 
-Speech models write names and technical terms the way they sound: "cooper netties" for Kubernetes. If somebody read from a text, that text knows better. The button with a check mark above the transcript (**Correct misheard words**) compares both:
+Speech models write names and technical terms the way they sound: "cooper netties" for Kubernetes. The button with a check mark above the transcript (**Correct misheard words**) compares captions with something that knows better. That can be a list of names, or the text that was read.
 
-- Paste what was read: a script, an article, lyrics. Changes of order, remarks in between, sentences that are said twice and parts that are left out do not matter.
+**Names and terms** is one list for all of your videos: your product, your guests, your jargon, one on each line.
+
+- **Misheard names** are yours for sure, only written in another way, such as "clip rune" for ClipRune. They are ticked.
+- **Maybe names** are other words that sound like one: "cloud" for Claude. They stay as they are, unless you tick them. ClipRune remembers the answer. A word that you say is no name is listed under **Something else** from then on, where you can change your mind.
+- Every new transcript is compared with the list, wherever it comes from. What is sure is written right at once, and **Keep what was heard** takes that back. If something may be a name, the message says so, and **Have a look** shows it. Ordinary words are asked about each time, even if one of them was a name before: the next cloud may be a cloud.
+- The list is also there when you transcribe, under **Names and terms**.
+- **Correct one by hand** in the transcript, and ClipRune offers the rest: the same mistake in other captions, in titles, posts and texts on the picture. Then it can remember the name for other videos. **Find and replace** offers the same.
+
+**What was read** compares captions with a text:
+
+- Paste a script, an article, lyrics. Changes of order, remarks in between, sentences that are said twice and parts that are left out do not matter.
 - **Misheard words** sound the same in both, so they get the spelling of the text. The punctuation and the capital letters of everything else come from there, too.
 - **Said in other words** lists what somebody changed while reading. It stays the way it was said, unless you tick it. That includes everything that would turn the meaning around, such as "can" and "can't", or 15 and 50.
 - Press play next to a line to hear that moment.
 
-Captions keep their times and nothing is added that nobody said. Titles, posts and texts on the picture with the same mistakes are corrected as well, all in one step that can be taken back.
+Captions keep their times and nothing is added that nobody said. Titles, posts and texts on the picture with the same mistakes are corrected as well, all in one step that can be taken back. A corrected word lights up exactly when it is said, also after you have corrected it by hand.
 
-It also works while transcribing. **Follow a script** in **Transcribe audio** takes the text; recordings that were read from a script have it already. **Keep what was heard** then brings back the words of the speech model. And if you only have a text without any times, **Time it by the voice** in **Import transcript** listens when each word is said.
+A script also works while transcribing. **Follow a script** in **Transcribe audio** takes the text; recordings that were read from a script have it already. **Keep what was heard** then brings back the words of the speech model. And if you only have a text without any times, **Time it by the voice** in **Import transcript** listens when each word is said.
 
-The comparison happens on your device, and the text stays a part of the project. Languages that put no spaces between words, such as Chinese, Japanese and Thai, cannot be compared yet.
+Both comparisons happen on your device. The list of names stays in this browser, and a script is a part of its project. Languages that put no spaces between words, such as Chinese, Japanese and Thai, cannot be compared yet.
 
 ### Who is talking
 

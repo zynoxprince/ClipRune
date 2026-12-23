@@ -1,41 +1,47 @@
 "use client";
-import { useEffect, useId, useState } from "react";
-import { Pause, Play, SpellCheck } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { SpellCheck } from "lucide-react";
+import type { Difference } from "@/lib/correct-captions";
+import { keepNames, readNames } from "@/lib/known-names";
+import { compareWithNames } from "@/lib/name-captions";
+import { namesOf, withSpellings } from "@/lib/names";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import {
   compareWithScript,
-  type Captions,
-  type Comparison,
-  type Difference,
+  type ScriptComparison,
 } from "@/lib/script-captions";
-import { formatTime } from "@/lib/transcript";
 import type { Cue, Project } from "@/lib/types";
 import { hasUnspacedWords } from "@/lib/word-likeness";
-import styles from "./correct-dialog.module.css";
+import { Choice } from "./controls";
 import { Dialog } from "./dialog";
+import { Differences, type Hearing } from "./differences";
+import type { Corrected } from "./use-corrections";
+import { NAME_LIST_CHARACTERS, useNameList } from "./use-name-list";
 
 /** Nobody wants to wait after every letter. */
 const PAUSE = 300;
-/** How many rows of a long list are there at first. */
-const ROWS = 60;
-/** What is heard before and after some words, in seconds. */
-const AROUND = 0.8;
 
-export type Correction = {
-  text: string;
-  captions: Captions;
-  /** What was replaced, as titles and posts can have the same words. */
-  corrected: Pick<Difference, "said" | "written">[];
+/** Who knows better than the speech model: a list of names, or a text. */
+export type CorrectionSource = "names" | "script";
+export type Correction = Corrected & {
   /** How many words that are. */
   count: number;
+  /** What was read. It belongs to the project from then on. */
+  script?: string;
 };
 
-/** Compares captions with what was read, after somebody has pasted it. */
-function useComparison({ cues, words }: Project, text: string) {
+type Captioned = Pick<Project, "cues" | "words">;
+/** Compares captions with a text, after somebody has finished typing it. */
+function useComparison<C>(
+  { cues, words }: Captioned,
+  text: string,
+  /** Has to stay the same function. */
+  compare: (project: Captioned, text: string) => C,
+) {
   const [found, setFound] = useState<{
     text: string;
     cues: Cue[];
-    comparison: Comparison;
+    comparison: C;
   }>();
   const isKnown = found?.text === text && found.cues === cues;
   const isFirst = !found;
@@ -43,20 +49,189 @@ function useComparison({ cues, words }: Project, text: string) {
     if (isKnown || !text.trim()) return;
     const timer = setTimeout(
       () =>
-        setFound({
-          text,
-          cues,
-          comparison: compareWithScript({ cues, words }, text),
-        }),
+        setFound({ text, cues, comparison: compare({ cues, words }, text) }),
       isFirst ? 0 : PAUSE,
     );
     return () => clearTimeout(timer);
-  }, [text, cues, words, isKnown, isFirst]);
+  }, [text, cues, words, compare, isKnown, isFirst]);
   return text.trim() ? { comparison: found?.comparison, isKnown } : {};
+}
+/** What somebody has ticked, or not. */
+function useDecisions() {
+  const [decided, setDecided] = useState<ReadonlyMap<string, boolean>>(
+    new Map(),
+  );
+  return {
+    decided,
+    isChosen: ({ key, same }: Difference) => decided.get(key) ?? same,
+    choose: (items: readonly Difference[], chosen: boolean) =>
+      setDecided(
+        new Map([
+          ...decided,
+          ...items.map(({ key }) => [key, chosen] as const),
+        ]),
+      ),
+  };
+}
+const countOf = (items: readonly Difference[]) =>
+  items.reduce((sum, { count }) => sum + count, 0);
+
+type Part = {
+  project: Project;
+  hearing: Hearing;
+  onApply: (correction: Correction) => void;
+};
+export function CorrectDialog({
+  first,
+  onLeave,
+  onClose,
+  ...part
+}: Part & {
+  /** What captions are compared with at first. */
+  first: CorrectionSource;
+  /** Nothing is a name, which is remembered. */
+  onLeave: () => void;
+  onClose: () => void;
+}) {
+  const [source, setSource] = useState(first);
+  const [script, setScript] = useState(part.project.script ?? "");
+  return (
+    <Dialog title="Correct misheard words" wide onClose={onClose}>
+      <Choice
+        label="Compare with"
+        value={source}
+        options={[
+          { value: "names", label: "Names and terms" },
+          { value: "script", label: "What was read" },
+        ]}
+        onChange={setSource}
+      />
+      {source === "names" ? (
+        <WithNames {...part} onLeave={onLeave} />
+      ) : (
+        <WithScript {...part} text={script} onChange={setScript} />
+      )}
+    </Dialog>
+  );
+}
+
+const Footer = ({ children }: { children: ReactNode }) => (
+  <div className="dialog-footer">
+    <div className="dialog-actions">{children}</div>
+  </div>
+);
+
+const compareNames = (project: Captioned, text: string) =>
+  compareWithNames(project, { ...readNames(), names: namesOf(text) });
+/** Finds the names that somebody uses in all of their videos. */
+function WithNames({
+  project,
+  hearing,
+  onApply,
+  onLeave,
+}: Part & { onLeave: () => void }) {
+  const field = useId();
+  const { text, change } = useNameList();
+  const { comparison, isKnown } = useComparison(project, text, compareNames);
+  const { decided, isChosen, choose } = useDecisions();
+  const differences = comparison?.differences ?? [];
+  const chosen = differences.filter(isChosen);
+  /** Whether there is an answer that nobody has given before. */
+  const isAnswered = differences.some(
+    (item) => !item.isKnown || isChosen(item) !== item.same,
+  );
+  const lists = { isChosen, onChoose: choose, hearing };
+  return (
+    <>
+      <p className="muted">
+        Speech models write your product, your guests and your jargon the way
+        they sound. List them here once, and ClipRune writes them right: in this
+        video, and in every new one.
+      </p>
+      <label className="field-label" htmlFor={field}>
+        Names and terms
+      </label>
+      <textarea
+        id={field}
+        dir="auto"
+        rows={5}
+        value={text}
+        maxLength={NAME_LIST_CHARACTERS}
+        placeholder={"ClipRune\nAnna Kowalski\nNext.js"}
+        onChange={(event) => change(event.target.value)}
+      />
+      <p className="hint" role="status">
+        {!text.trim()
+          ? "One on each line. They stay on this device."
+          : !comparison || !isKnown
+            ? "Comparing…"
+            : !project.cues.length
+              ? "They will be written right as soon as there are captions."
+              : !differences.length
+                ? "Nothing else in your captions sounds like one of them."
+                : "What you tick is remembered for all of your videos."}
+      </p>
+      <Differences
+        {...lists}
+        title="Misheard names"
+        hint="These are your names, only written in another way."
+        items={differences.filter(({ same }) => same)}
+      />
+      <Differences
+        {...lists}
+        title="Maybe names"
+        hint="Other words can sound like names. Tick those that are meant."
+        items={differences.filter(({ same, isKnown }) => !same && !isKnown)}
+      />
+      <Differences
+        {...lists}
+        title="Something else"
+        hint="You have said that these are none of your names."
+        items={differences.filter(({ same, isKnown }) => !same && isKnown)}
+      />
+      <Footer>
+        <button
+          className="button primary"
+          disabled={!comparison || !isKnown || !(chosen.length || isAnswered)}
+          onClick={() => {
+            if (!comparison) return;
+            keepNames((known) =>
+              withSpellings(
+                known,
+                differences
+                  // Nobody has to remember what is found anyway.
+                  .filter((item) => !(item.same && isChosen(item)))
+                  .map((item) => ({
+                    said: item.said,
+                    name: item.name,
+                    isName: isChosen(item),
+                  })),
+              ),
+            );
+            if (chosen.length)
+              onApply({
+                captions: comparison.correct(decided),
+                corrected: chosen,
+                count: countOf(chosen),
+              });
+            else onLeave();
+          }}
+        >
+          <SpellCheck size={16} aria-hidden="true" />{" "}
+          {chosen.length || !isAnswered
+            ? "Correct captions"
+            : "None of these are names"}
+        </button>
+      </Footer>
+    </>
+  );
 }
 
 /** Says in a sentence or two how captions and a text go together. */
-function describe({ share, signs, differences }: Comparison, text: string) {
+function describe(
+  { share, signs, differences }: ScriptComparison,
+  text: string,
+) {
   if (!share)
     return hasUnspacedWords(text)
       ? "Languages without spaces between words, such as Chinese, Japanese and Thai, cannot be compared yet."
@@ -72,51 +247,26 @@ function describe({ share, signs, differences }: Comparison, text: string) {
     .filter(Boolean)
     .join(" ");
 }
-
-export function CorrectDialog({
+/** Compares captions with something that was read. */
+function WithScript({
   project,
-  time,
-  playing,
-  onHear,
-  onStop,
+  text,
+  onChange,
+  hearing,
   onApply,
-  onClose,
-}: {
-  project: Project;
-  time: number;
-  playing: boolean;
-  /** Plays the recording between two moments. Absent without any sound. */
-  onHear?: (start: number, end: number) => void;
-  onStop: () => void;
-  onApply: (correction: Correction) => void;
-  onClose: () => void;
-}) {
+}: Part & { text: string; onChange: (text: string) => void }) {
   const field = useId();
-  const [text, setText] = useState(project.script ?? "");
-  const [decided, setDecided] = useState<ReadonlyMap<string, boolean>>(
-    new Map(),
+  const { comparison, isKnown } = useComparison(
+    project,
+    text,
+    compareWithScript,
   );
-  const { comparison, isKnown } = useComparison(project, text);
-  const isChosen = ({ key, same }: Difference) => decided.get(key) ?? same;
-  const choose = (items: readonly Difference[], chosen: boolean) =>
-    setDecided(
-      new Map([...decided, ...items.map(({ key }) => [key, chosen] as const)]),
-    );
+  const { decided, isChosen, choose } = useDecisions();
   const differences = comparison?.differences ?? [];
   const chosen = differences.filter(isChosen);
-  const list = (items: Difference[], title: string, hint: string) =>
-    !!items.length && (
-      <Differences
-        title={title}
-        hint={hint}
-        items={items}
-        isChosen={isChosen}
-        onChoose={choose}
-        {...{ time, playing, onHear, onStop }}
-      />
-    );
+  const lists = { isChosen, onChoose: choose, hearing };
   return (
-    <Dialog title="Correct misheard words" wide onClose={onClose}>
+    <>
       <p className="muted">
         Paste what was read, such as a script. Where somebody says it, your
         captions get its names, spelling and punctuation. Nothing is added that
@@ -132,7 +282,7 @@ export function CorrectDialog({
         value={text}
         maxLength={PROJECT_LIMITS.scriptCharacters}
         placeholder="Your script, an article, lyrics…"
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => onChange(event.target.value)}
       />
       <p className="hint" role="status">
         {!text.trim()
@@ -141,17 +291,19 @@ export function CorrectDialog({
             ? describe(comparison, text)
             : "Comparing…"}
       </p>
-      {list(
-        differences.filter(({ same }) => same),
-        "Misheard words",
-        "They sound the same, so the text knows how to write them.",
-      )}
-      {list(
-        differences.filter(({ same }) => !same),
-        "Said in other words",
-        "These stay like they were said. Tick what should be as in the text.",
-      )}
-      <div className="dialog-actions">
+      <Differences
+        {...lists}
+        title="Misheard words"
+        hint="They sound the same, so the text knows how to write them."
+        items={differences.filter(({ same }) => same)}
+      />
+      <Differences
+        {...lists}
+        title="Said in other words"
+        hint="These stay like they were said. Tick what should be as in the text."
+        items={differences.filter(({ same }) => !same)}
+      />
+      <Footer>
         <button
           className="button primary"
           disabled={
@@ -160,101 +312,16 @@ export function CorrectDialog({
           onClick={() =>
             comparison &&
             onApply({
-              text,
+              script: text,
               captions: comparison.correct(decided),
               corrected: chosen,
-              count: chosen.reduce((sum, { count }) => sum + count, 0),
+              count: countOf(chosen),
             })
           }
         >
           <SpellCheck size={16} aria-hidden="true" /> Correct captions
         </button>
-      </div>
-    </Dialog>
-  );
-}
-
-function Differences({
-  title,
-  hint,
-  items,
-  isChosen,
-  onChoose,
-  time,
-  playing,
-  onHear,
-  onStop,
-}: {
-  title: string;
-  hint: string;
-  items: readonly Difference[];
-  isChosen: (item: Difference) => boolean;
-  onChoose: (items: readonly Difference[], chosen: boolean) => void;
-  time: number;
-  playing: boolean;
-  onHear?: (start: number, end: number) => void;
-  onStop: () => void;
-}) {
-  const [rows, setRows] = useState(ROWS);
-  const chosen = items.filter(isChosen).length;
-  return (
-    <section className={styles.group} aria-label={title}>
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={chosen === items.length}
-          ref={(input) => {
-            if (input)
-              input.indeterminate = chosen > 0 && chosen < items.length;
-          }}
-          onChange={(event) => onChoose(items, event.target.checked)}
-        />
-        <span>
-          {title} · {items.length}
-          <small>{hint}</small>
-        </span>
-      </label>
-      <ul>
-        {items.slice(0, rows).map((item) => {
-          const { key, said, written, count, before, after } = item;
-          const used = isChosen(item);
-          const from = Math.max(0, item.start - AROUND);
-          const to = item.end + AROUND;
-          const heard = playing && time >= from && time < to;
-          return (
-            <li key={key}>
-              <label>
-                <input
-                  type="checkbox"
-                  aria-label={`Write “${written}” instead of “${said}”${count > 1 ? `, ${count} times` : ""}`}
-                  checked={used}
-                  onChange={(event) => onChoose([item], event.target.checked)}
-                />
-                <span dir="auto">
-                  {before} {used ? <s>{said}</s> : <strong>{said}</strong>}{" "}
-                  {used ? <strong>{written}</strong> : <s>{written}</s>} {after}
-                </span>
-                {count > 1 && <em>{count}×</em>}
-              </label>
-              {onHear && (
-                <button
-                  className="icon-button"
-                  aria-label={`${heard ? "Stop" : "Hear"} “${said}” at ${formatTime(item.start, true)}`}
-                  title={heard ? "Stop" : "Hear it"}
-                  onClick={() => (heard ? onStop() : onHear(from, to))}
-                >
-                  {heard ? <Pause size={14} /> : <Play size={14} />}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {rows < items.length && (
-        <button className="text-link" onClick={() => setRows(Infinity)}>
-          Show {items.length - rows} more
-        </button>
-      )}
-    </section>
+      </Footer>
+    </>
   );
 }

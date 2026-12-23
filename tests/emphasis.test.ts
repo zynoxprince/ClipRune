@@ -4,6 +4,7 @@ import {
   applyEmphasis,
   heuristicEmphasis,
   isKeyword,
+  isStopWord,
   normalizeToken,
   parseEmphasisResponse,
 } from "@/lib/emphasis";
@@ -32,6 +33,26 @@ describe("heuristic emphasis", () => {
     for (const value of picked.values())
       for (const word of value.keywords)
         expect(["and", "then", "the", "is", "this"]).not.toContain(word);
+    // Longer words say more, but these do not.
+    const own = (text: string) =>
+      heuristicEmphasis([cue("own", text)]).get("own")?.keywords;
+    expect(own("Because we couldn’t")).toBeUndefined();
+    expect(own("Because of the weather")).toEqual(["weather"]);
+  });
+
+  it("knows everyday words, also where two of them are one", () => {
+    for (const word of [
+      "The",
+      "you.",
+      "I'm",
+      "you’ll",
+      "don't",
+      "Can’t",
+      "it's",
+    ])
+      expect(isStopWord(word)).toBe(true);
+    for (const word of ["Anna's", "Anna'll", "shan", "clips", ""])
+      expect(isStopWord(word)).toBe(false);
   });
 
   it("adds matching emoji but spaces them out", () => {
@@ -154,7 +175,8 @@ describe("word timing", () => {
     { text: "Next", start: 4, end: 4.3 },
   ];
   it("uses exact times when the caption still matches the speech", () => {
-    const timings = wordTimes({ words }, { start: 1, end: 2.8 }, 3);
+    const written = ["Hello", "brave", "world."];
+    const timings = wordTimes({ words }, { start: 1, end: 2.8 }, written);
     expect(timings).toEqual([
       [1, 1.4],
       [1.5, 1.9],
@@ -164,9 +186,10 @@ describe("word timing", () => {
     expect(activeWordIndex(2.0, { start: 1, end: 2.8 }, 3, timings)).toBe(1);
     expect(activeWordIndex(2.25, { start: 1, end: 2.8 }, 3, timings)).toBe(2);
   });
-  it("falls back to an even split after the caption is edited", () => {
-    expect(wordTimes({ words }, { start: 1, end: 2.8 }, 4)).toBeNull();
-    expect(wordTimes({}, { start: 1, end: 2.8 }, 3)).toBeNull();
+  it("falls back to an even split where nobody knows the words", () => {
+    const caption = { start: 1, end: 2.8 };
+    expect(wordTimes({ words }, caption, ["Ciao", "mondo"])).toBeNull();
+    expect(wordTimes({}, caption, ["Hello", "brave", "world."])).toBeNull();
     expect(activeWordIndex(2.4, { start: 0, end: 3 }, 3, null)).toBe(2);
     expect(activeWordIndex(0.1, { start: 0, end: 3 }, 3, null)).toBe(0);
   });

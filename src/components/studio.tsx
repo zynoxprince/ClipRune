@@ -89,7 +89,9 @@ import {
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
 import { correctClips } from "@/lib/correct-clips";
-import type { Captions } from "@/lib/script-captions";
+import type { Captions } from "@/lib/correct-captions";
+import { readNames } from "@/lib/known-names";
+import { withNames } from "@/lib/name-captions";
 import {
   heardIn,
   knowsPauses,
@@ -215,6 +217,7 @@ import { FindClipsDialog } from "./find-clips-dialog";
 import { ReelDialog } from "./reel-dialog";
 import type { SpeechChoice } from "./speech-options";
 import { CorrectDialog, type Correction } from "./correct-dialog";
+import { alsoInClips, useCorrections, type Corrected } from "./use-corrections";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
 const misheard = (count: number) =>
@@ -347,7 +350,8 @@ export function Studio() {
     [selected, movedTexts],
   );
   const notify = useCallback(
-    (message: string, undo?: string) => setToast({ message, undo }),
+    (message: string, undo?: string, offer?: Notice["offer"]) =>
+      setToast({ message, undo, offer }),
     [],
   );
   const dismissToast = useCallback(() => setToast(null), []);
@@ -593,7 +597,13 @@ export function Studio() {
       lastEdit.current = signature ? { signature, at } : null;
       setFuture([]);
       // The offer only ever takes back the latest change.
-      setToast((current) => (current?.undo ? null : current));
+      setToast((current) =>
+        !current?.undo
+          ? current
+          : current.offer
+            ? { ...current, undo: undefined }
+            : null,
+      );
       commit(next);
       return true;
     },
@@ -1745,7 +1755,7 @@ export function Studio() {
   });
   /** Returns whether they are in the project now. */
   function importCues(
-    { cues, words, read }: HeardCaptions,
+    heard: HeardCaptions,
     /** Those whom the captions name. */
     speakers?: SpeakerInfo[],
   ) {
@@ -1761,16 +1771,19 @@ export function Studio() {
       // Highlights are a nicety, and must never keep captions out.
       return mutationError(next) ? revise(current, captions) : next;
     };
-    const heard = withCaptions({ cues, words });
-    const error = transcriptLimitError(cues) ?? mutationError(heard);
+    const { read, ...captions } = heard;
+    const original = withCaptions(captions);
+    const error = transcriptLimitError(heard.cues) ?? mutationError(original);
     if (error) {
       notify(error);
       return false;
     }
-    const inScript = read && withCaptions(read);
-    const next = inScript && !mutationError(inScript) ? inScript : heard;
+    const named = withNames(read ?? captions, readNames());
+    const isCorrected = !!read || !!named.corrected;
+    const corrected = isCorrected && withCaptions(named.captions);
+    const next = corrected && !mutationError(corrected) ? corrected : original;
     // What was heard is a step of its own, for those who like that better.
-    const steps = [current, ...(next === heard ? [] : [heard])];
+    const steps = [current, ...(next === original ? [] : [original])];
     setHistory((previous) => [
       ...previous.slice(steps.length - 40),
       ...steps.map((project) => ({ project, selectedId })),
@@ -1785,13 +1798,39 @@ export function Studio() {
     );
     setTab("transcript");
     const people = speakersIn(next.cues).length;
-    const added = `Added ${next.cues.length} caption segments${people > 1 ? `, spoken by ${people} people` : ""}`;
-    if (read && next !== heard)
-      notify(
-        `${added}, ${read.corrected ? `with ${misheard(read.corrected)} corrected by` : "written like"} your script.`,
-        "Keep what was heard",
-      );
-    else notify(`${added}. Review the timing before exporting.`);
+    const { names, open, corrected: count } = named;
+    const added = [`Added ${next.cues.length} caption segments`];
+    if (people > 1) added.push(`spoken by ${people} people`);
+    if (next !== original) {
+      if (read && !read.corrected) added.push("written like your script");
+      const how = [
+        ...(read?.corrected
+          ? [`${misheard(read.corrected)} corrected by your script`]
+          : []),
+        ...(count
+          ? [
+              names.length > 1
+                ? `${count} names written right`
+                : `“${names[0]}” written right`,
+            ]
+          : []),
+      ];
+      if (how.length) added.push(`with ${how.join(" and ")}`);
+    }
+    const advice = open
+      ? open === 1
+        ? " One word may be a name from your list."
+        : ` ${open} words may be names from your list.`
+      : next === original
+        ? " Review the timing before exporting."
+        : "";
+    notify(
+      `${added.join(", ")}.${advice}`,
+      next === original ? undefined : "Keep what was heard",
+      open
+        ? { label: "Have a look", accept: () => setModal("names") }
+        : undefined,
+    );
     return true;
   }
   /** Remembers what was read. That is no edit, so there is nothing to undo. */
@@ -1805,22 +1844,33 @@ export function Studio() {
     else commit(next);
     return !error;
   }
-  /** Writes captions like a text, and what was made from them before. */
-  function correctCaptions({ text, captions, corrected, count }: Correction) {
+  /** Corrects captions along with the titles and posts made from them. */
+  function correct({ captions, corrected }: Corrected) {
     const current = projectRef.current;
-    if (!current || !keepScript(text)) return;
+    if (!current) return;
     const clips = correctClips(current.clips, captions.cues, corrected);
-    const changed = clips.filter((clip, at) => clip !== current.clips[at]);
     if (!updateAlone({ ...captions, clips })) return;
+    return clips.filter((clip, at) => clip !== current.clips[at]).length;
+  }
+  function correctCaptions({ script, count, ...rest }: Correction) {
+    if (script !== undefined && !keepScript(script)) return;
+    const clips = correct(rest);
+    if (clips === undefined) return;
     setModal(null);
     setTab("transcript");
     notify(
       count
-        ? `Corrected ${misheard(count)}${changed.length ? `, also in the titles and posts of ${changed.length === 1 ? "one clip" : `${changed.length} clips`}` : ""}.`
+        ? `Corrected ${misheard(count)}${alsoInClips(clips)}.`
         : "Your captions have the punctuation of this text now.",
       "Take it back",
     );
   }
+  const { suggest } = useCorrections({
+    projectRef,
+    apply: correct,
+    notify,
+    onNames: () => setModal("names"),
+  });
   function storeWaveform(waveform: Waveform, source: Blob) {
     const current = projectRef.current;
     if (!current || current.id !== project?.id || source !== mediaRef.current)
@@ -2336,6 +2386,7 @@ export function Studio() {
                   onPlayFrom: playback.playFrom,
                   update,
                   notify,
+                  suggest,
                   onTranscript: () => setModal("transcript"),
                   onFindClips: media ? () => setModal("analyze") : undefined,
                   onTranslate: () => setModal("translate"),
@@ -2651,14 +2702,22 @@ export function Studio() {
           onCancel={transcription.cancel}
         />
       )}
-      {modal === "correct" && project && (
+      {(modal === "correct" || modal === "names") && project && (
         <CorrectDialog
           project={project}
-          time={time}
-          playing={playback.playing}
-          onHear={sourceUrl ? playback.playFrom : undefined}
-          onStop={() => seek(time)}
+          first={modal === "correct" && project.script ? "script" : "names"}
+          hearing={{
+            time,
+            playing: playback.playing,
+            onHear: sourceUrl ? playback.playFrom : undefined,
+            onStop: () => seek(time),
+          }}
           onApply={correctCaptions}
+          onLeave={() => {
+            stopPlayback();
+            setModal(null);
+            notify("These words are left alone from now on.");
+          }}
           onClose={() => {
             stopPlayback();
             setModal(null);

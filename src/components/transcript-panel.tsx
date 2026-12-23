@@ -34,6 +34,7 @@ import { SecondsField } from "./controls";
 import { goOnAt } from "./go-on-at";
 import { SpeakerList, SPEAKERS_ID, speakerNameId } from "./speaker-list";
 import { SpeakerMenu, useSpeakerMenus } from "./speaker-menu";
+import type { Suggestion } from "./use-corrections";
 import { useMedia } from "./use-media";
 import selectionStyles from "./transcript-selection.module.css";
 import styles from "./transcript-panel.module.css";
@@ -42,6 +43,7 @@ const PAGE = 50;
 /** There is no room in these windows for more that stays above the captions. */
 const SHORT = "(max-height: 820px)";
 const NOTHING: TranscriptSelection = { startId: null, endId: null };
+const NONE: ReadonlySet<string> = new Set();
 const showCurrent = (list: HTMLElement | null) =>
   list?.querySelector("[data-current]")?.scrollIntoView({ block: "nearest" });
 
@@ -55,6 +57,7 @@ export function TranscriptPanel({
   onPlayFrom,
   update,
   notify,
+  suggest,
   onTranscript,
   onFindClips,
   onTranslate,
@@ -71,12 +74,18 @@ export function TranscriptPanel({
   seek: (time: number) => void;
   onPlayFrom: (start: number, end: number) => void;
   update: (changes: Partial<Project>) => void;
-  notify: (message: string, undoLabel?: string) => void;
+  notify: (
+    message: string,
+    undoLabel?: string,
+    offer?: Suggestion["offer"],
+  ) => void;
+  /** What goes well with something that was corrected by hand. */
+  suggest: (before: string, after: string) => Suggestion | undefined;
   onTranscript: () => void;
   /** Transcribe the video and pick clips in one go; needs the video. */
   onFindClips?: () => void;
   onTranslate: () => void;
-  /** Compares the captions with what was read. */
+  /** Compares the captions with names, or with what was read. */
   onCorrect: () => void;
   onCreateClip: (start: number, end: number, title: string) => void | boolean;
   /** Goes to where captions can show who talks. */
@@ -92,6 +101,10 @@ export function TranscriptPanel({
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
   const [selection, setSelection] = useState(NOTHING);
+  /** What was corrected among what was found, even if it is found no more. */
+  const [kept, setKept] = useState<ReadonlySet<string>>(NONE);
+  /** The caption that somebody is typing in, and what it said before. */
+  const typed = useRef<{ id: string; text: string }>(undefined);
   /** With the list of speakers, captions are only about who says them. */
   const brief = listsSpeakers && !selection.startId && !selection.endId;
   const short = useMedia(SHORT);
@@ -114,8 +127,11 @@ export function TranscriptPanel({
     const query = search.trim().toLowerCase();
     return cues
       .map((cue, index) => ({ cue, index }))
-      .filter(({ cue }) => !query || cue.text.toLowerCase().includes(query));
-  }, [cues, search]);
+      .filter(
+        ({ cue }) =>
+          !query || kept.has(cue.id) || cue.text.toLowerCase().includes(query),
+      );
+  }, [cues, search, kept]);
   const pageCount = Math.max(1, Math.ceil(matches.length / PAGE));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = matches.slice(currentPage * PAGE, (currentPage + 1) * PAGE);
@@ -213,6 +229,7 @@ export function TranscriptPanel({
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
+                setKept(NONE);
                 goToPage(0);
               }}
               placeholder="Find…"
@@ -230,7 +247,7 @@ export function TranscriptPanel({
           <button
             className="icon-button"
             aria-label="Correct misheard words"
-            title="Correct misheard words with a script"
+            title="Correct misheard names and words"
             onClick={onCorrect}
           >
             <SpellCheck size={15} />
@@ -258,10 +275,15 @@ export function TranscriptPanel({
         <ReplaceBar
           cues={cues}
           find={search}
-          onReplace={(next, count) => {
+          onReplace={(next, count, replacement) => {
             updateCues(next);
+            const { message, offer } = suggest(search, replacement) ?? {
+              message: "Undo to go back.",
+            };
             notify(
-              `Replaced ${count} ${count === 1 ? "match" : "matches"}. Undo to go back.`,
+              `Replaced ${count} ${count === 1 ? "match" : "matches"}. ${message}`,
+              undefined,
+              offer,
             );
           }}
         />
@@ -422,9 +444,23 @@ export function TranscriptPanel({
                     8,
                     Math.max(brief ? 1 : 2, Math.ceil(cue.text.length / 32)),
                   )}
-                  onChange={(event) =>
-                    updateCues(changeCue(cue.id, { text: event.target.value }))
-                  }
+                  onFocus={() => {
+                    // It can also be the whole window that is back.
+                    if (typed.current?.id !== cue.id) typed.current = cue;
+                  }}
+                  onBlur={({ target }) => {
+                    const before = typed.current;
+                    if (!before || document.activeElement === target) return;
+                    typed.current = undefined;
+                    const { message, offer } =
+                      suggest(before.text, cue.text) ?? {};
+                    if (message) notify(message, undefined, offer);
+                  }}
+                  onChange={(event) => {
+                    if (search.trim() && !kept.has(cue.id))
+                      setKept(new Set([...kept, cue.id]));
+                    updateCues(changeCue(cue.id, { text: event.target.value }));
+                  }}
                 />
                 {!brief && (
                   <div className={styles.controls}>
@@ -567,7 +603,7 @@ function ReplaceBar({
 }: {
   cues: readonly Cue[];
   find: string;
-  onReplace: (cues: Cue[], count: number) => void;
+  onReplace: (cues: Cue[], count: number, replacement: string) => void;
 }) {
   const [replacement, setReplacement] = useState("");
   const [matchCase, setMatchCase] = useState(false);
@@ -586,6 +622,7 @@ function ReplaceBar({
           onReplace(
             replaceInCues(cues, find, replacement, options).cues,
             count,
+            replacement,
           );
       }}
     >
