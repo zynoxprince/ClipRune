@@ -18,10 +18,9 @@ import {
   withoutOwnSettings,
   type SettingsKind,
 } from "@/lib/appearance";
-import type { StyleTemplate } from "@/lib/style-templates";
+import type { Style } from "@/lib/style-templates";
 import {
   isDrawn,
-  type BrandPreset,
   type Clip,
   type Project,
   type VisualSettings,
@@ -46,6 +45,7 @@ import type { BrollTools } from "./use-broll";
 import type { PostTools } from "./use-posts";
 import type { SceneTools } from "./use-scenes";
 import type { DirectorControls } from "./view-director";
+import type { StyleTools } from "./use-styles";
 import type { TextTools } from "./use-texts";
 import styles from "./inspector.module.css";
 
@@ -99,8 +99,9 @@ export function Inspector({
   scenes,
   director,
   updateClip,
-  onTemplate,
-  onPreset,
+  styles: saved,
+  onStyle,
+  onSaveStyle,
   onStyleToAll,
   onSpeedToAll,
   onDeleteClip,
@@ -138,8 +139,11 @@ export function Inspector({
   scenes: SceneTools;
   director: DirectorControls;
   updateClip: (changes: Partial<Clip>) => void;
-  onTemplate: (template: StyleTemplate) => void;
-  onPreset: (preset: BrandPreset) => void;
+  /** Styles of one's own, and what new projects start with. */
+  styles: StyleTools;
+  onStyle: (style: Style) => void;
+  /** Asks for a name for the current style. */
+  onSaveStyle: () => void;
   /** Gives every clip what this one has decided for itself. */
   onStyleToAll: (kind: SettingsKind) => void;
   onSpeedToAll: () => void;
@@ -236,15 +240,15 @@ export function Inspector({
             project={styled}
             clip={clip}
             source={source}
-            onApply={onTemplate}
+            tools={saved}
+            onApply={onStyle}
           />
         )}
         {tab === "captions" && (
           <CaptionControls
             project={styled}
             update={updateStyle}
-            onPreset={onPreset}
-            notify={notify}
+            onSaveStyle={onSaveStyle}
             emphasis={emphasis}
           />
         )}

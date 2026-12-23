@@ -28,7 +28,7 @@ Voices are recorded as they are, without the filters for calls that browsers add
 - **On this device** judges whole sentences: a strong opening, a finished thought, a good pace, something to take away. It is quick, free and works offline.
 - **With AI** sends the transcript to the model you chose in **AI settings**. It understands wishes such as "surprising takes" better.
 
-Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template, a title on the picture, highlighted key words, tight cuts, even loudness, less noise, a drafted post, a crop that follows faces, and views that switch by themselves in a split screen. New clips are added to the ones you have.
+Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template or a style of yours, a title on the picture, highlighted key words, tight cuts, even loudness, less noise, a drafted post, a crop that follows faces, and views that switch by themselves in a split screen. New clips are added to the ones you have.
 
 **Polish this clip** and **Polish all** do the same for clips that exist, and only add what is missing. A message says what was done, with a button to take it back.
 
@@ -62,7 +62,7 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 - **Highlight key words** colors the most important word of a caption, and **Add emoji** places a fitting one now and then. **Quick pick** decides on the device; **Pick with AI** asks your model, and only words that really occur are accepted.
 - Word by word styles follow the real timing of each word where a cloud model has measured it, and an even split otherwise.
 - **Translate captions** into 13 languages, one batch at a time, so that a failure loses nothing. The originals are kept.
-- **Your caption presets** save a whole style, with your handle and logo, for other projects.
+- **Save this style for other videos** keeps all of it for the next ones, see [your styles](#templates-and-effects).
 
 Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed when they are imported, unknown tags stay as text, and what is exported can be imported again without a change.
 
@@ -82,6 +82,10 @@ A clip can have up to 100 texts.
 ## Templates and effects
 
 **Templates** change captions, color and movement in one step, and show themselves on your own video. The crop stays as it is.
+
+**Your styles** are templates of your own. **Save this style** keeps how your clips look right now under a name: captions, effects, your handle, your logo and the sound wave. They stand next to the templates, in **Find clips** and in the command menu. The dots on their picture rename a style, bring it up to date with the current look, or delete it.
+
+**New projects start with** the style you choose there, whether you import a video or record one. A style of your own brings its shape along, so that a channel with square videos starts square. Captions that are added later get their key words and emoji if the style shows them. What was in a project before never changes by itself.
 
 **Effects** has color looks with brightness, contrast, saturation and dark edges, a slow push or punch-ins as movement, a progress bar, your handle, and a logo (PNG, JPG, WebP or SVG) with a corner, size and opacity. The logo is part of the project and its backups.
 

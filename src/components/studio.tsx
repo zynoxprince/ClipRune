@@ -24,7 +24,6 @@ import {
 import {
   type Project,
   type AnalysisRun,
-  type BrandPreset,
   type Broll,
   type Clip,
   type Cue,
@@ -111,8 +110,10 @@ import { MAX_SPEECH_BYTES as MAX_IMPORT_BYTES } from "@/lib/speech-limits";
 import {
   aiEmphasis,
   applyEmphasis,
+  emphasizeNew,
   fillEmphasis,
   heuristicEmphasis,
+  showsEmphasis,
 } from "@/lib/emphasis";
 import {
   DEFAULT_FINDER,
@@ -132,7 +133,8 @@ import { suggestClips } from "@/lib/local-suggestions";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
 import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
-import { settingsFromPreset, type StyleTemplate } from "@/lib/style-templates";
+import type { Style } from "@/lib/style-templates";
+import { startingStyle, startWith } from "@/lib/starting-style";
 import { workTitle } from "@/lib/tab-title";
 import { formatTime } from "@/lib/transcript";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
@@ -152,6 +154,7 @@ import { useCameraWork } from "./use-camera-work";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
 import { usePolish } from "./use-polish";
+import { useStyles } from "./use-styles";
 import { useSound, useSoundPlayer } from "./use-sound";
 import { usePosts } from "./use-posts";
 import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
@@ -195,7 +198,7 @@ import {
   styleOnly,
   type SettingsKind,
 } from "@/lib/appearance";
-import { applyStyle, changeShape, UPRIGHT } from "@/lib/text-sizes";
+import { applyStyle, changeShape } from "@/lib/text-sizes";
 import {
   PROJECT_LIMITS,
   projectLimitError,
@@ -674,6 +677,7 @@ export function Studio() {
           ),
   );
   const library = useMusic();
+  const styles = useStyles(notify);
   const posts = usePosts({
     projectRef,
     projectId: project?.id,
@@ -945,6 +949,7 @@ export function Studio() {
     setFuture([]);
     lastEdit.current = null;
     setStyleScope("all");
+    styles.setNaming(false);
     replaceProject(p);
     setSaveState("Saved on this device");
     setProjects((previous) => [
@@ -1031,12 +1036,13 @@ export function Studio() {
       const { media, title, ...source } = await readSourceFile(file);
       if (source.duration > 86400)
         throw new Error("Please use a file shorter than 24 hours.");
-      const p = take
+      const made = take
         ? recordedProject(source, take)
         : projectFrom(source, {
             name: title ?? file.name.replace(/\.[^.]+$/, ""),
             fileName: file.name,
           });
+      const p = startWith(made, await startingStyle());
       let saved = true;
       try {
         await saveProject(p, media);
@@ -1356,26 +1362,23 @@ export function Studio() {
     if (isAim(changes)) updateFocus(changes);
     else updateAppearance(changes);
   }
-  /** A template can highlight words, so pick some where none are chosen yet. */
-  function applyTemplate(template: StyleTemplate) {
+  /** A style can highlight words, so pick some where none are chosen yet. */
+  function restyle({ name, style, aspect }: Style) {
     const current = projectRef.current;
     if (!current) return;
     const target = scope === "clip" ? selected : undefined;
-    const next = applyStyle(current, template.style, UPRIGHT, target?.id);
-    if (template.style.captionKeywords || template.style.captionEmoji)
+    const next = applyStyle(current, style, aspect, target?.id);
+    if (showsEmphasis(style))
       next.cues = fillEmphasis(
         current.cues,
         target ? heardIn(target) : () => true,
       );
-    if (update(next)) notify(`${template.name} applied. Undo to go back.`);
+    if (update(next)) notify(`${name} applied. Undo to go back.`);
   }
-  function applyPreset(preset: BrandPreset) {
-    const current = projectRef.current;
-    if (!current) return;
-    const style = settingsFromPreset(preset);
-    const clipId = scope === "clip" ? selected?.id : undefined;
-    if (update(applyStyle(current, style, preset.aspect, clipId)))
-      notify(`Applied ${preset.name}.`);
+  /** Asks for a name where the other styles are. */
+  function nameStyle() {
+    styles.setNaming(true);
+    showTool("templates");
   }
   function copyStyleToAll(kind: SettingsKind) {
     const current = projectRef.current;
@@ -1722,7 +1725,11 @@ export function Studio() {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
     if (!current) return false;
-    const next = revise(current, { cues, ...(words ? { words } : {}) });
+    const added = (captions: Cue[]) =>
+      revise(current, { cues: captions, ...(words ? { words } : {}) });
+    let next = added(emphasizeNew(current, cues));
+    // Highlights are a nicety, and must never keep captions out.
+    if (mutationError(next)) next = added(cues);
     const error = transcriptLimitError(cues) ?? mutationError(next);
     if (error) {
       notify(error);
@@ -1838,6 +1845,7 @@ export function Studio() {
       { ...current, clips: [...current.clips, ...clips] },
       ids,
       finder.finish,
+      styles.all,
     );
     const problem = clips.length
       ? mutationError(next)
@@ -1978,7 +1986,7 @@ export function Studio() {
         selectClip(addedClips[0]);
         const ids = addedClips.map(({ id }) => id);
         if (Object.values(finder.finish).some(Boolean))
-          update(finishClips(updated, ids, finder.finish));
+          update(finishClips(updated, ids, finder.finish, styles.all));
         cameraWork.assist(ids, finder);
       }
       setTab("clips");
@@ -2408,8 +2416,9 @@ export function Studio() {
                   search,
                 }}
                 updateClip={updateClip}
-                onTemplate={applyTemplate}
-                onPreset={applyPreset}
+                styles={styles}
+                onStyle={restyle}
+                onSaveStyle={nameStyle}
                 onStyleToAll={copyStyleToAll}
                 onSpeedToAll={copySpeedToAll}
                 onDeleteClip={deleteSelectedClip}
@@ -2470,6 +2479,7 @@ export function Studio() {
       {modal === "import" && (
         <ImportDialog
           busy={busy}
+          styles={styles}
           onClose={() => {
             linkController.current?.abort();
             setModal(null);
@@ -2651,6 +2661,7 @@ export function Studio() {
         <FindClipsDialog
           project={project}
           mediaBytes={media?.size}
+          own={styles.own}
           options={finder}
           onOptions={changeFinder}
           speech={speech}
@@ -2711,7 +2722,9 @@ export function Studio() {
                   },
                   onUseAll: allFits ? clipOfEverything : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
-                  onTemplate: applyTemplate,
+                  styles: styles.all,
+                  onStyle: restyle,
+                  onSaveStyle: nameStyle,
                   onPolish: selected && (() => void polish([selected.id])),
                   onPolishAll: () => void polish(),
                   onSuggestFraming: noFraming ? undefined : suggestFaceFraming,

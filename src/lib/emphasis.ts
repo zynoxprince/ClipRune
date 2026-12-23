@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { askForJson } from "./openrouter";
-import type { Cue } from "./types";
+import type { Cue, Project, VisualSettings } from "./types";
 
 export type Emphasis = { keywords: string[]; emoji?: string };
 
@@ -285,6 +285,13 @@ export function applyEmphasis(
   });
 }
 
+/** Whether these settings show key words or emoji. */
+export const showsEmphasis = ({
+  captionKeywords,
+  captionEmoji,
+}: Pick<Partial<VisualSettings>, "captionKeywords" | "captionEmoji">) =>
+  !!captionKeywords || !!captionEmoji;
+
 /** Pick words to highlight in captions that have none yet; others stay. */
 export function fillEmphasis(
   cues: readonly Cue[],
@@ -298,3 +305,13 @@ export function fillEmphasis(
     ids.has(cue.id),
   );
 }
+
+/** New captions with their key words and emoji, where a style shows them. */
+export const emphasizeNew = (
+  project: Pick<Project, "captionKeywords" | "captionEmoji" | "clips">,
+  cues: Cue[],
+): Cue[] =>
+  showsEmphasis(project) ||
+  project.clips.some(({ appearance }) => showsEmphasis(appearance ?? {}))
+    ? fillEmphasis(cues, () => true)
+    : cues;

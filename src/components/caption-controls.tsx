@@ -1,12 +1,6 @@
 "use client";
-import { Check, Sparkles, Wand2 } from "lucide-react";
-import type {
-  BrandPreset,
-  CaptionStyle,
-  Project,
-  VisualSettings,
-} from "@/lib/types";
-import { BrandPresets } from "./brand-presets";
+import { BookmarkPlus, Check, Sparkles, Wand2 } from "lucide-react";
+import type { CaptionStyle, Project, VisualSettings } from "@/lib/types";
 import { CaptionDetails } from "./caption-details";
 import { CaptionSample } from "./caption-sample";
 import { ColorRow } from "./controls";
@@ -38,14 +32,12 @@ export type EmphasisControls = {
 export function CaptionControls({
   project,
   update,
-  onPreset,
-  notify,
+  onSaveStyle,
   emphasis,
 }: {
   project: Project;
   update: (changes: Partial<VisualSettings>) => void;
-  onPreset: (preset: BrandPreset) => void;
-  notify: (message: string) => void;
+  onSaveStyle: () => void;
   emphasis?: EmphasisControls;
 }) {
   /** These styles already mark the spoken word, so key words would compete. */
@@ -198,7 +190,10 @@ export function CaptionControls({
           </p>
         </div>
       )}
-      <BrandPresets project={project} onApply={onPreset} onNotify={notify} />
+      <button className="text-link" onClick={onSaveStyle}>
+        <BookmarkPlus size={14} aria-hidden="true" /> Save this style for other
+        videos
+      </button>
     </>
   );
 }

@@ -9,7 +9,10 @@ import {
   Video,
 } from "lucide-react";
 import { SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
+import { USUAL_STYLE } from "@/lib/starting-style";
 import { Dialog } from "./dialog";
+import { StartingStyle } from "./starting-style";
+import type { StyleTools } from "./use-styles";
 export function ImportDialog({
   onClose,
   onFile,
@@ -18,6 +21,7 @@ export function ImportDialog({
   onLink,
   onCancelLink,
   linkProgress,
+  styles,
   busy,
 }: {
   onClose: () => void;
@@ -29,6 +33,7 @@ export function ImportDialog({
   onCancelLink: () => void;
   /** Set while a link is downloading. */
   linkProgress: { loaded: number; total?: number } | null;
+  styles: StyleTools;
   busy: boolean;
 }) {
   const [link, setLink] = useState("");
@@ -92,6 +97,10 @@ export function ImportDialog({
           if (f) onFile(f);
         }}
       />
+      {/* Whoever starts out has enough to choose already. */}
+      {(styles.own.length > 0 || styles.starting !== USUAL_STYLE) && (
+        <StartingStyle tools={styles} />
+      )}
       <button
         className="button secondary full"
         disabled={busy || downloading}

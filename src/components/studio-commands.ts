@@ -1,6 +1,6 @@
 import type { Command } from "@/lib/commands";
 import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
-import { STYLE_TEMPLATES, type StyleTemplate } from "@/lib/style-templates";
+import { isOwnStyle, type Style } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { speedLabel } from "@/lib/cuts";
 import type { Aspect, Clip, Project } from "@/lib/types";
@@ -131,7 +131,9 @@ export function editorCommands({
   onTab,
   onUseAll,
   onAspect,
-  onTemplate,
+  styles,
+  onStyle,
+  onSaveStyle,
   onPolish,
   onPolishAll,
   onSuggestFraming,
@@ -157,7 +159,10 @@ export function editorCommands({
   /** Absent when all of the video is too long for one clip. */
   onUseAll?: () => void;
   onAspect: (aspect: Aspect) => void;
-  onTemplate: (template: StyleTemplate) => void;
+  /** The templates, and what somebody saved. */
+  styles: readonly Style[];
+  onStyle: (style: Style) => void;
+  onSaveStyle: () => void;
   /** Absent without a selected clip. */
   onPolish?: () => void;
   onPolishAll: () => void;
@@ -383,13 +388,22 @@ export function editorCommands({
       keywords: `format resize ratio ${words}`,
       run: () => onAspect(aspect),
     })),
-    ...STYLE_TEMPLATES.map((template) => ({
-      id: `template-${template.id}`,
-      label: `Use the ${template.name} template`,
+    ...styles.map((style) => ({
+      id: `template-${style.id}`,
+      label: isOwnStyle(style)
+        ? `Use your style ${style.name}`
+        : `Use the ${style.name} template`,
       group: "Templates",
-      keywords: `style ${template.description}`,
-      run: () => onTemplate(template),
+      keywords: `style ${style.description}`,
+      run: () => onStyle(style),
     })),
+    {
+      id: "save-style",
+      label: "Save this style for other videos",
+      group: "Templates",
+      keywords: "preset brand look keep remember default new projects",
+      run: onSaveStyle,
+    },
     ...project.clips.map((clip, index) => ({
       id: `clip-${clip.id}`,
       label: clip.title,

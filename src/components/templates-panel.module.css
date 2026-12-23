@@ -1,0 +1,97 @@
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 22px 0 9px;
+}
+
+.heading h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.none {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* What changes a style lies on its picture, so that its name has room. */
+.card {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgb(16 24 17 / 78%);
+  color: #ffffff;
+}
+
+.more:hover,
+.more[aria-expanded="true"] {
+  background: #101811;
+}
+
+.form {
+  margin: 12px 0 4px;
+  padding: 2px 12px 13px;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.form + div {
+  margin-top: 14px;
+}
+
+.form :global(.field-label) {
+  margin-top: 11px;
+}
+
+.form :global(.check-row) {
+  margin: 12px 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 11px;
+}
+
+.starting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 14px;
+  margin: 16px 0;
+}
+
+.starting label {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.starting select {
+  flex: 1 1 200px;
+  min-width: 0;
+}

@@ -60,12 +60,16 @@ export const DEFAULT_STYLE: StyleSettings = {
 };
 export const STYLE_KEYS = Object.keys(DEFAULT_STYLE) as StyleKey[];
 
-export type StyleTemplate = {
+/** A look under a name: one of ClipRune's, or one that somebody saved. */
+export type Style = {
   id: string;
   name: string;
   description: string;
-  style: StyleSettings;
+  style: Partial<VisualSettings>;
+  /** The shape that its text sizes are made for. Old ones do not know theirs. */
+  aspect?: Aspect;
 };
+export type StyleTemplate = Style & { style: StyleSettings; aspect: Aspect };
 const template = (
   id: string,
   name: string,
@@ -76,6 +80,7 @@ const template = (
   name,
   description,
   style: { ...DEFAULT_STYLE, ...style },
+  aspect: UPRIGHT,
 });
 export const STYLE_TEMPLATES: readonly StyleTemplate[] = [
   template("classic", "Classic", "The ClipRune original", {}),
@@ -208,22 +213,25 @@ export const STYLE_TEMPLATES: readonly StyleTemplate[] = [
   }),
 ];
 
-/** What a template looks like in a shape. */
+/** What a style looks like in a shape. */
 export const styleIn = (
   aspect: Aspect,
-  { style }: StyleTemplate,
-): StyleSettings => ({ ...style, ...sizesIn(aspect, style, UPRIGHT) });
+  { style, aspect: from = aspect }: Style,
+): Partial<VisualSettings> => ({ ...style, ...sizesIn(aspect, style, from) });
+/** A setting as it is now, also where nobody has touched it yet. */
+const settingNow = (settings: VisualSettings, key: keyof VisualSettings) =>
+  settings[key] ?? (DEFAULT_STYLE as Partial<VisualSettings>)[key];
+/** Whether choosing a style would leave these settings as they are. */
+export const hasStyle = (settings: VisualSettings, style: Style): boolean =>
+  Object.entries(styleIn(settings.aspect, style)).every(
+    ([key, value]) =>
+      settingNow(settings, key as keyof VisualSettings) === value,
+  );
 /** The template these settings match exactly, if any. */
-export function matchingTemplate(
+export const matchingTemplate = (
   settings: VisualSettings,
-): StyleTemplate | undefined {
-  return STYLE_TEMPLATES.find((template) => {
-    const style = styleIn(settings.aspect, template);
-    return STYLE_KEYS.every(
-      (key) => (settings[key] ?? DEFAULT_STYLE[key]) === style[key],
-    );
-  });
-}
+): StyleTemplate | undefined =>
+  STYLE_TEMPLATES.find((template) => hasStyle(settings, template));
 
 /** Settings a saved preset carries: the look plus the creator's own marks. */
 const PRESET_KEYS = [
@@ -243,11 +251,21 @@ export function presetFromSettings(
 ): Omit<BrandPreset, "id" | "name"> {
   const entries = PRESET_KEYS.map((key) => [
     key,
-    settings[key] ??
-      (key in DEFAULT_STYLE ? DEFAULT_STYLE[key as StyleKey] : undefined),
+    settingNow(settings, key),
   ]).filter(([, value]) => value !== undefined);
   // The shape is not a part of a style, but tells what its text sizes mean.
   return { ...Object.fromEntries(entries), aspect: settings.aspect };
+}
+/**
+ * Whether saving these settings would give this very style once more. A style
+ * can lack something that they have by now, such as a logo.
+ */
+export function isSavedAs(settings: VisualSettings, style: Style): boolean {
+  const now: Partial<VisualSettings> = presetFromSettings(settings);
+  return (
+    style.aspect === now.aspect &&
+    PRESET_KEYS.every((key) => now[key] === style.style[key])
+  );
 }
 /** Only what the preset stored: older ones hold four caption settings. */
 export function settingsFromPreset(
@@ -260,3 +278,14 @@ export function settingsFromPreset(
     ]),
   );
 }
+
+const OWN = "own:";
+/** What somebody saved, to be used like one of ClipRune's templates. */
+export const ownStyle = (preset: BrandPreset): Style => ({
+  id: `${OWN}${preset.id}`,
+  name: preset.name,
+  description: `Your style “${preset.name}”`,
+  style: settingsFromPreset(preset),
+  aspect: preset.aspect,
+});
+export const isOwnStyle = ({ id }: Pick<Style, "id">) => id.startsWith(OWN);

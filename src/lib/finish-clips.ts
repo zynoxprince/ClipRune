@@ -7,17 +7,17 @@ import {
   removedSeconds,
   retighten,
 } from "./cuts";
-import { fillEmphasis } from "./emphasis";
+import { fillEmphasis, showsEmphasis } from "./emphasis";
 import { shorten } from "./local-suggestions";
 import { DISTURBING, noiseBelowVoice } from "./noise-level";
 import { draftPost, isUntitled } from "./social-post";
-import { STYLE_TEMPLATES } from "./style-templates";
-import { applyStyle, sizesIn, UPRIGHT } from "./text-sizes";
-import type { Clip, Project, VisualSettings } from "./types";
+import { STYLE_TEMPLATES, type Style } from "./style-templates";
+import { applyStyle, sizesIn } from "./text-sizes";
+import type { Aspect, Clip, Project, VisualSettings } from "./types";
 
 /** What to do with clips so that they are ready to post. */
 export type FinishOptions = {
-  /** Id of a style template; absent keeps the current look. */
+  /** Id of a template or a saved style; absent keeps the current look. */
   template?: string;
   /** Highlight a strong word here and there. */
   keywords: boolean;
@@ -57,19 +57,23 @@ export function finishClips(
   project: Project,
   ids: readonly string[],
   { template, keywords, tighten, title, post, loudness, noise }: FinishOptions,
+  styles: readonly Style[] = STYLE_TEMPLATES,
 ): Project {
   const chosen = new Set(ids);
+  const look = styles.find(({ id }) => id === template);
+  const from = look?.aspect;
   const style: Partial<VisualSettings> = {
-    ...STYLE_TEMPLATES.find(({ id }) => id === template)?.style,
+    ...look?.style,
     ...(keywords && { captionKeywords: true }),
     ...(loudness && { evenLoudness: true }),
   };
   let next = project;
   if (Object.keys(style).length)
     next = project.clips.every((clip) => chosen.has(clip.id))
-      ? applyStyle(project, style, UPRIGHT)
+      ? applyStyle(project, style, from)
       : project.clips.reduce((styled, clip) => {
-          const own = chosen.has(clip.id) && missing(project, clip, style);
+          const own =
+            chosen.has(clip.id) && missing(project, clip, style, from);
           return own ? applyAppearance(styled, own, clip.id) : styled;
         }, project);
   if (noise) next = turnNoiseDown(next, chosen);
@@ -95,10 +99,9 @@ export function finishClips(
   const heard = clips
     .filter((clip) => chosen.has(clip.id))
     .map((clip) => heardIn(clip));
-  const cues =
-    style.captionKeywords || style.captionEmoji
-      ? fillEmphasis(project.cues, (cue) => heard.some((within) => within(cue)))
-      : project.cues;
+  const cues = showsEmphasis(style)
+    ? fillEmphasis(project.cues, (cue) => heard.some((within) => within(cue)))
+    : project.cues;
   return { ...next, clips, cues };
 }
 
@@ -124,9 +127,12 @@ function missing(
   project: Project,
   clip: Clip,
   style: Partial<VisualSettings>,
+  /** The shape that its text sizes are made for. */
+  from: Aspect | undefined,
 ): Partial<VisualSettings> | undefined {
   const current = projectForClip(project, clip);
-  const fitted = { ...style, ...sizesIn(current.aspect, style, UPRIGHT) };
+  const { aspect } = current;
+  const fitted = { ...style, ...sizesIn(aspect, style, from ?? aspect) };
   const changes = Object.entries(fitted).filter(
     ([key, value]) => current[key as keyof VisualSettings] !== value,
   );

@@ -38,7 +38,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 - Transcribes up to 4 hours: on the device with Whisper, or in the cloud with ElevenLabs Scribe v2 or Google Gemini 3.5 Transcribe, which also time every word and tell speakers apart.
 - Imports SRT, WebVTT and plain text, finds and replaces words, and translates captions into 13 languages.
-- 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. Save your own as presets.
+- 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. **Save your own style**, with your handle and logo, and let new projects start with it.
 
 **Cut and arrange**
 

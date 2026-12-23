@@ -18,11 +18,12 @@ import {
   workingSpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
-import { STYLE_TEMPLATES } from "@/lib/style-templates";
+import type { Style } from "@/lib/style-templates";
 import { sourceWord, type Project } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
+import { StyleOptions } from "./starting-style";
 import { whatSwitchingDoes } from "./view-director";
 import styles from "./find-clips-dialog.module.css";
 
@@ -35,6 +36,7 @@ const PLACES: { value: FinderPlace; label: string }[] = [
 export function FindClipsDialog({
   project,
   mediaBytes,
+  own,
   options,
   onOptions,
   speech,
@@ -50,6 +52,8 @@ export function FindClipsDialog({
   project: Project;
   /** Size of the attached video; absent when there is none. */
   mediaBytes?: number;
+  /** Styles that somebody saved. */
+  own: readonly Style[];
   options: FinderOptions;
   onOptions: (changes: Partial<FinderOptions>) => void;
   speech: SpeechChoice;
@@ -234,11 +238,7 @@ export function FindClipsDialog({
             }
           >
             <option value="">Keep the current look</option>
-            {STYLE_TEMPLATES.map((template) => (
-              <option key={template.id} value={template.id}>
-                {template.name}: {template.description}
-              </option>
-            ))}
+            <StyleOptions own={own} />
           </select>
         </div>
       </div>

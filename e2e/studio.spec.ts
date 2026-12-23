@@ -271,35 +271,6 @@ test("project backup can be restored without losing its edits", async ({
   );
 });
 
-test("caption brand presets persist and apply to another project", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore a sample" }).click();
-  await page.getByRole("button", { name: "Keep it simple. Clean" }).click();
-  await page.getByLabel("Text size", { exact: true }).fill("8");
-  await page
-    .getByRole("button", { name: "Save caption preset", exact: true })
-    .click();
-  await page.getByLabel("Preset name").fill("My channel");
-  await page.getByRole("button", { name: "Confirm save preset" }).click();
-  await page.getByRole("button", { name: "Back to projects" }).click();
-  await page.getByRole("button", { name: "Explore a sample" }).click();
-  await page
-    .getByLabel("Your caption presets")
-    .selectOption({ label: "My channel" });
-  await expect(
-    page.getByRole("button", { name: "Keep it simple. Clean" }),
-  ).toHaveClass(/selected/);
-  await expect(page.getByLabel("Text size", { exact: true })).toHaveValue("8");
-  await page.reload();
-  await expect(
-    page
-      .getByLabel("Your caption presets")
-      .locator("option", { hasText: "My channel" }),
-  ).toHaveCount(1);
-});
-
 test("batch export creates one ZIP containing both completed videos and captions", async ({
   page,
 }, testInfo) => {

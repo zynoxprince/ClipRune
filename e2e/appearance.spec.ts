@@ -71,7 +71,7 @@ test("clip-specific styles survive selection, undo, global changes and refresh",
   );
 });
 
-test("style targets recover after undo and presets can be reused across clips", async ({
+test("style targets recover after undo and saved styles can be reused across clips", async ({
   page,
 }) => {
   await page.goto("/");
@@ -93,22 +93,31 @@ test("style targets recover after undo and presets can be reused across clips", 
   await page.getByRole("button", { name: /CLIP 01/ }).click();
   await page.getByLabel("Text size", { exact: true }).fill("8");
   await page
-    .getByRole("button", { name: "Save caption preset", exact: true })
+    .getByRole("button", { name: "Save this style for other videos" })
     .click();
-  await page.getByLabel("Preset name").fill("Reusable style");
-  await page.getByRole("button", { name: "Confirm save preset" }).click();
-  await page.getByRole("button", { name: /CLIP 02/ }).click();
-  await expect(page.getByLabel("Text size", { exact: true })).toHaveValue("6");
-  await page
-    .getByRole("button", { name: "Apply selected preset", exact: true })
-    .click();
-  await expect(page.getByLabel("Text size", { exact: true })).toHaveValue("8");
+  await page.getByLabel("Name of the style").fill("Reusable style");
+  await page.getByRole("button", { name: "Save style", exact: true }).click();
+  const size = async (clip: RegExp, value: string) => {
+    await page.getByRole("button", { name: "Captions", exact: true }).click();
+    await page.getByRole("button", { name: clip }).click();
+    await expect(page.getByLabel("Text size", { exact: true })).toHaveValue(
+      value,
+    );
+    await page.getByRole("button", { name: "Templates", exact: true }).click();
+  };
+  const reuse = page.getByRole("button", {
+    name: "Reusable style",
+    exact: true,
+  });
+  await size(/CLIP 02/, "6");
+  await expect(reuse).toHaveAttribute("aria-pressed", "false");
+  await reuse.click();
+  await expect(reuse).toHaveAttribute("aria-pressed", "true");
+  await size(/CLIP 02/, "8");
+  await size(/CLIP 03/, "6");
   await page.getByRole("button", { name: "All clips", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Apply selected preset", exact: true })
-    .click();
-  await page.getByRole("button", { name: /CLIP 03/ }).click();
-  await expect(page.getByLabel("Text size", { exact: true })).toHaveValue("8");
+  await reuse.click();
+  await size(/CLIP 03/, "8");
 });
 
 test("paused seeking redraws the decoded destination frame", async ({

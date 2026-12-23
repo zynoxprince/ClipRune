@@ -350,7 +350,7 @@ export type BrandPreset = Pick<
   Project,
   "captionStyle" | "accent" | "captionPosition" | "fontSize"
 > &
-  Partial<VisualSettings> & { id: string; name: string };
+  Partial<VisualSettings> & { id: string; name: string; createdAt?: number };
 export const ASPECTS: Record<Aspect, number> = {
   "9:16": 9 / 16,
   "1:1": 1,

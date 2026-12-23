@@ -181,10 +181,12 @@ export async function deleteProject(id: string, expectedRevision?: number) {
     expectedRevision,
   );
 }
+/** Styles that somebody saved, the oldest first. */
 export async function listBrands(): Promise<BrandPreset[]> {
   const database = await db();
   try {
-    return await database.getAll("brands");
+    const saved: BrandPreset[] = await database.getAll("brands");
+    return saved.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
   } finally {
     database.close();
   }
