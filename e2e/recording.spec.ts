@@ -153,6 +153,10 @@ test("a script is read into the camera, and becomes a project", async ({
   await saved(page);
   await asked(page, 0);
   await showPeople(page, 0);
+  // Its captions are going to be written like the script.
+  expect((await backup(page)).script).toBe(
+    "Nobody tells you this! It is about light.",
+  );
   await page.getByRole("button", { name: "Back to projects" }).click();
   await expect(page.locator(".project-card")).toHaveCount(1);
   await expect(page.getByText(/not in a project yet/)).toBeHidden();

@@ -1,0 +1,15 @@
+.script {
+  margin-top: 14px;
+}
+
+.script summary {
+  width: fit-content;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.script textarea {
+  margin-top: 9px;
+}

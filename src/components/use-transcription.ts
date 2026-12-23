@@ -8,6 +8,7 @@ import {
 } from "react";
 import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
+import { captionsFromScript, type Captions } from "@/lib/script-captions";
 import {
   getCloudSpeechModel,
   getSpeechModel,
@@ -20,18 +21,21 @@ import {
 } from "@/lib/transcript";
 import { runTranscriptionJob } from "@/lib/transcription-job";
 import type { PartialTranscription } from "@/lib/transcription-protocol";
-import { uid, type Cue, type Project, type Word } from "@/lib/types";
+import { uid, type Project, type Word } from "@/lib/types";
 import type { Waveform } from "@/lib/waveform";
 
 /** Less than this many seconds of captions are quickly made again. */
 const WORTH_KEEPING = 60;
 
-type Captions = { cues: Cue[]; words?: Word[] };
+/** Captions as they were heard, and how the script has them if it was read. */
+export type HeardCaptions = Captions & {
+  read?: Captions & { corrected: number };
+};
 export type TranscriptionProblem = {
   /** Empty when it was stopped on purpose. */
   message: string;
   /** Captions for the beginning of the video, up to a moment in it. */
-  begun?: Captions & { until: number };
+  begun?: HeardCaptions & { until: number };
 };
 type Job = {
   controller: AbortController;
@@ -40,16 +44,26 @@ type Job = {
   words: Word[];
 };
 
-/** Captions made so far, when there are enough of them to be of any use. */
-function begunCaptions({ project, chunks, words }: Job) {
-  const cues = speechChunksToCues(chunks, project.duration);
-  const until = cues.at(-1)?.end ?? 0;
-  if (until < WORTH_KEEPING) return undefined;
+function captionsOf(
+  heard: { chunks: SpeechChunk[]; words?: Word[] },
+  { duration, script }: Pick<Project, "duration" | "script">,
+): HeardCaptions {
+  const read = script ? captionsFromScript(heard, script, duration) : null;
+  const [cues, scriptCues] = [
+    speechChunksToCues(heard.chunks, duration),
+    read?.cues ?? [],
+  ].map((cues) => cues.map((cue) => ({ ...cue, id: uid() })));
   return {
-    cues: cues.map((cue) => ({ ...cue, id: uid() })),
-    ...(words.length ? { words } : {}),
-    until,
+    cues,
+    ...(heard.words?.length && { words: heard.words }),
+    ...(read && { read: { ...read, cues: scriptCues } }),
   };
+}
+/** Captions made so far, when there are enough of them to be of any use. */
+function begunCaptions(job: Job) {
+  const captions = captionsOf(job, job.project);
+  const until = captions.cues.at(-1)?.end ?? 0;
+  return until < WORTH_KEEPING ? undefined : { ...captions, until };
 }
 
 /** One transcription at a time, for the project and video that are open. */
@@ -71,11 +85,12 @@ export function useTranscription({
   apiKey: string;
   notify: (message: string) => void;
   /** Returns whether the captions are in the project now. */
-  onCaptions: (cues: Cue[], words?: Word[]) => boolean;
+  onCaptions: (captions: HeardCaptions) => boolean;
   onWaveform: (waveform: Waveform, source: Blob) => void;
 }) {
   /** What is happening, or undefined when nothing is. */
   const [status, setStatus] = useState<string>();
+  const [inCloud, setInCloud] = useState(false);
   const [problem, setProblem] = useState<TranscriptionProblem | null>(null);
   const job = useRef<Job | null>(null);
   // A transcription can take a long time; its result meets today's editor.
@@ -113,7 +128,9 @@ export function useTranscription({
       generation === editorEpoch.current &&
       projectRef.current?.id === project.id &&
       !controller.signal.aborted;
+    const cloudModel = getCloudSpeechModel(model);
     setProblem(null);
+    setInCloud(!!cloudModel);
     setStatus("Preparing audio…");
     try {
       const options = {
@@ -133,7 +150,6 @@ export function useTranscription({
             editor.current.onWaveform(waveform, source);
         },
       };
-      const cloudModel = getCloudSpeechModel(model);
       const output = cloudModel
         ? await (
             await import("@/lib/cloud-transcription")
@@ -147,11 +163,11 @@ export function useTranscription({
             model: getSpeechModel(model).id,
           });
       if (!active()) return false;
-      const cues = speechChunksToCues(
-        output.chunks ?? [],
-        project.duration,
-      ).map((cue) => ({ ...cue, id: uid() }));
-      if (!cues.length) {
+      const captions = captionsOf(
+        { ...output, chunks: output.chunks ?? [] },
+        project,
+      );
+      if (!captions.cues.length) {
         editor.current.notify(
           "No speech detected. Try importing a transcript.",
         );
@@ -160,10 +176,11 @@ export function useTranscription({
       const changed =
         projectRef.current?.cues !== project.cues ||
         sourceRef.current !== source;
-      if (!changed && editor.current.onCaptions(cues, output.words)) {
+      if (!changed && editor.current.onCaptions(captions)) {
         tellOutside("Your captions are ready", project.name);
         return true;
       }
+      const { cues } = captions.read ?? captions;
       download(
         new Blob([serializeSubtitles(cues)], {
           type: "application/x-subrip",
@@ -206,13 +223,13 @@ export function useTranscription({
     else notify("Transcription cancelled.");
   }
   function keepBegun() {
-    if (problem?.begun && onCaptions(problem.begun.cues, problem.begun.words))
-      setProblem(null);
+    if (problem?.begun && onCaptions(problem.begun)) setProblem(null);
   }
 
   return {
     busy: status !== undefined,
     status: status ?? "",
+    inCloud,
     problem,
     start,
     cancel,

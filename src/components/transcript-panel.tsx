@@ -7,6 +7,7 @@ import {
   Replace,
   Scissors,
   Search,
+  SpellCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -57,6 +58,7 @@ export function TranscriptPanel({
   onTranscript,
   onFindClips,
   onTranslate,
+  onCorrect,
   onCreateClip,
   onCaptions,
 }: {
@@ -74,6 +76,8 @@ export function TranscriptPanel({
   /** Transcribe the video and pick clips in one go; needs the video. */
   onFindClips?: () => void;
   onTranslate: () => void;
+  /** Compares the captions with what was read. */
+  onCorrect: () => void;
   onCreateClip: (start: number, end: number, title: string) => void | boolean;
   /** Goes to where captions can show who talks. */
   onCaptions: () => void;
@@ -211,7 +215,7 @@ export function TranscriptPanel({
                 setSearch(event.target.value);
                 goToPage(0);
               }}
-              placeholder="Find words…"
+              placeholder="Find…"
             />
           </div>
           <button
@@ -222,6 +226,14 @@ export function TranscriptPanel({
             onClick={() => setReplacing(!replacing)}
           >
             <Replace size={15} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Correct misheard words"
+            title="Correct misheard words with a script"
+            onClick={onCorrect}
+          >
+            <SpellCheck size={15} />
           </button>
           <button
             className="icon-button"

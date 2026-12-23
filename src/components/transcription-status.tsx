@@ -4,10 +4,13 @@ import styles from "./transcription-status.module.css";
 import type { TranscriptionProblem } from "./use-transcription";
 
 export function TranscriptionStatus({
+  inCloud,
   message,
   next,
   onCancel,
 }: {
+  /** The sound does not stay on this device. */
+  inCloud: boolean;
   message: string;
   /** What happens with the captions once they are there. */
   next?: string;
@@ -19,7 +22,11 @@ export function TranscriptionStatus({
         <LoaderCircle size={19} />
       </span>
       <div className={styles.message}>
-        <strong>Transcribing on your device</strong>
+        <strong>
+          {inCloud
+            ? "Transcribing in the cloud"
+            : "Transcribing on your device"}
+        </strong>
         <p role="status">{message}</p>
         {next && <p>{next}</p>}
       </div>

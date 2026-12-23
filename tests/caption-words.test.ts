@@ -75,8 +75,9 @@ describe("the words behind a caption", () => {
     ];
     const says = (text: string, start: number, end: number) =>
       heardIn(words, { text, start, end });
-    // Later, earlier, and as long as people need to read it.
+    // Later, earlier, all of it, and as long as people need to read it.
     expect(says("It is warm.", 1.05, 1.8)).toBe("It is warm.");
+    expect(says("It is warm.", 1.05, 1.85)).toBe("It is warm.");
     expect(says("It is warm.", 0.4, 1.35)).toBe("It is warm.");
     expect(says("It is warm.", 1, 1.95)).toBe("It is warm.");
     expect(says("And dry.", 1.5, 3)).toBe("And dry.");

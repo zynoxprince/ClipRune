@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROJECT_LIMITS } from "./project-limits";
 import { READING_SPEED } from "./recording";
 
 const id = z.string().max(500).optional();
@@ -13,7 +14,7 @@ const choices = z.object({
   /** Seconds to get ready. */
   countdown: z.literal([0, 3, 10]).catch(3),
   /** What somebody wants to read, also after closing the tab by mistake. */
-  script: z.string().max(100_000).catch(""),
+  script: z.string().max(PROJECT_LIMITS.scriptCharacters).catch(""),
   /** Words in a minute. */
   speed: z
     .number()

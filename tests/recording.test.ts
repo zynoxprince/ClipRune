@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseProjectBackup } from "../src/lib/project-backup";
 import { projectSchema } from "../src/lib/project-schema";
+import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { recordedProject } from "../src/lib/recorded-project";
 import {
   deviceProblem,
@@ -201,10 +202,11 @@ describe("the project of a recording", () => {
     kind: RecordingKind,
     source: Partial<Parameters<typeof recordedProject>[0]> = {},
     cameraAt?: number,
+    script?: string,
   ) =>
     recordedProject(
       { duration: 90, width: 1920, height: 1080, ...source },
-      { kind, name: "Hello", cameraAt, file: { name: "Hello.webm" } },
+      { kind, name: "Hello", cameraAt, script, file: { name: "Hello.webm" } },
     );
 
   it("has all of it as a clip, unless that is too long for an export", () => {
@@ -231,6 +233,23 @@ describe("the project of a recording", () => {
     });
     // Without knowing where the camera is, it is a video like any other.
     expect(made("both").frameMode).toBeUndefined();
+  });
+
+  it("knows what was read, which is how its captions are written", async () => {
+    const script = "Nobody tells you this!\n\nThe crème is 🥐.";
+    const project = made("camera", {}, undefined, script);
+    expect(project.script).toBe(script);
+    const file = new File([JSON.stringify(project)], "Hello.cliprune.json");
+    expect((await parseProjectBackup(file)).script).toBe(script);
+    expect("script" in made("camera")).toBe(false);
+    expect("script" in made("camera", {}, undefined, "")).toBe(false);
+
+    const longest = PROJECT_LIMITS.scriptCharacters;
+    const book = made("voice", {}, undefined, "word ".repeat(longest));
+    expect(book.script).toHaveLength(longest);
+    expect(projectSchema.safeParse(book).success).toBe(true);
+    for (const script of [`${book.script}.`, 7, null])
+      expect(projectSchema.safeParse({ ...book, script }).success).toBe(false);
   });
 
   it("survives being saved as a file", async () => {

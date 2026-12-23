@@ -33,7 +33,6 @@ import {
   type TextOverlay,
   type Transition,
   type VisualSettings,
-  type Word,
   revise,
   sourceWord,
   uid,
@@ -89,6 +88,8 @@ import {
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
+import { correctClips } from "@/lib/correct-clips";
+import type { Captions } from "@/lib/script-captions";
 import {
   heardIn,
   knowsPauses,
@@ -168,7 +169,7 @@ import { useOffline } from "./use-device";
 import { useFileDrop, usePicturePaste } from "./use-file-drop";
 import { useOpenedFiles } from "./use-opened-files";
 import { useShortcuts } from "./use-shortcuts";
-import { useTranscription } from "./use-transcription";
+import { useTranscription, type HeardCaptions } from "./use-transcription";
 import { useWakeLock } from "./use-wake-lock";
 import { useWorkTitle } from "./use-work-title";
 import { CommandButton, CommandPalette } from "./command-palette";
@@ -213,8 +214,11 @@ import { BatchExportDialog } from "./batch-export-dialog";
 import { FindClipsDialog } from "./find-clips-dialog";
 import { ReelDialog } from "./reel-dialog";
 import type { SpeechChoice } from "./speech-options";
+import { CorrectDialog, type Correction } from "./correct-dialog";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
+const misheard = (count: number) =>
+  count === 1 ? "one misheard word" : `${count} misheard words`;
 /** The tools for what somebody clicks on the picture. */
 const TOOL_OF: Record<TextId, InspectorTab> = {
   headline: "text",
@@ -869,6 +873,7 @@ export function Studio() {
       analyses: project.analyses,
       translations: project.translations,
       waveform: project.waveform,
+      script: project.script,
     });
     const error = mutationError(next);
     if (error) {
@@ -1738,30 +1743,37 @@ export function Studio() {
   usePicturePaste((files) => {
     if (project && !modal && !deleteId && !busy) void pictures.add(files);
   });
+  /** Returns whether they are in the project now. */
   function importCues(
-    cues: Cue[],
-    words?: Word[],
+    { cues, words, read }: HeardCaptions,
     /** Those whom the captions name. */
     speakers?: SpeakerInfo[],
   ) {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
     if (!current) return false;
-    const captions = replaceCaptions(current, { cues, words, speakers });
-    let next = revise(current, {
-      ...captions,
-      cues: emphasizeNew(current, captions.cues),
-    });
-    // Highlights are a nicety, and must never keep captions out.
-    if (mutationError(next)) next = revise(current, captions);
-    const error = transcriptLimitError(cues) ?? mutationError(next);
+    const withCaptions = (found: Captions) => {
+      const captions = replaceCaptions(current, { ...found, speakers });
+      const next = revise(current, {
+        ...captions,
+        cues: emphasizeNew(current, captions.cues),
+      });
+      // Highlights are a nicety, and must never keep captions out.
+      return mutationError(next) ? revise(current, captions) : next;
+    };
+    const heard = withCaptions({ cues, words });
+    const error = transcriptLimitError(cues) ?? mutationError(heard);
     if (error) {
       notify(error);
       return false;
     }
+    const inScript = read && withCaptions(read);
+    const next = inScript && !mutationError(inScript) ? inScript : heard;
+    // What was heard is a step of its own, for those who like that better.
+    const steps = [current, ...(next === heard ? [] : [heard])];
     setHistory((previous) => [
-      ...previous.slice(-39),
-      { project: current, selectedId },
+      ...previous.slice(steps.length - 40),
+      ...steps.map((project) => ({ project, selectedId })),
     ]);
     setFuture([]);
     lastEdit.current = null;
@@ -1772,11 +1784,42 @@ export function Studio() {
       currentModal === "transcript" ? null : currentModal,
     );
     setTab("transcript");
-    const people = speakersIn(captions.cues).length;
-    notify(
-      `Added ${cues.length} caption segments${people > 1 ? `, spoken by ${people} people` : ""}. Review the timing before exporting.`,
-    );
+    const people = speakersIn(next.cues).length;
+    const added = `Added ${next.cues.length} caption segments${people > 1 ? `, spoken by ${people} people` : ""}`;
+    if (read && next !== heard)
+      notify(
+        `${added}, ${read.corrected ? `with ${misheard(read.corrected)} corrected by` : "written like"} your script.`,
+        "Keep what was heard",
+      );
+    else notify(`${added}. Review the timing before exporting.`);
     return true;
+  }
+  /** Remembers what was read. That is no edit, so there is nothing to undo. */
+  function keepScript(text: string) {
+    const current = projectRef.current;
+    const script = text.trim() ? text : undefined;
+    if (!current || current.script === script) return true;
+    const next = revise(current, { script });
+    const error = mutationError(next);
+    if (error) notify(error);
+    else commit(next);
+    return !error;
+  }
+  /** Writes captions like a text, and what was made from them before. */
+  function correctCaptions({ text, captions, corrected, count }: Correction) {
+    const current = projectRef.current;
+    if (!current || !keepScript(text)) return;
+    const clips = correctClips(current.clips, captions.cues, corrected);
+    const changed = clips.filter((clip, at) => clip !== current.clips[at]);
+    if (!updateAlone({ ...captions, clips })) return;
+    setModal(null);
+    setTab("transcript");
+    notify(
+      count
+        ? `Corrected ${misheard(count)}${changed.length ? `, also in the titles and posts of ${changed.length === 1 ? "one clip" : `${changed.length} clips`}` : ""}.`
+        : "Your captions have the punctuation of this text now.",
+      "Take it back",
+    );
   }
   function storeWaveform(waveform: Waveform, source: Blob) {
     const current = projectRef.current;
@@ -2183,6 +2226,7 @@ export function Studio() {
             />
             {transcribing && modal !== "transcript" && (
               <TranscriptionStatus
+                inCloud={transcription.inCloud}
                 message={transcription.status}
                 next={findsNext ? "Then ClipRune picks your clips." : undefined}
                 onCancel={transcription.cancel}
@@ -2295,6 +2339,7 @@ export function Studio() {
                   onTranscript: () => setModal("transcript"),
                   onFindClips: media ? () => setModal("analyze") : undefined,
                   onTranslate: () => setModal("translate"),
+                  onCorrect: () => setModal("correct"),
                   onCreateClip: clipFromTranscript,
                   onCaptions: () => {
                     showTool("captions");
@@ -2589,9 +2634,13 @@ export function Studio() {
               );
               return;
             }
-            importCues(cues, undefined, speakers);
+            importCues({ cues }, speakers);
           }}
-          onTranscribe={() => transcribe(speechLanguage, speechModel)}
+          script={project.script}
+          onTranscribe={(script) => {
+            if (keepScript(script))
+              void transcribe(speechLanguage, speechModel);
+          }}
           {...speech}
           hasKey={!!settings.key.trim()}
           problem={transcriptionProblem}
@@ -2600,6 +2649,20 @@ export function Studio() {
           busy={transcribing}
           status={transcription.status}
           onCancel={transcription.cancel}
+        />
+      )}
+      {modal === "correct" && project && (
+        <CorrectDialog
+          project={project}
+          time={time}
+          playing={playback.playing}
+          onHear={sourceUrl ? playback.playFrom : undefined}
+          onStop={() => seek(time)}
+          onApply={correctCaptions}
+          onClose={() => {
+            stopPlayback();
+            setModal(null);
+          }}
         />
       )}
       {modal === "translate" && project && (

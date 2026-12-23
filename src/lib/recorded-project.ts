@@ -56,12 +56,17 @@ function layoutOf(
 /** The project that something becomes which was recorded right here. */
 export function recordedProject(
   source: Omit<SourceFile, "media" | "title">,
-  take: Pick<Take, "kind" | "name" | "cameraAt"> & { file: { name: string } },
+  take: Pick<Take, "kind" | "name" | "cameraAt" | "script"> & {
+    file: { name: string };
+  },
 ): Project {
-  const { name, file } = take;
+  const { name, file, script } = take;
   const project = {
     ...projectFrom(source, { name, fileName: file.name }),
     ...layoutOf(source, take),
+    ...(script && {
+      script: script.slice(0, PROJECT_LIMITS.scriptCharacters),
+    }),
   };
   // Whoever just said something wants all of it, not a part.
   return project.duration <= maxExportSeconds(720)

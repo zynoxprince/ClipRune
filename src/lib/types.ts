@@ -338,6 +338,8 @@ export type Project = VisualSettings & {
   words?: Word[];
   /** What is known about the people who talk, in the order of their numbers. */
   speakers?: SpeakerInfo[];
+  /** What somebody read in it, which is how its captions are written. */
+  script?: string;
   /** Cutaways by source time; the pictures live in browser storage. */
   broll?: Broll[];
   clips: Clip[];

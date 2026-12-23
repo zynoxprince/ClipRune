@@ -11,6 +11,7 @@ import {
   SwitchCamera,
 } from "lucide-react";
 import { NO_MICROPHONE, type Capture, type Devices } from "@/lib/capture";
+import { PROJECT_LIMITS } from "@/lib/project-limits";
 import {
   READING_SPEED,
   readingSeconds,
@@ -427,6 +428,7 @@ function ScriptControls({
         id={id}
         rows={5}
         value={script}
+        maxLength={PROJECT_LIMITS.scriptCharacters}
         placeholder="Write or paste what you want to say. It scrolls near the camera while you record."
         onChange={(event) => change({ script: event.target.value })}
       />

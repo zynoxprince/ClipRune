@@ -12,12 +12,16 @@ export type Difference = {
   written: string;
   /** These are the same words, so they are written as in the script. */
   same: boolean;
-  /** When it is said for the first time, and how often it is. */
-  at: number;
   count: number;
+  /** The moment when it is said for the first time, and what is around it. */
+  start: number;
+  end: number;
+  before: string;
+  after: string;
 };
 /** For some differences, whether to use the words of the script. */
 export type Decided = ReadonlyMap<string, boolean>;
+export type Captions = { cues: Cue[]; words?: Word[] };
 
 type Times = [start: number, end: number][];
 /** A caption, a word, or whatever else a speech model gives back. */
@@ -174,58 +178,77 @@ const followWords = (
     usesScript,
   ).flatMap(separate);
 
-/**
- * Captions as they are written in a script, wherever somebody read from it.
- * They keep their times, and nothing is added that nobody said.
- */
-export function followScript(
-  project: Pick<Project, "cues" | "words">,
-  script: string,
-  decided: Decided = new Map(),
-): {
-  cues: Cue[];
-  words?: Word[];
+/** How many words to show on both sides of a difference. */
+const AROUND = 3;
+
+/** What a script says about captions, before any of them is changed. */
+export type Comparison = {
   differences: Difference[];
+  /** Words that only get other signs around them, or a capital letter. */
+  signs: number;
   /** How much of what is said follows the script, from 0 to 1. */
   share: number;
-} {
-  const usesScript = (reading: Reading) =>
-    decided.get(keyOf(reading)) ?? reading.same;
+  /**
+   * The captions as they are written in the script. They keep their times,
+   * and nothing is added that nobody said.
+   */
+  correct: (decided?: Decided) => Captions;
+};
+
+/** Looks for what somebody read from a script, wherever that is. */
+export function compareWithScript(
+  project: Pick<Project, "cues" | "words">,
+  script: string,
+): Comparison {
   const readingsIn = readingsOf(script);
   const cues = [...project.cues].sort((a, b) => a.start - b.start);
   const timesOf = (cue: Cue, texts: string[]) =>
     wordTimes(project, cue, texts.length) ?? spread(cue.start, cue.end, texts);
   const readings = readingsIn(cues);
-  const starts = cues.flatMap((cue) =>
-    timesOf(cue, wordsOf(cue.text)).map(([start]) => start),
-  );
+  const texts = textsOf(cues);
+  const times = cues.flatMap((cue) => timesOf(cue, wordsOf(cue.text)));
+  const between = (from: number, to: number) =>
+    texts.slice(Math.max(0, from), to).join(" ");
   const differences = new Map<string, Difference>();
-  let followed = 0;
+  let [followed, signs] = [0, 0];
   for (const reading of readings) {
-    if (reading.same) followed += reading.to - reading.from;
-    if (!isCorrection(reading)) continue;
+    const { from, to, opening, said, written, closing, same } = reading;
+    if (same) followed += to - from;
+    const corrects = isCorrection(reading);
+    if (!corrects || !same)
+      signs += Number(opening + said + closing !== between(from, to));
+    if (!corrects) continue;
     const key = keyOf(reading);
     const known = differences.get(key);
     if (known) known.count++;
-    else {
-      const { said, written, same, from } = reading;
+    else
       differences.set(key, {
         key,
         said,
         written,
         same,
-        at: starts[from],
         count: 1,
+        start: times[from][0],
+        end: times[to - 1][1],
+        before: between(from - AROUND, from),
+        after: between(to, to + AROUND),
       });
-    }
   }
   return {
-    cues: rewrite(cues, timesOf, readings, usesScript),
-    ...(project.words && {
-      words: followWords(project.words, readingsIn(project.words), usesScript),
-    }),
     differences: [...differences.values()],
-    share: starts.length ? followed / starts.length : 0,
+    signs,
+    share: texts.length ? followed / texts.length : 0,
+    correct(decided = new Map()) {
+      const usesScript = (reading: Reading) =>
+        decided.get(keyOf(reading)) ?? reading.same;
+      const { words } = project;
+      return {
+        cues: rewrite(cues, timesOf, readings, usesScript),
+        ...(words && {
+          words: followWords(words, readingsIn(words), usesScript),
+        }),
+      };
+    },
   };
 }
 
@@ -237,12 +260,9 @@ export function captionsFromScript(
   heard: { chunks: readonly SpeechChunk[]; words?: readonly Word[] },
   script: string,
   duration: number,
-): {
-  cues: Cue[];
-  words?: Word[];
-  /** How many words were misheard. */
-  corrected: number;
-} | null {
+):
+  | (Captions & { /** How many words were misheard. */ corrected: number })
+  | null {
   const readingsIn = readingsOf(script);
   const usesScript = ({ same }: Reading) => same;
   const pieces = heard.chunks.map((chunk, at) => {

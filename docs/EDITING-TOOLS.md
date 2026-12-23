@@ -13,7 +13,7 @@ Most looks and sounds can apply to **All clips** or to **This clip**; the switch
 - **Screen and camera** records both side by side in one video, so that ClipRune can arrange them later (see [below](#a-screen-and-a-camera)). It needs Chrome or Edge.
 - **Only sound** makes a [podcast without video](#podcasts-without-video).
 
-**Read from a script:** paste what you want to say, and it scrolls near the camera while you record. Set the speed in words a minute, change it with **Slower** and **Faster** while you talk, or scroll by hand. The project gets its name from the first sentence. The script stays in this browser until you change it.
+**Read from a script:** paste what you want to say, and it scrolls near the camera while you record. Set the speed in words a minute, change it with **Slower** and **Faster** while you talk, or scroll by hand. The project gets its name from the first sentence, and its captions the [spelling of the script](#misheard-words). The script stays in this browser until you change it.
 
 The countdown gives you 3 or 10 seconds to get ready. **Pause** leaves a break out. **Start over** forgets a false start of less than ten seconds, and keeps anything longer. While you show another window, the title of ClipRune's tab says how long it has been recording. It ends with **Finish**, when you stop sharing the screen, or when a device is unplugged; you never lose what was recorded until then.
 
@@ -65,6 +65,21 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 - **Save this style for other videos** keeps all of it for the next ones, see [your styles](#templates-and-effects).
 
 Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed when they are imported, unknown tags stay as text, and what is exported can be imported again without a change.
+
+### Misheard words
+
+Speech models write names and technical terms the way they sound: "cooper netties" for Kubernetes. If somebody read from a text, that text knows better. The button with a check mark above the transcript (**Correct misheard words**) compares both:
+
+- Paste what was read: a script, an article, lyrics. Changes of order, remarks in between, sentences that are said twice and parts that are left out do not matter.
+- **Misheard words** sound the same in both, so they get the spelling of the text. The punctuation and the capital letters of everything else come from there, too.
+- **Said in other words** lists what somebody changed while reading. It stays the way it was said, unless you tick it. That includes everything that would turn the meaning around, such as "can" and "can't", or 15 and 50.
+- Press play next to a line to hear that moment.
+
+Captions keep their times and nothing is added that nobody said. Titles, posts and texts on the picture with the same mistakes are corrected as well, all in one step that can be taken back.
+
+It also works while transcribing. **Follow a script** in **Transcribe audio** takes the text; recordings that were read from a script have it already. **Keep what was heard** then brings back the words of the speech model. And if you only have a text without any times, **Time it by the voice** in **Import transcript** listens when each word is said.
+
+The comparison happens on your device, and the text stays a part of the project. Languages that put no spaces between words, such as Chinese, Japanese and Thai, cannot be compared yet.
 
 ### Who is talking
 

@@ -7,16 +7,20 @@ import {
   readSubtitles,
   SubtitleLimitError,
 } from "@/lib/transcript";
-import { transcriptLimitError } from "@/lib/project-limits";
+import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
+import { wordsOf } from "@/lib/sentences";
 import { speechSizeProblem } from "@/lib/speech-limits";
 import { getCloudSpeechModel } from "@/lib/speech-models";
+import { goOnAt } from "./go-on-at";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
+import styles from "./transcript-dialog.module.css";
 import { TranscriptionFailure } from "./transcription-status";
 import type { TranscriptionProblem } from "./use-transcription";
 import type { Cue, SpeakerInfo } from "@/lib/types";
 
 const MAX_PASTE = 300000;
 const MAX_FILE_BYTES = 2000000;
+const SCRIPT_ID = "script-to-follow";
 
 export function TranscriptDialog({
   file,
@@ -25,6 +29,7 @@ export function TranscriptDialog({
   mediaBytes,
   onClose,
   onImport,
+  script: known = "",
   onTranscribe,
   language,
   onLanguageChange,
@@ -46,7 +51,10 @@ export function TranscriptDialog({
   onClose: () => void;
   /** The people are the ones that a file names. */
   onImport: (cues: Cue[], speakers?: SpeakerInfo[]) => void;
-  onTranscribe: () => void;
+  /** What somebody read in this video, as far as that is known. */
+  script?: string;
+  /** New captions are written like the script, unless that is empty. */
+  onTranscribe: (script: string) => void;
   hasKey: boolean;
   problem: TranscriptionProblem | null;
   onKeepBegun: () => void;
@@ -61,7 +69,16 @@ export function TranscriptDialog({
       busy || problem ? "local" : "file",
     ),
     [text, setText] = useState(""),
+    [script, setScript] = useState(known),
+    [showsScript, setShowsScript] = useState(false),
     [error, setError] = useState("");
+  /** Whether this text can be found in what is said. */
+  const canListen =
+    hasMedia &&
+    !!text.trim() &&
+    !text.includes("-->") &&
+    text.length <= PROJECT_LIMITS.scriptCharacters;
+  const scriptWords = wordsOf(script).length;
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   const readVersion = useRef(0);
@@ -197,8 +214,9 @@ export function TranscriptDialog({
             maxLength={MAX_PASTE}
           />
           <p className="hint">
-            Plain text is spread evenly over the whole length. Review and adjust
-            its timing before exporting.
+            {canListen
+              ? "Plain text is spread evenly over the whole length, unless ClipRune listens when every word is said. That works with any text that somebody reads."
+              : "Plain text is spread evenly over the whole length. Review and adjust its timing before exporting."}
           </p>
           {error && (
             <p className="error-text" role="alert">
@@ -206,6 +224,19 @@ export function TranscriptDialog({
             </p>
           )}
           <div className="dialog-actions">
+            {canListen && (
+              <button
+                className="button secondary"
+                onClick={() => {
+                  setScript(text);
+                  setShowsScript(true);
+                  setTab("local");
+                  goOnAt(SCRIPT_ID);
+                }}
+              >
+                Time it by the voice
+              </button>
+            )}
             <button
               className="button primary"
               disabled={!text.trim()}
@@ -221,9 +252,6 @@ export function TranscriptDialog({
         </>
       ) : (
         <>
-          <div className="feature-icon">
-            <Mic size={24} />
-          </div>
           <h3>{cloud ? "Accurate cloud captions." : "Private by design."}</h3>
           <p className="muted">
             {cloudModel
@@ -237,6 +265,31 @@ export function TranscriptDialog({
             onLanguageChange={onLanguageChange}
             disabled={busy}
           />
+          <details
+            className={styles.script}
+            open={showsScript}
+            onToggle={(event) => setShowsScript(event.currentTarget.open)}
+          >
+            <summary id={SCRIPT_ID}>
+              Follow a script
+              {scriptWords > 0 &&
+                ` · ${scriptWords.toLocaleString("en-US")} ${scriptWords === 1 ? "word" : "words"}`}
+            </summary>
+            <textarea
+              aria-label="Script to follow"
+              dir="auto"
+              rows={4}
+              value={script}
+              readOnly={busy}
+              maxLength={PROJECT_LIMITS.scriptCharacters}
+              placeholder="Paste what was read…"
+              onChange={(event) => setScript(event.target.value)}
+            />
+            <p className="hint">
+              Where somebody says what is written here, captions get its names,
+              spelling and punctuation. It stays on this device.
+            </p>
+          </details>
           <p className="hint">
             {cloud
               ? "Works for up to 4 hours, sent in two-minute pieces. Keep this tab open until it is done."
@@ -248,7 +301,7 @@ export function TranscriptDialog({
               disabled={!hasMedia || !!tooLarge || (cloud && !hasKey)}
               onClick={() => {
                 readVersion.current++;
-                onTranscribe();
+                onTranscribe(script);
               }}
             >
               <Mic size={16} />{" "}

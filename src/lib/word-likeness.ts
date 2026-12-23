@@ -10,6 +10,7 @@ const MARKS = /[\u0300-\u036f\u0591-\u05c7\u064b-\u0652\u0670]/g;
 /** Languages that do not put spaces between words. */
 const WITHOUT_SPACES =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+export const hasUnspacedWords = (text: string) => WITHOUT_SPACES.test(text);
 /** Letters that are no other one with a mark. */
 const PLAIN: Record<string, string> = {
   ß: "ss",

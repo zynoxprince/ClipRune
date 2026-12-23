@@ -32,6 +32,18 @@ Every answer numbers its speakers anew. So that somebody keeps one number, the b
 
 Tried with excerpts of five real meetings, it found the right people again in four. In the fifth, where people often said only a word or two, some of these short remarks went to somebody else, and one person got a second number. Joining them takes one press.
 
+## Names that no model knows
+
+With a script, captions are written like it wherever somebody follows it. This happens after the model has answered, in the browser (`follow-script.ts`, `word-likeness.ts`, `script-captions.ts`), so it works with every model and with imported captions, and the script is never sent.
+
+1. **Finding the way.** Words that are the same in both show where somebody is in the script. Rare words say more than common ones. Going on somewhere else costs something, so that remarks, repeated sentences and other orders are possible.
+2. **Comparing what is in between.** Letters become sounds, roughly: "ph" is "f", vowels count half. Up to four words that were heard can be one that is written, and the other way round. From a likeness of 0.82 on they are the same word, names from 0.66 or 0.74 on, as names are mostly misheard and other words mostly not.
+3. **Leaving the meaning alone.** Numbers, negations, days, months and opposites such as "import" and "export" are never taken for each other, however alike they sound.
+
+What sounds different is offered, and never changed without being asked. In lists of typical mistakes that were made for this, it takes 85 of 88 misheard names for what they are, 64 of 81 other misheard words, and 14 of 109 words that were deliberately changed. How well this fits what a certain model makes of a certain voice was not measured.
+
+A script of an hour is compared in 0.4 seconds, one of four hours in about a second.
+
 ## Selection and recovery
 
 The editor keeps language and model choices in the current tab. Starting transcription captures both once. Closing and reopening the transcript dialog shows the active choices; controls are disabled while that job runs. Compatibility audio preparation retains the same selection.

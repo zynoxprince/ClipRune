@@ -304,6 +304,7 @@ export const projectSchema = z
       )
       .max(PROJECT_LIMITS.speakers)
       .optional(),
+    script: z.string().max(PROJECT_LIMITS.scriptCharacters).optional(),
     broll: z.array(broll).max(PROJECT_LIMITS.broll).optional(),
     clips: z.array(clip).max(PROJECT_LIMITS.clips),
     ...visualSchema.shape,

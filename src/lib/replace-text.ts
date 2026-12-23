@@ -29,6 +29,17 @@ export function countMatches(
   );
 }
 
+/** Replaces whole words in a text, which is in capitals where it was before. */
+export const replaceWords = (text: string, find: string, words: string) =>
+  text.replace(pattern(find, { wholeWords: true }), (found) => {
+    if (found.length > 1 && found === found.toUpperCase())
+      return words.toUpperCase();
+    const isLow = words === words.toLowerCase();
+    return isLow && /^\p{Lu}/u.test(found)
+      ? words.replace(/^\p{L}/u, (letter) => letter.toUpperCase())
+      : words;
+  });
+
 /**
  * Replace text in every caption. Captions left with nothing to say are
  * dropped, and highlighted words follow their new spelling.

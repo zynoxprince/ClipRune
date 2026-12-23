@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { spokenWords } from "@/lib/caption-words";
-import { captionsFromScript, followScript } from "@/lib/script-captions";
+import {
+  captionsFromScript,
+  compareWithScript,
+  type Decided,
+} from "@/lib/script-captions";
 import { wordsOf } from "@/lib/sentences";
 import { speechChunksToCues, type SpeechChunk } from "@/lib/transcript";
-import type { Cue, Word } from "@/lib/types";
+import type { Cue, Project, Word } from "@/lib/types";
 
 /** One word each half second, which takes 0.4 seconds of it. */
 const speak = (text: string, speaker?: number): Word[] =>
@@ -35,6 +39,16 @@ const times = (pieces: readonly { start: number; end: number }[] = []) =>
     Number(end.toFixed(3)),
   ]);
 
+/** What a script says about captions, and what becomes of them. */
+function followScript(
+  project: Pick<Project, "cues" | "words">,
+  script: string,
+  decided?: Decided,
+) {
+  const { correct, ...found } = compareWithScript(project, script);
+  return { ...found, ...correct(decided) };
+}
+
 const HEARD = "welcome to clip rune today we cut a podcast into clips";
 const SCRIPT = "Welcome to ClipRune! Today, we cut a podcast into clips.";
 
@@ -65,10 +79,15 @@ describe("captions in the words of a script", () => {
         said: "clip rune",
         written: "ClipRune",
         same: true,
-        at: 1,
         count: 1,
+        start: 1,
+        end: 1.9,
+        before: "welcome to",
+        after: "today we cut",
       },
     ]);
+    // These are "Welcome", "Today," and "clips."
+    expect(found.signs).toBe(3);
     expect(found.share).toBe(1);
     expect({ cues, words }).toEqual(before);
   });
@@ -202,10 +221,10 @@ describe("captions in the words of a script", () => {
       "and then I teach you more about ClipRune.",
     ]);
     expect(
-      found.differences.map(({ said, written, same, at, count }) => [
+      found.differences.map(({ said, written, same, start, count }) => [
         `${said} → ${written}`,
         same,
-        at,
+        start,
         count,
       ]),
     ).toEqual([
@@ -231,6 +250,27 @@ describe("captions in the words of a script", () => {
     );
     // What can be decided stays the same.
     expect(other.differences).toEqual(found.differences);
+    // Other words that are left alone still get the signs of the script.
+    const heard = captions(speak("so I love it and you do as well"), 9);
+    const { signs, cues: signed } = followScript(
+      { cues: heard },
+      "So I like it, and you do as well.",
+    );
+    expect(texts(signed)).toEqual(["So I love it, and you do as well."]);
+    expect(signs).toBe(3);
+  });
+  it("show what is around a difference", () => {
+    const words = speak("clip rune is what I use and I do love it all");
+    const { differences } = compareWithScript(
+      { cues: captions(words, 6, 6), words },
+      "ClipRune is what I use, and I do like it all.",
+    );
+    expect(
+      differences.map(({ before, said, after }) => [before, said, after]),
+    ).toEqual([
+      ["", "Clip rune", "is what I"],
+      ["and I do", "love", "it all"],
+    ]);
   });
   it("find their words again after somebody has corrected them by hand", () => {
     const words = speak(HEARD);
@@ -261,6 +301,7 @@ describe("captions in the words of a script", () => {
     expect(followScript({ cues: [] }, SCRIPT)).toEqual({
       cues: [],
       differences: [],
+      signs: 0,
       share: 0,
     });
   });
@@ -274,6 +315,7 @@ describe("captions in the words of a script", () => {
     expect(found.cues).toEqual(cues);
     expect(found.words).toEqual(words);
     expect(found.differences).toEqual([]);
+    expect(found.signs).toBe(0);
     expect(found.share).toBe(0);
   });
 });

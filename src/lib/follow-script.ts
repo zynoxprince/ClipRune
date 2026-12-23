@@ -128,7 +128,10 @@ type Habits = { knowsCase: boolean; isLoud: boolean; knowsSigns: boolean };
 function readScript(script: string): { words: Written[]; habits: Habits } {
   const read = script
     .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
-    .replace(/\[[^\]\n]*\]/g, " ")
+    .replace(
+      /[^\S\n]*\[[^\]\n]*\](?:[^\S\n]*([.,;:!?…]))?/g,
+      (_, sign?: string) => sign ?? " ",
+    )
     .split("\n")
     .map((line) => line.replace(/^\s*(?:[-–—*•·+#>]+|\d+[.)])\s+/, ""))
     .flatMap((line) =>
@@ -298,13 +301,15 @@ function sameness(
   { from, to, first, end }: Omit<Pair, "same">,
   limits = ALIKE,
 ): number {
-  // Nobody says "um" in the middle of a word.
-  if (to - from > 1 && (isFill(heard[from]) || isFill(heard[to - 1]))) return 0;
-  const isName = script.slice(first, end).some((word) => word.isName);
-  const other = isCapital(heard[from].word);
-  const limit = isName ? (other ? limits.otherName : limits.name) : limits.word;
+  const words = script.slice(first, end);
   const said = join(heard, from, to);
-  const written = join(script, first, end);
+  const written = join(words, 0, words.length);
+  // A name does not make it easier for the words next to it.
+  const names = words.filter(({ isName }) => isName);
+  const share = join(names, 0, names.length).length / written.length;
+  const { name, otherName } = limits;
+  const forNames = isCapital(heard[from].word) ? otherName : name;
+  const limit = limits.word + (forNames - limits.word) * share;
   const isOther =
     to - from === end - first &&
     heard
@@ -358,8 +363,10 @@ function pairBetween(
           same: true,
         };
         const more = sameness(heard, script, pair);
-        if (!more || more + gains[i + said][j + written] <= gain) continue;
-        gain = more + gains[i + said][j + written];
+        const all = more + gains[i + said][j + written];
+        // Two words that are right on their own are no group.
+        if (!more || all < gain + 0.001) continue;
+        gain = all;
         pairs.set(`${i} ${j}`, pair);
       }
       gains[i][j] = gain;
@@ -368,8 +375,7 @@ function pairBetween(
   let [i, j] = [0, 0];
   while (i < wide && j < high) {
     const pair = pairs.get(`${i} ${j}`);
-    const without = Math.max(gains[i + 1][j], gains[i][j + 1]);
-    if (pair && gains[i][j] > without) {
+    if (pair) {
       found.push(pair);
       [i, j] = [pair.to - from, pair.end - first];
     } else if (gains[i + 1][j] >= gains[i][j + 1]) i++;

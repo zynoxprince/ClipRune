@@ -22,7 +22,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Record**
 
 - Your camera, your screen, both together, or only your voice, with a countdown and as many breaks as you like.
-- **Read from a script** that scrolls next to the camera, at the speed you talk.
+- **Read from a script** that scrolls next to the camera, at the speed you talk. Captions get its spelling.
 - A screen and a camera stay two pictures: all of the screen, with your face above, below, beside it or in a corner, in every shape. Swap them, or show only one.
 - **It edits itself:** a closer look where you write or click, only your face while nothing happens on the screen, and time to read whatever is new. All of it can be changed.
 - Every few seconds are stored at once. If the browser crashes, the recording is still there.
@@ -38,6 +38,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 - Transcribes up to 4 hours: on the device with Whisper, or in the cloud with ElevenLabs Scribe v2 or Google Gemini 3.5 Transcribe, which also time every word and tell speakers apart.
 - **Who is talking**: give the people in an interview a name and a color. Captions can show both, and names go into WebVTT and text files. Cloud models know the same person through a whole recording; for all other captions, a menu next to them says who talks from there on.
+- **Correct misheard words** by comparing them with the text that was read. Names, terms and punctuation become right; what was said in other words is up to you.
 - Imports SRT, WebVTT and plain text, finds and replaces words, and translates captions into 13 languages.
 - 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. **Save your own style**, with your handle and logo, and let new projects start with it.
 

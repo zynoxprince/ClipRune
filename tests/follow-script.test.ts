@@ -82,8 +82,9 @@ describe("reading along in a script", () => {
     expect(readAlong(wordsOf(heard), "")).toEqual([]);
     expect(readAlong(wordsOf(heard), "  \n — \n")).toEqual([]);
     expect(readAlong([], SCRIPT)).toEqual([]);
-    // Two words in common are an accident.
+    // Two words in common are an accident, and so are some small ones.
     expect(readAlong(wordsOf("your browser is old"), SCRIPT)).toEqual([]);
+    expect(readAlong(wordsOf("so it is a cat"), "It is a house.")).toEqual([]);
   });
   it("never turns a sentence into its opposite", () => {
     expect(
@@ -141,6 +142,26 @@ describe("reading along in a script", () => {
       "every day → everyday",
     ]);
   });
+  it("corrects each word on its own where that is possible", () => {
+    expect(
+      corrected(
+        "their dog likes clip rune to and there cat likes super base",
+        "Their dog likes ClipRune, too, and their cat likes Supabase.",
+      ),
+    ).toEqual([
+      "clip rune → ClipRune",
+      "to → too",
+      "there → their",
+      "super base → Supabase",
+    ]);
+    // Next to a name, other words are still not that easy to mistake.
+    expect(
+      corrected(
+        "this is how the word clip rune was found many years ago",
+        "This is how the world ClipRune was found many years ago.",
+      ),
+    ).toEqual(["clip rune → ClipRune"]);
+  });
   it("does not make hesitations a part of a word", () => {
     expect(
       follow(
@@ -154,6 +175,22 @@ describe("reading along in a script", () => {
         "We call it beautiful, and it is for everybody.",
       ),
     ).toBe("We call it ‹um› {lovely, | beautiful} and it is for everybody.");
+    expect(
+      corrected("ask the um pire about it", "Ask the umpire about it."),
+    ).toEqual(["um pire → umpire"]);
+  });
+  it("tells a remark from another wording", () => {
+    const script = "We call it ClipRune, and it is for everybody.";
+    expect(
+      follow("we call it the best thing ever and it is for everybody", script),
+    ).toBe("We call it ‹the› ‹best› ‹thing› ‹ever› and it is for everybody.");
+    // What is said in a long one has nothing to do with the script.
+    expect(
+      corrected(
+        "we call it oh sorry one moment please my phone rings in the clip room now where did we stop and it is for everybody",
+        script,
+      ),
+    ).toEqual([]);
   });
   it("looks for the most alike of all words between two that are known", () => {
     expect(
@@ -269,6 +306,12 @@ describe("signs and capitals", () => {
         "# Welcome\n[smile] Hi, I'm **Anna**.\n\n- First, drop your [video](https://example.com).\n- Then press *Find clips* now!",
       ),
     ).toBe("Hi, I'm Anna. First, drop your video. Then press Find clips now!");
+    expect(
+      follow(
+        "so this is it and now we begin",
+        "So this is it [pause]. And now [look up]\n- we begin.",
+      ),
+    ).toBe("So this is it. And now we begin.");
   });
 });
 

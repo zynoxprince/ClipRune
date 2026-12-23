@@ -64,6 +64,7 @@ export type StudioDialog =
   | "batch"
   | "reel"
   | "translate"
+  | "correct"
   | "offline"
   | "storage";
 
@@ -265,6 +266,13 @@ export function editorCommands({
             "translate",
             "Translate captions",
             "language",
+            "Project",
+          ),
+          dialogCommand(
+            open,
+            "correct",
+            "Correct misheard words",
+            "script text read teleprompter names spelling typos wrong mistakes captions transcript",
             "Project",
           ),
           {
