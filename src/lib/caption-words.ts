@@ -2,29 +2,47 @@ import { isFiller } from "./cuts";
 import { wordsOf } from "./sentences";
 import type { Cue, Cut, Project, Word } from "./types";
 
-const WORD_SLACK = 0.08;
+/** Captions are not always as exact as their words, but nearly. */
+const WHOLE = 0.9;
 
 /**
  * The recognized words behind a caption, when there is exactly one per written
  * word. Captions edited to a different length have no usable match.
  */
 export function spokenWords(
-  project: Pick<Project, "words">,
-  cue: Pick<Cue, "start" | "end">,
+  { words }: Pick<Project, "words">,
+  cue: Pick<Cue, "start" | "end" | "speaker">,
   count: number,
 ): Word[] | null {
-  const words = project.words;
   if (!words?.length || count < 1) return null;
-  let lo = 0;
-  let hi = words.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (words[mid].start < cue.start - WORD_SLACK) lo = mid + 1;
-    else hi = mid;
+  let low = 0;
+  let high = words.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (words[middle].start < cue.start) low = middle + 1;
+    else high = middle;
   }
-  let end = lo;
-  while (end < words.length && words[end].start < cue.end + WORD_SLACK) end++;
-  return end - lo === count ? words.slice(lo, end) : null;
+  while (low > 0 && words[low - 1].end > cue.start) low--;
+  /** How much of each word is heard during the caption. */
+  let heard: { word: Word; share: number }[] = [];
+  for (let at = low; at < words.length && words[at].start < cue.end; at++) {
+    const word = words[at];
+    const share =
+      (Math.min(word.end, cue.end) - Math.max(word.start, cue.start)) /
+      (word.end - word.start);
+    if (share > 0) heard.push({ word, share });
+  }
+  // Somebody else can talk at the same time, in a caption of their own.
+  const own = heard.filter(({ word }) => word.speaker === cue.speaker);
+  if (own.length) heard = own;
+  // Whoever moves an edge a little changes when a caption is seen, but not
+  // what it says. So its text tells whether a word at an edge is a part of it.
+  const edges = heard
+    .filter(({ share }) => share < WHOLE)
+    .sort((a, b) => a.share - b.share)
+    .slice(0, Math.max(0, heard.length - count));
+  if (heard.length - edges.length !== count) return null;
+  return heard.filter((item) => !edges.includes(item)).map(({ word }) => word);
 }
 
 /**
@@ -33,7 +51,7 @@ export function spokenWords(
  */
 export function wordTimes(
   project: Pick<Project, "words">,
-  cue: Pick<Cue, "start" | "end">,
+  cue: Pick<Cue, "start" | "end" | "speaker">,
   count: number,
 ): Array<[number, number]> | null {
   return (
@@ -91,7 +109,7 @@ export type CaptionWords = {
  */
 export function captionWords(
   project: Pick<Project, "words">,
-  cue: Pick<Cue, "start" | "end" | "text">,
+  cue: Pick<Cue, "start" | "end" | "text" | "speaker">,
   cuts?: readonly Cut[],
 ): CaptionWords {
   const tokens = wordsOf(cue.text);

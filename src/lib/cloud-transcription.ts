@@ -180,6 +180,9 @@ type SttSegment = { text?: unknown; start?: unknown; end?: unknown };
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
+/** Times are rounded, so that a short word can seem to take no time at all. */
+const SHORTEST_WORD = 0.04;
+
 /** Prefer word timing; fall back to segment timing when words are absent. */
 export function responseToChunks(
   body: { words?: unknown; segments?: unknown },
@@ -195,7 +198,12 @@ export function responseToChunks(
       ? [
           {
             text: text.trim(),
-            timestamp: [offset + start, finite(end) ? offset + end : null],
+            timestamp: [
+              offset + start,
+              finite(end)
+                ? offset + Math.max(end, start + SHORTEST_WORD)
+                : null,
+            ],
             ...(Number.isInteger(speaker) && (speaker as number) >= 0
               ? { speaker: speaker as number }
               : {}),

@@ -53,6 +53,23 @@ describe("cloud transcription helpers", () => {
     expect(windowBoundaries(tone(60))).toEqual([[0, 60 * 16000]]);
   });
 
+  it("loses no word that seems to take no time", () => {
+    const chunks = responseToChunks(
+      {
+        words: [
+          { word: "It", start: 1, end: 1.2 },
+          { word: "is", start: 1.2, end: 1.2 },
+          { word: "a", start: 1.2, end: 1.1 },
+          { word: "dog.", start: 1.2, end: 1.6 },
+        ],
+      },
+      0,
+    );
+    expect(speechChunksToCues(chunks, 2)).toMatchObject([
+      { text: "It is a dog.", start: 1, end: 1.6 },
+    ]);
+  });
+
   it("maps word timing, falls back to segments, and applies the offset", () => {
     expect(
       responseToChunks({ words: [{ word: " Hi ", start: 1, end: 1.5 }] }, 10),
