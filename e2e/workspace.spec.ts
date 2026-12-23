@@ -125,6 +125,27 @@ test("a dropped video starts a project and its picture stays in the list", async
   await expect.poll(() => page.evaluate(countCovers)).toBe(0);
 });
 
+test("whoever chooses no file after all is still where they were", async ({
+  page,
+}) => {
+  await importVideo(page);
+  await page.getByRole("button", { name: "Transcript", exact: true }).click();
+  await page.getByRole("button", { name: "Add transcript" }).first().click();
+  const dialog = page.getByRole("dialog");
+  const text = page.getByLabel("Or paste a transcript");
+  await text.fill("What was said");
+  // Browsers tell the field that there are no files, and that is all.
+  await page
+    .getByLabel("Import subtitle file")
+    .evaluate((input) =>
+      input.dispatchEvent(new Event("cancel", { bubbles: true })),
+    );
+  await expect(dialog).toBeVisible();
+  await expect(text).toHaveValue("What was said");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
 test("phones keep the picture in sight while styling", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
@@ -203,4 +224,42 @@ test("an offer to take something back waits for whoever wants it", async ({
   await page.mouse.move(5, 400);
   await page.clock.runFor(13_000);
   await expect(clips).toHaveCount(0);
+});
+
+test("a message does not go with the time of the one before", async ({
+  page,
+}) => {
+  // A timer can be over in the very moment before it is stopped.
+  await page.addInitScript(() => {
+    const { setTimeout } = window;
+    const over: (() => void)[] = [];
+    Object.assign(window, { over });
+    window.setTimeout = ((happen: () => void, time?: number) =>
+      time === 12_000
+        ? over.push(happen) && -1
+        : setTimeout(happen, time)) as typeof window.setTimeout;
+  });
+  const timeIsOver = (message: number) =>
+    page.evaluate(
+      (message) =>
+        (window as unknown as { over: (() => void)[] }).over[message](),
+      message,
+    );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore a sample" }).click();
+  const message = page.locator(".toast");
+  for (let removed = 0; removed < 2; removed++) {
+    await page
+      .getByRole("button", { name: /^Duplicate/ })
+      .first()
+      .click();
+    await expect(message).toHaveCount(0);
+    await page.keyboard.press("Delete");
+    await expect(message).toContainText("Bring it back");
+  }
+  await timeIsOver(0);
+  await page.waitForTimeout(100);
+  await expect(message).toContainText("Bring it back");
+  await timeIsOver(1);
+  await expect(message).toHaveCount(0);
 });

@@ -378,7 +378,11 @@ export function Studio() {
       setToast({ message, undo, offer }),
     [],
   );
-  const dismissToast = useCallback(() => setToast(null), []);
+  const dismissToast = useCallback(
+    (notice: Notice) =>
+      setToast((current) => (current === notice ? null : current)),
+    [],
+  );
   const toldOffline = useRef(false);
   useEffect(() => {
     // Connections can come and go many times. Knowing it once is enough.

@@ -25,6 +25,8 @@ export function Dialog({
       aria-labelledby={titleId}
       className={`dialog ${wide ? "dialog-wide" : ""}`}
       onCancel={(event) => {
+        // Files that somebody does not choose after all are canceled, too.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}

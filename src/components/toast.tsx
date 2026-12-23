@@ -25,14 +25,21 @@ export function Toast({
   /** A dialog lies on top, so nobody can read this now. */
   covered: boolean;
   onUndo: () => void;
-  /** Has to stay the same function, or the time starts again. */
-  onDismiss: () => void;
+  /**
+   * Takes this one away, and never another that is there by now: a timer can
+   * be over in the moment before it is stopped. This has to stay the same
+   * function, or the time starts again.
+   */
+  onDismiss: (notice: Notice) => void;
 }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held || covered) return;
     const hasChoice = !!notice.undo || !!notice.offer;
-    const timer = setTimeout(onDismiss, hasChoice ? OFFERED_MS : SHOWN_MS);
+    const timer = setTimeout(
+      () => onDismiss(notice),
+      hasChoice ? OFFERED_MS : SHOWN_MS,
+    );
     return () => clearTimeout(timer);
   }, [notice, held, covered, onDismiss]);
   return (
@@ -52,7 +59,7 @@ export function Toast({
               <button
                 className="text-link"
                 onClick={() => {
-                  onDismiss();
+                  onDismiss(notice);
                   notice.offer?.accept();
                 }}
               >
@@ -70,7 +77,7 @@ export function Toast({
       <button
         aria-label="Dismiss notification"
         className="icon-button"
-        onClick={onDismiss}
+        onClick={() => onDismiss(notice)}
       >
         <X size={16} />
       </button>
