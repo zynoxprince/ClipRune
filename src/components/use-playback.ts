@@ -10,12 +10,15 @@ import {
 import { cutAt, outputTimeAt, speedOf } from "@/lib/cuts";
 import type { SoundPlayer } from "@/lib/sound-player";
 import type { Clip, Project } from "@/lib/types";
+import { goesFurther, goStraight, moveTo } from "@/lib/video-moves";
 
 export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 /** Closer than this to the end counts as having finished. */
 const END_SLACK = 0.05;
 /** A video's clock is this much coarser than the times it is asked for. */
 const ROUNDING = 0.001;
+/** Pictures that take longer than this to come do not say when the next will. */
+const LONGEST_STEP = 0.05;
 /** The time of a finished clip, or undefined outside of it. */
 const clipTime = (clip: Clip | undefined, time: number) =>
   clip && time >= clip.start - ROUNDING && time < clip.end
@@ -81,9 +84,11 @@ export function usePlayback({
   /** The video has arrived, unless it is where the playhead was put anyway. */
   const arrive = useCallback(
     (value: number) => {
+      const video = videoRef.current;
+      if (video && goesFurther(video)) return;
       if (Math.abs(value - live.current.time) > ROUNDING) show(value);
     },
-    [show],
+    [show, videoRef],
   );
   /** The exact playhead: the displayed time only updates ten times a second. */
   const now = useCallback(() => {
@@ -104,7 +109,7 @@ export function usePlayback({
       stop();
       const next = Math.min(Math.max(0, value), live.current.duration);
       show(next);
-      if (videoRef.current) videoRef.current.currentTime = next;
+      if (videoRef.current) moveTo(videoRef.current, next);
     },
     [show, stop, videoRef],
   );
@@ -126,6 +131,7 @@ export function usePlayback({
         withinClip.current ? clipTime(clip, time) : undefined,
       );
     if (video) {
+      goStraight(video);
       const begun = video.play();
       beginning.current = begun;
       // Somebody can stop it, or start it again, before that is decided.
@@ -160,23 +166,27 @@ export function usePlayback({
     const tick = (timestamp: number) => {
       const video = videoRef.current;
       const { clip, duration, loop, speed } = live.current;
-      let position = video
-        ? video.currentTime
-        : live.current.time + ((timestamp - last) / 1000) * rate();
+      const step = ((timestamp - last) / 1000) * rate();
+      let position = video ? video.currentTime : live.current.time + step;
       last = timestamp;
+      // By the next time it would be too late: what comes after a clip can be
+      // another video, of which nobody should see a single picture.
+      const soon = position + (video ? Math.min(step, LONGEST_STEP) : 0);
       const move = (value: number) => {
         position = value;
         if (video) video.currentTime = value;
       };
       const bounded = withinClip.current ? clip : undefined;
       // Playing a tightened clip jumps over its removed ranges.
-      const cut = bounded && cutAt(bounded, position);
+      const cut = bounded && cutAt(bounded, soon);
       if (cut) move(cut.end);
       const end = Math.min(bounded?.end ?? duration, until.current);
-      if (position >= end || video?.ended) {
+      if (Math.max(soon, position) >= end || video?.ended) {
         if (!loop || until.current < Infinity) {
           stop();
           show(end);
+          // It may have gone on for a moment before it was told to stop.
+          if (video && end < duration) moveTo(video, end);
           return;
         }
         move(bounded?.start ?? 0);

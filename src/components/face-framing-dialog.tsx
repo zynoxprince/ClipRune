@@ -12,6 +12,7 @@ import {
 } from "@/lib/follow-faces";
 import { formatTime } from "@/lib/transcript";
 import type { Clip, Project } from "@/lib/types";
+import { goesFurther, goStraight, moveTo } from "@/lib/video-moves";
 import { Dialog } from "./dialog";
 import { Preview } from "./preview";
 import styles from "./face-framing-dialog.module.css";
@@ -103,7 +104,7 @@ export function FaceFramingDialog({
   }, [playing, clip]);
 
   function snapshotTime(video: HTMLVideoElement) {
-    if (Number.isFinite(video.currentTime))
+    if (Number.isFinite(video.currentTime) && !goesFurther(video))
       setTime(Math.max(clip.start, Math.min(clip.end, video.currentTime)));
   }
 
@@ -112,7 +113,7 @@ export function FaceFramingDialog({
     if (!video || !ready || !Number.isFinite(next)) return;
     const bounded = Math.max(clip.start, Math.min(clip.end, next));
     if (bounded === clip.end) video.pause();
-    video.currentTime = bounded;
+    moveTo(video, bounded);
     setTime(bounded);
   }
 
@@ -127,6 +128,7 @@ export function FaceFramingDialog({
     if (video.currentTime >= clip.end || video.currentTime < clip.start)
       seek(clip.start);
     setPreviewError("");
+    goStraight(video);
     const source = video.src;
     void video.play().catch((reason: unknown) => {
       if (reason instanceof DOMException && reason.name === "AbortError")

@@ -3,10 +3,10 @@ import { followBrollImages } from "./broll-store";
 import { loadFonts, neededFonts } from "./caption-fonts";
 import { exportSize } from "./export-settings";
 import { loadLogo } from "./logo";
-import { waitForMediaEvent } from "./media-wait";
 import { drawFrame } from "./render";
 import { standing } from "./text-render";
 import type { Clip, Project } from "./types";
+import { arrival } from "./video-moves";
 
 /** What to write on a cover. */
 export type CoverText = { title: boolean; captions: boolean };
@@ -68,14 +68,7 @@ export async function saveCover(
   try {
     await pictures.at(styled.broll ?? [], time);
     // On its way to another moment, a video has no picture to show.
-    if (video?.seeking)
-      await waitForMediaEvent(
-        video,
-        "seeked",
-        new AbortController().signal,
-        10_000,
-        () => undefined,
-      );
+    if (video) await arrival(video, new AbortController().signal);
     // A video that plays has moved on in the meantime.
     const now = video?.currentTime ?? time;
     const cover = coverOf(project, clip, now, text);

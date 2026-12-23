@@ -42,6 +42,8 @@ export function Preview({
   onText?: (text: TextPlacement) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** The video whose picture is seen here, if there is any. */
+  const seen = useRef("");
   const fontRevision = useClipFonts(project, clip);
   const report = useRef(onText);
   useEffect(() => {
@@ -52,9 +54,13 @@ export function Preview({
     if (!element) return;
     const context = element.getContext("2d");
     if (!context) return;
+    const video = videoRef.current;
     const size = outputSize(project, 960);
-    if (element.width !== size.width) element.width = size.width;
-    if (element.height !== size.height) element.height = size.height;
+    if (element.width !== size.width || element.height !== size.height) {
+      // This also wipes it.
+      Object.assign(element, size);
+      seen.current = "";
+    }
     const started = performance.now();
     // A resting picture in the middle of a change would be dark or half gone,
     // and so would a text that is only just coming.
@@ -65,35 +71,47 @@ export function Preview({
       playing || !clip?.texts ? clip : { ...clip, texts: standing(clip.texts) };
     let frame = 0;
     const paint = (now: number) => {
+      if (playing) frame = requestAnimationFrame(paint);
+      const isReady =
+        !!video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+      // On its way to another moment, a video has no picture. Until it is
+      // there, the one before stays: a dark one would flicker at every cut.
+      if (video?.seeking && !isReady && video.currentSrc === seen.current)
+        return;
+      seen.current = isReady && !project.audioOnly ? video.currentSrc : "";
       const frameTime = playing
-        ? (videoRef.current?.currentTime ??
-          time + ((now - started) / 1000) * speed)
+        ? (video?.currentTime ?? time + ((now - started) / 1000) * speed)
         : time;
       const text = drawFrame(
         context,
-        videoRef.current,
+        video,
         shown,
         frameTime,
         size.width,
         size.height,
         written,
       );
+      if (playing) return;
       const place = (box?: OverlayBox) => box && asShares(box, size);
-      if (playing) frame = requestAnimationFrame(paint);
-      else
-        report.current?.({
-          headline: place(text.headline),
-          caption: place(text.caption),
-          wave: place(text.wave),
-          texts: text.texts?.map((drawn) => ({
-            ...drawn,
-            box: asShares(drawn.box, size),
-          })),
-        });
+      report.current?.({
+        headline: place(text.headline),
+        caption: place(text.caption),
+        wave: place(text.wave),
+        texts: text.texts?.map((drawn) => ({
+          ...drawn,
+          box: asShares(drawn.box, size),
+        })),
+      });
     };
+    // While somebody drags the playhead, it goes on right after it has arrived.
+    const arrived = () => paint(performance.now());
     if (playing) report.current?.(NO_TEXT);
+    else video?.addEventListener("seeked", arrived);
     paint(started);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      video?.removeEventListener("seeked", arrived);
+    };
   }, [project, clip, time, videoRef, playing, speed, mediaFrame, fontRevision]);
   return (
     <canvas

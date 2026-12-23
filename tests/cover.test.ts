@@ -5,6 +5,7 @@ import { demoProject } from "@/lib/demo";
 import { headlineAlpha } from "@/lib/overlay-render";
 import { drawFrame } from "@/lib/render";
 import type { Clip, Project } from "@/lib/types";
+import { moveTo } from "@/lib/video-moves";
 
 vi.mock("@/lib/render", () => ({ drawFrame: vi.fn() }));
 
@@ -105,10 +106,21 @@ describe("saving a cover", () => {
   it("waits until a video shows the moment it was sent to", async () => {
     const sizes = canvas(picture);
     vi.mocked(drawFrame).mockClear();
+    vi.stubGlobal("requestAnimationFrame", (then: () => void) =>
+      setTimeout(then, 1),
+    );
     const video = Object.assign(new EventTarget(), {
+      currentSrc: "blob:video",
       seeking: true,
-      currentTime: 12,
+      currentTime: 5,
     });
+    const arrive = async () => {
+      video.seeking = false;
+      video.dispatchEvent(new Event("seeked"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    // It is on its way, and goes on to another moment from there.
+    moveTo(video as unknown as HTMLVideoElement, 12);
     const saving = saveCover(
       video as unknown as HTMLVideoElement,
       { ...project, demo: undefined },
@@ -118,7 +130,10 @@ describe("saving a cover", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(drawFrame).not.toHaveBeenCalled();
-    video.dispatchEvent(new Event("seeked"));
+    await arrive();
+    expect(video.currentTime).toBe(12);
+    video.seeking = true;
+    await arrive();
     expect(await saving).toBe(picture);
     expect(drawFrame).toHaveBeenCalledOnce();
     expect(vi.mocked(drawFrame).mock.lastCall![1]).toBe(video);

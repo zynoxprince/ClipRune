@@ -70,6 +70,8 @@ Good places to start in `src/lib`:
 
 **An export is a snapshot.** It uses the project as it was when it started, for the video, its subtitles, retries and the archive.
 
+**The preview is never empty between two moments.** A video that is asked for another moment has no picture until it gets there. The canvas keeps the last one for so long, or every cut would flicker. While somebody drags the playhead, a video that always starts over never gets anywhere, so `video-moves.ts` lets it arrive, shows that, and only then sends it to where the playhead is by now.
+
 **Long work can be stopped, and loses nothing.** Every task has an `AbortSignal`, one end, and ignores answers to a question that is no longer asked. Transcripts are kept up to where they got. AI results are saved as soon as they arrive, and space for them is reserved before the request is paid for.
 
 **One undo step for one intention.** `edit-history.ts` groups a drag or a burst of typing. Forty steps are kept in memory. What was measured (waveform, silences) or paid for (analyses, translations) is not undone.
