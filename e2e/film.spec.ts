@@ -49,9 +49,12 @@ const colors = (canvas: ReturnType<Page["locator"]>, ...places: number[]) =>
     (element: HTMLCanvasElement, places) =>
       places.map((place) => {
         const { width, height } = element;
-        const [r, , b, alpha] = element
+        const at = Math.round(width * place);
+        const { data } = element
           .getContext("2d")!
-          .getImageData(Math.round(width * place), height / 2, 1, 1).data;
+          .getImageData(at, height / 2, 2, 1);
+        // One of two neighbors can be the gap between pictures.
+        const [r, , b, alpha] = data.slice(data[3] < data[7] ? 4 : 0);
         // Whatever only stands in for a picture can be seen through.
         if (alpha < 255) return "missing";
         return r > 180 && b < 70 ? "red" : b > 180 && r < 70 ? "blue" : "other";
