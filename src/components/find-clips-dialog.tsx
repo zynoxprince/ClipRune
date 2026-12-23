@@ -23,6 +23,7 @@ import { sourceWord, type Project } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
+import { whatSwitchingDoes } from "./view-director";
 import styles from "./find-clips-dialog.module.css";
 
 const PLACES: { value: FinderPlace; label: string }[] = [
@@ -273,6 +274,24 @@ export function FindClipsDialog({
             </small>
           </span>
         </label>
+        {project.frameMode === "split" && !project.audioOnly && (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={options.views && canFollow}
+              disabled={!canFollow}
+              onChange={(event) => onOptions({ views: event.target.checked })}
+            />
+            <span>
+              Switch between both views
+              <small>
+                {canFollow
+                  ? whatSwitchingDoes(project.cameraAt !== undefined)
+                  : `Attach the source ${source}, so ClipRune can see what happens`}
+              </small>
+            </span>
+          </label>
+        )}
         <label className="check-row">
           <input
             type="checkbox"

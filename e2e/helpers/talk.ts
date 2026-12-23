@@ -27,8 +27,18 @@ export const TWO: Somebody[] = [
     ],
   },
 ];
+/** A red picture with boxes on it. */
+export type Film = {
+  width: number;
+  height: number;
+  /** For FFmpeg's drawbox, which can also be told when to begin with it. */
+  boxes: readonly string[];
+  /** How long it is. */
+  seconds?: number;
+  rate?: number;
+};
 /** Red on the left and blue on the right. */
-const RED_AND_BLUE = {
+const RED_AND_BLUE: Film = {
   width: 960,
   height: 540,
   boxes: ["x=480:y=0:w=480:h=540:color=0x0000ff"],
@@ -38,8 +48,7 @@ export async function openTalk(
   page: Page,
   testInfo: TestInfo,
   changes: Partial<Project> = {},
-  /** A red picture with boxes on it. */
-  { width, height, boxes } = RED_AND_BLUE,
+  { width, height, boxes, seconds = 12, rate = 30 } = RED_AND_BLUE,
 ) {
   await fakeFaceWorkers(page);
   const source = testInfo.outputPath("talk.mp4");
@@ -47,16 +56,16 @@ export async function openTalk(
     ...["-hide_banner", "-loglevel", "error", "-y"],
     ...["-f", "lavfi", "-i"],
     [
-      `color=c=0xff0000:size=${width}x${height}:rate=30:duration=12`,
+      `color=c=0xff0000:size=${width}x${height}:rate=${rate}:duration=${seconds}`,
       ...boxes.map((box) => `drawbox=${box}:t=fill`),
     ].join(),
     // A tone, to have some sound.
-    ...["-f", "lavfi", "-i", "sine=frequency=330:duration=12"],
+    ...["-f", "lavfi", "-i", `sine=frequency=330:duration=${seconds}`],
     ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"],
     ...["-movflags", "+faststart", source],
   ]);
   const project: Project = {
-    ...createProject("Two people", 12, "talk.mp4", width, height),
+    ...createProject("Two people", seconds, "talk.mp4", width, height),
     captionStyle: "none",
     ...changes,
   };

@@ -30,8 +30,8 @@ export function RecordDialog({
 }: {
   /** A project is being made. */
   busy: boolean;
-  /** Makes a project of a recording. */
-  onUse: (take: Take) => void;
+  /** Makes a project of a recording, and lets it switch between its views. */
+  onUse: (take: Take, options: { views: boolean }) => void;
   onClose: () => void;
 }) {
   const [session] = useState(createRecordingSession);
@@ -91,7 +91,9 @@ export function RecordDialog({
                 : state.note
             }
             busy={busy}
-            onUse={() => onUse(state.take)}
+            switching={choices.views}
+            onSwitching={(views) => change({ views })}
+            onUse={() => onUse(state.take, choices)}
             onAgain={() => choose(state.take.kind)}
             onRemove={() => void session.remove()}
           />

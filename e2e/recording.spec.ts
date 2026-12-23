@@ -24,7 +24,10 @@ const clock = (page: Page) => dialog(page).getByRole("timer");
 /** Waits until a recording is that long. */
 const passed = (page: Page, seconds: number) =>
   expect
-    .poll(async () => Number((await clock(page).textContent())!.split(":")[1]))
+    .poll(
+      async () => Number((await clock(page).textContent())!.split(":")[1]),
+      { timeout: 10_000 + seconds * 1_000 },
+    )
     .toBeGreaterThanOrEqual(seconds);
 /** Opens the dialog and turns on what is to be recorded. */
 async function choose(page: Page, kind: RegExp, address = "/") {
@@ -236,6 +239,65 @@ test("a screen and a camera share every frame, and are exported", async ({
   await expect
     .poll(() => colors(page, [0.03, 0.5], [0.97, 0.5]))
     .toEqual(["red", "blue"]);
+});
+
+test("whoever records decides whether ClipRune switches the views", async ({
+  page,
+}) => {
+  await fakeFaceWorkers(page);
+  await drawnDevices(page);
+  const wish = page.getByRole("checkbox", {
+    name: /^Switch between screen and camera for me/,
+  });
+  const somebody = {
+    path: [[0, 2_250] as const, [60, 2_250] as const],
+    talks: [[0, 60] as const],
+  };
+  const recordFor = async (seconds: number) => {
+    await record(page, seconds);
+    await button(page, "Finish").click();
+    await expect(take(page)).toBeVisible();
+  };
+  await choose(page, /^Screen and camera/);
+  await recordFor(1);
+  await expect(wish).toBeChecked();
+  await wish.uncheck();
+  await button(page, "Use this recording").click();
+  await saved(page);
+  await asked(page, 0);
+  await showPeople(page, 0, [somebody]);
+  await expect(
+    page.getByText("One clip keeps people in the picture now."),
+  ).toBeVisible();
+  const { clips, splitKeyframes } = await backup(page);
+  expect(clips[0].appearance?.splitScenes ?? []).toEqual([]);
+  expect(
+    (clips[0].appearance?.splitKeyframes ?? splitKeyframes)!.length,
+  ).toBeGreaterThan(0);
+
+  // It is remembered, and one recording later somebody may think otherwise.
+  await page.getByRole("button", { name: "Back to projects" }).click();
+  await button(page, "Record something").click();
+  await dialog(page)
+    .getByRole("button", { name: /^Screen and camera/ })
+    .click();
+  await expect(button(page, "Start recording")).toBeEnabled();
+  await recordFor(10);
+  await expect(wish).not.toBeChecked();
+  await wish.check();
+  await button(page, "Use this recording").click();
+  await saved(page);
+  await asked(page, 1);
+  await showPeople(page, 1, [somebody]);
+  await expect(
+    page.getByText(
+      "One clip keeps people in the picture and switches between its views now.",
+    ),
+  ).toBeVisible();
+  // All of the screen can be read first, and then nothing happens on it.
+  expect((await backup(page)).clips[0].appearance?.splitScenes).toMatchObject([
+    { time: expect.closeTo(4, 0), only: 1 },
+  ]);
 });
 
 test("a crash in the middle of a recording takes nothing away", async ({

@@ -10,6 +10,7 @@ const usual: RecordingChoices = {
   countdown: 3,
   script: "",
   speed: 140,
+  views: true,
 };
 let stored: Record<string, string> = {};
 beforeEach(() => {
@@ -28,6 +29,7 @@ it("remembers how somebody likes to record", () => {
     countdown: 10,
     script: "Hello there",
     speed: 180,
+    views: false,
   };
   keepChoices(own);
   expect(readChoices()).toEqual(own);
@@ -40,6 +42,7 @@ it("keeps everything that still makes sense, and only that", () => {
     countdown: 7,
     script: "Still good",
     speed: 9_000,
+    views: "sometimes",
     more: true,
   });
   expect(readChoices()).toEqual({ ...usual, script: "Still good" });

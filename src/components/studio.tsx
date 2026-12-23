@@ -129,6 +129,7 @@ import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips } from "@/lib/local-suggestions";
 import { peopleIn } from "@/lib/people";
+import { screenIn } from "@/lib/screen";
 import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
 import { settingsFromPreset, type StyleTemplate } from "@/lib/style-templates";
 import { workTitle } from "@/lib/tab-title";
@@ -146,7 +147,7 @@ import { StorageDialog } from "./storage-dialog";
 import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
-import { useFollowFaces } from "./use-follow-faces";
+import { useCameraWork } from "./use-camera-work";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
 import { usePolish } from "./use-polish";
@@ -166,7 +167,8 @@ import { useWakeLock } from "./use-wake-lock";
 import { useWorkTitle } from "./use-work-title";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
-import { cannotFollow, describeSearch, followAgain } from "@/lib/follow-faces";
+import { cannotDirect, planAgain } from "@/lib/direct-views";
+import { cannotFollow, describeSearch } from "@/lib/follow-faces";
 import { movingPoints } from "@/lib/split-view";
 import { viewNames } from "@/lib/view-names";
 import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
@@ -593,14 +595,24 @@ export function Studio() {
     setModal((current) => (current === "framing" ? null : current));
   }, []);
   // Who is to be seen when only has to be found out once for each video.
-  const { width, height, duration, demo } = project ?? {};
-  const people = useMemo(
+  const { width, height, duration, demo, cameraAt } = project ?? {};
+  const film = useMemo(
     () =>
       media && width && height && duration && !demo && !audioOnly
-        ? peopleIn({ source: media, width, height, duration })
+        ? { source: media, width, height, duration }
         : undefined,
     [media, width, height, duration, demo, audioOnly],
   );
+  const people = useMemo(() => film && peopleIn(film), [film]);
+  // The same goes for what happens on a screen next to a camera.
+  const screen = useMemo(
+    () =>
+      film && cameraAt !== undefined
+        ? screenIn({ ...film, cameraAt })
+        : undefined,
+    [film, cameraAt],
+  );
+  const seen = useMemo(() => ({ people, screen }), [people, screen]);
   const listening = useListening({
     media,
     projectId: project?.id,
@@ -618,23 +630,27 @@ export function Studio() {
     onWaveform: storeWaveform,
   });
   const { busy: transcribing, problem: transcriptionProblem } = transcription;
-  const follower = useFollowFaces({
+  const cameraWork = useCameraWork({
     projectRef,
     people,
+    screen,
     update: updateAlone,
     notify,
   });
-  const search = follower.search && {
-    progress: follower.search.progress,
-    onStop: follower.stop,
+  const search = cameraWork.search && {
+    ...cameraWork.search,
+    onStop: cameraWork.stop,
   };
   /** The new project of somebody who has just recorded themselves. */
-  const [unframed, setUnframed] = useState<string>();
+  const [unframed, setUnframed] = useState<{ id: string; views: boolean }>();
   const frameRecording = useEffectEvent(() => {
     setUnframed(undefined);
-    follower.follow(project?.clips.map(({ id }) => id) ?? []);
+    cameraWork.assist(project?.clips.map(({ id }) => id) ?? [], {
+      faces: true,
+      views: !!unframed?.views,
+    });
   });
-  const hasUnframed = !!people && !!unframed && unframed === project?.id;
+  const hasUnframed = !!people && !!unframed && unframed.id === project?.id;
   useEffect(() => {
     if (!hasUnframed) return;
     const timer = setTimeout(() => frameRecording());
@@ -647,7 +663,12 @@ export function Studio() {
       : analyzing
         ? "Finding clips"
         : search &&
-          workTitle("Looking for faces", describeSearch(search.progress)),
+          workTitle(
+            search.what === "screen"
+              ? "Watching the screen"
+              : "Looking for faces",
+            describeSearch(search),
+          ),
   );
   const library = useMusic();
   const posts = usePosts({
@@ -766,7 +787,8 @@ export function Studio() {
     blocked: listeningBlocked,
     update,
     follow: (ids, before) =>
-      !transcription.isRunning() && follower.follow(ids, { before }),
+      !transcription.isRunning() &&
+      cameraWork.assist(ids, { faces: true, views: true }, before),
     notify,
   });
   /** Says why faces cannot be looked for right now, if that is so. */
@@ -791,11 +813,22 @@ export function Studio() {
   }
   function followFacesIn(clips: readonly Clip[] = []) {
     const ids = clips.map(({ id }) => id);
-    if (ids.length && !facesHaveToWait()) follower.follow(ids, { again: true });
+    if (ids.length && !facesHaveToWait()) cameraWork.follow(ids);
+  }
+  const noDirecting = project
+    ? cannotDirect(project, selected, !!film)
+    : undefined;
+  function switchViewsIn(clips: readonly Clip[] = []) {
+    const ids = clips.map(({ id }) => id);
+    if (ids.length && !facesHaveToWait()) cameraWork.direct(ids);
   }
   const onFollowAll =
     people && project && project.clips.length > 1
       ? () => followFacesIn(projectRef.current?.clips)
+      : undefined;
+  const onSwitchAll =
+    film && project && project.clips.length > 1
+      ? () => switchViewsIn(projectRef.current?.clips)
       : undefined;
   /** Move through the edit history. Media and AI results are never undone. */
   function travel(target: HistoryEntry | undefined, forward: boolean) {
@@ -819,7 +852,7 @@ export function Studio() {
       return;
     }
     lastEdit.current = null;
-    if (!forward) follower.takenBack(target.project);
+    if (!forward) cameraWork.takenBack(target.project);
     const here = { project, selectedId };
     if (forward) {
       setHistory((h) => [...h, here]);
@@ -844,7 +877,7 @@ export function Studio() {
     stopPlayback();
     transcription.stop();
     faceFraming.stop();
-    follower.stop();
+    cameraWork.stop();
     analysisController.current?.abort();
     setAnalyzing(false);
   }
@@ -1023,9 +1056,10 @@ export function Studio() {
     }
   }
   /** Makes a project of a recording. Only then it can leave its own place. */
-  async function takeRecording(take: Take) {
+  async function takeRecording(take: Take, { views }: { views: boolean }) {
     const project = await importSource(take.file, take);
-    if (project && usesCamera(take.kind)) setUnframed(project.id);
+    if (project && usesCamera(take.kind))
+      setUnframed({ id: project.id, views });
     if (project?.saved) await removeRecording(take.id).catch(() => {});
   }
   async function restore(file: File) {
@@ -1258,7 +1292,7 @@ export function Studio() {
     let next = applyAppearance(current, others, clipId);
     if (aspect) next = changeShape(next, aspect, clipId);
     if (isReshaped(changes)) next = keepAims(current, next, clipId);
-    update(followAgain(current, next, people));
+    update(planAgain(current, next, seen));
   }
   /** Whether the picture of the selected clip is aimed for this clip only. */
   function aimedAlone(current: Project) {
@@ -1284,7 +1318,7 @@ export function Studio() {
   /** What is seen when belongs to one clip, like everything that has a time. */
   function withScenes(current: Project, splitScenes: SplitScene[]) {
     const next = applyAppearance(current, { splitScenes }, selected?.id);
-    return followAgain(current, next, people);
+    return planAgain(current, next, seen);
   }
   function updateScenes(splitScenes: SplitScene[]) {
     const current = projectRef.current;
@@ -1342,7 +1376,7 @@ export function Studio() {
     const own = ownSettings(clip, kind);
     if (!current || !own) return;
     const next = applyAppearance(current, styleOnly(own));
-    if (update(followAgain(current, next, people)))
+    if (update(planAgain(current, next, seen)))
       notify(
         `Every clip now uses this ${kind === "sound" ? "sound" : "style"}.`,
       );
@@ -1807,7 +1841,7 @@ export function Studio() {
       return;
     }
     if (!update(next)) return;
-    if (finder.faces) follower.follow(ids, { before: current });
+    cameraWork.assist(ids, finder, current);
     selectClip(clips[0]);
     setTab("clips");
     setModal((open) => (open === "analyze" ? null : open));
@@ -1938,7 +1972,7 @@ export function Studio() {
         const ids = addedClips.map(({ id }) => id);
         if (Object.values(finder.finish).some(Boolean))
           update(finishClips(updated, ids, finder.finish));
-        if (finder.faces) follower.follow(ids);
+        cameraWork.assist(ids, finder);
       }
       setTab("clips");
       setModal((current) => (current === "analyze" ? null : current));
@@ -2343,6 +2377,13 @@ export function Studio() {
                 updateFocus={updateFocus}
                 onSwapViews={swapBothViews}
                 scenes={scenes}
+                director={{
+                  reason: noDirecting,
+                  waiting: transcribing || listening.busy,
+                  onDirect: () => switchViewsIn(selected && [selected]),
+                  onDirectAll: onSwitchAll,
+                  search,
+                }}
                 updateClip={updateClip}
                 onTemplate={applyTemplate}
                 onPreset={applyPreset}
@@ -2421,7 +2462,7 @@ export function Studio() {
       {modal === "record" && (
         <RecordDialog
           busy={busy}
-          onUse={(take) => void takeRecording(take)}
+          onUse={(take, options) => void takeRecording(take, options)}
           onClose={() => setModal(null)}
         />
       )}
@@ -2554,7 +2595,7 @@ export function Studio() {
           project={project}
           sourceUrl={sourceUrl}
           sourceBlob={media}
-          people={people}
+          seen={seen}
           search={search}
           only={batchClip}
           onClose={() => setModal(null)}
@@ -2573,9 +2614,7 @@ export function Studio() {
           clip={selected}
           sourceUrl={sourceUrl}
           sourceBlob={media}
-          search={
-            follower.search?.ids.includes(selected.id) ? search : undefined
-          }
+          search={search?.ids.includes(selected.id) ? search : undefined}
           onEditPost={(post) => {
             setModal(null);
             showTool("post");
@@ -2654,6 +2693,13 @@ export function Studio() {
                   onPolishAll: () => void polish(),
                   onSuggestFraming: noFraming ? undefined : suggestFaceFraming,
                   onFollowFaces: onFollowAll,
+                  onSwitchViews: noDirecting
+                    ? undefined
+                    : () => {
+                        switchViewsIn(selected && [selected]);
+                        showTool("frame");
+                      },
+                  onSwitchAllViews: onSwitchAll,
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
                     showTool("sound");

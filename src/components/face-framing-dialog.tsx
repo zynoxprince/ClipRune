@@ -167,7 +167,7 @@ export function FaceFramingDialog({
         <div className={styles.progress}>
           <div className={styles.progressHeading} role="status">
             <LoaderCircle size={18} className="spin" aria-hidden="true" />
-            <span>{describeSearch(progress)}</span>
+            <span>{describeSearch({ what: "faces", progress })}</span>
           </div>
           <progress
             aria-label="Face analysis progress"

@@ -42,6 +42,8 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   post: "write title caption hashtags description social copy publish cover thumbnail image picture",
 };
 const POLISH_WORDS = "finish improve auto automatic ready magic clean enhance";
+const DIRECTOR_WORDS =
+  "auto automatic automatically camera screen speaker closer change director";
 const FACE_WORDS =
   "auto reframe track people person speaker talking center crop smart ai";
 const SHAPES: [Aspect, string][] = [
@@ -134,6 +136,8 @@ export function editorCommands({
   onPolishAll,
   onSuggestFraming,
   onFollowFaces,
+  onSwitchViews,
+  onSwitchAllViews,
   onEvenLoudness,
   onRemoveNoise,
   onSpeed,
@@ -160,6 +164,9 @@ export function editorCommands({
   /** Absent without a video, or when nothing of it is left out. */
   onSuggestFraming?: () => void;
   onFollowFaces?: () => void;
+  /** Absent without a video, or when it has only one view. */
+  onSwitchViews?: () => void;
+  onSwitchAllViews?: () => void;
   onEvenLoudness: () => void;
   onRemoveNoise: () => void;
   /** Absent without a selected clip. */
@@ -313,6 +320,28 @@ export function editorCommands({
             keywords: `${FACE_WORDS} every`,
             run: onFollowFaces,
           },
+        ]
+      : []),
+    ...(onSwitchViews
+      ? [
+          {
+            id: "switch-views",
+            label: "Switch views for me",
+            group: "Tools",
+            keywords: DIRECTOR_WORDS,
+            run: onSwitchViews,
+          },
+          ...(onSwitchAllViews
+            ? [
+                {
+                  id: "switch-all-views",
+                  label: "Switch views for me in all clips",
+                  group: "Tools",
+                  keywords: `${DIRECTOR_WORDS} every`,
+                  run: onSwitchAllViews,
+                },
+              ]
+            : []),
         ]
       : []),
     // The sample has no voice.

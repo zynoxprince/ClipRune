@@ -336,7 +336,9 @@ describe("following somebody next to a screen", () => {
   it("finds the face again in videos of other shapes", () => {
     const { project } = followFaces(both(), both().clips, people);
     const [clip] = project.clips;
-    for (const video of videosOf(project, clip, ["own", ...SHAPES], people)) {
+    for (const video of videosOf(project, clip, ["own", ...SHAPES], {
+      people,
+    })) {
       const shaped = { ...project, clips: [video.clip] };
       const { left, right, top } = aimedAt(shaped, 50);
       expect(left, video.aspect).toBeLessThan(2_190);

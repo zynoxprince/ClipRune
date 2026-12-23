@@ -280,7 +280,7 @@ describe("following faces when the picture changes", () => {
       followed,
       clipOf(followed, "one"),
       ["own", "1:1", "16:9"],
-      pair,
+      { people: pair },
     );
     expect(square.aspect).toBe("1:1");
     for (const time of [2, 8])
@@ -365,7 +365,9 @@ describe("a split screen that follows people", () => {
   });
 
   it("does so in other shapes, but not where somebody did it by hand", () => {
-    const [, wide] = videosOf(next, clipOf(next, "one"), ["own", "16:9"], pair);
+    const [, wide] = videosOf(next, clipOf(next, "one"), ["own", "16:9"], {
+      people: pair,
+    });
     const track = (clip: Clip) => clip.appearance?.splitKeyframes;
     expect(track(wide.clip)).not.toEqual(track(clipOf(next, "one")));
     const points = structuredClone(track(clipOf(next, "one")));
@@ -485,13 +487,19 @@ describe("telling people about it", () => {
   });
 
   it("says how far a search is", () => {
-    const search = { stage: "looking", done: 199, total: 200 } as const;
-    expect(describeSearch(search)).toBe("Looking for faces… 99%");
-    expect(describeSearch({ ...search, done: 200 })).toBe(
-      "Looking for faces… 100%",
-    );
-    expect(describeSearch({ stage: "loading", done: 0, total: 0 })).toBe(
-      "Loading the face model…",
-    );
+    const says = (what: "faces" | "screen", done?: number) =>
+      describeSearch({
+        what,
+        progress: {
+          stage: done === undefined ? "loading" : "looking",
+          done: done ?? 0,
+          total: 200,
+        },
+      });
+    expect(says("faces")).toBe("Loading the face model…");
+    expect(says("faces", 199)).toBe("Looking for faces… 99%");
+    expect(says("faces", 200)).toBe("Looking for faces… 100%");
+    expect(says("screen")).toBe("Opening the video…");
+    expect(says("screen", 50)).toBe("Watching the screen… 25%");
   });
 });

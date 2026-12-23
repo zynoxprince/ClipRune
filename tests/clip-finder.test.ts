@@ -18,6 +18,7 @@ describe("clip finder options", () => {
       maxDuration: 30,
       focus: "something private",
       faces: false,
+      views: false,
       finish: {
         template: "bold",
         keywords: true,
@@ -51,12 +52,12 @@ describe("clip finder options", () => {
 
   it("reads choices from before there were posts and sound tools", () => {
     const finish = { keywords: true, tighten: false, title: true };
-    const { faces: _faces, ...older } = DEFAULT_FINDER;
-    void _faces;
+    const older = { ...DEFAULT_FINDER, faces: undefined, views: undefined };
     const options = parseFinder(JSON.stringify({ ...older, finish }));
     expect(options.finish).toEqual({ ...NO_FINISH, ...finish });
-    // New clips follow faces until somebody decides otherwise.
+    // New clips follow what happens until somebody decides otherwise.
     expect(options.faces).toBe(true);
+    expect(options.views).toBe(true);
   });
 
   it("looks on the device until there is a key or a choice", () => {

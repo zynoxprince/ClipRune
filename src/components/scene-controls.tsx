@@ -36,6 +36,7 @@ import { viewNames } from "@/lib/view-names";
 import { Choice, Slider } from "./controls";
 import { useShortcutHint } from "./shortcut-keys";
 import type { SceneTools } from "./use-scenes";
+import { ViewDirector, type DirectorControls } from "./view-director";
 import inspector from "./inspector.module.css";
 import styles from "./scene-controls.module.css";
 
@@ -67,6 +68,7 @@ export function SceneControls({
   clip,
   time,
   tools,
+  director,
   updateFocus,
   updateStyle,
   background,
@@ -79,6 +81,8 @@ export function SceneControls({
   clip: Clip;
   time: number;
   tools: SceneTools;
+  /** Chooses the views without doing it by hand. */
+  director: DirectorControls;
   /** Aims what is seen. */
   updateFocus: Update;
   /** Follows the "All clips / This clip" choice. */
@@ -125,7 +129,15 @@ export function SceneControls({
         )}
         {closer ? "Zoom out from here on" : "Zoom in from here on"}
       </button>
-      {changes ? (
+      {!changes && (
+        <p className="hint">
+          It stays that way until the next change. You can switch while the clip
+          plays, too: here or above the preview
+          <span className={styles.keys}>, or with the keys 1 to 4</span>.
+        </p>
+      )}
+      <ViewDirector {...director} hasScreen={project.cameraAt !== undefined} />
+      {changes && (
         <>
           <Scenes {...{ project, clip, time, tools, stretches }} />
           <span className="field-label">Views change with a</span>
@@ -139,11 +151,6 @@ export function SceneControls({
             onChange={(splitChange) => updateStyle({ splitChange })}
           />
         </>
-      ) : (
-        <p className="hint">
-          It stays that way until the next change. You can switch while the clip
-          plays, too: here, above the preview, or with the keys 1 to 4.
-        </p>
       )}
       <div className="divider" />
       {own ? (

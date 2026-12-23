@@ -3,7 +3,7 @@ import { useMemo, type ComponentProps } from "react";
 import { FileText, Scissors } from "lucide-react";
 import { isDrawn, type Project } from "@/lib/types";
 import { ClipList, type ClipActions } from "./clip-list";
-import { FollowStatus, type FaceSearchStatus } from "./follow-status";
+import { FollowStatus, type ClipSearchStatus } from "./follow-status";
 import { TranscriptPanel } from "./transcript-panel";
 import { useProjectCover } from "./project-cover";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
@@ -40,7 +40,7 @@ export function ClipPanel({
   /** What has to happen before clips can be polished, while it does. */
   polishing?: string;
   /** Faces are looked for in the background. */
-  search?: FaceSearchStatus;
+  search?: ClipSearchStatus;
   clipActions: ClipActions;
   transcript: Omit<
     ComponentProps<typeof TranscriptPanel>,

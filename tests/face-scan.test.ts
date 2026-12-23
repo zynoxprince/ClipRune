@@ -59,7 +59,9 @@ function film({ light = () => 90, faces = () => [] }: Scene) {
     ImageData,
     { x: number; y: number; scale: number }
   >();
-  const reader: FrameReader = {
+  const reader: Pick<FrameReader, "at" | "between"> & {
+    close: FrameReader["close"];
+  } = {
     async *at(times) {
       try {
         for (const time of times) {

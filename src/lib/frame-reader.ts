@@ -77,6 +77,27 @@ export async function openFrames(
           };
         }
       },
+      /** The same part of several pictures, no bigger than it has to be. */
+      async *partAt(
+        times: readonly number[],
+        area: { x: number; y: number; width: number; height: number },
+        longest: number,
+      ): AsyncGenerator<{ time: number; image: ImageData } | null> {
+        const { x, y, width, height } = area;
+        const part = canvasFor(width, height, longest);
+        const { width: wide, height: high } = part.canvas;
+        let index = 0;
+        for await (const sample of sink.samplesAtTimestamps(times)) {
+          const time = times[index++];
+          if (!sample) {
+            yield null;
+            continue;
+          }
+          sample.draw(part, x, y, width, height, 0, 0, wide, high);
+          sample.close();
+          yield { time, image: pixels(part) };
+        }
+      },
       /** Every picture between two moments, very small. */
       async *between(from: number, to: number) {
         for await (const sample of sink.samples(from, to)) {

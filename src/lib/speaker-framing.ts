@@ -1,4 +1,5 @@
-import { greatest, type Look, type Person } from "./face-tracks";
+import { bestPath } from "./best-path";
+import type { Look, Person } from "./face-tracks";
 import type { Project } from "./types";
 
 /** A stretch of one voice, in source seconds. */
@@ -84,7 +85,7 @@ export function whoTalks(
   if (people.length < 2 || !looks.length) return looks.map(() => 0);
   const shares = mouthShares(people, looks);
   const voice = facesOfVoices(shares, looks, speech.voices ?? []);
-  const gain = (who: number, index: number) =>
+  const gain = (index: number, who: number) =>
     lasts(looks, index) *
     (CLEAR * Math.log(shares[index][who] * people.length) -
       (people[who].seen.has(index) ? 0 : ABSENT) +
@@ -98,7 +99,7 @@ export function whoTalks(
   );
   const cost = (index: number) =>
     calm * SWITCH * (starting[index] ? AT_A_START : 1);
-  return cheapestPath(people.length, looks, gain, cost);
+  return bestPath(people.length, looks.length, gain, cost);
 }
 
 /** Which of these ranges each look falls into. Both have to be in order. */
@@ -196,29 +197,4 @@ function facesOfVoices(
   return heard.map((speaker) =>
     speaker === undefined ? undefined : faces.get(speaker),
   );
-}
-
-/** The best way through all looks, given what every change costs. */
-function cheapestPath(
-  people: number,
-  looks: readonly Look[],
-  gain: (who: number, index: number) => number,
-  cost: (index: number) => number,
-): number[] {
-  const everybody = Array.from({ length: people }, (_, who) => who);
-  let totals = everybody.map((who) => gain(who, 0));
-  const cameFrom: number[][] = [];
-  for (let index = 1; index < looks.length; index++) {
-    const best = totals.indexOf(greatest(totals));
-    const change = totals[best] - cost(index);
-    const from = everybody.map((who) => (totals[who] >= change ? who : best));
-    cameFrom.push(from);
-    totals = everybody.map(
-      (who) => Math.max(totals[who], change) + gain(who, index),
-    );
-  }
-  let who = totals.indexOf(greatest(totals));
-  const path = [who];
-  for (const from of cameFrom.reverse()) path.push((who = from[who]));
-  return path.reverse();
 }

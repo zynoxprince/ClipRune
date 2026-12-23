@@ -45,6 +45,7 @@ import { TightenPanel, type ListeningControls } from "./tighten-panel";
 import type { BrollTools } from "./use-broll";
 import type { PostTools } from "./use-posts";
 import type { SceneTools } from "./use-scenes";
+import type { DirectorControls } from "./view-director";
 import type { TextTools } from "./use-texts";
 import styles from "./inspector.module.css";
 
@@ -96,6 +97,7 @@ export function Inspector({
   updateFocus,
   onSwapViews,
   scenes,
+  director,
   updateClip,
   onTemplate,
   onPreset,
@@ -134,6 +136,7 @@ export function Inspector({
   onSwapViews: () => void;
   /** Which views of a split screen are seen when. */
   scenes: SceneTools;
+  director: DirectorControls;
   updateClip: (changes: Partial<Clip>) => void;
   onTemplate: (template: StyleTemplate) => void;
   onPreset: (preset: BrandPreset) => void;
@@ -276,7 +279,7 @@ export function Inspector({
             onSwapViews={onSwapViews}
             scenes={
               clip && styled.frameMode === "split"
-                ? { project: styled, clip, tools: scenes }
+                ? { project: styled, clip, tools: scenes, director }
                 : undefined
             }
             time={source.time}

@@ -366,6 +366,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.switching {
+  margin-top: 16px;
+}
+
 .other {
   display: flex;
   flex-wrap: wrap;

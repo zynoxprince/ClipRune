@@ -26,14 +26,14 @@ import {
 } from "@/lib/export-shapes";
 import { fileSize } from "@/lib/file-size";
 import { download } from "@/lib/media";
-import type { People } from "@/lib/people";
+import type { Seen } from "@/lib/direct-views";
 import { canShare, shareVideo } from "@/lib/share";
 import { captionText } from "@/lib/social-post";
 import { formatTime } from "@/lib/transcript";
 import { isDrawn, type Project } from "@/lib/types";
 import { BatchClip, ShapePicker, type VideoState } from "./batch-videos";
 import { Dialog } from "./dialog";
-import { FollowBeforeExport, type FaceSearchStatus } from "./follow-status";
+import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
 import { useBatchExport } from "./use-batch-export";
@@ -47,7 +47,7 @@ export function BatchExportDialog({
   project: currentProject,
   sourceUrl: currentSourceUrl,
   sourceBlob: currentSourceBlob,
-  people: currentPeople,
+  seen: currentSeen,
   search,
   only,
   onClose,
@@ -55,10 +55,10 @@ export function BatchExportDialog({
   project: Project;
   sourceUrl?: string;
   sourceBlob?: Blob;
-  /** Clips that follow somebody do so in every shape. */
-  people?: People;
-  /** Faces are still looked for. */
-  search?: FaceSearchStatus;
+  /** Clips that follow what happens in them do so in every shape. */
+  seen?: Seen;
+  /** Something is still looked for. */
+  search?: ClipSearchStatus;
   /** Starts with this clip instead of all of them. */
   only?: string;
   onClose: () => void;
@@ -71,10 +71,10 @@ export function BatchExportDialog({
     project: currentProject,
     sourceUrl: currentSourceUrl,
     sourceBlob: currentSourceBlob,
-    people: currentPeople,
+    seen: currentSeen,
   };
   const [snapshot, setSnapshot] = useState(now);
-  const { project, sourceUrl, sourceBlob, people } = snapshot;
+  const { project, sourceUrl, sourceBlob, seen } = snapshot;
   const newerEdits = currentProject !== project;
   // Until then, somebody may still attach the video, or faces may be found.
   if (!begun && (newerEdits || currentSourceBlob !== sourceBlob))
@@ -102,10 +102,10 @@ export function BatchExportDialog({
       new Map(
         project.clips.map((clip) => [
           clip.id,
-          videosOf(project, clip, shapes, people),
+          videosOf(project, clip, shapes, seen),
         ]),
       ),
-    [project, shapes, people],
+    [project, shapes, seen],
   );
   const clips = project.clips.filter(({ id }) => selection.includes(id));
   const videos = clips.flatMap(({ id }) => made.get(id) ?? []);

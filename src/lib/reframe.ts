@@ -583,21 +583,25 @@ export function swapViews(project: Project, clipId?: string): Project {
       ...standing([second, first]),
       ...(moves && { splitShape: splitShape2, splitShape2: splitShape }),
       ...(track?.length && {
-        splitKeyframes: mapParts(
-          track,
-          (_, index, parts) => parts[parts.length - 1 - index]!,
+        splitKeyframes: movedAlong(track, (track) =>
+          mapParts(
+            track,
+            (_, index, parts) => parts[parts.length - 1 - index]!,
+          ),
         ),
       }),
       // Whoever is seen alone or closer still is, and only has another place.
       ...(scenes?.length && {
-        splitScenes: scenes.map((scene) => {
-          if (!isOwn(scene)) return scene;
-          const view = viewIn(scene) ? (0 as const) : (1 as const);
-          return {
-            ...scene,
-            ...(isLone(scene) ? { only: view } : { closer: view }),
-          };
-        }),
+        splitScenes: movedAlong(scenes, (scenes) =>
+          scenes.map((scene) => {
+            if (!isOwn(scene)) return scene;
+            const view = viewIn(scene) ? (0 as const) : (1 as const);
+            return {
+              ...scene,
+              ...(isLone(scene) ? { only: view } : { closer: view }),
+            };
+          }),
+        ),
       }),
     };
   };
@@ -702,8 +706,10 @@ export function aimAgain(
     const { splitKeyframes: track = [] } = before;
     const moved = movedAlong(track, (track) => mapParts(track, again));
     const { splitScenes: scenes = [] } = after;
-    const aimed = scenes.map((scene, index) =>
-      sceneAgain(before, after, before.splitScenes?.[index], scene),
+    const aimed = movedAlong(scenes, (scenes) =>
+      scenes.map((scene, index) =>
+        sceneAgain(before, after, before.splitScenes?.[index], scene),
+      ),
     );
     return {
       ...changed(

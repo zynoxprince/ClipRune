@@ -25,7 +25,7 @@ import { draftPost } from "@/lib/social-post";
 import { tellOutside } from "@/lib/done-notice";
 import { needsTab } from "@/lib/export-stages";
 import { followShare } from "@/lib/time-left";
-import { FollowBeforeExport, type FaceSearchStatus } from "./follow-status";
+import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
 import { SharePost } from "./share-post";
@@ -47,7 +47,7 @@ export function ExportDialog({
   sourceUrl?: string;
   sourceBlob?: Blob;
   /** Faces are still looked for in this clip. */
-  search?: FaceSearchStatus;
+  search?: ClipSearchStatus;
   /** Opens the post, which may be a draft that is not saved yet. */
   onEditPost: (post: PostCopy) => void;
   /** Exports this clip in several shapes at once instead. */

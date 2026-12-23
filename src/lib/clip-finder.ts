@@ -14,6 +14,8 @@ export type FinderOptions = {
   finish: FinishOptions;
   /** Let the crop of new clips follow faces. */
   faces: boolean;
+  /** Let new clips switch between the views of a split screen. */
+  views: boolean;
 };
 export const DEFAULT_FINDER: FinderOptions = {
   minDuration: 15,
@@ -22,6 +24,7 @@ export const DEFAULT_FINDER: FinderOptions = {
   focus: "",
   finish: NO_FINISH,
   faces: true,
+  views: true,
 };
 export const CLIP_COUNTS = [3, 5, 8, 10] as const;
 export const CLIP_LENGTHS = [
@@ -73,6 +76,7 @@ const savedSchema = z
       noise: z.boolean().default(false),
     }),
     faces: z.boolean().default(DEFAULT_FINDER.faces),
+    views: z.boolean().default(DEFAULT_FINDER.views),
   })
   .refine((lengths) => !lengthProblem(lengths, Infinity));
 

@@ -1,8 +1,7 @@
 import { projectForClip } from "./appearance";
 import { HEAD_HEIGHT } from "./crop-motion";
-import { followAgain } from "./follow-faces";
+import { planAgain, type Seen } from "./direct-views";
 import { safeName } from "./media";
-import type { People } from "./people";
 import { cardSize } from "./picture-area";
 import { aimAgain } from "./reframe";
 import { textsIn } from "./text-sizes";
@@ -64,13 +63,14 @@ export type BatchVideo = { key: string; clip: Clip; aspect: Aspect };
 
 /**
  * The videos of one clip: its own shape first, and none of them twice. A clip
- * that follows faces does so in every shape, if it is known who is there.
+ * that follows faces does so in every shape, if it is known who is there, and
+ * looks closer at what happens in it.
  */
 export function videosOf(
   project: Project,
   clip: Clip,
   shapes: readonly ShapeChoice[],
-  people?: Pick<People, "knows" | "sights">,
+  seen: Seen = {},
 ): BatchVideo[] {
   const own = projectForClip(project, clip).aspect;
   const others = SHAPES.map(({ aspect }) => aspect).filter(
@@ -82,7 +82,7 @@ export function videosOf(
     const shaped = alone(clipInShape(project, clip, aspect));
     return {
       key: `${clip.id} ${aspect}`,
-      clip: followAgain(alone(clip), shaped, people).clips[0],
+      clip: planAgain(alone(clip), shaped, seen).clips[0],
       aspect,
     };
   });

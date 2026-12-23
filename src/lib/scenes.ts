@@ -20,7 +20,7 @@ export const sceneAt = (
  * Rounded down to milliseconds, or something would not have begun yet at the
  * very moment that was meant. A tiny part more is a mistake in the numbers.
  */
-const begin = (time: number) => Math.floor(time * 1000 + 1e-6) / 1000;
+export const begin = (time: number) => Math.floor(time * 1000 + 1e-6) / 1000;
 
 /** Whether everything in it looks as usual. */
 const isPlain = ({ zoom, points }: SplitScene) =>

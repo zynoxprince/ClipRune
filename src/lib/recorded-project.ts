@@ -28,6 +28,9 @@ const screenShape = (
     : Math.round(shape * 10_000) / 10_000;
 };
 
+/** Where the view of the camera is aimed until it has found somebody. */
+export const CAMERA_AIM = { x: across("camera", 50), y: HEAD_HEIGHT };
+
 /** What suits a recording, so that nothing of it is cut off by accident. */
 function layoutOf(
   size: Pick<Project, "width" | "height">,
@@ -42,11 +45,11 @@ function layoutOf(
     splitShape: screenShape(size, cameraAt),
     splitX: across("screen", 50),
     splitY: SPLIT_FOCUS.y,
-    splitX2: across("camera", 50),
-    splitY2: HEAD_HEIGHT,
+    splitX2: CAMERA_AIM.x,
+    splitY2: CAMERA_AIM.y,
     // Alone in the frame, it is rather a person than a part of a screen.
-    cropX: across("camera", 50),
-    cropY: HEAD_HEIGHT,
+    cropX: CAMERA_AIM.x,
+    cropY: CAMERA_AIM.y,
   };
 }
 

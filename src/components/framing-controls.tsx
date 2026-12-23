@@ -26,6 +26,7 @@ import { SceneControls } from "./scene-controls";
 import { SplitControls } from "./split-controls";
 import { SplitRoomControls } from "./split-room";
 import type { SceneTools } from "./use-scenes";
+import type { DirectorControls } from "./view-director";
 import styles from "./framing-controls.module.css";
 
 type Artwork = Pick<Project, "artwork" | "width" | "height">;
@@ -60,6 +61,7 @@ export function FramingControls({
     project: Project;
     clip: Clip;
     tools: SceneTools;
+    director: DirectorControls;
   };
   time: number;
   playing: boolean;

@@ -1,0 +1,8 @@
+/* Belongs to what is right above it, and changes what is right below. */
+.director {
+  margin: -6px 0 16px;
+}
+
+.director p {
+  margin-top: 8px;
+}

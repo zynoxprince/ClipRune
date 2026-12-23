@@ -7,8 +7,8 @@ import {
   type FramingPlan,
   type SplitPlan,
 } from "./face-framing";
-import type { FaceFramingProgress } from "./face-framing-job";
 import { middleOf } from "./face-tracks";
+import type { LookProgress } from "./look-protocol";
 import type { People } from "./people";
 import { croppedPictures, pictureRatio, showsAll } from "./picture-area";
 import {
@@ -19,7 +19,7 @@ import {
   within,
   type Pictures,
 } from "./pictures";
-import { isPlanned, markPlanned } from "./planned-tracks";
+import { isPlanned, markPlanned, movedAlong } from "./planned-tracks";
 import { BOTH_VIEWS, stretchesOf, type View } from "./scenes";
 import type { Sight } from "./shots";
 import { speechIn, type Speech } from "./speaker-framing";
@@ -272,7 +272,7 @@ function followedScenes(
     stretchesOf(scenes, clip).map((stretch) => [stretch.index, stretch]),
   );
   const moments = momentsOf(clip);
-  return scenes.map((scene, index) => {
+  const aimed = (scene: SplitScene, index: number): SplitScene => {
     const stretch = stretches.get(index);
     if (!stretch || !isOwn(scene)) return scene;
     if (scene.points?.length && !scene.follows) return scene;
@@ -311,11 +311,16 @@ function followedScenes(
       x: position(point.x),
     }));
     return { ...plain, points, follows: true };
-  });
+  };
+  return movedAlong(scenes, (scenes) => scenes.map(aimed));
 }
 
 /** Of everybody who is there, only whom one view of a split screen shows. */
-const seenIn = (styled: Project, view: View, sights: readonly Sight[]) =>
+export const seenIn = (
+  styled: Project,
+  view: View,
+  sights: readonly Sight[],
+): Sight[] =>
   sights.map((sight): Sight => ({
     ...sight,
     looks: sight.looks.map(({ time, faces }) => {
@@ -400,11 +405,18 @@ export function followAgain(
   return followFaces(after, clips, people).project;
 }
 
-/** What a search for faces is doing. */
-export const describeSearch = ({ stage, done, total }: FaceFramingProgress) =>
-  stage === "loading"
-    ? "Loading the face model…"
-    : `Looking for faces… ${Math.floor((done / Math.max(1, total)) * 100)}%`;
+/** What is looked for in clips right now, and how far that is. */
+export type ClipSearch = { what: "faces" | "screen"; progress: LookProgress };
+export function describeSearch({
+  what,
+  progress: { stage, done, total },
+}: ClipSearch): string {
+  const faces = what === "faces";
+  if (stage === "loading")
+    return faces ? "Loading the face model…" : "Opening the video…";
+  const share = Math.floor((done / Math.max(1, total)) * 100);
+  return `${faces ? "Looking for faces" : "Watching the screen"}… ${share}%`;
+}
 
 /** What a plan does, one thing at a time. */
 export function describeFraming(

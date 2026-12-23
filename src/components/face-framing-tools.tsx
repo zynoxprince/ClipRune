@@ -1,5 +1,5 @@
 import { ScanFace, Sparkles, Users } from "lucide-react";
-import { FollowStatus, type FaceSearchStatus } from "./follow-status";
+import { FollowStatus, type ClipSearchStatus } from "./follow-status";
 import styles from "./face-framing-tools.module.css";
 
 export type FaceFramingControls = {
@@ -14,7 +14,7 @@ export type FaceFramingControls = {
   /** Lets all clips follow faces; absent when there is only one, or no video. */
   onFollowAll?: () => void;
   /** Faces are looked for in the background. */
-  search?: FaceSearchStatus;
+  search?: ClipSearchStatus;
 };
 
 /** Ways to keep people in the picture without aiming the crop by hand. */
@@ -68,19 +68,18 @@ export function FaceFramingTools({
             <Sparkles size={15} /> Suggest face framing
           </button>
         )}
-        {search ? (
-          <FollowStatus {...search} />
-        ) : (
-          onFollowAll && (
-            <button
-              className="button secondary full"
-              disabled={waiting}
-              onClick={onFollowAll}
-            >
-              <ScanFace size={15} /> Follow faces in all clips
-            </button>
-          )
-        )}
+        {search
+          ? // Whatever is about both views is shown where they are switched.
+            !(split && search.views) && <FollowStatus {...search} />
+          : onFollowAll && (
+              <button
+                className="button secondary full"
+                disabled={waiting}
+                onClick={onFollowAll}
+              >
+                <ScanFace size={15} /> Follow faces in all clips
+              </button>
+            )}
       </div>
       <p className="hint">
         {reason ??

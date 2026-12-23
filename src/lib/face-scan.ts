@@ -35,7 +35,7 @@ export const looksIn = (stretches: readonly Stretch[]) =>
 
 /** Looks through stretches of a video for faces, and for camera cuts. */
 export async function* scanFaces(
-  reader: FrameReader,
+  reader: Pick<FrameReader, "at" | "between">,
   search: FaceSearch,
   stretches: readonly Stretch[],
   size: Size,
@@ -286,7 +286,11 @@ export const suddenChanges = (changes: readonly Change[]) =>
   });
 
 /** The first picture after a camera cut, or nothing if it only moves fast. */
-async function exactCut(reader: FrameReader, from: number, to: number) {
+async function exactCut(
+  reader: Pick<FrameReader, "between">,
+  from: number,
+  to: number,
+) {
   let before: Float32Array | undefined;
   let all = 0;
   let best = { time: to, change: 0 };

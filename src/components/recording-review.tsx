@@ -11,6 +11,7 @@ import { fileSize } from "@/lib/file-size";
 import { download } from "@/lib/media";
 import type { Take } from "@/lib/recording-session";
 import { formatTime } from "@/lib/transcript";
+import { whatSwitchingDoes } from "./view-director";
 import styles from "./recording.module.css";
 
 /** Watch it once, then use it, or try again. */
@@ -18,6 +19,8 @@ export function RecordingReview({
   take,
   note,
   busy,
+  switching,
+  onSwitching,
   onUse,
   onAgain,
   onRemove,
@@ -26,6 +29,9 @@ export function RecordingReview({
   note?: string;
   /** A project is being made of it. */
   busy: boolean;
+  /** ClipRune switches between a screen and a camera. */
+  switching: boolean;
+  onSwitching: (switching: boolean) => void;
   onUse: () => void;
   onAgain: () => void;
   onRemove: () => void;
@@ -48,6 +54,22 @@ export function RecordingReview({
           </span>
         </p>
       </div>
+      {kind === "both" && (
+        <label className={`check-row ${styles.switching}`}>
+          <input
+            type="checkbox"
+            checked={switching}
+            disabled={busy}
+            onChange={(event) => onSwitching(event.target.checked)}
+          />
+          <span>
+            Switch between screen and camera for me
+            <small>
+              {whatSwitchingDoes(true)}. You can change all of it later.
+            </small>
+          </span>
+        </label>
+      )}
       {note && <p className="notice">{note}</p>}
       {!stored && (
         <p className="error-text" role="alert">

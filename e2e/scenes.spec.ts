@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import type { Clip, Project, SplitScene } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
+import { colorOf, colors, type Point } from "./helpers/preview-colors";
 import { backup, openTalk } from "./helpers/talk";
 
 /**
@@ -60,31 +61,9 @@ const shown = (page: Page, name: string) =>
 const list = (page: Page) =>
   page.getByRole("list", { name: "What is seen when" });
 
-type Point = readonly [x: number, y: number];
 const TOP: Point = [0.6, 0.3];
 const MIDDLE: Point = [0.6, 0.5];
 const BOTTOM: Point = [0.6, 0.7];
-/** Each color that is far from the others, by its strongest part. */
-const colorOf = (rgb: readonly number[]) => {
-  const [first, second] = [...rgb].sort((a, b) => b - a);
-  return first - second < 60
-    ? "mixed"
-    : (["red", "green", "blue"] as const)[rgb.indexOf(first)];
-};
-async function colors(page: Page, ...places: Point[]) {
-  const found = await page
-    .locator(".preview-canvas")
-    .evaluate((element, places) => {
-      const canvas = element as HTMLCanvasElement;
-      const context = canvas.getContext("2d")!;
-      return places.map(([x, y]) => [
-        ...context
-          .getImageData(canvas.width * x, canvas.height * y, 1, 1)
-          .data.slice(0, 3),
-      ]);
-    }, places);
-  return found.map(colorOf);
-}
 const looks = (page: Page, ...expected: string[]) =>
   expect
     .poll(() => colors(page, TOP, MIDDLE, BOTTOM))
