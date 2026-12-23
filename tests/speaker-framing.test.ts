@@ -64,6 +64,45 @@ describe("when somebody starts to speak", () => {
   });
 });
 
+describe("speech in several videos", () => {
+  const parts = [0, 10, 20].map((start) => ({ name: `${start}.mp4`, start }));
+  const waveform = {
+    duration: 30,
+    peaks: [],
+    quiet: [
+      [4, 5],
+      [12, 13],
+      [22, 23],
+    ] as [number, number][],
+  };
+
+  it("is known in another way for each of them", () => {
+    const words = [word("Hello", 1, 2, 0), word("there.", 2.1, 3, 0)];
+    const cues = [
+      { id: "1", text: "Hello there.", start: 1, end: 3, speaker: 0 },
+      { id: "2", text: "A new voice.", start: 11, end: 13, speaker: 1 },
+      { id: "3", text: "And more.", start: 14, end: 15, speaker: 1 },
+    ];
+    const range = { start: 0, end: 30 };
+    expect(speechIn({ words, cues, parts, waveform }, range)).toEqual({
+      starts: [1, 11, 14, 23],
+      voices: [
+        { speaker: 0, start: 1, end: 3 },
+        { speaker: 1, start: 11, end: 13 },
+        { speaker: 1, start: 14, end: 15 },
+      ],
+    });
+  });
+
+  it("begins again with each of them", () => {
+    const words = [word("Hello", 9.5, 9.95, 0), word("there", 10, 10.5, 0)];
+    const range = { start: 0, end: 20 };
+    expect(speechIn({ words, cues: [], parts }, range).starts).toEqual([
+      9.5, 10,
+    ]);
+  });
+});
+
 describe("whom to show", () => {
   const silent: Speech = { starts: [] };
   /** Who is shown, as the times from which on somebody is. */

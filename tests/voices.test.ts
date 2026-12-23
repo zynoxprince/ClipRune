@@ -33,6 +33,28 @@ describe("voices in one recording", () => {
     expect(recognize([hear(CEM, 8, 5), hear(BEN, 8, 6)])).toEqual([2, 0]);
   });
 
+  it("knows people who have a number already", () => {
+    const { recognize } = createPeople(
+      new Map([
+        [4, hear(ANNA, 12, 1)],
+        [1, hear(BEN, 12, 2)],
+      ]),
+    );
+    expect(recognize([hear(BEN, 9, 3), hear(CEM, 9, 4)])).toEqual([1, 0]);
+    expect(recognize([hear(ANNA, 9, 5), hear(CEM, 9, 6)])).toEqual([4, 0]);
+  });
+
+  it("gives nobody the number of somebody who has hardly said anything", () => {
+    const { recognize } = createPeople(
+      new Map([
+        [0, hear(ANNA, 0.4, 1)],
+        [2, hear(BEN, 12, 2)],
+      ]),
+    );
+    const next = [hear(CEM, 9, 3), hear(ANNA, 9, 4), hear(BEN, 9, 5)];
+    expect(recognize(next)).toEqual([1, 3, 2]);
+  });
+
   it("never takes two voices of one piece for the same person", () => {
     const { recognize } = createPeople();
     expect(recognize([hear(ANNA, 8, 1), hear(ANNA, 8, 2)])).toEqual([0, 1]);

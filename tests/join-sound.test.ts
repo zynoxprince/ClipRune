@@ -97,6 +97,54 @@ describe("the sound of several videos", () => {
     expect(only[frame(0.11)]).toBeCloseTo(-0.5, 6);
   });
 
+  it("takes stretches of one recording, in any order", async () => {
+    // It gets louder all the time, so that every moment can be told.
+    const rate = 24_000;
+    const asked: unknown[] = [];
+    const rising: AudioReader = {
+      metadata: { sampleRate: rate, numberOfChannels: 1 },
+      async decode(consume, { startTime = 0, endTime = 1 } = {}) {
+        asked.push([startTime, endTime]);
+        const [first, last] = [startTime, endTime].map((time) =>
+          Math.round(time * rate),
+        );
+        for (let at = first; at < last; at += MAX_CHUNK_FRAMES) {
+          const numberOfFrames = Math.min(MAX_CHUNK_FRAMES, last - at);
+          await consume({
+            startFrame: at - first,
+            sampleRate: rate,
+            numberOfChannels: 1,
+            numberOfFrames,
+            planes: [
+              Float32Array.from(
+                { length: numberOfFrames },
+                (_, index) => (at + index) / rate,
+              ),
+            ],
+          });
+        }
+      },
+    };
+    const joined = joinSound([
+      { duration: 0.3, from: 0.5, sound: rising },
+      { duration: 0.2, sound: steady([0.5], 0.2) },
+      // Its sound is over a little sooner than its pictures.
+      { duration: 0.2, from: 0.9, until: 1, sound: rising },
+    ])!;
+    const [only] = await render(joined);
+    expect(asked).toEqual([
+      [0.5, 0.8],
+      [0.9, 1],
+    ]);
+    expect(only).toHaveLength(frame(0.7));
+    expect(only[frame(0.01)]).toBeCloseTo(0.51, 3);
+    expect(only[frame(0.29)]).toBeCloseTo(0.79, 3);
+    expect(only[frame(0.4)]).toBeCloseTo(0.5, 3);
+    expect(only[frame(0.51)]).toBeCloseTo(0.91, 3);
+    expect(only[frame(0.59)]).toBeCloseTo(0.99, 3);
+    expect(only[frame(0.65)]).toBe(0);
+  });
+
   it("plays one microphone on both sides if another video has two", async () => {
     const joined = joinSound([
       { duration: 0.1, sound: steady([0.5], 0.1) },

@@ -64,7 +64,7 @@ import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
-import { JoinDialog } from "./join-dialog";
+import { JoinDialog, type Joined } from "./join-dialog";
 import { RecordDialog } from "./record-dialog";
 import { SettingsDialog, type Settings } from "./settings";
 import {
@@ -105,6 +105,8 @@ import {
   continuesEdit,
   editSignature,
   selectionAfter,
+  stepTo,
+  withinReach,
   type EditMark,
   type HistoryEntry,
 } from "@/lib/edit-history";
@@ -133,9 +135,17 @@ import { removeRecording } from "@/lib/recording-store";
 import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
 import { suggestClips, takenMoments } from "@/lib/local-suggestions";
+import {
+  momentAfter,
+  movesBack,
+  type Arrangement,
+  type Newcomer,
+} from "@/lib/moves";
 import { clipOfEach, partRanges, rangeAt } from "@/lib/parts";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
+import { addCaptions } from "@/lib/added-captions";
+import { listenedTo } from "@/lib/excerpts";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
 import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
 import { scenesOf, withScenes } from "@/lib/scenes";
@@ -154,7 +164,13 @@ import {
   joinedProject,
   type Becoming,
 } from "@/lib/joined-project";
-import { importedProject, readSourceFile } from "@/lib/source-file";
+import { describeChange, nameVideos } from "@/lib/project-videos";
+import { rearranged, type NewcomersAs } from "@/lib/rearrange";
+import {
+  importedProject,
+  readSourceFile,
+  type SourceFile,
+} from "@/lib/source-file";
 import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
 import { OfflineDialog } from "./offline-dialog";
@@ -163,7 +179,6 @@ import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
 import { useCameraWork } from "./use-camera-work";
-import type { Joined } from "./use-joining";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
 import { usePolish } from "./use-polish";
@@ -179,8 +194,13 @@ import { useOffline } from "./use-device";
 import { useFileDrop, usePicturePaste } from "./use-file-drop";
 import { useOpenedFiles } from "./use-opened-files";
 import { useShortcuts } from "./use-shortcuts";
-import { useTranscription, type HeardCaptions } from "./use-transcription";
+import {
+  useTranscription,
+  type HeardCaptions,
+  type Transcribed,
+} from "./use-transcription";
 import { useWakeLock } from "./use-wake-lock";
+import { VideosDialog } from "./videos-dialog";
 import { useWorkTitle } from "./use-work-title";
 import { CommandButton, CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
@@ -229,6 +249,14 @@ import { alsoInClips, useCorrections, type Corrected } from "./use-corrections";
 import { TranslationDialog } from "./translation-dialog";
 import { AnalysisHistory } from "./analysis-history";
 import { directorName } from "./view-director";
+/** A moment, if a clip shows it. Otherwise that where the clip begins. */
+const momentWithin = (clip: Clip | undefined, moment?: number) =>
+  clip && !(moment !== undefined && moment >= clip.start && moment < clip.end)
+    ? clip.start
+    : (moment ?? 0);
+/** It is the same dialog, which begins with a file or with the sound. */
+const isAboutCaptions = (modal: string | null) =>
+  modal === "transcript" || modal === "listen";
 const misheard = (count: number) =>
   count === 1 ? "one misheard word" : `${count} misheard words`;
 /** The tools for what somebody clicks on the picture. */
@@ -246,7 +274,9 @@ export function Studio() {
     [ready, setReady] = useState(false);
   const [modal, setModal] = useState<
       | StudioDialog
+      | "listen"
       | "several"
+      | "videos"
       | "export"
       | "shortcuts"
       | "palette"
@@ -688,6 +718,7 @@ export function Studio() {
     apiKey: settings.key,
     notify,
     onCaptions: importCues,
+    onNothingSaid: rememberSilence,
     onWaveform: storeWaveform,
   });
   const { busy: transcribing, problem: transcriptionProblem } = transcription;
@@ -780,6 +811,24 @@ export function Studio() {
       );
     },
   });
+  /** Other videos sound different, so what was known about that is gone. */
+  const [unheard, setUnheard] = useState<Blob>();
+  const listenAgain = useEffectEvent(() => {
+    void listening.start({ canWait: true });
+  });
+  // Whenever nothing else is going on, until it is known.
+  const isUnheard =
+    !!unheard &&
+    unheard === media &&
+    !project?.waveform &&
+    !transcribing &&
+    !search &&
+    !faceFraming.session?.busy;
+  useEffect(() => {
+    if (!isUnheard) return;
+    const timer = setTimeout(() => listenAgain());
+    return () => clearTimeout(timer);
+  }, [isUnheard]);
   const pictures = useBroll({
     project,
     projectRef,
@@ -832,6 +881,8 @@ export function Studio() {
     onChange: (items) => void texts.put(items, updateAlone),
   };
   const listeningBlocked = transcribing || !!faceFraming.session?.busy;
+  /** Somebody waits for what is heard. */
+  const isListening = transcribing || (listening.busy && !listening.canWait);
   const sound = useSound({
     player,
     project,
@@ -857,7 +908,9 @@ export function Studio() {
   /** Says why faces cannot be looked for right now, if that is so. */
   function facesHaveToWait() {
     const wait =
-      transcription.isRunning() || listening.busy || !!pendingMedia.current;
+      transcription.isRunning() ||
+      !!pendingMedia.current ||
+      !listening.givesWay();
     if (wait)
       notify(
         "Wait for the current audio or source operation to finish before suggesting framing.",
@@ -904,20 +957,23 @@ export function Studio() {
   /** Move through the edit history. Media and AI results are never undone. */
   function travel(target: HistoryEntry | undefined, forward: boolean) {
     if (!target || !project) return;
-    const next = revise(target.project, {
-      // Those of a recording belong to its cover art, which is an edit.
-      ...(!project.audioOnly && {
-        width: project.width,
-        height: project.height,
-      }),
-      fileName: project.fileName,
-      duration: project.duration,
-      demo: project.demo,
-      analyses: project.analyses,
-      translations: project.translations,
-      waveform: project.waveform,
-      script: project.script,
-    });
+    if (!target.source) return step(target, forward);
+    if (videosHaveToWait()) return;
+    // It is stored nowhere else anymore, so a browser may have cleaned it up.
+    const reading = target.source.media.slice(0, 1).arrayBuffer();
+    reading.then(
+      () => projectRef.current === project && step(target, forward),
+      () =>
+        notify(
+          `The ${sourceWord(project)}s from before are gone, so there is no way back to them.`,
+        ),
+    );
+  }
+  function step(target: HistoryEntry, forward: boolean) {
+    const project = projectRef.current;
+    if (!project) return;
+    const { source } = target;
+    const next = stepTo(target, project);
     const error = mutationError(next);
     if (error) {
       notify(error);
@@ -925,7 +981,15 @@ export function Studio() {
     }
     lastEdit.current = null;
     if (!forward) cameraWork.takenBack(target.project);
-    const here = { project, selectedId };
+    const here: HistoryEntry = {
+      project,
+      selectedId,
+      ...(source &&
+        mediaRef.current && {
+          source: { media: mediaRef.current, moves: movesBack(source.moves) },
+        }),
+    };
+    if (source) switchSource(source.media);
     if (forward) {
       setHistory((h) => [...h, here]);
       setFuture((f) => f.slice(1));
@@ -934,12 +998,23 @@ export function Studio() {
       setHistory((h) => h.slice(0, -1));
     }
     commit(next);
-    const id = selectionAfter(here, target, time);
+    const at = source ? momentAfter(source.moves, time) : time;
+    const id = selectionAfter(here, target, at ?? 0);
+    const clip = next.clips.find((entry) => entry.id === id);
+    if (source) showTime(momentWithin(clip, at));
     if (id === selectedId) return;
     setSelectedId(id);
     setStandIn(project.clips.some((clip) => clip.id === id));
-    const clip = next.clips.find((entry) => entry.id === id);
-    if (clip && (time < clip.start || time >= clip.end)) seek(clip.start);
+    if (clip && !source && (time < clip.start || time >= clip.end))
+      seek(clip.start);
+  }
+  /** Shows other videos from now on. */
+  function switchSource(media: Blob, isStored = false) {
+    stopPlayback();
+    transcription.stop();
+    setSourceMedia(media);
+    setSourceUrl(URL.createObjectURL(media));
+    mediaNeedsSave.current = !isStored;
   }
   const undo = () => travel(history.at(-1), false);
   const redo = () => travel(future[0], true);
@@ -1137,7 +1212,7 @@ export function Studio() {
               ? `${all} in one project now, with a clip for each of them.`
               : `${all} in one project now.`,
           undefined,
-          { label: "Add captions", accept: () => setModal("transcript") },
+          { label: "Add captions", accept: () => setModal("listen") },
         );
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not import these files.");
@@ -1349,6 +1424,114 @@ export function Studio() {
       releaseGeneration(reservationId);
       if (joiningAgain.current === joining) joiningAgain.current = null;
       setJoinedShare(undefined);
+    }
+  }
+  /** Says why the videos of a project have to stay as they are for now. */
+  function videosHaveToWait() {
+    const wait =
+      transcription.isRunning() ||
+      analyzing ||
+      !!pendingMedia.current ||
+      !!cameraWork.search ||
+      !!faceFraming.session?.busy ||
+      !!polishing ||
+      pictures.reading ||
+      !!pictures.drawing;
+    if (wait)
+      notify(
+        `ClipRune is still working with this ${sourceWord(project ?? {})}. Try again when that is finished.`,
+      );
+    return wait;
+  }
+  /** Shows what a project is made of, with something that comes to it. */
+  function openVideos(files: readonly File[] = []) {
+    if (project?.cameraAt)
+      return notify(
+        "A recording of a screen and a camera has two pictures, so nothing else can follow it. Start a new project for other videos.",
+      );
+    if (videosHaveToWait()) return;
+    stopPlayback();
+    setSeveral(files);
+    setModal("videos");
+  }
+  /** Gives a project more videos, or puts them into another order. */
+  async function changeVideos(
+    source: SourceFile,
+    order: Arrangement,
+    as: NewcomersAs,
+  ): Promise<void> {
+    const opened = projectRef.current;
+    const media = mediaRef.current;
+    if (!opened || !media || pendingMedia.current) return;
+    let settle = () => {};
+    // Nothing else is saved meanwhile, and nobody leaves the project.
+    pendingMedia.current = new Promise((resolve) => (settle = resolve));
+    setBusy(true);
+    try {
+      getProjectSession(opened.id).assertWritable();
+      let made = rearranged(opened, order, source, as);
+      const error = mutationError(made.project);
+      if (error) throw new Error(error);
+      let isStored = true;
+      try {
+        await saveProject(made.project, source.media);
+      } catch (error) {
+        const { blockedError } = getProjectSession(opened.id);
+        if (blockedError || error instanceof ProjectConflictError) {
+          setModal(null);
+          return reportStorageError(error, opened.id, "");
+        }
+        // Without a copy of what was there before, there is none to lose.
+        if (!mediaNeedsSave.current)
+          throw new Error(
+            "There is not enough room for this on your device. Make some in Device storage, or leave something out.",
+          );
+        isStored = false;
+      }
+      const before = projectRef.current;
+      if (before?.id !== opened.id) return;
+      // Something small may have come in meanwhile, such as a drafted post.
+      if (before !== opened) made = rearranged(before, order, source, as);
+      const { project: next, moves } = made;
+      const back = { media, moves: movesBack(moves) };
+      setHistory((h) =>
+        withinReach([
+          ...h.slice(-39),
+          { project: before, selectedId, source: back },
+        ]),
+      );
+      setFuture([]);
+      lastEdit.current = null;
+      switchSource(source.media, isStored);
+      commit(next);
+      if (before.waveform) setUnheard(source.media);
+      const added = order.filter(
+        (item): item is Newcomer => typeof item !== "number",
+      );
+      const clip =
+        next.clips.find(({ id }) => !before.clips.some((c) => c.id === id)) ??
+        next.clips.find(({ id }) => id === selectedId) ??
+        next.clips[0];
+      // What is new is what somebody wants to see, if a clip shows it.
+      const place =
+        as === "nothing" ? undefined : moves.places.find(({ from }) => !from);
+      showTime(
+        momentWithin(clip, place ? place.start : momentAfter(moves, time)),
+      );
+      if (clip?.id !== selectedId) pickClip(clip?.id ?? null);
+      if (added.length && as === "clips") setTab("clips");
+      setModal(null);
+      notify(
+        describeChange(before, next, order, as),
+        "Take it back",
+        added.length
+          ? { label: "Add captions", accept: () => setModal("listen") }
+          : undefined,
+      );
+    } finally {
+      pendingMedia.current = null;
+      settle();
+      setBusy(false);
     }
   }
   function pickClip(id: string | null) {
@@ -1841,10 +2024,17 @@ export function Studio() {
     }
   }
   useShortcuts(runShortcut);
-  const [droppedCaptions, setDroppedCaptions] = useState<File>();
+  const [droppedCaptions, setDroppedCaptions] = useState<readonly File[]>();
+  const takesVideos =
+    !!media && !!project && !project.audioOnly && !project.cameraAt;
+  /** Takes files into the list that is open, if there is one. */
+  const addToList = useRef<(files: readonly File[]) => void>(null);
   const dropping = useFileDrop((file, files) => {
-    // Open dialogs keep their own drop zones.
-    if (modal || deleteId || busy) return;
+    const recorded = files.filter((file) =>
+      ["video", "music"].includes(fileKind(file)),
+    );
+    // Open dialogs keep their own drop zones, or they have such a list.
+    if (modal || deleteId || busy) return addToList.current?.(recorded);
     const kind = fileKind(file);
     // A project that lost its source gets it back.
     const lost =
@@ -1853,17 +2043,18 @@ export function Studio() {
       !sourceUrl &&
       (file.name === project.fileName ||
         kind === (project.audioOnly ? "music" : "video"));
-    const recorded = files.filter((file) =>
-      ["video", "music"].includes(fileKind(file)),
-    );
     if (kind === "project") void restore(file);
     // Only a project of several files has a use for more than one of them.
     else if (lost) relink(project.parts ? recorded : [file]);
+    else if (kind === "video" && takesVideos)
+      openVideos(files.filter((file) => fileKind(file) === "video"));
     // Clips of an open project use sound as music. Without one it is a podcast.
     else if (kind === "video" || (kind === "music" && !project))
       importFiles(recorded);
     else if (kind === "captions" && project) {
-      setDroppedCaptions(file);
+      // Every video of a project can have a file of its own.
+      const own = files.filter((file) => fileKind(file) === "captions");
+      setDroppedCaptions(project.parts ? own : [file]);
       setModal("transcript");
     } else if (kind === "music" && project) {
       showTool("sound");
@@ -1905,16 +2096,26 @@ export function Studio() {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
     if (!current) return false;
+    const { read, only, complete, ...captions } = heard;
     const withCaptions = (found: Captions) => {
-      const captions = replaceCaptions(current, { ...found, speakers });
-      const cues = emphasizeNew(current, captions.cues);
-      const next = revise(current, { ...captions, cues });
+      const take = (cues: Cue[]) => {
+        const captions = { ...found, cues, speakers };
+        const next = revise(
+          current,
+          only
+            ? addCaptions(current, captions, only)
+            : replaceCaptions(current, captions),
+        );
+        return complete && next.parts
+          ? { ...next, parts: listenedTo(next, only) }
+          : next;
+      };
+      const next = take(emphasizeNew(current, found.cues));
       // Highlights are a nicety, and must never keep captions out.
       return mutationError(next)
-        ? revise(current, captions)
+        ? take(found.cues)
         : planAgain(current, next, seen);
     };
-    const { read, ...captions } = heard;
     const original = withCaptions(captions);
     const error = transcriptLimitError(heard.cues) ?? mutationError(original);
     if (error) {
@@ -1936,13 +2137,14 @@ export function Studio() {
     commit(next);
     transcription.dismiss();
     setDroppedCaptions(undefined);
-    setModal((currentModal) =>
-      currentModal === "transcript" ? null : currentModal,
-    );
+    setModal((open) => (isAboutCaptions(open) ? null : open));
     setTab("transcript");
-    const people = speakersIn(next.cues).length;
+    const people = speakersIn(only ? captions.cues : next.cues).length;
     const { names, open, corrected: count } = named;
-    const added = [`Added ${next.cues.length} caption segments`];
+    const { length } = only ? named.captions.cues : next.cues;
+    const added = [
+      `Added ${length} caption ${length === 1 ? "segment" : "segments"}${only ? ` to ${nameVideos(current, only)}` : ""}`,
+    ];
     if (people > 1) added.push(`spoken by ${people} people`);
     if (next !== original) {
       if (read && !read.corrected) added.push("written like your script");
@@ -1975,6 +2177,16 @@ export function Studio() {
         : undefined,
     );
     return true;
+  }
+  /** Nobody talks in these videos. That is no edit, either. */
+  function rememberSilence(only?: readonly number[]) {
+    const current = projectRef.current;
+    if (!current?.parts) return;
+    const next = revise(current, { parts: listenedTo(current, only) });
+    if (!mutationError(next)) commit(next);
+    if (!only) return;
+    setModal((open) => (isAboutCaptions(open) ? null : open));
+    notify(`Nobody was heard talking in ${nameVideos(current, only)}.`);
   }
   /** Remembers what was read. That is no edit, so there is nothing to undo. */
   function keepScript(text: string) {
@@ -2027,15 +2239,20 @@ export function Studio() {
     commit(next);
   }
   /** Resolves to whether new captions are in the project now. */
-  async function transcribe(language: string, model: TranscriptionModelId) {
-    if (transcription.isRunning() || !mediaRef.current) return false;
-    if (faceFraming.session?.busy || listening.busy) {
+  async function transcribe(
+    language: string,
+    model: TranscriptionModelId,
+    /** Videos that get captions, while those of the others stay. */
+    only?: readonly number[],
+  ): Promise<Transcribed> {
+    if (transcription.isRunning() || !mediaRef.current) return;
+    if (faceFraming.session?.busy || !listening.givesWay()) {
       notify(
         "Wait for the current framing or waveform operation to finish before transcribing.",
       );
-      return false;
+      return;
     }
-    return transcription.start(language, model);
+    return transcription.start(language, model, only);
   }
   const speech: SpeechChoice = {
     model: speechModel,
@@ -2060,19 +2277,26 @@ export function Studio() {
     }
   }
   /** Look for moments, after transcribing a video that has no captions. */
-  async function findClips(place: FinderPlace, model: TranscriptionModelId) {
+  async function findClips(
+    place: FinderPlace,
+    model: TranscriptionModelId,
+    /** Videos to listen to first, next to others that have captions. */
+    only?: readonly number[],
+  ) {
     if (place === "ai" && !settings.key) {
       setModal("settings");
       notify("Add your OpenRouter key, then choose Find clips.");
       return;
     }
     setAnalysisError("");
-    if (!projectRef.current?.cues.length) {
+    const hasNone = !projectRef.current?.cues.length;
+    if (hasNone || only) {
       setModal(null);
       setFindsNext(true);
-      const heard = await transcribe(speechLanguage, model);
+      const heard = await transcribe(speechLanguage, model, only);
       setFindsNext(false);
-      if (!heard) return;
+      // Where nobody talks in some of the videos, the others are still there.
+      if (hasNone ? heard !== "added" : !heard) return;
     }
     const current = projectRef.current;
     const { tighten, noise } = finder.finish;
@@ -2419,7 +2643,7 @@ export function Studio() {
               onBatch={() => openBatchExport()}
               onExport={openExport}
             />
-            {transcribing && modal !== "transcript" && (
+            {transcribing && !isAboutCaptions(modal) && (
               <TranscriptionStatus
                 inCloud={transcription.inCloud}
                 message={transcription.status}
@@ -2429,7 +2653,7 @@ export function Studio() {
             )}
             {transcriptionProblem &&
               !transcribing &&
-              modal !== "transcript" && (
+              !isAboutCaptions(modal) && (
                 <TranscriptionFailure
                   problem={transcriptionProblem}
                   onKeep={transcription.keepBegun}
@@ -2524,6 +2748,7 @@ export function Studio() {
                   onCreate: newClip,
                   onUseAll: allFits ? clipOfEverything : undefined,
                   onUseEach: anyPartFits ? clipOfEveryPart : undefined,
+                  onVideos: media ? () => openVideos() : undefined,
                   onDuplicate: duplicateSelectedClip,
                   onSplit: splitSelectedClip,
                   onDelete: deleteSelectedClip,
@@ -2541,6 +2766,7 @@ export function Studio() {
                   notify,
                   suggest,
                   onTranscript: () => setModal("transcript"),
+                  onListen: media ? () => setModal("listen") : undefined,
                   onFindClips: media ? () => setModal("analyze") : undefined,
                   onTranslate: () => setModal("translate"),
                   onCorrect: () => setModal("correct"),
@@ -2593,6 +2819,7 @@ export function Studio() {
                 onResize={updateClip}
                 onEdgeHere={setClipEdge}
                 onSplit={splitSelectedClip}
+                onVideos={media ? () => openVideos() : undefined}
                 cutaways={{
                   version: pictures.version,
                   opened: inspector === "broll" ? pictures.opened : undefined,
@@ -2659,7 +2886,7 @@ export function Studio() {
                 }}
                 faceFraming={{
                   reason: noFraming,
-                  waiting: transcribing || listening.busy,
+                  waiting: isListening,
                   onSuggest: suggestFaceFraming,
                   onShare: () => followFacesIn(selected && [selected]),
                   onFollowAll,
@@ -2691,7 +2918,7 @@ export function Studio() {
                 scenes={scenes}
                 director={{
                   reason: noDirecting,
-                  waiting: transcribing || listening.busy,
+                  waiting: isListening,
                   onDirect: () => directIn(selected && [selected]),
                   onDirectAll,
                   search,
@@ -2774,10 +3001,27 @@ export function Studio() {
           linkProgress={linkProgress}
         />
       )}
+      {modal === "videos" && project && media && (
+        <VideosDialog
+          project={project}
+          media={media}
+          files={several}
+          clip={selected}
+          drops={{ hovering: dropping, ref: addToList }}
+          busy={busy}
+          onClose={() => setModal(null)}
+          onApart={(files) => {
+            setModal(null);
+            importFiles(files);
+          }}
+          onChange={changeVideos}
+        />
+      )}
       {modal === "several" && (
         <JoinDialog
           files={several}
           styles={styles}
+          drops={{ hovering: dropping, ref: addToList }}
           busy={busy}
           onClose={() => setModal(null)}
           onFile={(file) => void importSource(file)}
@@ -2827,17 +3071,18 @@ export function Studio() {
           onRetry={() => void faceFraming.start()}
         />
       )}
-      {modal === "transcript" && project && (
+      {isAboutCaptions(modal) && project && (
         <TranscriptDialog
-          file={droppedCaptions}
-          duration={project.duration}
+          project={project}
+          files={droppedCaptions}
+          listens={modal === "listen"}
           hasMedia={!!media}
           mediaBytes={media?.size}
           onClose={() => {
             setDroppedCaptions(undefined);
             setModal(null);
           }}
-          onImport={(cues, speakers) => {
+          onImport={(cues, speakers, only) => {
             const current = projectRef.current;
             if (
               current?.id !== project.id ||
@@ -2849,12 +3094,11 @@ export function Studio() {
               );
               return;
             }
-            importCues({ cues }, speakers);
+            importCues({ cues, only }, speakers);
           }}
-          script={project.script}
-          onTranscribe={(script) => {
+          onTranscribe={(script, only) => {
             if (keepScript(script))
-              void transcribe(speechLanguage, speechModel);
+              void transcribe(speechLanguage, speechModel, only);
           }}
           {...speech}
           hasKey={!!settings.key.trim()}
@@ -2924,7 +3168,7 @@ export function Studio() {
               translations: (translations.some((r) => r.id === run.id)
                 ? translations.map((r) => (r.id === run.id ? run : r))
                 : [...translations, run]
-              ).slice(-10),
+              ).slice(-PROJECT_LIMITS.translationRuns),
             });
             const error = mutationError(next, run.id);
             if (error) throw new Error(error);
@@ -3041,6 +3285,7 @@ export function Studio() {
                   },
                   onUseAll: allFits ? clipOfEverything : undefined,
                   onUseEach: anyPartFits ? clipOfEveryPart : undefined,
+                  onVideos: media ? () => openVideos() : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   styles: styles.all,
                   onStyle: restyle,
@@ -3153,9 +3398,11 @@ export function Studio() {
           <Upload size={38} />
           <strong>{project ? "Drop it in" : "Drop to start a project"}</strong>
           <p>
-            {project
-              ? "Captions (SRT or VTT) and music go into this project. A video or a project backup opens as a new one."
-              : "A video starts a new project. A project backup picks up where you left off."}
+            {!project
+              ? "A video starts a new project. A project backup picks up where you left off."
+              : takesVideos
+                ? "Videos, music, pictures and captions (SRT or VTT) go into this project. A project backup opens as a new one."
+                : "Captions (SRT or VTT) and music go into this project. A video or a project backup opens as a new one."}
           </p>
         </div>
       )}

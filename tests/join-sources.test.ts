@@ -12,6 +12,7 @@ import {
   type Rotation,
 } from "mediabunny";
 import { describe, expect, it, vi } from "vitest";
+import { encodingOf as encodingOfFilm } from "../src/lib/join-pictures";
 import { canCopy } from "../src/lib/join-plan";
 import { joinSources, lookInto, type Joining } from "../src/lib/join-sources";
 
@@ -192,6 +193,29 @@ describe("looking into a video", () => {
     expect(await encodingOf({ pictures }, 0.4)).toBe(await encodingOf());
   });
 
+  it("moves a part of a file only if it begins and ends like one", async () => {
+    const all = await joinSources(
+      [source("a.mp4", await film()), source("b.mp4", await film(), 1.5)],
+      options(),
+    );
+    const bunny = await import("mediabunny");
+    const { track } = await packetsOf(all);
+    const encodingOfPart = (from: number, duration: number) =>
+      encodingOfFilm(bunny, { name: "all", track, from, duration });
+    const whole = await encodingOfPart(0, 2.5);
+    expect(whole).toBeDefined();
+    expect(await encodingOfPart(0, 1)).toBe(whole);
+    expect(await encodingOfPart(1, 1.5)).toBe(whole);
+    // Its last picture is seen until 2.0, or as long as somebody wants.
+    expect(await encodingOfPart(1, 0.95)).toBe(whole);
+    // In between, no picture is complete: neither the first one here,
+    expect(await encodingOfPart(1.3, 1.2)).toBeUndefined();
+    // nor that of what comes next.
+    expect(await encodingOfPart(0, 1.3)).toBeUndefined();
+    expect(await encodingOfPart(1, 0.3)).toBeUndefined();
+    expect(await encodingOfPart(1, 0.85)).toBeUndefined();
+  });
+
   it("says which file is not a video", async () => {
     const media = new Blob(["Dear diary, today I was at the beach."]);
     await expect(lookInto(source("Diary.mp4", media))).rejects.toThrow();
@@ -242,6 +266,49 @@ describe("putting videos together", () => {
     expect(shares).toEqual([...shares].sort((a, b) => a - b));
     expect(shares.at(-1)).toBe(1);
   });
+
+  it.each(["avc", "vp9"] as const)(
+    "takes parts out of a file again, and others between them (%s)",
+    async (codec) => {
+      const [a, b, c, d] = await Promise.all(
+        [1, 2, 3, 4].map((content) => film({ content, codec })),
+      );
+      // Its length is not a whole number of milliseconds.
+      const all = await joinSources(
+        [source("a", a, 0.9504), source("b", b), source("c", c, 0.9601)],
+        options(),
+      );
+      const file = (from: number, duration: number): Joining => ({
+        ...source("all", all, 2.912),
+        part: { from, duration },
+      });
+      // The first two stay together, but come last.
+      const joined = await joinSources(
+        [file(1.951, 0.961), source("d", d, 0.95), file(0, 1.951)],
+        options(),
+      );
+      const { packets, track } = await packetsOf(joined);
+      const contents = [3, 4, 1, 2];
+      expect(packets.map(({ data }) => data[codec === "avc" ? 5 : 1])).toEqual(
+        contents.flatMap((content) => Array(10).fill(content)),
+      );
+      const starts = [0, 0.961, 1.911, 2.862];
+      const expected = starts.flatMap((start) =>
+        steady.map(({ time }) => start + (time || (start && -0.0002))),
+      );
+      // Times in WebM files are whole milliseconds.
+      const exact = codec === "avc" ? 0.00005 : 0.0006;
+      packets.forEach(({ timestamp }, index) =>
+        expect(Math.abs(timestamp - expected[index])).toBeLessThan(exact),
+      );
+      expect(packets.map(({ type }) => type === "key")).toEqual(
+        contents.flatMap(() => steady.map(({ key }) => key)),
+      );
+      // Nor do they say how long the last picture is seen.
+      const end = codec === "avc" ? 3.862 : 3.762;
+      expect(await track.computeDuration()).toBeCloseTo(end, 2);
+    },
+  );
 
   it("keeps the format and the way in which videos are turned", async () => {
     const web = await film({ codec: "vp9" });

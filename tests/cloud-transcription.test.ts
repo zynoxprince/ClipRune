@@ -5,7 +5,6 @@ import {
   retryPolicy,
   responseToChunks,
   transcribeSamples,
-  turnsIn,
   windowBoundaries,
 } from "@/lib/cloud-transcription";
 import { speechChunksToCues } from "@/lib/transcript";
@@ -444,39 +443,6 @@ describe("streaming transcription", () => {
         Array.from({ length: 110 }, (_, index) => Math.min(index, 99)),
       );
     });
-  });
-
-  it("listens only to moments in which one person talks", () => {
-    const word = (speaker: number | undefined, start: number, end: number) =>
-      ({ text: "w", timestamp: [start, end], speaker }) as SpeechChunk;
-    const turns = turnsIn(
-      [
-        word(4, 100, 100.4),
-        word(4, 100.5, 101),
-        // Ben talks over what Anna says, and she over one of his words.
-        word(4, 101.1, 103),
-        word(1, 101.5, 101.8),
-        word(1, 102, 102.3),
-        word(4, 103.5, 104),
-        word(1, 104, 104.5),
-        word(undefined, 104.5, 105),
-        word(1, 104.6, 105.2),
-        { text: "w", timestamp: [106, null], speaker: 7 },
-      ],
-      90,
-    );
-    expect([...turns.keys()]).toEqual([4, 1, 7]);
-    const rounded = [...turns.values()].map((ranges) =>
-      ranges.map(({ start, end }) => [start, end].map((x) => +x.toFixed(3))),
-    );
-    expect(rounded).toEqual([
-      [
-        [10, 11],
-        [13.5, 14],
-      ],
-      [[14, 15.2]],
-      [],
-    ]);
   });
 
   it("stops everything when one window fails", async () => {

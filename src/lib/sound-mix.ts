@@ -1,5 +1,6 @@
 import { keptRanges, speedOf, type ClipRange } from "./cuts";
 import { amplitude, loudnessOf, overallLoudness, powerOf } from "./loudness";
+import { shared, wordedParts } from "./said";
 import { splicedDuration, type KeptParts } from "./splice";
 import type { MusicChoice, NoiseChoice, Project, SoundSettings } from "./types";
 import type { Waveform } from "./waveform";
@@ -61,7 +62,7 @@ export type SoundMix = {
 
 type Range = readonly [start: number, end: number];
 /** What is known about when somebody speaks, and how loud. */
-type Heard = Pick<Project, "words" | "waveform" | "cues">;
+type Heard = Pick<Project, "words" | "waveform" | "cues" | "parts">;
 
 const smooth = (share: number) =>
   Math.sin((Math.min(1, Math.max(0, share)) * Math.PI) / 2) ** 2;
@@ -179,13 +180,21 @@ export function speechTimes(
   }
   return times;
 }
-/** Words say it best; without them silence does, or else the captions. */
-function spokenRanges({ words, waveform, cues }: Heard, span: Range): Range[] {
-  if (!words?.length && waveform?.quiet)
-    return [...between(waveform.quiet, span)];
-  return (words?.length ? words : cues)
-    .filter(({ start, end }) => end > span[0] && start < span[1])
-    .map(({ start, end }): Range => [start, end]);
+/**
+ * Words say it best; without them silence does, or else the captions. Each
+ * video of a source has its own.
+ */
+function spokenRanges(heard: Heard, [start, end]: Range): Range[] {
+  const { words = [], waveform, cues } = heard;
+  return wordedParts(heard).flatMap(({ hasWords, ...part }) => {
+    const inside = shared(part, { start, end });
+    if (!inside) return [];
+    if (!hasWords && waveform?.quiet)
+      return [...between(waveform.quiet, [inside.start, inside.end])];
+    return (hasWords ? words : cues)
+      .filter(({ start, end }) => end > inside.start && start < inside.end)
+      .map(({ start, end }): Range => [start, end]);
+  });
 }
 /** What lies between the given ranges inside a longer one. */
 function* between(ranges: readonly Range[], [start, end]: Range) {

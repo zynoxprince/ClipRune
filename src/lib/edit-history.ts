@@ -1,17 +1,78 @@
-import type {
-  Broll,
-  Clip,
-  CropKeyframe,
-  Project,
-  SpeakerInfo,
-  SplitKeyframe,
-  Scene,
-  TextOverlay,
-  VisualSettings,
+import type { Moves } from "./moves";
+import { PROJECT_LIMITS } from "./project-limits";
+import { movedResults } from "./rearrange";
+import {
+  revise,
+  type Broll,
+  type Clip,
+  type CropKeyframe,
+  type Project,
+  type SpeakerInfo,
+  type SplitKeyframe,
+  type Scene,
+  type TextOverlay,
+  type VisualSettings,
 } from "./types";
 
 /** A project before an edit, and the clip that was selected at the time. */
-export type HistoryEntry = { project: Project; selectedId: string | null };
+export type HistoryEntry = {
+  project: Project;
+  selectedId: string | null;
+  /** Its videos, if they are others than those of the state next to it. */
+  source?: {
+    media: Blob;
+    /** Where everything goes on the way there. */
+    moves: Moves;
+  };
+};
+
+/** The same list with what has been added to another one since. */
+const withNew = <T extends { id: string }>(own?: T[], others: T[] = []) => {
+  const added = others.filter(({ id }) => !own?.some((one) => one.id === id));
+  return added.length ? [...(own ?? []), ...added] : own;
+};
+/**
+ * The project that undo or redo leads to. What is known about its source is
+ * never undone, and neither is anything that AI has found.
+ */
+export function stepTo(
+  { project, source }: HistoryEntry,
+  here: Project,
+): Project {
+  const { script } = here;
+  if (source) {
+    const since = movedResults(here, source.moves);
+    return revise(project, {
+      analyses: withNew(project.analyses, since.analyses),
+      translations: withNew(project.translations, since.translations)?.slice(
+        -PROJECT_LIMITS.translationRuns,
+      ),
+      script,
+    });
+  }
+  const { fileName, duration, parts, demo, waveform } = here;
+  const { analyses, translations, width, height } = here;
+  return revise(project, {
+    // Those of a recording belong to its cover art, which is an edit.
+    ...(!here.audioOnly && { width, height }),
+    ...{ fileName, duration, parts, demo, waveform },
+    ...{ analyses, translations, script },
+  });
+}
+
+/** Videos that undo can bring back take up room for as long as that. */
+const KEPT_BYTES = 2 * 1024 ** 3;
+/** Steps back, without those that would need too many other videos. */
+export function withinReach(history: readonly HistoryEntry[]): HistoryEntry[] {
+  let [count, bytes] = [0, 0];
+  const last = history.findLastIndex(({ source }) => {
+    if (!source) return false;
+    bytes += source.media.size;
+    // The latest change can always be taken back.
+    return ++count > 1 && bytes > KEPT_BYTES;
+  });
+  return history.slice(last + 1);
+}
 
 const hasClip = (project: Project, id: string | null): id is string =>
   project.clips.some((clip) => clip.id === id);

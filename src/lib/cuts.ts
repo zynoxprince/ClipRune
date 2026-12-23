@@ -1,5 +1,6 @@
 import { PROJECT_LIMITS } from "./project-limits";
 import type { QuietRange } from "./quiet";
+import { isSilent, shared, wordedParts } from "./said";
 import type { Clip, Cut, Project, Word } from "./types";
 
 /** Hesitation sounds only; real words such as "like" or "you know" are left alone. */
@@ -46,11 +47,19 @@ export const withSpeed = (clip: Clip, speed: number): Clip => ({
   speed: speed === 1 ? undefined : speed,
 });
 /** What is known about when somebody speaks and when it is silent. */
-export type Sound = Pick<Project, "words" | "waveform">;
-/** Fillers are words, but silence can also be heard without any transcript. */
-export const knowsFillers = ({ words }: Sound) => !!words?.length;
-export const knowsPauses = ({ words, waveform }: Sound) =>
-  !!words?.length || !!waveform?.quiet;
+export type Sound = Pick<Project, "words" | "waveform" | "parts">;
+const ALL: Range = { start: 0, end: Infinity };
+/** Fillers are words, so somebody has to know those of some video in a range. */
+export const knowsFillers = (sound: Sound, range = ALL) =>
+  wordedParts(sound).some((part) => part.hasWords && shared(part, range));
+/** Silence can also be heard without any transcript. */
+export const knowsPauses = (sound: Sound, range = ALL) =>
+  !unheardParts(sound).some((part) => shared(part, range));
+/** The videos of which nobody knows yet when it is silent in them. */
+const unheardParts = (sound: Sound) =>
+  sound.waveform?.quiet
+    ? []
+    : wordedParts(sound).filter(({ hasWords }) => !hasWords);
 
 export function isFiller(word: Pick<Word, "text">): boolean {
   return FILLER_WORDS.has(
@@ -195,16 +204,36 @@ export function quietCuts(
   return normalizeCuts(cuts, range);
 }
 
-/** Word timing tells fillers from speech; without it, listen for silence. */
+/**
+ * Word timing tells fillers from speech; without it, listen for silence. Each
+ * video of a source has the one or the other, and none of them is a pause as a
+ * whole, even if it has no sound at all.
+ */
 export function findCuts(
-  { words, waveform }: Sound,
+  sound: Sound,
   range: Range,
   options: CutOptions,
 ): Cut[] {
-  if (words?.length) return detectCuts(words, range, options);
-  return options.pauses
-    ? quietCuts(waveform?.quiet ?? [], range, options.maxPause)
-    : [];
+  const { words = [], waveform: { quiet = [] } = {} } = sound;
+  type Stretch = Range & { by: "words" | "silence" | "nothing" };
+  const stretches: Stretch[] = [];
+  for (const { start, end, hasWords } of wordedParts(sound)) {
+    const by = hasWords
+      ? "words"
+      : isSilent(sound, { start, end })
+        ? "nothing"
+        : "silence";
+    const last = stretches.at(-1);
+    if (last?.by === by) last.end = end;
+    else stretches.push({ start, end, by });
+  }
+  const cuts = stretches.flatMap(({ by, ...stretch }) => {
+    const inside = shared(stretch, range);
+    if (!inside || by === "nothing") return [];
+    if (by === "words") return detectCuts(words, inside, options);
+    return options.pauses ? quietCuts(quiet, inside, options.maxPause) : [];
+  });
+  return normalizeCuts(cuts, range);
 }
 
 export function keptRanges(clip: ClipRange) {
@@ -257,21 +286,26 @@ export function cutAt(clip: ClipRange, time: number): Cut | undefined {
 const seconds = (cut: Range) => cut.end - cut.start;
 /** A person's own cuts together with freshly found automatic ones. */
 export function tightenedCuts(
-  clip: ClipRange,
+  clip: ClipRange & Pick<Clip, "tighten">,
   sound: Sound,
   options: CutOptions,
 ): Cut[] | undefined {
-  const manual = (clip.cuts ?? []).filter((cut) => cut.kind === "manual");
+  // What was found before stays where nobody could find it again.
+  const unheard =
+    options.pauses && clip.tighten?.pauses ? unheardParts(sound) : [];
+  const own = (clip.cuts ?? []).filter(
+    (cut) => cut.kind === "manual" || unheard.some((part) => shared(part, cut)),
+  );
   // A reel leaves out most of a video, with all the pauses in there.
   const found = findCuts(sound, clip, options).filter(
     (cut) =>
-      !manual.some(({ start, end }) => cut.start >= start && cut.end <= end),
+      !own.some(({ start, end }) => cut.start >= start && cut.end <= end),
   );
-  const room = Math.max(0, PROJECT_LIMITS.cutsPerClip - manual.length);
+  const room = Math.max(0, PROJECT_LIMITS.cutsPerClip - own.length);
   // Hours of video can hold more pauses than a clip stores; drop the shortest.
   if (found.length > room)
     found.sort((a, b) => seconds(b) - seconds(a)).length = room;
-  const cuts = normalizeCuts([...manual, ...found], clip);
+  const cuts = normalizeCuts([...own, ...found], clip);
   return cuts.length ? cuts : undefined;
 }
 
@@ -280,9 +314,9 @@ export function retighten(
   clip: ClipRange & Pick<Clip, "tighten">,
   sound: Sound,
 ): Cut[] | undefined {
-  return clip.tighten && knowsPauses(sound)
-    ? tightenedCuts(clip, sound, clip.tighten)
-    : clip.cuts;
+  const { tighten } = clip;
+  const isKnown = !!sound.waveform?.quiet || knowsFillers(sound, clip);
+  return tighten && isKnown ? tightenedCuts(clip, sound, tighten) : clip.cuts;
 }
 
 /** Tells where source times inside the clip are on its exported timeline. */

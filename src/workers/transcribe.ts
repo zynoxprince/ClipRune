@@ -96,11 +96,12 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       if (!Number.isFinite(request.duration) || request.duration <= 0)
         throw new Error("This source has no readable audio duration.");
       const size = { duration: request.duration, bytes: request.source.size };
-      const tooLarge = speechSizeProblem(size);
+      const tooLarge = speechSizeProblem(size, request.excerpt?.duration);
       if (tooLarge) throw new Error(tooLarge);
       try {
         stream = await openSpeechStream(request.source, {
           duration: request.duration,
+          excerpt: request.excerpt,
           signal: controller.signal,
         });
       } catch (error) {
@@ -140,17 +141,18 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
       throw new Error("The speech model did not load the expected components.");
     const frames =
       request.type === "transcribe-source"
-        ? Math.round(request.duration * SPEECH_SAMPLE_RATE)
+        ? Math.round((request.excerpt ?? request).duration * SPEECH_SAMPLE_RATE)
         : request.audio.length;
     const total = speechWindowCount(frames);
     let chunks: AsyncIterable<SpeechAudioChunk> | Iterable<SpeechAudioChunk>;
     if (stream) {
       const heard = new SpeechChannel<SpeechAudioChunk>(controller.signal);
       channel = heard;
-      const profile = createSoundProfile(frames);
-      sound = profile;
+      // The waveform is about all of a source, or about nothing.
+      const isExcerpt = request.type === "transcribe-source" && request.excerpt;
+      if (!isExcerpt) sound = createSoundProfile(frames);
       decode = stream.decode((samples, startFrame) => {
-        profile.add(samples, startFrame);
+        sound?.add(samples, startFrame);
         return heard.write({ samples, startFrame });
       });
       // Observe producer failure immediately, including while inference is busy.

@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   AudioLines,
+  ListVideo,
   LoaderCircle,
   Minus,
   MoveHorizontal,
@@ -139,6 +140,7 @@ export function EditorTimeline({
   onResize,
   onEdgeHere,
   onSplit,
+  onVideos,
   cutaways,
   texts,
   views,
@@ -164,6 +166,8 @@ export function EditorTimeline({
   onResize: (range: Partial<ClipRange>) => void;
   onEdgeHere: (edge: Edge) => void;
   onSplit: () => void;
+  /** Absent without a source that others can be added to. */
+  onVideos?: () => void;
   cutaways: CutawayTools;
   texts: WrittenTexts & Draft<TextOverlay>;
   /** Absent without a clip, and for the sample. */
@@ -618,6 +622,16 @@ export function EditorTimeline({
           </p>
         )}
         <div className={styles.zoom}>
+          {onVideos && (
+            <button
+              className={`${styles.tool} ${styles.videos}`}
+              title={`Add ${sourceWord(project)}s to this project, or change their order`}
+              onClick={onVideos}
+            >
+              <ListVideo size={14} aria-hidden="true" /> Add{" "}
+              {sourceWord(project)}s
+            </button>
+          )}
           {media && !project.waveform && (
             <WaveformButton listening={listening} blocked={blocked} />
           )}

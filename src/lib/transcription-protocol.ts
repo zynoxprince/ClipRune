@@ -1,3 +1,4 @@
+import type { Excerpt } from "./excerpts";
 import type { SpeechModelId } from "./speech-models";
 import type { SpeechChunk } from "./transcript";
 import type { Word } from "./types";
@@ -28,6 +29,8 @@ export type TranscriptionRequest =
       jobId: string;
       source: Blob;
       duration: number;
+      /** Only this is wanted of the source, as if there was nothing else. */
+      excerpt?: Pick<Excerpt, "duration" | "stretches">;
       language: string;
       model?: SpeechModelId;
     }

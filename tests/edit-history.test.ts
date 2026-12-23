@@ -6,7 +6,12 @@ import {
   editSignature,
   EDIT_BURST_MS,
   selectionAfter,
+  stepTo,
+  withinReach,
+  type HistoryEntry,
 } from "../src/lib/edit-history";
+import { movesBack } from "../src/lib/moves";
+import { rearranged } from "../src/lib/rearrange";
 import {
   divideAt,
   keepAims,
@@ -16,12 +21,15 @@ import {
   zoomPanel,
   zoomTo,
 } from "../src/lib/reframe";
-import type {
-  Clip,
-  Cue,
-  Project,
-  SplitPart,
-  TextOverlay,
+import {
+  createProject,
+  type AnalysisRun,
+  type Clip,
+  type Cue,
+  type Project,
+  type SplitPart,
+  type TextOverlay,
+  type TranslationRun,
 } from "../src/lib/types";
 
 const project = demoProject();
@@ -385,5 +393,168 @@ describe("the selected clip after undo and redo", () => {
         5,
       ),
     ).toBeNull();
+  });
+});
+
+describe("a step back or forward", () => {
+  const run = { createdAt: 1, model: "a model", status: "complete" as const };
+  const found = (id: string, start: number): AnalysisRun => ({
+    ...run,
+    ...{ id, focus: "", minDuration: 5, maxDuration: 30, count: 3 },
+    clips: [{ id: `${id} clip`, title: id, start, end: start + 6 }],
+  });
+  const translated = (id: string, source: Cue[]): TranslationRun => ({
+    ...run,
+    ...{ id, language: "German", source },
+    translated: source.map((cue) => ({ id: cue.id, text: "Hallo" })),
+  });
+  const cue = (id: string, start: number): Cue => ({
+    ...{ id, start, end: start + 2, text: "Hello" },
+  });
+  const before: Project = {
+    ...createProject("Talk", 10, "talk.mp4", 1920, 1080),
+    cues: [cue("first", 1)],
+    clips: [{ id: "a", title: "A", start: 0, end: 9 }],
+  };
+  const { id } = before;
+
+  it("keeps what has been found out about the video since", () => {
+    const waveform = { peaks: [0.1], duration: 10 };
+    const here: Project = {
+      ...{ ...before, clips: [], name: "Changed", waveform },
+      ...{ analyses: [found("new", 2)], translations: [] },
+      ...{ script: "What was read", fileName: "again.mp4", width: 1280 },
+    };
+    const back = stepTo({ project: before, selectedId: null }, here);
+    expect(back).toMatchObject({
+      ...{ id, name: "Talk", clips: before.clips, cues: before.cues },
+      ...{ waveform, analyses: here.analyses, script: "What was read" },
+      ...{ fileName: "again.mp4", width: 1280 },
+    });
+  });
+
+  it("undoes the choice of a picture for a recording", () => {
+    const podcast = { ...before, audioOnly: true, width: 1000, height: 1000 };
+    const here = { ...podcast, width: 1920, height: 1080, artwork: "data:," };
+    expect(stepTo({ project: podcast, selectedId: null }, here)).toMatchObject({
+      width: 1000,
+      height: 1000,
+    });
+  });
+
+  describe("to other videos", () => {
+    const media = new Blob(["before"]);
+    /** Another video of five seconds comes before the one that is there. */
+    const { project: made, moves } = rearranged(
+      before,
+      [{ name: "intro.mp4", duration: 5 }, 0],
+      { media: { type: "video/mp4" }, duration: 15, width: 1920, height: 1080 },
+      "clips",
+    );
+    const entry: HistoryEntry = {
+      ...{ project: before, selectedId: "a" },
+      source: { media, moves: movesBack(moves) },
+    };
+
+    it("brings back everything that belongs to them", () => {
+      const back = stepTo(entry, made);
+      expect(back).toEqual({ ...before, updatedAt: back.updatedAt });
+      expect(back.duration).toBe(10);
+      expect(back.parts).toBeUndefined();
+    });
+
+    it("takes along what was found and written since, where that is then", () => {
+      const here: Project = {
+        ...made,
+        cues: [cue("intro", 1), ...made.cues],
+        analyses: [found("in the intro", 0), found("in the talk", 7)],
+        translations: [
+          translated("both", [cue("intro", 1), ...made.cues]),
+          translated("intro", [cue("intro", 1)]),
+        ],
+        script: "What was read",
+      };
+      // What belonged to the intro had nowhere to go before that came in.
+      const back = stepTo(entry, here);
+      expect(back.cues).toBe(before.cues);
+      expect(back.script).toBe("What was read");
+      expect(back.analyses).toMatchObject([
+        { id: "in the intro", clips: [{ start: 0, end: 1 }] },
+        { id: "in the talk", clips: [{ start: 2, end: 8 }] },
+      ]);
+      expect(back.translations).toMatchObject([
+        { id: "both", source: [{ id: "first", start: 1 }] },
+      ]);
+    });
+
+    it("does not bring back anything twice", () => {
+      const own = { analyses: [found("old", 2)] };
+      const here = rearranged(
+        { ...before, ...own },
+        [{ name: "intro.mp4", duration: 5 }, 0],
+        {
+          ...{ media: { type: "video/mp4" }, duration: 15 },
+          ...{ width: 1920, height: 1080 },
+        },
+      ).project;
+      const back = stepTo(
+        { ...entry, project: { ...before, ...own } },
+        { ...here, analyses: [...here.analyses!, found("new", 7)] },
+      );
+      expect(back.analyses).toEqual([
+        own.analyses[0],
+        expect.objectContaining({ id: "new" }),
+      ]);
+    });
+
+    it("keeps no more translations than a project can have", () => {
+      const own = Array.from({ length: 9 }, (_, index) =>
+        translated(`own ${index}`, before.cues),
+      );
+      const since = Array.from({ length: 3 }, (_, index) =>
+        translated(`since ${index}`, made.cues),
+      );
+      const back = stepTo(
+        { ...entry, project: { ...before, translations: own } },
+        { ...made, translations: since },
+      );
+      expect(back.translations!.map(({ id }) => id)).toEqual([
+        ...own.slice(2).map(({ id }) => id),
+        ...since.map(({ id }) => id),
+      ]);
+    });
+  });
+});
+
+describe("how far back somebody can go", () => {
+  const GB = 1024 ** 3;
+  const step = (name: string, bytes?: number): HistoryEntry => ({
+    project: { ...project, name },
+    selectedId: null,
+    ...(bytes !== undefined && {
+      source: {
+        media: { size: bytes } as Blob,
+        moves: { before: [], places: [] },
+      },
+    }),
+  });
+  const left = (...steps: HistoryEntry[]) =>
+    withinReach(steps).map(({ project: { name } }) => name);
+
+  it("is as far as the videos of before have room", () => {
+    expect(left(step("a"), step("b", GB), step("c"), step("d", GB))).toEqual([
+      ..."abcd",
+    ]);
+    // Nothing before a video that is gone can be reached anymore.
+    expect(
+      left(step("a"), step("b", 1.1 * GB), step("c"), step("d", GB), step("e")),
+    ).toEqual([..."cde"]);
+    expect(left(step("a", 3 * GB), step("b", 3 * GB))).toEqual(["b"]);
+  });
+
+  it("is always as far as the last change of them", () => {
+    expect(left(step("a"), step("b", 7 * GB), step("c"))).toEqual([..."abc"]);
+    expect(left(step("a"), step("b"))).toEqual(["a", "b"]);
+    expect(left()).toEqual([]);
   });
 });

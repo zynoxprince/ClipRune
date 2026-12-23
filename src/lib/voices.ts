@@ -213,6 +213,7 @@ function distance(a: Model, b: Model): number {
   return sum / (2 * COLORS);
 }
 type Known = { voice: Voice; model?: Model };
+type Person = Known & { number: number };
 const know = (voice: Voice): Known => ({ voice, model: modelOf(voice) });
 const isClear = ({ voice }: Known) => secondsOf(voice) >= LITTLE;
 /** Up to which difference it is one person, by the seconds that were heard. */
@@ -229,8 +230,21 @@ function likeness(one: Known, other: Known): number {
 }
 
 /** Knows people again from one piece of a recording to the next. */
-export function createPeople() {
-  const known: Known[] = [];
+export function createPeople(
+  /** Those who have a number already. Nobody else gets it. */
+  before: ReadonlyMap<number, Voice> = new Map(),
+) {
+  const taken = new Set(before.keys());
+  // Whoever has hardly said anything yet could be anybody.
+  const known: Person[] = [...before]
+    .map(([number, voice]) => ({ number, ...know(voice) }))
+    .filter(isClear);
+  const newNumber = () => {
+    let number = 0;
+    while (taken.has(number)) number++;
+    taken.add(number);
+    return number;
+  };
   return {
     /**
      * The person each of these voices belongs to, numbered in the order in
@@ -244,12 +258,16 @@ export function createPeople() {
         ...voices.map(() => 0),
       ]);
       return assign(costs).map((column, index) => {
-        if (costs[index][column] >= 0) return known.push(heard[index]) - 1;
+        if (costs[index][column] >= 0) {
+          const number = newNumber();
+          known.push({ number, ...heard[index] });
+          return number;
+        }
         const who = known[column];
         // A few syllables would only blur what somebody sounds like.
         if (isClear(heard[index]) || !isClear(who))
-          known[column] = know(together(who.voice, voices[index]));
-        return column;
+          Object.assign(who, know(together(who.voice, voices[index])));
+        return who.number;
       });
     },
   };

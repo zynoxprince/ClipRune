@@ -7,6 +7,10 @@ type Part = {
   duration: number;
   /** Absent if nothing is heard in it. */
   sound?: AudioReader;
+  /** Where in its recording it begins, */
+  from?: number;
+  /** and where that ends, if that is sooner than expected. */
+  until?: number;
 };
 
 /** Too short to hear, but long enough that no joint clicks. */
@@ -43,6 +47,7 @@ export function joinSound(parts: readonly Part[]): AudioReader | undefined {
       };
       for (const [index, sound] of sounds.entries()) {
         const [start, end] = [starts[index], starts[index + 1]];
+        const { duration, from = 0, until = from + duration } = parts[index];
         await sound?.decode(
           ({ planes, numberOfFrames }) => {
             const place = written - start;
@@ -59,7 +64,7 @@ export function joinSound(parts: readonly Part[]): AudioReader | undefined {
               ),
             );
           },
-          { endTime: parts[index].duration, onProgress },
+          { startTime: from, endTime: until, onProgress },
         );
         while (written < end) {
           const frames = Math.min(MAX_CHUNK_FRAMES, end - written);

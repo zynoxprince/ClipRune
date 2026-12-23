@@ -12,7 +12,7 @@ import type { Waveform } from "@/lib/waveform";
 
 const db = (gain: number) => 20 * Math.log10(gain);
 const music = { id: "song", name: "Song.mp3" };
-type Heard = Pick<Project, "words" | "waveform" | "cues">;
+type Heard = Pick<Project, "words" | "waveform" | "cues" | "parts">;
 const project = (settings: SoundSettings & Partial<Heard>) => ({
   cues: [],
   ...settings,
@@ -212,6 +212,31 @@ describe("when somebody speaks", () => {
     expect(speechTimes(project({ cues }), kept)).toEqual([
       [2, 4],
       [15, 20],
+    ]);
+  });
+  it("asks each video what it knows", () => {
+    const parts = [0, 20, 40].map((start) => ({ name: `${start}.mp4`, start }));
+    const words = [word(12, 14)];
+    const cues = [
+      { id: "a", start: 12, end: 14, text: "Hello" },
+      { id: "b", start: 35, end: 38, text: "again" },
+    ];
+    // The second one has captions only, and nobody knows about the third one.
+    expect(speechTimes(project({ parts, words, cues }), kept)).toEqual([
+      [2, 4],
+      [15, 18],
+    ]);
+    const waveform = heard(
+      [[60, -20]],
+      [
+        [0, 33],
+        [36, 60],
+      ],
+    );
+    const known = project({ parts, words, cues, waveform });
+    expect(speechTimes(known, kept)).toEqual([
+      [2, 4],
+      [13, 16],
     ]);
   });
   it("is quick for long clips with many cuts", () => {

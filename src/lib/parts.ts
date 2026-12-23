@@ -61,6 +61,26 @@ export function edgeAt(
 
 /** What a file is called, without the ending that says what is in it. */
 export const nameOf = (fileName: string) => fileName.replace(/\.[^.]+$/, "");
+/**
+ * The part that a file with captions is for, because it is called the same.
+ * Many of them also have the ending of the video, or a language in their name.
+ */
+export function partNamed(
+  parts: readonly Pick<Part, "name">[],
+  fileName: string,
+): number | undefined {
+  const plain = (name: string) => name.normalize().toLocaleLowerCase().trim();
+  const name = `${plain(nameOf(fileName))}.`;
+  const fitting = parts.map((part) => {
+    const own = plain(nameOf(part.name));
+    return own && name.startsWith(`${own}.`) ? own.length : 0;
+  });
+  const longest = Math.max(0, ...fitting);
+  // Nobody knows which one is meant if two of them have the same name.
+  return longest && fitting.indexOf(longest) === fitting.lastIndexOf(longest)
+    ? fitting.indexOf(longest)
+    : undefined;
+}
 
 /** Words that devices and apps put into names, which say nothing. */
 const BY_DEVICES = new Set(
@@ -142,6 +162,12 @@ export function nameTogether(fileNames: readonly string[]): string {
     `${titleFrom(names[0]) ?? names[0]} and ${names.length - 1} more`
   );
 }
+
+/** What a file that was made of several others is called. */
+export const joinedFileName = (
+  name: string,
+  { type }: Pick<Blob, "type">,
+): string => `${name}${type.endsWith("webm") ? ".webm" : ".mp4"}`;
 
 /**
  * A clip of each part, called like its file or whatever that says about itself.

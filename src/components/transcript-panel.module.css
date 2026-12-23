@@ -67,10 +67,25 @@
   accent-color: var(--control);
 }
 
-.reflow {
+.reflow,
+.waiting {
   padding: 9px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--sunken);
+}
+
+.waiting {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.waiting button {
+  display: inline;
+  font: inherit;
+  font-weight: 700;
 }
 
 .list {

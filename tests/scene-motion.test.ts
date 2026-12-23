@@ -257,6 +257,29 @@ describe("the way to a closer look where there is one view", () => {
     expect(cut.views).toEqual(draw(project, AT + 1).views);
   });
 
+  it("is over at once where another video begins", () => {
+    const project = looking({ frameMode: "fill" }, "usual", "closer");
+    const other = (start: number): Project => ({
+      ...project,
+      parts: [
+        { name: "one.mp4", start: 0 },
+        { name: "two.mp4", start },
+      ],
+    });
+    const settled = draw(project, AT + 1).views;
+    // Whether the change comes with it, or up to a moment later.
+    for (const start of [AT, AT - 0.04]) {
+      const now = draw(other(start), AT + 0.1);
+      expect(now.moving).toBe(false);
+      expect(now.views).toEqual(settled);
+    }
+    for (const start of [AT - 1, AT + 0.2])
+      expect(draw(other(start), AT + 0.1).moving).toBe(true);
+    // The new video is not on its way to anything that the old one showed.
+    expect(draw(other(AT + 0.2), AT + 0.19).moving).toBe(true);
+    expect(draw(other(AT + 0.2), AT + 0.2).moving).toBe(false);
+  });
+
   it("has something behind it while the frame is not full", () => {
     const behind = (from: string, to: string, frameMode: "fill" | "fit") =>
       draw(looking({ frameMode }, from, to), AT + 0.25).behind;

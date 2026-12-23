@@ -40,6 +40,15 @@ describe("project portability", () => {
       expect(projectSchema.safeParse(made(...starts)).success).toBe(false);
     const parts = good.parts.with(1, { name: "x".repeat(301), start: 4 });
     expect(projectSchema.safeParse({ ...project, parts }).success).toBe(false);
+    // Also in which of them nobody talks, but nothing that is no answer.
+    const silent = { ...good.parts[1], speechless: true };
+    const known = { ...good, parts: good.parts.with(1, silent) };
+    expect(projectSchema.parse(known)).toEqual(known);
+    const odd = { ...silent, speechless: false };
+    expect(
+      projectSchema.safeParse({ ...good, parts: good.parts.with(1, odd) })
+        .success,
+    ).toBe(false);
   });
   it("round-trips every styling option, clip title and post text", () => {
     const visual = {

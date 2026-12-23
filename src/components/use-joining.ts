@@ -1,55 +1,78 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fileSize } from "@/lib/file-size";
 import type { JoinFacts } from "@/lib/join-plan";
+import { slicesOf } from "@/lib/moves";
 import { inOrder } from "@/lib/parts";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { readSourceFile, type SourceFile } from "@/lib/source-file";
 import { stillOf } from "@/lib/source-still";
 import { MAX_SPEECH_BYTES as MAX_BYTES } from "@/lib/speech-limits";
-import { uid } from "@/lib/types";
+import { uid, type Project } from "@/lib/types";
 
 const PICTURE_SIZE = 192;
 const MAX_SECONDS = 86_400;
 
-/** What is known about a file, once somebody has looked into it. */
-type Found = { source: SourceFile; facts: JoinFacts; picture?: string };
 /** One of the files that somebody wants to put together. */
 export type Chosen = {
   id: string;
-  file: File;
-  found?: Found;
+  name: string;
+  /** Absent for what is in a project already. */
+  file?: File;
+  /** Which part of the project's source that is. */
+  part?: { index: number; from: number; duration: number };
+  /** What is known about it, once somebody has looked into it. */
+  source?: SourceFile;
+  facts?: JoinFacts;
+  picture?: string;
   /** Why it cannot be used. */
   problem?: string;
 };
 export type NamedSource = SourceFile & { name: string };
-/** What has become one file, and what that was made of. */
-export type Joined = { source: SourceFile; files: NamedSource[] };
 
-const chosen = (files: readonly File[]): Chosen[] =>
-  inOrder(files).map((file) => ({ id: uid(), file }));
+/** Files that come into a list, in the order that people expect. */
+export const chosen = (files: readonly File[]): Chosen[] =>
+  inOrder(files).map((file) => ({ id: uid(), name: file.name, file }));
+/** What a project is made of so far. */
+export function partsOf(project: Project, media: Blob): Chosen[] {
+  const { parts, fileName, duration, width, height, audioOnly } = project;
+  const source: SourceFile = { media, duration, width, height, audioOnly };
+  return slicesOf(project).map((slice, index) => ({
+    id: `part-${index}`,
+    name: parts?.[index].name ?? fileName,
+    part: { index, ...slice },
+    source,
+  }));
+}
+/** How long it is, as far as that is known. */
+export const lengthOf = ({ part, source }: Chosen) =>
+  (part ?? source)?.duration ?? 0;
+const bytesOf = ({ file, part, source }: Chosen) =>
+  file?.size ??
+  (part && source ? (source.media.size * part.duration) / source.duration : 0);
 
 async function lookAt(
-  file: File,
+  { name, file, part, source: known }: Chosen,
   signal: AbortSignal,
-): Promise<Pick<Chosen, "found" | "problem">> {
+): Promise<Partial<Chosen>> {
   try {
-    if (file.size > MAX_BYTES)
+    if (file && file.size > MAX_BYTES)
       throw new Error(`It is bigger than ${fileSize(MAX_BYTES)}.`);
-    const source = await readSourceFile(file);
+    const source = known ?? (await readSourceFile(file!));
     signal.throwIfAborted();
     const { lookInto } = await import("@/lib/join-sources");
-    const facts = await lookInto({ ...source, name: file.name });
+    const facts = await lookInto({ ...source, name, part });
+    const { from, duration } = part ?? { from: 0, duration: source.duration };
     const still =
       !source.audioOnly &&
       (await stillOf(
         source.media,
-        Math.min(1, source.duration / 3),
+        from + Math.min(1, duration / 3),
         PICTURE_SIZE,
         signal,
       ));
     const picture = still ? still.toDataURL("image/jpeg", 0.7) : undefined;
-    return { found: { source, facts, picture } };
+    return { source, facts, picture };
   } catch (error) {
     return {
       problem:
@@ -59,8 +82,20 @@ async function lookAt(
 }
 
 /** Several files, and what it takes for them to become one. */
-export function useJoining(files: readonly File[], together: boolean) {
-  const [all, setAll] = useState(() => chosen(files));
+export function useJoining(
+  /** Those that somebody has chosen before. */
+  begin: () => Chosen[],
+  {
+    together = true,
+    project,
+  }: {
+    /** They do become one, and do not only share a list. */
+    together?: boolean;
+    /** Where they go, if that has been there before. */
+    project?: Pick<Project, "width" | "height" | "audioOnly">;
+  } = {},
+) {
+  const [all, setAll] = useState(begin);
   /** How far it is, while they are put together. */
   const [share, setShare] = useState<number>();
   const [failure, setFailure] = useState("");
@@ -68,31 +103,34 @@ export function useJoining(files: readonly File[], together: boolean) {
   useEffect(() => () => running.current?.abort(), []);
 
   // One after the other: every look at a video takes a decoder.
-  const next = all.find(({ found, problem }) => !found && !problem);
-  const { id, file } = next ?? {};
+  const next = all.find(({ facts, problem }) => !facts && !problem);
   useEffect(() => {
-    if (!id || !file) return;
+    if (!next) return;
     const controller = new AbortController();
-    void lookAt(file, controller.signal).then((result) => {
+    void lookAt(next, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       setAll((all) =>
-        all.map((one) => (one.id === id ? { ...one, ...result } : one)),
+        all.map((one) => (one.id === next.id ? { ...one, ...result } : one)),
       );
     });
     return () => controller.abort();
-  }, [id, file]);
+  }, [next]);
 
-  const hasPicture = all.some(({ found }) => found && !found.source.audioOnly);
-  const entries = all.map((one) =>
-    together && hasPicture && one.found?.source.audioOnly
-      ? { ...one, problem: "There is only sound in this one." }
-      : one,
+  const hasPicture = project
+    ? !project.audioOnly
+    : all.some(({ source }) => source && !source.audioOnly);
+  const entries = all.map((one): Chosen =>
+    !together || !one.source || !one.source.audioOnly === hasPicture
+      ? one
+      : {
+          ...one,
+          problem: hasPicture
+            ? "There is only sound in this one."
+            : "There is a picture in this one, but none in this project.",
+        },
   );
-  const seconds = all.reduce(
-    (sum, { found }) => sum + (found?.source.duration ?? 0),
-    0,
-  );
-  const bytes = all.reduce((sum, { file }) => sum + file.size, 0);
+  const seconds = all.reduce((sum, one) => sum + lengthOf(one), 0);
+  const bytes = all.reduce((sum, one) => sum + bytesOf(one), 0);
   const tooMuch = !together
     ? ""
     : all.length > PROJECT_LIMITS.parts
@@ -103,25 +141,31 @@ export function useJoining(files: readonly File[], together: boolean) {
           ? "Together they are longer than 24 hours. Leave some out."
           : "";
 
-  const sources = all.flatMap(({ file: { name }, found }): NamedSource[] =>
-    found ? [{ ...found.source, name }] : [],
+  const add = useCallback(
+    (files: readonly File[]) => setAll((all) => [...all, ...chosen(files)]),
+    [],
   );
   /** Puts them together. Returns nothing if that was called off or failed. */
-  async function join(): Promise<Joined | undefined> {
-    const files = sources;
+  async function join(): Promise<SourceFile | undefined> {
     const controller = new AbortController();
     running.current = controller;
     setFailure("");
     setShare(0);
     try {
       const { joinSources } = await import("@/lib/join-sources");
-      const media = await joinSources(files, {
-        signal: controller.signal,
-        onProgress: setShare,
-      });
+      const media = await joinSources(
+        all.flatMap(({ name, source, part }) =>
+          source ? [{ ...source, name, part }] : [],
+        ),
+        {
+          like: project,
+          signal: controller.signal,
+          onProgress: setShare,
+        },
+      );
       const source = await readSourceFile(media);
       controller.signal.throwIfAborted();
-      return { source, files };
+      return source;
     } catch (error) {
       if (!controller.signal.aborted)
         setFailure(
@@ -137,7 +181,6 @@ export function useJoining(files: readonly File[], together: boolean) {
 
   return {
     entries,
-    sources,
     /** Whether something still has to be found out about them. */
     looking: !!next,
     hasPicture,
@@ -145,9 +188,9 @@ export function useJoining(files: readonly File[], together: boolean) {
     share,
     failure: failure || tooMuch,
     blocked: !!tooMuch || entries.some(({ problem }) => problem),
-    add: (files: readonly File[]) => setAll([...all, ...chosen(files)]),
+    add,
     leaveOut: (ids: readonly string[]) =>
-      setAll(all.filter(({ id }) => !ids.includes(id))),
+      setAll((all) => all.filter(({ id }) => !ids.includes(id))),
     /** Brings them into another order. */
     arrange: (ids: readonly string[]) =>
       setAll((all) =>
@@ -157,3 +200,4 @@ export function useJoining(files: readonly File[], together: boolean) {
     cancel: () => running.current?.abort(),
   };
 }
+export type Joining = ReturnType<typeof useJoining>;

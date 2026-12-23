@@ -1,6 +1,8 @@
 import { getSpeechModel, type SpeechModelId } from "./speech-models";
 import { prepareAudioSamples } from "./audio-preparation";
+import { samplesOf, type Excerpt } from "./excerpts";
 import { speechSizeProblem } from "./speech-limits";
+import { SPEECH_SAMPLE_RATE } from "./speech-windowing";
 import type {
   PartialTranscription,
   TranscriptionOutput,
@@ -12,6 +14,8 @@ import { profileSound, type Waveform } from "./waveform";
 type TranscriptionJobOptions = {
   source: Blob;
   duration: number;
+  /** Only this is wanted of it. All times are those of the excerpt then. */
+  excerpt?: Pick<Excerpt, "duration" | "stretches">;
   language: string;
   model?: SpeechModelId;
   signal: AbortSignal;
@@ -24,6 +28,7 @@ type TranscriptionJobOptions = {
 export async function runTranscriptionJob({
   source,
   duration,
+  excerpt,
   language,
   model,
   signal,
@@ -35,7 +40,10 @@ export async function runTranscriptionJob({
   if (!source.size) throw new Error("This source has no readable audio.");
   if (!Number.isFinite(duration) || duration <= 0)
     throw new Error("This source has no readable audio duration.");
-  const tooLarge = speechSizeProblem({ duration, bytes: source.size });
+  const tooLarge = speechSizeProblem(
+    { duration, bytes: source.size },
+    excerpt?.duration,
+  );
   if (tooLarge) throw new Error(tooLarge);
   if (!language.trim())
     throw new Error("Choose a spoken language before transcribing.");
@@ -81,7 +89,7 @@ export async function runTranscriptionJob({
     };
     const prepareFallback = async () => {
       try {
-        const audio = await prepareAudioSamples(source, {
+        const all = await prepareAudioSamples(source, {
           duration,
           signal: fallbackController.signal,
           onStage: (message) => {
@@ -89,7 +97,10 @@ export async function runTranscriptionJob({
           },
         });
         if (settled || signal.aborted) return;
-        deliverWaveform(profileSound(audio));
+        deliverWaveform(profileSound(all));
+        const audio = excerpt
+          ? samplesOf(all, excerpt, SPEECH_SAMPLE_RATE)
+          : all;
         post(
           {
             type: "transcribe-audio",
@@ -178,6 +189,7 @@ export async function runTranscriptionJob({
         jobId,
         source,
         duration,
+        ...(excerpt && { excerpt }),
         language,
         model: selectedModel.id,
       });

@@ -1,4 +1,6 @@
 import { prepareAudioSamples } from "./audio-preparation";
+import { samplesOf, type Excerpt } from "./excerpts";
+import { turnsIn, type KnownVoices } from "./known-voices";
 import { PROJECT_LIMITS } from "./project-limits";
 import { fitsInMemory, speechSizeProblem } from "./speech-limits";
 import {
@@ -14,7 +16,7 @@ import type {
   TranscriptionOutput,
 } from "./transcription-protocol";
 import type { Word } from "./types";
-import { createPeople, describeVoice, type Range, type Voice } from "./voices";
+import { createPeople, describeVoice, type Voice } from "./voices";
 import { createSoundProfile, profileSound, type Waveform } from "./waveform";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/audio/transcriptions";
@@ -41,6 +43,8 @@ type CloudOptions = {
   onStatus?: (message: string) => void;
   /** Gets every window's result in order, so that a failure loses little. */
   onPartial?: (part: PartialTranscription) => void;
+  /** What everybody sounds like who has a number already. */
+  voices?: ReadonlyMap<number, Voice>;
 };
 
 /** Little-endian 16-bit mono PCM WAV, the format every provider accepts. */
@@ -272,58 +276,12 @@ type WindowResult = {
   voices: Map<number, Voice>;
 };
 
-/** A gap this short between two words of one person still sounds like them. */
-const BREATH = 0.3;
-/**
- * When everybody talks alone whom a window tells apart, in seconds from its
- * start and in the order in which people were first heard.
- */
-export function turnsIn(
-  chunks: readonly SpeechChunk[],
-  /** Seconds at which the window starts. */
-  offset: number,
-): Map<number, Range[]> {
-  const words = chunks
-    .flatMap(({ speaker, timestamp: [start, end] }) =>
-      speaker === undefined || start === null || end === null || end <= start
-        ? []
-        : [{ speaker, start: start - offset, end: end - offset }],
-    )
-    .sort((a, b) => a.start - b.start);
-  const turns = new Map<number, Range[]>(
-    chunks.flatMap(({ speaker }) =>
-      speaker === undefined ? [] : [[speaker, []]],
-    ),
-  );
-  /** Until when each of them has talked so far. */
-  const until = new Map<number, number>();
-  words.forEach(({ speaker, start, end }, index) => {
-    let alone = true;
-    for (const [other, stop] of until)
-      if (other !== speaker && stop > start) alone = false;
-    for (let next = index + 1; words[next]?.start < end; next++)
-      if (words[next].speaker !== speaker) alone = false;
-    const own = turns.get(speaker)!;
-    const last = own.at(-1);
-    if (
-      alone &&
-      last &&
-      last.end === until.get(speaker) &&
-      start - last.end < BREATH
-    )
-      last.end = Math.max(last.end, end);
-    else if (alone) own.push({ start, end });
-    until.set(speaker, Math.max(until.get(speaker) ?? 0, end));
-  });
-  return turns;
-}
-
 /**
  * Every window numbers its speakers anew. Told in the order of the recording,
  * this gives the same people the same number in all of them.
  */
-function createSpeakerNumbers() {
-  const people = createPeople();
+function createSpeakerNumbers(known?: ReadonlyMap<number, Voice>) {
+  const people = createPeople(known);
   return (result: WindowResult): WindowResult => {
     const numbers = people.recognize([...result.voices.values()]);
     const numberOf = new Map(
@@ -350,7 +308,7 @@ async function transcribeWindow(
     language,
     signal,
     model = CLOUD_SPEECH_MODEL,
-  }: Omit<CloudOptions, "onStatus" | "onPartial">,
+  }: Omit<CloudOptions, "onStatus" | "onPartial" | "voices">,
 ): Promise<WindowResult> {
   const data = toBase64(encodeWav(window.samples));
   const body = JSON.stringify({
@@ -461,6 +419,7 @@ export async function transcribeStream(
     signal,
     onStatus,
     onPartial,
+    voices,
     model = CLOUD_SPEECH_MODEL,
   }: CloudOptions,
   totalSeconds?: number,
@@ -475,7 +434,7 @@ export async function transcribeStream(
     ? Math.max(1, Math.ceil(totalSeconds / WINDOW_SECONDS))
     : undefined;
   const results: WindowResult[] = [];
-  const numberSpeakers = createSpeakerNumbers();
+  const numberSpeakers = createSpeakerNumbers(voices);
   const inFlight = new Set<Promise<void>>();
   let failure: unknown;
   let submitted = 0;
@@ -570,6 +529,12 @@ export function transcribeSamples(
   );
 }
 
+/** What people sound like, given the sound of the moments where they talk. */
+const describeVoices = ({ turns }: KnownVoices, samples: Float32Array) =>
+  new Map(
+    [...turns].map(([speaker, own]) => [speaker, describeVoice(samples, own)]),
+  );
+
 /**
  * Decode the source locally, then send short windows to the hosted model. Audio is
  * streamed, so long videos never need their whole soundtrack in memory.
@@ -577,6 +542,8 @@ export function transcribeSamples(
 export async function runCloudTranscription({
   source,
   duration,
+  excerpt,
+  known,
   key,
   language,
   signal,
@@ -584,9 +551,13 @@ export async function runCloudTranscription({
   onPartial,
   onWaveform,
   model = CLOUD_SPEECH_MODEL,
-}: CloudOptions & {
+}: Omit<CloudOptions, "voices"> & {
   source: Blob;
   duration: number;
+  /** Only this is wanted of it. All times are those of the excerpt then. */
+  excerpt?: Pick<Excerpt, "duration" | "stretches">;
+  /** People who talk in the rest of it, and keep their numbers. */
+  known?: KnownVoices;
   onWaveform?: (waveform: Waveform) => void;
 }): Promise<TranscriptionOutput> {
   if (!key.trim()) throw new Error("Add your OpenRouter API key in Settings.");
@@ -594,20 +565,24 @@ export async function runCloudTranscription({
   if (!Number.isFinite(duration) || duration <= 0)
     throw new Error("This source has no readable audio duration.");
   const size = { duration, bytes: source.size };
-  const tooLarge = speechSizeProblem(size);
+  const seconds = excerpt?.duration ?? duration;
+  const tooLarge = speechSizeProblem(size, seconds);
   if (tooLarge) throw new Error(tooLarge);
   const options = { key, language, signal, onStatus, onPartial, model };
   onStatus?.("Reading source audio…");
   try {
-    const frames = Math.max(1, Math.round(duration * SAMPLE_RATE));
+    const frames = Math.max(1, Math.round(seconds * SAMPLE_RATE));
     const profile = createSoundProfile(frames);
     let consumed = 0;
     // The waveform is a nicety; it must never be able to fail a transcription.
-    let waveformOk = true;
+    // It is about all of a source, or about nothing.
+    let waveformOk = !excerpt;
+    const voices = known && (await meet(source, { duration, signal }, known));
     const output = await transcribeStream(
       async (feed) => {
         await streamSpeech16k(source, {
           duration,
+          excerpt,
           signal,
           async onChunk(samples, startFrame) {
             // The waveform needs the same contiguous 16 kHz timeline.
@@ -622,8 +597,8 @@ export async function runCloudTranscription({
           },
         });
       },
-      options,
-      duration,
+      { ...options, voices },
+      seconds,
     );
     if (waveformOk && consumed >= frames) onWaveform?.(profile.finish());
     return output;
@@ -641,6 +616,38 @@ export async function runCloudTranscription({
     });
     signal.throwIfAborted();
     onWaveform?.(profileSound(samples));
-    return transcribeSamples(samples, options);
+    return transcribeSamples(
+      excerpt ? samplesOf(samples, excerpt, SAMPLE_RATE) : samples,
+      {
+        ...options,
+        voices:
+          known &&
+          describeVoices(known, samplesOf(samples, known.excerpt, SAMPLE_RATE)),
+      },
+    );
+  }
+}
+
+/** Listens to people who are known already, to recognize them later. */
+async function meet(
+  source: Blob,
+  options: { duration: number; signal: AbortSignal },
+  known: KnownVoices,
+): Promise<Map<number, Voice>> {
+  const { excerpt } = known;
+  const samples = new Float32Array(Math.round(excerpt.duration * SAMPLE_RATE));
+  if (!samples.length) return describeVoices(known, samples);
+  try {
+    await streamSpeech16k(source, {
+      ...options,
+      excerpt,
+      onChunk: (chunk, startFrame) => samples.set(chunk, startFrame),
+    });
+    return describeVoices(known, samples);
+  } catch (error) {
+    options.signal.throwIfAborted();
+    if (error instanceof SoundUnsupportedError) throw error;
+    // Everybody is somebody new then, which people can change by hand.
+    return describeVoices(known, new Float32Array());
   }
 }

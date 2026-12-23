@@ -57,6 +57,27 @@ describe("the words of a clip", () => {
     expect(clipText({ cues: [translated], words }, clip)).toEqual(text);
   });
 
+  it("shows whole sentences if not all of its videos have word times", () => {
+    const parts = [0, 50].map((start) => ({ name: `${start}.mp4`, start }));
+    const cues = [
+      cue(1.8, 2.78, "Welcome back to the show!"),
+      cue(51, 53, "This one is new."),
+    ];
+    const both = { ...clip, start: 0, end: 60 };
+    const pieces = clipText({ cues, words, parts }, both);
+    expect(pieces.exact).toBe(false);
+    expect(pieces.pieces.map(({ text }) => text)).toEqual([
+      "Welcome back to the show!",
+      "This one is new.",
+    ]);
+    // Each of them alone is shown as exactly as possible.
+    expect(clipText({ cues, words, parts }, clip)).toEqual(
+      clipText({ cues, words }, clip),
+    );
+    // A new one without any captions leaves the words of the other as they are.
+    expect(clipText({ cues: [], words, parts }, both).exact).toBe(true);
+  });
+
   it("shows a name as one word, even if it was heard as several", () => {
     const said: Word[] = "we um love clip rune and cooper netties"
       .split(" ")

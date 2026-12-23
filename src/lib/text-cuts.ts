@@ -8,13 +8,14 @@ import {
   type ClipRange,
 } from "./cuts";
 import type { QuietRange } from "./quiet";
+import { shared, wordedParts } from "./said";
 import { joinSentences, wordsOf } from "./sentences";
 import { MIN_CLIP_SECONDS } from "./timeline";
 import type { Clip, Cut, Project, Word } from "./types";
 import { lettersOf } from "./word-likeness";
 
 type Range = { start: number; end: number };
-type Spoken = Pick<Project, "cues" | "words" | "waveform">;
+type Spoken = Pick<Project, "cues" | "words" | "waveform" | "parts">;
 
 /** A word, or a whole sentence where the timing of single words is unknown. */
 export type Piece = Range & { text: string; speaker?: number };
@@ -37,14 +38,18 @@ export function clipText(project: Spoken, range: Range): ClipText {
     const middle = (word.start + word.end) / 2;
     return middle >= range.start && middle < range.end;
   });
-  if (words.length)
-    return { pieces: correctSpelling(project, words), exact: true };
   const cues = project.cues
     .filter(
       (cue) =>
         cue.text.trim() && cue.end > range.start && cue.start < range.end,
     )
     .sort((a, b) => a.start - b.start);
+  // One of its videos can have captions without the times of their words.
+  const isInexact = wordedParts(project).some(
+    (part) => !part.hasWords && cues.some((cue) => shared(part, cue)),
+  );
+  if (words.length && !isInexact)
+    return { pieces: correctSpelling(project, words), exact: true };
   const pieces = joinSentences(cues).map(
     ({ text, start, end, speaker }): Piece => ({
       text: text.trim(),

@@ -1,6 +1,7 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
+import { startsOf } from "../../src/lib/parts";
 import { createProject, type Project } from "../../src/lib/types";
 import { fakeFaceWorkers, type Somebody } from "./face-worker";
 
@@ -77,21 +78,9 @@ export function makeFilm(
   ]);
   return source;
 }
-/** Opens a talk between them, with its video. No real search looks for faces. */
-export async function openTalk(
-  page: Page,
-  testInfo: TestInfo,
-  changes: Partial<Project> = {},
-  film: Film = RED_AND_BLUE,
-) {
+/** Restores a project from its file, and attaches what it is made of. */
+async function open(page: Page, project: Project, films: string[]) {
   await fakeFaceWorkers(page);
-  const source = makeFilm(testInfo, film);
-  const { width, height, seconds = 12 } = film;
-  const project: Project = {
-    ...createProject("Two people", seconds, "talk.mp4", width, height),
-    captionStyle: "none",
-    ...changes,
-  };
   await page.goto("/");
   await page
     .getByRole("button", { name: "Import a video", exact: true })
@@ -104,11 +93,50 @@ export async function openTalk(
   await expect(page.getByLabel("Project name")).toHaveValue(project.name);
   await page
     .getByLabel("Reattach source video", { exact: true })
-    .setInputFiles(source);
+    .setInputFiles(films);
   await expect(
     page.getByText("Source video attached.", { exact: true }),
   ).toBeVisible();
   return project;
+}
+/** Opens a talk between them, with its video. No real search looks for faces. */
+export function openTalk(
+  page: Page,
+  testInfo: TestInfo,
+  changes: Partial<Project> = {},
+  film: Film = RED_AND_BLUE,
+) {
+  const { width, height, seconds = 12 } = film;
+  const project: Project = {
+    ...createProject("Two people", seconds, "talk.mp4", width, height),
+    captionStyle: "none",
+    ...changes,
+  };
+  return open(page, project, [makeFilm(testInfo, film)]);
+}
+/** Opens a project of several videos, by the names of their files. */
+export function openTrip(
+  page: Page,
+  testInfo: TestInfo,
+  films: Record<string, Film>,
+  changes: Partial<Project> = {},
+) {
+  const names = Object.keys(films);
+  const [{ width, height }] = Object.values(films);
+  const starts = startsOf(
+    Object.values(films).map(({ seconds = 12 }) => seconds),
+  );
+  const project: Project = {
+    ...createProject("Trip", starts.at(-1)!, "Trip.mp4", width, height),
+    captionStyle: "none",
+    parts: names.map((name, index) => ({ name, start: starts[index] })),
+    ...changes,
+  };
+  return open(
+    page,
+    project,
+    names.map((name) => makeFilm(testInfo, films[name], name)),
+  );
 }
 
 /** The project as its backup file has it. */

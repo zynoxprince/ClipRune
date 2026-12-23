@@ -10,6 +10,7 @@ import {
 import {
   Copy,
   Film,
+  ListVideo,
   LoaderCircle,
   Plus,
   Scissors,
@@ -57,6 +58,8 @@ export type ClipActions = {
   /** Without ids, all clips are meant. */
   onPolish: (ids?: string[]) => void;
   onReel: () => void;
+  /** Absent without a source that others can be added to. */
+  onVideos?: () => void;
   onAnalyze: () => void;
   onTranscript: () => void;
 };
@@ -147,6 +150,17 @@ export function ClipList({
             </span>
           </button>
         )}
+        {clips.length > 0 && actions.onVideos && (
+          <button className={styles.reel} onClick={actions.onVideos}>
+            <ListVideo size={18} aria-hidden="true" />
+            <span>
+              <strong>Add {sourceWord(project)}s</strong>
+              {project.parts
+                ? "Or change their order in this project"
+                : "To make clips of all of them in one project"}
+            </span>
+          </button>
+        )}
         {!clips.length && (
           <div className="panel-empty">
             <Scissors size={29} />
@@ -176,6 +190,11 @@ export function ClipList({
             {actions.onUseAll && (
               <button className="text-link" onClick={actions.onUseAll}>
                 Or use all of it as one clip
+              </button>
+            )}
+            {actions.onVideos && (
+              <button className="text-link" onClick={actions.onVideos}>
+                Or add more {sourceWord(project)}s first
               </button>
             )}
           </div>

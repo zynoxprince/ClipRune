@@ -330,7 +330,12 @@ export type VisualSettings = SoundSettings & {
   logoOpacity?: number;
 };
 /** One of several files that became the source of a project. */
-export type Part = { name: string; start: number };
+export type Part = {
+  name: string;
+  start: number;
+  /** Nobody talks in it, as far as anybody has heard. */
+  speechless?: true;
+};
 export type Project = VisualSettings & {
   id: string;
   name: string;

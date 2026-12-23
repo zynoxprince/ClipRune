@@ -1,5 +1,11 @@
 import { fitsOneClip } from "./export-settings";
-import { clipOfEach, inOrder, nameTogether, startsOf } from "./parts";
+import {
+  clipOfEach,
+  inOrder,
+  joinedFileName,
+  nameTogether,
+  startsOf,
+} from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { clipOfAll } from "./recorded-project";
 import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
@@ -33,9 +39,11 @@ export function joinedProject(
     // Encoders like to add a moment of silence at the end.
     duration: Math.min(joined.duration, starts[files.length]),
   };
-  const ending = joined.media.type.endsWith("webm") ? ".webm" : ".mp4";
   const project: Project = {
-    ...projectFrom(source, { name, fileName: `${name}${ending}` }),
+    ...projectFrom(source, {
+      name,
+      fileName: joinedFileName(name, joined.media),
+    }),
     ...(!joined.audioOnly && names.every(isScreenRecording) && SCREEN_ONLY),
     parts: names.map((name, index) => ({
       name: name.slice(0, PROJECT_LIMITS.fileNameCharacters),
@@ -67,7 +75,7 @@ const NEAR = 1;
 /** Puts the files of a project together again, in whatever order they come. */
 export async function joinAgain(
   files: readonly File[],
-  { parts = [], duration, audioOnly }: Project,
+  { parts = [], duration, audioOnly, width, height }: Project,
   options: { signal: AbortSignal; onProgress: (share: number) => void },
 ): Promise<SourceFile> {
   if (files.length !== parts.length)
@@ -99,9 +107,10 @@ export async function joinAgain(
       throw new Error(
         `None of these files is like “${name}”. Choose the ones that this project was made of.`,
       );
-    // Everything has to be exactly where it was.
-    return { ...source, duration: lengths[index] };
+    // Everything has to be exactly where it was, and to look like that.
+    return { ...source, part: { from: 0, duration: lengths[index] } };
   });
   const { joinSources } = await import("./join-sources");
-  return readSourceFile(await joinSources(sources, options));
+  const like = { width, height };
+  return readSourceFile(await joinSources(sources, { ...options, like }));
 }

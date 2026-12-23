@@ -1,5 +1,6 @@
 import { bestPath } from "./best-path";
 import type { Look, Person } from "./face-tracks";
+import { saidIn } from "./said";
 import type { Project } from "./types";
 
 /** A stretch of one voice, in source seconds. */
@@ -19,36 +20,32 @@ const SENTENCE_END = /[.!?…]["'”’»)]*$/;
 
 /** What is known about when people start to talk, and whose voice it is. */
 export function speechIn(
-  { words, cues, waveform }: Pick<Project, "words" | "cues" | "waveform">,
-  { start, end }: { start: number; end: number },
+  project: Pick<Project, "words" | "cues" | "waveform" | "parts">,
+  range: { start: number; end: number },
 ): Speech {
-  const spoken = (words?.length ? words : cues).filter(
-    (part) => part.end > start && part.start < end,
-  );
-  if (!spoken.length)
-    return {
-      starts: (waveform?.quiet ?? [])
-        .map(([, to]) => to)
-        .filter((to) => to > start && to < end),
-    };
   const starts: number[] = [];
   const voices: Voice[] = [];
-  spoken.forEach((part, index) => {
-    const before = spoken[index - 1];
-    if (
-      !before ||
-      part.start - before.end >= BREATH ||
-      part.speaker !== before.speaker ||
-      SENTENCE_END.test(before.text.trim())
-    )
-      starts.push(part.start);
-    const { speaker } = part;
-    if (speaker === undefined) return;
-    const last = voices.at(-1);
-    if (last?.speaker === speaker && part.start - last.end < SILENCE)
-      last.end = Math.max(last.end, part.end);
-    else voices.push({ speaker, start: part.start, end: part.end });
-  });
+  for (const { said, start, end } of saidIn(project, range)) {
+    if (!said.length)
+      for (const [, to] of project.waveform?.quiet ?? [])
+        if (to > start && to < end) starts.push(to);
+    said.forEach((part, index) => {
+      const before = said[index - 1];
+      if (
+        !before ||
+        part.start - before.end >= BREATH ||
+        part.speaker !== before.speaker ||
+        SENTENCE_END.test(before.text.trim())
+      )
+        starts.push(part.start);
+      const { speaker } = part;
+      if (speaker === undefined) return;
+      const last = voices.at(-1);
+      if (last?.speaker === speaker && part.start - last.end < SILENCE)
+        last.end = Math.max(last.end, part.end);
+      else voices.push({ speaker, start: part.start, end: part.end });
+    });
+  }
   const several = new Set(voices.map(({ speaker }) => speaker)).size > 1;
   return { starts, ...(several && { voices }) };
 }

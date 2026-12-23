@@ -1,8 +1,8 @@
 import { spread } from "./caption-words";
-import { partRanges, rangeAt } from "./parts";
+import { partRanges, rangeAt, type Parts } from "./parts";
 import { wordsOf } from "./sentences";
 import { speechChunksToCues, type SpeechChunk } from "./transcript";
-import type { Cue, Project } from "./types";
+import type { Cue } from "./types";
 
 /**
  * Captions for what was heard. A speech model does not know where one file ends
@@ -10,17 +10,17 @@ import type { Cue, Project } from "./types";
  */
 export function captionsOfParts(
   chunks: readonly SpeechChunk[],
-  project: Pick<Project, "parts" | "duration">,
+  source: Parts,
 ): Cue[] {
-  const ranges = partRanges(project);
+  const ranges = partRanges(source);
   if (ranges.length < 2)
-    return speechChunksToCues([...chunks], project.duration);
+    return speechChunksToCues([...chunks], source.duration);
   const heard = new Map(ranges.map((range) => [range, [] as SpeechChunk[]]));
   chunks.forEach((chunk, at) => {
     const start = chunk.timestamp[0] ?? chunks[at - 1]?.timestamp[1] ?? 0;
     const end = Math.max(
       start,
-      chunk.timestamp[1] ?? chunks[at + 1]?.timestamp[0] ?? project.duration,
+      chunk.timestamp[1] ?? chunks[at + 1]?.timestamp[0] ?? source.duration,
     );
     const isInOne = rangeAt(ranges, start) === rangeAt(ranges, end);
     const texts = isInOne ? [chunk.text] : wordsOf(chunk.text);

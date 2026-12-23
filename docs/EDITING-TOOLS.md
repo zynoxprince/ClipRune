@@ -35,9 +35,25 @@ The timeline shows where each file begins, and what it is called. Captions, sugg
 
 To attach the files of a restored backup again, choose all of them. They find their places by their names and lengths.
 
+### Add more later
+
+**Add videos** (above the timeline, below the clips and in the command menu) lists the videos of the project. Or drop new ones on the editor. Add more, move them with the arrows or drag them, and leave out what you don't need. A new video can become a clip of its own, a part of the selected clip, or just something to make clips of later.
+
+Everything goes along. Captions, cuts, focus points, views, texts and pictures stay with the moments that they were made for, a clip shows what it has shown before, and results of AI models that you have paid for find their new places. What you leave out takes its captions and clips with it, and the dialog says how many. **Undo** brings back everything, the videos from before included.
+
+What is in the project already keeps its shape and its quality. Only what was made in another way is encoded, so one more video from the same camera takes about a second. In a podcast project, the button is called **Add recordings** and does the same for sound.
+
+A recording of a screen and a camera has two pictures side by side, so nothing else can follow it. Other videos start a new project then.
+
+### Captions for what is new
+
+As soon as some videos have captions and others don't, the transcript says which ones are missing. **Add them** listens to those only. That is quicker, costs less in the cloud, and leaves the captions of the others as they are, also what you have corrected in the meantime. With a cloud model, whoever talks in several videos keeps the same name and color; ClipRune compares the voices on your device for that. **Find clips** offers to listen to them first, too. Once it is known that nobody talks in a video, ClipRune doesn't ask again.
+
+Files with captions can be for one video. `Beach 2.srt` or `Beach 2.en.vtt` finds `Beach 2.mp4` by itself, also when you choose or drop several at once. For any other name, say **For which video** it is.
+
 ## Find clips
 
-**Find clips** needs captions. Without any, it offers to transcribe the video first.
+**Find clips** needs captions. Without any, it offers to transcribe the video first, or those of the videos that have none.
 
 - **On this device** judges whole sentences: a strong opening, a finished thought, a good pace, something to take away. It is quick, free and works offline.
 - **With AI** sends the transcript to the model you chose in **AI settings**. It understands wishes such as "surprising takes" better.

@@ -193,7 +193,7 @@ test("every new video gets the names right", async ({ page }) => {
     .fill("1\n00:00:00,000 --> 00:00:01,000\nclip rune is in the cloud");
   await button(page, "Use transcript").click();
   await expect(toast(page)).toContainText(
-    "Added 1 caption segments, with “ClipRune” written right.",
+    "Added 1 caption segment, with “ClipRune” written right.",
   );
   await expect(button(page, "Have a look")).toHaveCount(0);
   await button(page, "Keep what was heard").click();

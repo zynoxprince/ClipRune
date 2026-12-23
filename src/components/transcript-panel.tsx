@@ -16,6 +16,8 @@ import {
 import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { download, safeName } from "@/lib/media";
 import { plainTranscript } from "@/lib/plain-transcript";
+import { uncaptioned } from "@/lib/excerpts";
+import { nameVideos } from "@/lib/project-videos";
 import { countMatches, replaceInCues } from "@/lib/replace-text";
 import { wordsOf } from "@/lib/sentences";
 import {
@@ -59,6 +61,7 @@ export function TranscriptPanel({
   notify,
   suggest,
   onTranscript,
+  onListen,
   onFindClips,
   onTranslate,
   onCorrect,
@@ -82,6 +85,8 @@ export function TranscriptPanel({
   /** What goes well with something that was corrected by hand. */
   suggest: (before: string, after: string) => Suggestion | undefined;
   onTranscript: () => void;
+  /** Transcribe what has no captions yet; needs the video. */
+  onListen?: () => void;
   /** Transcribe the video and pick clips in one go; needs the video. */
   onFindClips?: () => void;
   onTranslate: () => void;
@@ -185,6 +190,8 @@ export function TranscriptPanel({
     updateCues(cues.flatMap((entry) => (entry.id === cue.id ? parts : entry)));
   }
 
+  /** Videos that have come in after the others got their captions. */
+  const waiting = useMemo(() => uncaptioned(project), [project]);
   const speakerList = listsSpeakers && !!cues.length && (
     <SpeakerList
       project={project}
@@ -212,7 +219,11 @@ export function TranscriptPanel({
         )}
         <button className="text-link" onClick={onTranscript}>
           <Upload size={13} aria-hidden="true" />
-          {cues.length ? "Replace" : "Add transcript"}
+          {!cues.length
+            ? "Add transcript"
+            : waiting.length
+              ? "Add more"
+              : "Replace"}
         </button>
       </div>
       {error && (
@@ -289,6 +300,15 @@ export function TranscriptPanel({
         />
       )}
       {!short && speakerList}
+      {waiting.length > 0 && onListen && !brief && (
+        <p className={styles.waiting}>
+          {nameVideos(project, waiting)} {waiting.length === 1 ? "has" : "have"}{" "}
+          no captions yet.{" "}
+          <button className="text-link" onClick={onListen}>
+            Add them
+          </button>
+        </p>
+      )}
       {cues.some((cue) => wordsOf(cue.text).length > 12) && (
         <button
           className={`text-link ${styles.reflow}`}

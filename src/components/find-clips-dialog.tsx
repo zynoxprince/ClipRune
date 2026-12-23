@@ -11,8 +11,10 @@ import {
 } from "@/lib/clip-finder";
 import { knowsFillers, knowsPauses } from "@/lib/cuts";
 import { hasTwoViews, nothingToDirect } from "@/lib/direct-views";
+import { excerptOf, uncaptioned } from "@/lib/excerpts";
 import { nothingToFollow } from "@/lib/follow-faces";
 import type { FinishOptions } from "@/lib/finish-clips";
+import { nameVideos } from "@/lib/project-videos";
 import { hasScreen } from "@/lib/screen-recordings";
 import { speechSizeProblem } from "@/lib/speech-limits";
 import {
@@ -65,7 +67,12 @@ export function FindClipsDialog({
   busy?: string;
   error: string;
   /** Start looking; the model is only for videos without captions. */
-  onFind: (place: FinderPlace, model: TranscriptionModelId) => void;
+  onFind: (
+    place: FinderPlace,
+    model: TranscriptionModelId,
+    /** The videos to listen to first, unless those are all of them. */
+    only?: readonly number[],
+  ) => void;
   onTranscript: () => void;
   onSettings: () => void;
   onClose: () => void;
@@ -80,6 +87,14 @@ export function FindClipsDialog({
 
   // Without captions, listening comes first. Start from a model that can.
   const silent = !project.cues.length;
+  /** Those that have come in after the others got theirs. */
+  const waiting = uncaptioned(project);
+  const [leavesOut, setLeavesOut] = useState(false);
+  const only =
+    waiting.length && !leavesOut && mediaBytes !== undefined
+      ? waiting
+      : undefined;
+  const listens = silent || !!only;
   const source = sourceWord(project);
   const [picked, setPicked] = useState<TranscriptionModelId>();
   const model = picked ?? workingSpeechModel(speech.model, hasKey);
@@ -88,7 +103,10 @@ export function FindClipsDialog({
     if (mediaBytes === undefined)
       return `Attach the source ${source} to transcribe it, or import captions.`;
     const { duration } = project;
-    const tooLarge = speechSizeProblem({ duration, bytes: mediaBytes });
+    const tooLarge = speechSizeProblem(
+      { duration, bytes: mediaBytes },
+      only && excerptOf(project, only).duration,
+    );
     if (tooLarge) return `${tooLarge} You can still import captions.`;
     if (isCloudSpeechModel(model) && !hasKey)
       return "This speech model needs your OpenRouter key. Add it in AI settings, or choose Whisper.";
@@ -96,7 +114,8 @@ export function FindClipsDialog({
   const lengths = lengthProblem(options, project.duration);
   // Pauses can be heard in the video itself; fillers need every word's timing.
   const canTighten = mediaBytes !== undefined || knowsPauses(project);
-  const fillers = silent ? isCloudSpeechModel(model) : knowsFillers(project);
+  const fillers =
+    (listens && isCloudSpeechModel(model)) || knowsFillers(project);
   const canLevel =
     mediaBytes !== undefined || !!project.waveform?.loudness?.length;
   const canFollow = mediaBytes !== undefined && !nothingToFollow(project);
@@ -115,26 +134,49 @@ export function FindClipsDialog({
         ClipRune looks for self-contained stories with a strong hook and a
         natural ending. New clips are added to the ones you have.
       </p>
-      {silent && (
+      {(silent || waiting.length > 0) && (
         <section className={styles.first}>
           <h3>First, the words</h3>
-          <p className="hint">
-            This {source} has no captions yet, so ClipRune listens to it before
-            it looks for clips. You can also{" "}
-            <button className="text-link" onClick={onTranscript}>
-              import captions
-            </button>
-            .
-          </p>
-          <SpeechOptions
-            {...speech}
-            model={model}
-            onModelChange={(next) => {
-              setPicked(next);
-              speech.onModelChange(next);
-            }}
-          />
-          {obstacle && <p className="error-text">{obstacle}</p>}
+          {silent ? (
+            <p className="hint">
+              This {source} has no captions yet, so ClipRune listens to it
+              before it looks for clips. You can also{" "}
+              <button className="text-link" onClick={onTranscript}>
+                import captions
+              </button>
+              .
+            </p>
+          ) : (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={!!only}
+                disabled={mediaBytes === undefined}
+                onChange={(event) => setLeavesOut(!event.target.checked)}
+              />
+              <span>
+                Listen to {nameVideos(project, waiting)} first
+                <small>
+                  {mediaBytes === undefined
+                    ? `Attach the source ${source}, so ClipRune can listen`
+                    : `Without captions, no clips are found in ${waiting.length === 1 ? "it" : "them"}`}
+                </small>
+              </span>
+            </label>
+          )}
+          {listens && (
+            <>
+              <SpeechOptions
+                {...speech}
+                model={model}
+                onModelChange={(next) => {
+                  setPicked(next);
+                  speech.onModelChange(next);
+                }}
+              />
+              {obstacle && <p className="error-text">{obstacle}</p>}
+            </>
+          )}
         </section>
       )}
       <span className="field-label">Look for clips</span>
@@ -393,15 +435,15 @@ export function FindClipsDialog({
         )}
         <button
           className="button primary full"
-          disabled={!!busy || !!lengths || (silent && !!obstacle)}
-          onClick={() => onFind(place, model)}
+          disabled={!!busy || !!lengths || (listens && !!obstacle)}
+          onClick={() => onFind(place, model, only)}
         >
           {busy ? (
             <LoaderCircle size={17} className="spin" />
           ) : (
             <Sparkles size={17} />
           )}{" "}
-          {busy ?? (silent ? "Transcribe and find my clips" : "Find my clips")}
+          {busy ?? (listens ? "Transcribe and find my clips" : "Find my clips")}
         </button>
       </div>
     </Dialog>

@@ -20,6 +20,11 @@ describe("how much can be transcribed", () => {
       { ...podcast, bytes: 9e9 },
     ])
       expect(speechSizeProblem(size)).toContain("4 hours and 8 GB");
+    // Only what somebody wants to have of it counts.
+    const day = { duration: 20 * 3600, bytes: 7e9 };
+    expect(speechSizeProblem(day)).toContain("4 hours and 8 GB");
+    expect(speechSizeProblem(day, 3 * 3600)).toBeUndefined();
+    expect(speechSizeProblem(day, 5 * 3600)).toContain("4 hours and 8 GB");
   });
 
   it("asks for a newer browser where all sound has to fit into memory", () => {
@@ -32,6 +37,8 @@ describe("how much can be transcribed", () => {
     ]) {
       expect(fitsInMemory(size)).toBe(false);
       expect(speechSizeProblem(size)).toContain("20 minutes and 100 MiB");
+      // All of it has to be read there, however little is wanted.
+      expect(speechSizeProblem(size, 60)).toContain("20 minutes and 100 MiB");
     }
   });
 });

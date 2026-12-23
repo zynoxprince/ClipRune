@@ -283,7 +283,7 @@ export const closeness = (
 
 const samePart = (a: SplitPart, b: SplitPart) =>
   a.x === b.x && a.y === b.y && (a.zoom ?? 100) === (b.zoom ?? 100);
-const sameParts = (a: Parts, b: Parts) =>
+export const sameParts = (a: Parts, b: Parts) =>
   a.length === b.length && a.every((part, index) => samePart(part, b[index]!));
 
 /** Why movements of the picture cannot be used, if they cannot. */

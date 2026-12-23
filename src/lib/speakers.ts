@@ -162,7 +162,10 @@ export function newSpeaker(
     if (!taken.has(speaker)) return speaker;
 }
 
-function saidBy<T extends Cue | Word>(said: T, speaker: number | undefined): T {
+export function saidBy<T extends Cue | Word>(
+  said: T,
+  speaker: number | undefined,
+): T {
   if (said.speaker === speaker) return said;
   const next: T = { ...said, speaker };
   if (speaker === undefined) delete next.speaker;
@@ -281,9 +284,23 @@ function createTalk(said: readonly (Cue | Word)[]) {
 const whoTalksMost = (talk: Map<number, number>): number | undefined =>
   [...talk].sort((a, b) => b[1] - a[1])[0]?.[0];
 
-/** The numbers that people had before, for each of their new ones. */
-function formerNumbers(before: Spoken, cues: readonly Cue[]) {
-  const talkBefore = createTalk(before.cues);
+/** Whoever talks most in other words of the same recording says these. */
+export function asSaidIn<T extends Cue | Word>(
+  known: readonly (Cue | Word)[],
+  said: readonly T[],
+): T[] {
+  const talk = createTalk(known);
+  return said.map((item) =>
+    saidBy(item, whoTalksMost(talk(item)) ?? item.speaker),
+  );
+}
+
+/** The numbers that people had before, for those of their new ones who had. */
+export function formerNumbers(
+  before: readonly Cue[],
+  cues: readonly Cue[],
+): Map<number, number> {
+  const talkBefore = createTalk(before);
   const together = new Map(
     speakersIn(cues).map((speaker) => [speaker, new Map<number, number>()]),
   );
@@ -292,7 +309,7 @@ function formerNumbers(before: Spoken, cues: readonly Cue[]) {
     for (const [speaker, seconds] of talkBefore(cue))
       sums?.set(speaker, (sums.get(speaker) ?? 0) + seconds);
   }
-  const former = speakersIn(before.cues);
+  const former = speakersIn(before);
   const rows = [...together.values()];
   const columns = assign(
     // Or somebody who has not been known yet.
@@ -307,14 +324,6 @@ function formerNumbers(before: Spoken, cues: readonly Cue[]) {
     const same = former[columns[row]];
     if (same !== undefined && rows[row].has(same)) numbers.set(speaker, same);
   });
-  for (const speaker of everybody)
-    if (!numbers.has(speaker)) {
-      const number = newSpeaker(
-        { cues: [], speakers: before.speakers },
-        numbers.values(),
-      );
-      numbers.set(speaker, number ?? PROJECT_LIMITS.speakers - 1);
-    }
   return numbers;
 }
 
@@ -323,33 +332,47 @@ function formerNumbers(before: Spoken, cues: readonly Cue[]) {
  * so what is known about it stays, unless they know better.
  */
 export function replaceCaptions(before: Spoken, captions: Spoken): Spoken {
-  const { words = before.words } = captions;
-  const toldApart = speakersIn(captions.cues).length > 0;
-  let settle = <T extends Cue | Word>(said: T) => said;
   let { speakers } = before;
-  if (toldApart && speakers) {
-    const numbers = formerNumbers(before, captions.cues);
-    settle = (said) => saidBy(said, numbers.get(said.speaker ?? -1));
-    captions.speakers?.forEach((info, speaker) => {
-      const number = numbers.get(speaker);
-      if (number !== undefined)
-        speakers = describeSpeaker(speakers, number, info);
-    });
-  } else if (toldApart) ({ speakers } = captions);
-  else {
-    const source = speakersIn(before.cues).length ? before.cues : before.words;
-    const talk = createTalk(source ?? []);
-    settle = (said) => saidBy(said, whoTalksMost(talk(said)) ?? said.speaker);
-  }
-  const cues = captions.cues.map(settle);
-  if (!captions.words?.some(({ speaker }) => speaker !== undefined)) {
-    // These words do not know who says them, or only what was known before.
-    const talk = createTalk(cues);
-    settle = (said) => saidBy(said, whoTalksMost(talk(said)) ?? said.speaker);
-  }
+  if (!speakersIn(captions.cues).length)
+    return withSpeakers(before, captions, speakers);
+  if (!speakers) return withSpeakers(before, captions, captions.speakers);
+  const numbers = formerNumbers(before.cues, captions.cues);
+  for (const speaker of speakersIn(captions.cues))
+    if (!numbers.has(speaker)) {
+      const nobody = newSpeaker({ cues: [], speakers }, numbers.values());
+      numbers.set(speaker, nobody ?? PROJECT_LIMITS.speakers - 1);
+    }
+  captions.speakers?.forEach((info, speaker) => {
+    const number = numbers.get(speaker);
+    if (number !== undefined)
+      speakers = describeSpeaker(speakers, number, info);
+  });
+  return withSpeakers(before, captions, speakers, numbers);
+}
+/**
+ * New captions, and words for them. Whatever does not know who says it is said
+ * by whoever was known to talk then.
+ */
+export function withSpeakers(
+  before: Pick<Spoken, "cues" | "words">,
+  captions: Pick<Spoken, "cues" | "words">,
+  speakers: Spoken["speakers"],
+  /** What people are called from now on, unless that stays as it is. */
+  numbers?: ReadonlyMap<number, number>,
+): Spoken {
+  const settle = <T extends Cue | Word>(said: T) =>
+    numbers ? saidBy(said, numbers.get(said.speaker ?? -1)) : said;
+  const known = speakersIn(before.cues).length ? before.cues : before.words;
+  const cues = speakersIn(captions.cues).length
+    ? captions.cues.map(settle)
+    : asSaidIn(known ?? [], captions.cues);
+  const { words = before.words } = captions;
+  const knowWho = captions.words?.some(({ speaker }) => speaker !== undefined);
   return {
     cues,
-    ...(words && { words: words.map(settle) }),
+    ...(words && {
+      words: knowWho ? words.map(settle) : asSaidIn(cues, words),
+    }),
     ...(speakers && { speakers }),
   };
 }

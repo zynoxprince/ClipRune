@@ -10,11 +10,13 @@ import { directScreen, type ScreenMoment } from "./direct-screen";
 import { directTalk } from "./direct-talk";
 import { followAgain, followFaces, seenIn } from "./follow-faces";
 import { median, type Look, type Person } from "./face-tracks";
+import { connected } from "./moves";
 import type { People } from "./people";
 import { pictureAt } from "./pictures";
 import { isPlanned, markPlanned } from "./planned-tracks";
 import { PROJECT_LIMITS } from "./project-limits";
 import { CAMERA_AIM } from "./recorded-project";
+import { saidIn, shared } from "./said";
 import { begin, scenesOf, tidyScenes, withScenes, type View } from "./scenes";
 import type { Screen } from "./screen";
 import { neverRests } from "./screen-news";
@@ -411,20 +413,21 @@ function presence(looks: readonly Look[]): (time: number) => boolean {
 /** Nobody waits for the next word longer than this, in seconds. */
 const SILENCE = 2;
 /** Tells whether somebody talks at some moment, give or take a pause. */
-function spokenIn(
-  { words, cues, waveform }: Project,
-  { start, end }: Range,
-): (time: number) => boolean {
-  const spoken = (words?.length ? words : cues).filter(
-    (part) => part.end > start && part.start < end,
-  );
-  const silences: Range[] = spoken.length
-    ? [...spoken, { start: end, end }].map((part, index) => ({
-        start: spoken[index - 1]?.end ?? start,
-        end: part.start,
-      }))
-    : (waveform?.quiet ?? []).map(([start, end]) => ({ start, end }));
-  const long = silences.filter(({ start, end }) => end - start > SILENCE);
+function spokenIn(project: Project, range: Range): (time: number) => boolean {
+  const { quiet = [] } = project.waveform ?? {};
+  const silences = saidIn(project, range).flatMap(({ said, ...video }) => {
+    const { start, end } = video;
+    return said.length
+      ? [...said, { start: end, end }].map((part, index) => ({
+          start: said[index - 1]?.end ?? start,
+          end: part.start,
+        }))
+      : quiet.flatMap(([start, end]) => shared({ start, end }, video) ?? []);
+  });
+  // The silence at the end of one video can go on in the next one.
+  const long = connected(
+    silences.filter(({ start, end }) => end > start),
+  ).filter(({ start, end }) => end - start > SILENCE);
   return (time) => !long.some(({ start, end }) => time > start && time < end);
 }
 

@@ -16,6 +16,7 @@ export const PROJECT_LIMITS = {
   parts: 100,
   fileNameCharacters: 300,
   analysisRuns: 1_000,
+  translationRuns: 10,
   projectNameCharacters: 300,
   clipTitleCharacters: 300,
   headlineCharacters: 160,

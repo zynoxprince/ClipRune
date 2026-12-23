@@ -132,6 +132,7 @@ export function editorCommands({
   onTab,
   onUseAll,
   onUseEach,
+  onVideos,
   onAspect,
   styles,
   onStyle,
@@ -162,6 +163,8 @@ export function editorCommands({
   onUseAll?: () => void;
   /** For projects that were made of several videos. */
   onUseEach?: () => void;
+  /** Absent without a source that others can be added to. */
+  onVideos?: () => void;
   onAspect: (aspect: Aspect) => void;
   /** The templates, and what somebody saved. */
   styles: readonly Style[];
@@ -221,6 +224,18 @@ export function editorCommands({
             group: "Project",
             keywords: "whole full separate every single files create add",
             run: onUseEach,
+          },
+        ]
+      : []),
+    ...(onVideos
+      ? [
+          {
+            id: "videos",
+            label: `Add ${sourceWord(project)}s, or change their order`,
+            group: "Project",
+            keywords:
+              "more another files footage import append insert intro outro merge join combine rearrange leave out",
+            run: onVideos,
           },
         ]
       : []),

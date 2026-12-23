@@ -60,12 +60,12 @@ export function TightenPanel({
   onSpeedToAll: () => void;
   onTranscribe: () => void;
 }) {
-  const { cues, words, waveform } = project;
+  const { cues, words, waveform, parts } = project;
   const start = clip?.start ?? 0;
   const end = clip?.end ?? 0;
   const text = useMemo(
-    () => clipText({ cues, words, waveform }, { start, end }),
-    [cues, words, waveform, start, end],
+    () => clipText({ cues, words, waveform, parts }, { start, end }),
+    [cues, words, waveform, parts, start, end],
   );
   if (!clip)
     return (
@@ -142,7 +142,7 @@ function AutomaticCuts({
   onChange: (changes: Partial<Clip>) => void;
   onTranscribe: () => void;
 }) {
-  const { words, waveform } = sound;
+  const { words, waveform, parts } = sound;
   const { start, end } = clip;
   const options = clip.tighten ?? {
     fillers: false,
@@ -152,13 +152,16 @@ function AutomaticCuts({
   const { maxPause } = options;
   const found = useMemo(() => {
     const count = (choice: CutOptions) =>
-      findCuts({ words, waveform }, { start, end }, { ...choice, maxPause })
-        .length;
+      findCuts(
+        { words, waveform, parts },
+        { start, end },
+        { ...choice, maxPause },
+      ).length;
     return {
       fillers: count({ fillers: true, pauses: false }),
       pauses: count({ fillers: false, pauses: true }),
     };
-  }, [words, waveform, start, end, maxPause]);
+  }, [words, waveform, parts, start, end, maxPause]);
   const apply = (changes: Partial<typeof options>, known: Sound = sound) => {
     const next = { ...options, ...changes };
     const automatic = next.fillers || next.pauses;
@@ -168,21 +171,22 @@ function AutomaticCuts({
     });
   };
   async function togglePauses(pauses: boolean) {
-    if (!pauses || knowsPauses(sound)) return apply({ pauses });
+    if (!pauses || knowsPauses(sound, clip)) return apply({ pauses });
     const heard = await listening.start();
-    if (heard?.quiet) apply({ pauses }, { waveform: heard });
+    if (heard?.quiet) apply({ pauses }, { words, parts, waveform: heard });
   }
-  const fillers = knowsFillers(sound);
-  const pauses = knowsPauses(sound);
+  const fillers = knowsFillers(sound, clip);
+  const pauses = knowsPauses(sound, clip);
+  /** Somebody waits for what it hears. */
+  const waits = listening.busy && !listening.canWait;
   return (
     <>
       <label className="check-row">
         <input
           type="checkbox"
-          checked={options.pauses || listening.busy}
+          checked={options.pauses || waits}
           disabled={
-            !pauses &&
-            (!listening.available || listening.busy || listening.blocked)
+            !pauses && (!listening.available || waits || listening.blocked)
           }
           onChange={(event) => void togglePauses(event.target.checked)}
         />

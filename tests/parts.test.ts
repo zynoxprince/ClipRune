@@ -4,7 +4,9 @@ import {
   edgeAt,
   filesIn,
   inOrder,
+  joinedFileName,
   nameTogether,
+  partNamed,
   partRanges,
   rangeAt,
   startsOf,
@@ -146,6 +148,48 @@ describe("what files are called", () => {
     [["IMG_0412.MOV", "IMG_0413.MOV"], "IMG_0412 and 1 more"],
   ])("finds one name for %j", (names, together) => {
     expect(nameTogether(names)).toBe(together);
+  });
+});
+
+describe("a file with captions", () => {
+  const trip = ["Trip 1.mp4", "Trip 2.mp4", "Trip 2.final.mov", ".mp4"].map(
+    (name) => ({ name }),
+  );
+  it.each([
+    ["Trip 1.srt", 0],
+    ["trip 2.VTT", 1],
+    ["Trip 2.mp4.srt", 1],
+    ["Trip 2.en.srt", 1],
+    ["Trip 2.final.srt", 2],
+    ["Trip 2.final.de.vtt", 2],
+    // Nobody knows for certain what these are for.
+    ["Trip.srt", undefined],
+    ["Trip 12.srt", undefined],
+    ["captions.srt", undefined],
+    [".srt", undefined],
+  ])("called %s is for the video of that name", (name, part) => {
+    expect(partNamed(trip, name)).toBe(part);
+  });
+
+  it("is for none if several have the same name", () => {
+    const same = [{ name: "a.mp4" }, { name: "A.mov" }, { name: "b.mp4" }];
+    expect(partNamed(same, "a.srt")).toBeUndefined();
+    expect(partNamed(same, "b.srt")).toBe(2);
+    expect(partNamed([], "a.srt")).toBeUndefined();
+  });
+
+  it("can write the same letters in another way", () => {
+    const [name] = ["Día 3.mp4".normalize("NFC")];
+    expect(partNamed([{ name }], "Día 3.srt".normalize("NFD"))).toBe(0);
+  });
+});
+
+describe("the file that several videos become", () => {
+  it("is named after them, with the ending of what it is", () => {
+    expect(joinedFileName("Trip", { type: "video/mp4" })).toBe("Trip.mp4");
+    expect(joinedFileName("Trip", { type: "video/webm" })).toBe("Trip.webm");
+    expect(joinedFileName("Talk", { type: "audio/webm" })).toBe("Talk.webm");
+    expect(joinedFileName("Talk", { type: "audio/mp4" })).toBe("Talk.mp4");
   });
 });
 

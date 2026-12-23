@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { isSilent, saidIn, wordedParts } from "../src/lib/said";
+
+const word = (text: string, start: number) => ({
+  text,
+  start,
+  end: start + 0.4,
+});
+const cue = (text: string, start: number, end: number) => ({
+  id: text,
+  text,
+  start,
+  end,
+});
+/** Three videos of ten seconds each. */
+const parts = [0, 10, 20].map((start) => ({ name: `${start}.mp4`, start }));
+
+describe("what is known about the words of a source", () => {
+  it("is all or nothing for a single video", () => {
+    expect(wordedParts({})).toEqual([
+      { start: 0, end: Infinity, hasWords: false },
+    ]);
+    expect(wordedParts({ words: [word("Hi", 900)] })).toEqual([
+      { start: 0, end: Infinity, hasWords: true },
+    ]);
+  });
+
+  it("is something else for each of several videos", () => {
+    const known = (...starts: number[]) =>
+      wordedParts({
+        parts,
+        words: starts.map((start) => word("Hi", start)),
+      }).map(({ hasWords }) => hasWords);
+    expect(known()).toEqual([false, false, false]);
+    expect(known(3, 5)).toEqual([true, false, false]);
+    expect(known(3, 20)).toEqual([true, false, true]);
+    expect(known(10)).toEqual([false, true, false]);
+    // Words that somebody else has put into another order.
+    expect(known(25, 3)).toEqual([true, false, true]);
+  });
+});
+
+describe("what is said in a range", () => {
+  const project = {
+    parts,
+    words: [word("Hello", 1), word("there", 2), word("Bye", 25)],
+    cues: [
+      cue("Hello there", 1, 2.4),
+      cue("A new one", 11, 13),
+      cue("And more", 14, 16),
+      cue("Bye", 25, 25.4),
+    ],
+  };
+  const texts = (start: number, end: number) =>
+    saidIn(project, { start, end }).map(({ said }) =>
+      said.map(({ text }) => text),
+    );
+
+  it("comes word by word where that is known, and else by captions", () => {
+    expect(texts(0, 30)).toEqual([
+      ["Hello", "there"],
+      ["A new one", "And more"],
+      ["Bye"],
+    ]);
+  });
+
+  it("keeps to the range, and to the videos in it", () => {
+    expect(texts(1.8, 13.5)).toEqual([["there"], ["A new one"]]);
+    expect(saidIn(project, { start: 13.2, end: 13.8 })).toEqual([
+      { start: 13.2, end: 13.8, said: [] },
+    ]);
+    // The edge of a video belongs to that one only.
+    expect(texts(0, 9.999)).toHaveLength(1);
+    expect(texts(10, 19.999)).toHaveLength(1);
+  });
+});
+
+describe("a video without any sound", () => {
+  const quiet = (...pairs: [number, number][]) => ({
+    waveform: { peaks: [], duration: 30.02, quiet: pairs },
+  });
+  it("is quiet from its start to its end", () => {
+    const range = { start: 10, end: 19.999 };
+    expect(isSilent(quiet([10, 20]), range)).toBe(true);
+    expect(isSilent(quiet([4, 25]), range)).toBe(true);
+    // Codecs make a noise where they begin and where they end.
+    expect(isSilent(quiet([10.1, 19.9]), range)).toBe(true);
+    expect(isSilent(quiet([10.5, 20]), range)).toBe(false);
+    expect(isSilent(quiet([10, 19]), range)).toBe(false);
+    expect(isSilent(quiet([10, 14], [15, 20]), range)).toBe(false);
+  });
+
+  it("can be the last one, or one whose end nobody knows", () => {
+    expect(isSilent(quiet([20, 30]), { start: 20, end: 30 })).toBe(true);
+    expect(isSilent(quiet([20, 30]), { start: 20, end: Infinity })).toBe(true);
+  });
+
+  it("is not known as long as nobody has listened", () => {
+    expect(isSilent({}, { start: 0, end: 30 })).toBe(false);
+    expect(isSilent(quiet(), { start: 0, end: 30 })).toBe(false);
+  });
+});

@@ -10,7 +10,7 @@ Your video never leaves your device. Everything you need to make a clip works wi
 
 ## From an idea to a post
 
-1. **Import** a video, or a podcast without one: drop the file anywhere on the page, up to 8 GB. Several at once can share a project. Or **record** something new right here.
+1. **Import** a video, or a podcast without one: drop the file anywhere on the page, up to 8 GB. Several at once can share a project, and more can join them later. Or **record** something new right here.
 2. **Find clips.** One button transcribes it if there are no captions yet, looks for strong openings and finished thoughts, and hands you clips with a title, highlighted key words, dead air cut out and the crop on whoever talks.
 3. **Adjust** what you don't like. Cut a clip by its text, drag captions and the crop right on the picture, write something on it, or pick another template. Everything can be undone.
 4. **Export** one clip or all of them, in several shapes at once, with captions and a post for each.
@@ -46,6 +46,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Cut and arrange**
 
 - **Several videos at once** become one project with a clip for each, so that captions, looks and exports are done in one go. Or play them one after the other as one clip, with a flash, fade, zoom or slide between them. Phones, cameras and shapes can be mixed.
+- **Add more videos at any time**, put them in another order, or leave one out. Clips, captions, cuts, crops and texts stay with what they belong to, and only what is new has to be transcribed.
 - **Tighten** shows what is said in a clip. Press a word to cut it from the video, or remove all pauses and filler words at once.
 - **Clip speed** from 0.5× to 2×, with voices as high as they were, captions in step and music at its own tempo.
 - A timeline with pictures from the video, waveform, zoom, trim handles and snapping to words.

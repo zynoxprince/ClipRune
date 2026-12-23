@@ -6,6 +6,8 @@ import {
   findCuts,
   heardIn,
   isFiller,
+  knowsFillers,
+  knowsPauses,
   JUMP_SECONDS,
   keptRanges,
   keptSeconds,
@@ -306,6 +308,118 @@ describe("pauses that were heard instead of read", () => {
     expect(cuts?.map((cut) => cut.kind)).toEqual(["pause", "manual", "pause"]);
     // Nothing is known about this sound yet, so the cuts stay as they were.
     expect(retighten({ start: 0, end: 8, cuts, tighten }, {})).toBe(cuts);
+  });
+
+  describe("in a source of several videos", () => {
+    const parts = [0, 10, 20].map((start) => ({ name: `${start}.mp4`, start }));
+    /** Somebody talks in the first one, with a pause from 4 to 7. */
+    const words = [
+      { text: "one", start: 0.1, end: 4 },
+      { text: "um", start: 7, end: 7.3 },
+      { text: "two", start: 7.4, end: 9.9 },
+    ];
+    const both = { start: 0, end: 19.999 };
+    const options = { fillers: true, pauses: true };
+
+    it("never takes one that nobody knows for a pause", () => {
+      const cuts = findCuts({ words, parts }, both, options);
+      expect(cuts.length).toBeGreaterThan(0);
+      for (const { end } of cuts) expect(end).toBeLessThan(8);
+      // Without its words, everything after 9.9 would be silence.
+      expect(cuts).toEqual(
+        detectCuts(words, { start: 0, end: 9.999 }, options),
+      );
+      expect(
+        findCuts({ words, parts }, { start: 10, end: 15 }, options),
+      ).toEqual([]);
+    });
+
+    it("listens to those without words", () => {
+      const quiet: QuietRange[] = [
+        [4, 7],
+        [12, 14],
+        [18, 19.999],
+      ];
+      const waveform = { peaks: [1], duration: 30, quiet };
+      const cuts = findCuts({ words, parts, waveform }, both, options);
+      expect(cuts.filter(({ start }) => start >= 10)).toEqual([
+        { kind: "pause", start: 12.1, end: 13.9 },
+        { kind: "pause", start: 18.12, end: 19.999 },
+      ]);
+      const withoutPauses = { fillers: true, pauses: false };
+      expect(
+        findCuts({ words, parts, waveform }, both, withoutPauses).every(
+          ({ end }) => end < 10,
+        ),
+      ).toBe(true);
+    });
+
+    it("keeps one that has no sound at all", () => {
+      const quiet: QuietRange[] = [
+        [3, 5],
+        [9.8, 20.05],
+        [24, 26],
+      ];
+      const waveform = { peaks: [1], duration: 30, quiet };
+      const all = { start: 0, end: 30 };
+      expect(findCuts({ parts, waveform }, all, options)).toEqual([
+        { kind: "pause", start: 3.1, end: 4.9 },
+        { kind: "pause", start: 24.1, end: 25.9 },
+      ]);
+      // At the end of a source, too.
+      const last: QuietRange[] = [[20.1, 29.9]];
+      expect(
+        findCuts(
+          { parts, waveform: { peaks: [1], duration: 30, quiet: last } },
+          all,
+          options,
+        ),
+      ).toEqual([]);
+    });
+
+    it("shortens the silence where two of them meet", () => {
+      const quiet: QuietRange[] = [[8, 12]];
+      const waveform = { peaks: [1], duration: 30, quiet };
+      expect(findCuts({ parts, waveform }, both, options)).toEqual([
+        { kind: "pause", start: 8.1, end: 11.9 },
+      ]);
+    });
+
+    it("says for a clip whether its pauses and fillers can be known", () => {
+      const sound = { words, parts };
+      expect(knowsPauses(sound, { start: 0, end: 9.999 })).toBe(true);
+      expect(knowsPauses(sound, both)).toBe(false);
+      expect(knowsPauses(sound)).toBe(false);
+      expect(knowsFillers(sound, both)).toBe(true);
+      expect(knowsFillers(sound, { start: 10, end: 15 })).toBe(false);
+      const waveform = { peaks: [1], duration: 30, quiet: [] };
+      expect(knowsPauses({ ...sound, waveform })).toBe(true);
+      expect(knowsPauses({ parts })).toBe(false);
+      expect(knowsPauses({ words })).toBe(true);
+    });
+
+    it("keeps what was found where nobody could find it again", () => {
+      const tighten = { ...options, maxPause: 0.55 };
+      const old = { kind: "pause" as const, start: 12, end: 14 };
+      const clip = { start: 0, end: 18, cuts: [old], tighten };
+      const cuts = retighten(clip, { words, parts })!;
+      expect(cuts).toEqual([...findCuts({ words, parts }, clip, tighten), old]);
+      // Whoever does not want them anymore gets rid of all.
+      expect(
+        tightenedCuts(
+          clip,
+          { words, parts },
+          { fillers: false, pauses: false },
+        ),
+      ).toBeUndefined();
+      // Once somebody has listened, only what is there counts.
+      const waveform = { peaks: [1], duration: 30, quiet: [] };
+      expect(
+        retighten(clip, { words, parts, waveform })!.every(
+          ({ end }) => end < 10,
+        ),
+      ).toBe(true);
+    });
   });
 
   it("never stores more cuts than a project may hold", () => {

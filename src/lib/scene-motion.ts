@@ -40,22 +40,26 @@ export type Drawing = {
 export function glideAt(
   project: Pick<
     Project,
-    "frameMode" | "splitScenes" | "cropScenes" | "splitChange"
+    "frameMode" | "splitScenes" | "cropScenes" | "splitChange" | "parts"
   >,
   time: number,
   range: ClipRange,
 ): { before: Scene; share: number } | undefined {
-  const { splitChange = "glide" } = project;
+  const { splitChange = "glide", parts = [] } = project;
   const scenes = scenesOf(project) ?? [];
   const index = pointBefore(scenes, time);
   if (index < 0 || splitChange === "cut") return;
   const since = scenes[index].time;
   const share = (time - since) / (GLIDE_SECONDS * speedOf(range));
-  // Nobody sees where views come from at the start of a clip or after a jump.
+  // Nobody sees where views come from at the start of a clip or after a jump,
   const jumped = range.cuts?.some(
     ({ start, end }) => end > since - AT_A_JUMP && start < time,
   );
-  if (share >= 1 || since <= range.start || jumped) return;
+  // nor where another video begins.
+  const isOther = parts.some(
+    ({ start }) => start > since - AT_A_JUMP && start <= time,
+  );
+  if (share >= 1 || since <= range.start || jumped || isOther) return;
   return { before: scenes[index - 1] ?? BOTH_VIEWS, share: eased(share) };
 }
 const eased = (share: number) =>

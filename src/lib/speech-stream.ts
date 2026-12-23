@@ -9,6 +9,7 @@ import {
   SoundUnsupportedError,
   type OpenedSound,
 } from "./open-sound";
+import type { Excerpt } from "./excerpts";
 
 /** Receives contiguous 16 kHz mono chunks; resolve to allow more audio. */
 export type SpeechConsumer = (
@@ -18,6 +19,8 @@ export type SpeechConsumer = (
 type Source = {
   /** Source length in seconds; the stream is padded or clipped to match. */
   duration: number;
+  /** Only this is wanted of it, as if there was nothing else. */
+  excerpt?: Pick<Excerpt, "duration" | "stretches">;
   signal: AbortSignal;
 };
 export type SpeechStreamOptions = Source & { onChunk: SpeechConsumer };
@@ -65,29 +68,52 @@ export async function streamSpeech16k(
 /** Mixes the channels and resamples, chunk by chunk. */
 async function decodeSpeech(
   reader: AudioReader,
-  { duration, signal }: Source,
+  { duration: whole, excerpt, signal }: Source,
   onChunk: SpeechConsumer,
 ) {
   const { sampleRate } = reader.metadata;
+  const all = { start: 0, end: whole };
+  const { duration, stretches } = excerpt ?? {
+    duration: whole,
+    stretches: [{ ...all, from: all }],
+  };
   const resampler = new Mono16kResampler(sampleRate, {
     signal,
     onChunk: (chunk) => onChunk(chunk.samples, chunk.startFrame),
   });
   const mono = new Float32Array(MAX_RESAMPLER_INPUT_FRAMES);
-  // Codec padding can decode a little past the declared length.
-  const limit = Math.ceil(duration * sampleRate);
+  const runs = stretches.map(({ start, from }, index) => {
+    const next = stretches.at(index + 1);
+    const first = Math.round(from.start * sampleRate);
+    const by = Math.round(start * sampleRate) - first;
+    // Codec padding can decode a little past the declared length, but nothing
+    // may reach into what comes after it.
+    const end = next
+      ? Math.round(next.start * sampleRate) - by
+      : Math.ceil(from.end * sampleRate);
+    return { first, end, by };
+  });
   await reader.decode(
-    async (chunk) => {
+    async ({ startFrame, numberOfFrames, numberOfChannels, planes }) => {
       signal.throwIfAborted();
-      const frames = Math.min(chunk.numberOfFrames, limit - chunk.startFrame);
-      if (frames <= 0) return;
-      mono.fill(0, 0, frames);
-      for (const plane of chunk.planes)
-        for (let index = 0; index < frames; index++)
-          mono[index] += plane[index] / chunk.numberOfChannels;
-      await resampler.add(mono.subarray(0, frames), chunk.startFrame);
+      for (const { first, end, by } of runs) {
+        const from = Math.max(first, startFrame);
+        const frames = Math.min(end, startFrame + numberOfFrames) - from;
+        if (frames <= 0) continue;
+        mono.fill(0, 0, frames);
+        for (const plane of planes)
+          for (let index = 0; index < frames; index++)
+            mono[index] += plane[from - startFrame + index] / numberOfChannels;
+        await resampler.add(mono.subarray(0, frames), from + by);
+      }
     },
-    { endTime: duration },
+    {
+      startTime: stretches[0].from.start,
+      endTime: stretches.at(-1)!.from.end,
+      skip: stretches
+        .slice(1)
+        .map(({ from }, index) => [stretches[index].from.end, from.start]),
+    },
   );
   await resampler.finish(duration);
 }

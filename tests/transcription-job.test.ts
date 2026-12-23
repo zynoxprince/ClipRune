@@ -49,11 +49,15 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-function start(model?: "tiny" | "base") {
+function start(
+  model?: "tiny" | "base",
+  excerpt?: Parameters<typeof runTranscriptionJob>[0]["excerpt"],
+) {
   const controller = new AbortController();
   const options = {
     source: new Blob(["source"]),
     duration: 2,
+    excerpt,
     language: "english",
     model,
     signal: controller.signal,
@@ -211,6 +215,32 @@ describe("speech job ownership", () => {
     job.worker.emit({ type: "complete", output });
     await job.promise;
     expect(job.options.onWaveform).toHaveBeenCalledOnce();
+  });
+
+  it("asks for nothing but an excerpt, also from sound in memory", async () => {
+    const stretch = { start: 0, end: 0.5, from: { start: 1, end: 1.5 } };
+    const excerpt = { duration: 0.5, stretches: [stretch] };
+    const all = Float32Array.from({ length: 32_000 }, (_, at) => at / 32_000);
+    state.prepare.mockResolvedValue(all);
+    const job = start("tiny", excerpt);
+    expect(job.worker.requests[0].message).toMatchObject({
+      type: "transcribe-source",
+      duration: 2,
+      excerpt,
+    });
+    job.worker.emit({ type: "needs-audio", reason: "unsupported codec" });
+    await tick();
+    const { message, transfer } = job.worker.requests[1];
+    if (message.type !== "transcribe-audio") throw new Error(message.type);
+    expect(message.audio).toEqual(all.slice(16_000, 24_000));
+    expect(transfer).toEqual([message.audio.buffer]);
+    // Now that it was heard as a whole, its waveform is known as well.
+    expect(job.options.onWaveform).toHaveBeenCalledOnce();
+    expect(job.options.onWaveform.mock.calls[0][0].duration).toBe(2);
+    job.worker.emit({ type: "complete", output });
+    await job.promise;
+    // Nobody hears of excerpts where there is none.
+    expect(start().worker.requests[0].message).not.toHaveProperty("excerpt");
   });
 
   it("keeps the selected Base model through fallback when caller options change while preparation awaits", async () => {

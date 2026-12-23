@@ -70,6 +70,46 @@ describe("finishing clips", () => {
     expect(projectSchema.safeParse(project).success).toBe(true);
   });
 
+  it("cuts pauses only where somebody knows about them", () => {
+    const parts = [
+      { name: "podcast.mp4", start: 0 },
+      { name: "added later.mp4", start: 20 },
+    ];
+    const clips = [
+      { id: "old", title: "Both videos", start: 0, end: 30.5 },
+      { id: "new", title: "Only the new one", start: 20, end: 29 },
+    ];
+    const words = podcast().words!.slice(0, 4);
+    const before = { ...podcast(), parts, clips, words };
+    const ids = ["old", "new"];
+    const after = finishClips(before, ids, everything);
+    // Nothing was heard in the new one yet, which is no silence.
+    expect(after.clips.map((clip) => clip.cuts)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(describeFinish(before, after, ids)).not.toContain("silence");
+
+    const waveform = {
+      peaks: [1],
+      duration: 60,
+      quiet: [[22, 25]] as [number, number][],
+    };
+    const heard = { ...before, waveform };
+    const finished = finishClips(heard, ids, everything);
+    const [both, fresh] = finished.clips;
+    expect(both.tighten).toMatchObject({ fillers: true, pauses: true });
+    expect(both.cuts!.filter(({ end }) => end < 20).length).toBeGreaterThan(0);
+    const pause = { kind: "pause", start: 22.1, end: 24.9 };
+    expect(both.cuts!.filter(({ end }) => end >= 20)).toEqual([pause]);
+    expect(fresh.tighten).toMatchObject({ fillers: false, pauses: true });
+    expect(fresh.cuts).toEqual([pause]);
+    expect(describeFinish(heard, finished, ["new"])).toContain("s of silence");
+    expect(describeFinish(heard, finished, ids)).toContain(
+      "s of fillers and silence",
+    );
+  });
+
   it("styles the whole project when every clip is new", () => {
     const project = finishClips(podcast(), ["old", "new"], everything);
     expect(project.captionStyle).toBe("impact");

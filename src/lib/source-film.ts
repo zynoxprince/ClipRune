@@ -20,8 +20,8 @@ type Pictures = {
 export type SourceFilm = {
   /** Goes through the pictures of these moments, which have to be in order. */
   at: (times: readonly number[]) => Pictures;
-  /** Goes through all pictures. */
-  all: () => Pictures;
+  /** Goes through all pictures, or those from a moment on. */
+  all: (from?: number) => Pictures;
 };
 
 /** Gets ready to read a video, or returns null where that is not possible. */
@@ -62,7 +62,8 @@ export async function openFilm(
         ),
         check,
       ),
-    all: () => drawn(sink.samples(), check),
+    // It begins with the one that is seen at that moment.
+    all: (from) => drawn(sink.samples(from || undefined), check),
   };
 }
 

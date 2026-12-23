@@ -616,6 +616,11 @@
     padding-right: 16px;
     padding-left: 16px;
   }
+
+  /* It is at the end of the list of clips, too. */
+  .videos {
+    display: none;
+  }
 }
 
 /* A low window needs all of its height for the preview. */

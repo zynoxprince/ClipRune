@@ -329,6 +329,7 @@ export const projectSchema = z
         z.object({
           name: z.string().max(PROJECT_LIMITS.fileNameCharacters),
           start: seconds,
+          speechless: z.literal(true).optional(),
         }),
       )
       .min(2)
@@ -389,7 +390,7 @@ export const projectSchema = z
             "Invalid translation history",
           ),
       )
-      .max(10)
+      .max(PROJECT_LIMITS.translationRuns)
       .optional(),
     analyses: z
       .array(

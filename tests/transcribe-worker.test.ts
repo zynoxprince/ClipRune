@@ -332,7 +332,12 @@ describe("transcription worker protocol", () => {
   });
 });
 
-function sourceRequest(duration = 2, model?: unknown, language = "english") {
+function sourceRequest(
+  duration = 2,
+  model?: unknown,
+  language = "english",
+  excerpt?: Extract<Request, { type: "transcribe-source" }>["excerpt"],
+) {
   return worker.onmessage!(
     new MessageEvent("message", {
       data: {
@@ -340,6 +345,7 @@ function sourceRequest(duration = 2, model?: unknown, language = "english") {
         jobId: "test-job",
         source: new Blob(["source"]),
         duration,
+        excerpt,
         language,
         model: model as Request["model"],
       },
@@ -415,6 +421,57 @@ describe("native source transcription", () => {
       "complete",
     ]);
     expect(messages.every((m) => m.jobId === "test-job")).toBe(true);
+  });
+  it("listens to an excerpt as if there was nothing else", async () => {
+    const source = nativeSource();
+    state.openNative.mockResolvedValue(source);
+    const heard: number[] = [];
+    state.transcribe.mockImplementation(async (windows, _, options) => {
+      for await (const window of windows) heard.push(...window.samples);
+      options.onWindow?.(1);
+      return { text: "hello", chunks: [{ text: "hello", timestamp: [0, 1] }] };
+    });
+    // Half a second from both sides of the moment in which it gets loud.
+    await sourceRequest(2, undefined, "english", {
+      duration: 1,
+      stretches: [
+        { start: 0, end: 0.5, from: { start: 0.2, end: 0.7 } },
+        { start: 0.5, end: 1, from: { start: 1.4, end: 1.9 } },
+      ],
+    });
+    expect(source.decode).toHaveBeenCalledWith(expect.any(Function), {
+      startTime: 0.2,
+      endTime: 1.9,
+      skip: [[0.7, 1.4]],
+    });
+    expect(heard.slice(0, 8_000)).toEqual(new Array(8_000).fill(0));
+    expect(heard.slice(8_000, 16_000)).toEqual(new Array(8_000).fill(0.5));
+    const messages = worker.postMessage.mock.calls.map(([message]) => message);
+    expect(messages.at(-1)).toMatchObject({ type: "complete" });
+    // A waveform is about all of a source, or about nothing.
+    expect(messages.some(({ type }) => type === "waveform")).toBe(false);
+  });
+  it("only counts what is wanted of a very long source", async () => {
+    vi.stubGlobal("AudioDecoder", class {});
+    const source = nativeSource(1);
+    state.openNative.mockResolvedValue(source);
+    consumeWindows();
+    const day = 20 * 3600;
+    await sourceRequest(day);
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringContaining("up to 4 hours"),
+      }),
+    );
+    const from = { start: 0, end: 1 };
+    await sourceRequest(day, undefined, "english", {
+      duration: 1,
+      stretches: [{ ...from, from }],
+    });
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "complete" }),
+    );
   });
   it("does not fall back for unsafe presentation metadata", async () => {
     state.openNative.mockRejectedValue(

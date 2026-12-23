@@ -84,9 +84,9 @@ export function finishClips(
       finished.title = draftPost(project, clip).title;
     if (title && !clip.headline && !isUntitled(finished))
       finished.headline = shorten(finished.title, HEADLINE_LENGTH);
-    if (tighten && knowsPauses(project)) {
+    if (tighten && knowsPauses(project, clip)) {
       finished.tighten = {
-        fillers: knowsFillers(project),
+        fillers: knowsFillers(project, clip),
         pauses: true,
         // Somebody may have been stricter, or more careful, already.
         maxPause: clip.tighten?.maxPause ?? DEFAULT_MAX_PAUSE,
@@ -163,7 +163,7 @@ export function describeFinish(
   );
   return inWords([
     shorter >= 0.1 &&
-      `cut ${shorter < 10 ? shorter.toFixed(1) : Math.round(shorter)} s of ${knowsFillers(before) ? "fillers and silence" : "silence"}`,
+      `cut ${shorter < 10 ? shorter.toFixed(1) : Math.round(shorter)} s of ${pairs.some(({ was }) => knowsFillers(before, was)) ? "fillers and silence" : "silence"}`,
     (highlighted ||
       some((clip, project) => projectForClip(project, clip).captionKeywords)) &&
       "highlighted key words",

@@ -7,6 +7,7 @@ export type Listening = ReturnType<typeof useListening>;
 type Job = {
   controller: AbortController;
   work: Promise<Waveform | undefined>;
+  canWait: boolean;
 };
 
 /**
@@ -27,6 +28,7 @@ export function useListening({
   /** From 0 to 1 while listening. */
   const [share, setShare] = useState<number>();
   const [error, setError] = useState("");
+  const [canWait, setCanWait] = useState(false);
   const job = useRef<Job | null>(null);
   const [seen, setSeen] = useState(media);
   if (seen !== media) {
@@ -36,9 +38,16 @@ export function useListening({
   useEffect(() => () => job.current?.controller.abort(), [media, projectId]);
 
   /** Resolves to what was heard, or to undefined when it did not work out. */
-  function start(): Promise<Waveform | undefined> {
-    if (job.current) return job.current.work;
+  function start({ canWait = false } = {}): Promise<Waveform | undefined> {
+    if (job.current) {
+      if (!canWait) {
+        job.current.canWait = false;
+        setCanWait(false);
+      }
+      return job.current.work;
+    }
     if (!media || !duration) return Promise.resolve(undefined);
+    setCanWait(canWait);
     const controller = new AbortController();
     const { signal } = controller;
     const run = async () => {
@@ -68,9 +77,26 @@ export function useListening({
       }
     };
     const work = run();
-    job.current = { controller, work };
+    job.current = { controller, work, canWait };
     return work;
   }
+  /** Whether something else can use the video now. What can wait makes room. */
+  function givesWay() {
+    if (!job.current) return true;
+    if (!job.current.canWait) return false;
+    job.current.controller.abort();
+    job.current = null;
+    setShare(undefined);
+    return true;
+  }
 
-  return { busy: share !== undefined, share: share ?? 0, error, start };
+  return {
+    busy: share !== undefined,
+    /** Nobody waits for it, so anything else goes first. */
+    canWait,
+    share: share ?? 0,
+    error,
+    start,
+    givesWay,
+  };
 }

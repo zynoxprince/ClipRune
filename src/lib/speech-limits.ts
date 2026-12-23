@@ -19,8 +19,12 @@ export function fitsInMemory({ duration, bytes }: SpeechSource): boolean {
 }
 
 /** Why a source is too much to transcribe in this browser, if it is. */
-export function speechSizeProblem(source: SpeechSource): string | undefined {
-  if (source.duration > MAX_SPEECH_SECONDS || source.bytes > MAX_SPEECH_BYTES)
+export function speechSizeProblem(
+  source: SpeechSource,
+  /** How much of it is wanted, in seconds. */
+  heard = source.duration,
+): string | undefined {
+  if (heard > MAX_SPEECH_SECONDS || source.bytes > MAX_SPEECH_BYTES)
     return "Videos can be transcribed up to 4 hours and 8 GB.";
   // Without WebCodecs there is only Web Audio, which decodes all or nothing.
   if (typeof AudioDecoder === "undefined" && !fitsInMemory(source))

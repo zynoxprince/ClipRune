@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Joining } from "../src/lib/join-sources";
 import type { SourceFile } from "../src/lib/source-file";
 import type { Project } from "../src/lib/types";
 
@@ -178,9 +179,9 @@ describe("attaching the files of a project again", () => {
       { signal: new AbortController().signal, onProgress: vi.fn() },
     );
   const order = () =>
-    joinSources.mock.calls[0][0].map(({ name, duration }: Named) => [
+    joinSources.mock.calls[0][0].map(({ name, part }: Joining) => [
       name,
-      duration,
+      part?.duration,
     ]);
 
   beforeEach(() => {

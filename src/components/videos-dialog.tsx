@@ -1,0 +1,218 @@
+"use client";
+import { useState } from "react";
+import { fitsOneClip } from "@/lib/export-settings";
+import type { Arrangement } from "@/lib/moves";
+import { partRanges } from "@/lib/parts";
+import { describeLoss } from "@/lib/project-videos";
+import type { NewcomersAs } from "@/lib/rearrange";
+import type { SourceFile } from "@/lib/source-file";
+import { sourceWord, type Clip, type Project } from "@/lib/types";
+import { Choice } from "./controls";
+import { Dialog } from "./dialog";
+import { CLIP_LIMIT, explainWork, joinTitle } from "./join-dialog";
+import { counted, JoinList, JoinProgress, type Drops } from "./join-list";
+import {
+  chosen,
+  lengthOf,
+  partsOf,
+  useJoining,
+  type Chosen,
+} from "./use-joining";
+import { useWakeLock } from "./use-wake-lock";
+import { useWorkTitle } from "./use-work-title";
+
+type Answer = "clips" | "part" | "nothing";
+
+/** The videos that a project is made of: more of them, or another order. */
+export function VideosDialog({
+  project,
+  media,
+  files,
+  clip,
+  drops,
+  busy,
+  onClose,
+  onApart,
+  onChange,
+}: {
+  project: Project;
+  media: Blob;
+  /** Those that somebody wants to add. */
+  files: readonly File[];
+  /** The selected one, which new videos can become a part of. */
+  clip?: Clip;
+  drops: Drops;
+  /** The project is on its way to have them. */
+  busy: boolean;
+  onClose: () => void;
+  /** Starts a new project with these files instead. */
+  onApart: (files: readonly File[]) => void;
+  /** Rejects if there is no room for them. */
+  onChange: (
+    source: SourceFile,
+    order: Arrangement,
+    as: NewcomersAs,
+  ) => Promise<void>;
+}) {
+  const [parts] = useState(() => partsOf(project, media));
+  const joining = useJoining(() => [...parts, ...chosen(files)], { project });
+  const { entries, looking, share } = joining;
+  const [answer, setAnswer] = useState<Answer>(() =>
+    clip && isAllOf(clip, project) ? "part" : "clips",
+  );
+  const [problem, setProblem] = useState("");
+  const working = share !== undefined || busy;
+  const word = sourceWord(project);
+  const added = entries.filter(({ part }) => !part);
+  const isSame =
+    entries.length === parts.length &&
+    parts.every(({ id }, index) => entries[index].id === id);
+  const order: Arrangement = entries.map(({ name, part, source }) =>
+    part
+      ? part.index
+      : { name, duration: source?.duration ?? 0, title: source?.title },
+  );
+  const seconds = added.reduce((sum, entry) => sum + lengthOf(entry), 0);
+  const options = [
+    {
+      value: "clips" as const,
+      label: added.length === 1 ? "A clip of its own" : "A clip for each",
+    },
+    // A clip that is too long could not be exported.
+    ...(clip && fitsOneClip(clip.end - clip.start + seconds)
+      ? [{ value: "part" as const, label: "Part of the clip" }]
+      : []),
+    { value: "nothing" as const, label: "No clip yet" },
+  ];
+  const chosenAnswer = options.some(({ value }) => value === answer)
+    ? answer
+    : "clips";
+  useWakeLock(working);
+  useWorkTitle(joinTitle(share, word));
+  const close = () => {
+    joining.cancel();
+    if (!busy) onClose();
+  };
+  const failure = problem || joining.failure;
+
+  async function start() {
+    setProblem("");
+    const source = await joining.join();
+    if (!source) return;
+    const as =
+      chosenAnswer === "part" && clip
+        ? { partOf: clip.id }
+        : chosenAnswer === "clips"
+          ? "clips"
+          : "nothing";
+    await onChange(source, order, as).catch((error: Error) =>
+      setProblem(error.message),
+    );
+  }
+
+  const hints = [
+    added.length > 0 && explainNew(added, chosenAnswer, clip, word),
+    describeLoss(project, order),
+    ...(isSame ? [] : explainWork(entries, project)),
+  ].filter(Boolean);
+  return (
+    <Dialog
+      title={`${word === "video" ? "Videos" : "Recordings"} in this project`}
+      onClose={close}
+    >
+      <JoinList
+        joining={joining}
+        label={`The ${word}s of this project in their order`}
+        word={word}
+        resting={working}
+        drops={drops}
+        adds={`Add ${word}s`}
+        asks={parts.length === 1 && !files.length}
+        detail={({ part }) => !part && "New · "}
+        canLeaveOut={({ part }) =>
+          // Without any of them, it would be another project.
+          !part || entries.length - added.length > 1
+        }
+      />
+      {added.length > 0 && (
+        <Choice
+          label={`What the new ${word}${added.length === 1 ? "" : "s"} become${added.length === 1 ? "s" : ""}`}
+          value={chosenAnswer}
+          options={options}
+          disabled={working}
+          onChange={setAnswer}
+        />
+      )}
+      {hints.length > 0 && <p className="hint">{hints.join(" ")}</p>}
+      {files.length > 0 && added.length > 0 && (
+        <button
+          className="text-link"
+          disabled={working}
+          onClick={() =>
+            onApart(added.flatMap(({ file }) => (file ? [file] : [])))
+          }
+        >
+          Start a new project with {added.length === 1 ? "it" : "them"} instead
+        </button>
+      )}
+      <div className="dialog-footer">
+        {failure && (
+          <p className="error-text" role="alert">
+            {failure}
+          </p>
+        )}
+        {share !== undefined && (
+          <JoinProgress share={share} what={counted(entries.length, word)} />
+        )}
+        <div className="dialog-actions">
+          <button
+            className="button secondary"
+            disabled={busy}
+            onClick={working ? joining.cancel : close}
+          >
+            Cancel
+          </button>
+          <button
+            className="button primary"
+            disabled={working || looking || joining.blocked || isSame}
+            onClick={() => void start()}
+          >
+            {busy
+              ? "Saving it on this device…"
+              : added.length
+                ? `Add ${counted(added.length, word)}`
+                : "Update project"}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Whether a clip shows everything that there is so far. */
+function isAllOf(clip: Clip, project: Project) {
+  const ranges = partRanges(project);
+  return (
+    project.clips.length === 1 &&
+    clip.start - ranges[0].start < 1 &&
+    ranges.at(-1)!.end - clip.end < 1
+  );
+}
+
+/** What becomes of new videos, in words. */
+function explainNew(
+  added: readonly Chosen[],
+  answer: Answer,
+  clip: Clip | undefined,
+  word: string,
+): string {
+  const isOne = added.length === 1;
+  if (answer === "part" && clip)
+    return `“${clip.title}” gets longer by ${isOne ? "it" : "them"}, at ${isOne ? "its" : "their"} place in this order.`;
+  if (answer === "nothing")
+    return `${isOne ? "It is" : "They are"} there for clips that you make or find later.`;
+  if (added.every((entry) => fitsOneClip(lengthOf(entry)))) return "";
+  return isOne
+    ? `It is longer than ${CLIP_LIMIT}, which is too much for one clip, so find some in it.`
+    : `Find clips in each ${word} that is longer than ${CLIP_LIMIT}.`;
+}

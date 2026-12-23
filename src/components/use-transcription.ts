@@ -9,6 +9,9 @@ import {
 import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
 import type { Captions } from "@/lib/correct-captions";
+import { excerptOf, inSource, partOf, type Excerpt } from "@/lib/excerpts";
+import { knownVoices } from "@/lib/known-voices";
+import type { Range } from "@/lib/moves";
 import { captionsOfParts } from "@/lib/part-captions";
 import { captionsFromScript } from "@/lib/script-captions";
 import {
@@ -24,11 +27,19 @@ import type { Waveform } from "@/lib/waveform";
 
 /** Less than this many seconds of captions are quickly made again. */
 const WORTH_KEEPING = 60;
+const NOBODY_HEARD =
+  "Nobody was heard talking. Check the spoken language, try another speech model, or import a transcript.";
 
 /** Captions as they were heard, and how the script has them if it was read. */
 export type HeardCaptions = Captions & {
   read?: Captions & { corrected: number };
+  /** The videos that they are for, by their numbers. Absent for all of them. */
+  only?: readonly number[];
+  /** All of these were listened to, so nobody talks where there are none. */
+  complete?: boolean;
 };
+/** Nobody may have said anything, which is no failure. */
+export type Transcribed = "added" | "nothing said" | undefined;
 export type TranscriptionProblem = {
   /** Empty when it was stopped on purpose. */
   message: string;
@@ -38,31 +49,47 @@ export type TranscriptionProblem = {
 type Job = {
   controller: AbortController;
   project: Project;
+  /** What is listened to, unless that is all of the source. */
+  excerpt?: Excerpt;
+  only?: readonly number[];
   chunks: SpeechChunk[];
   words: Word[];
 };
 
 function captionsOf(
   heard: { chunks: SpeechChunk[]; words?: Word[] },
-  project: Pick<Project, "duration" | "parts" | "script">,
+  { project, excerpt, only }: Pick<Job, "project" | "excerpt" | "only">,
 ): HeardCaptions {
   const { script } = project;
-  const read = script ? captionsFromScript(heard, script, project) : null;
+  const source = excerpt ?? project;
+  const read = script ? captionsFromScript(heard, script, source) : null;
+  const placed = <T extends Range>(said: T[]) =>
+    excerpt ? inSource(excerpt, said) : said;
   const [cues, scriptCues] = [
-    captionsOfParts(heard.chunks, project),
+    captionsOfParts(heard.chunks, source),
     read?.cues ?? [],
-  ].map((cues) => cues.map((cue) => ({ ...cue, id: uid() })));
+  ].map((cues) => placed(cues).map((cue) => ({ ...cue, id: uid() })));
   return {
     cues,
-    ...(heard.words?.length && { words: heard.words }),
-    ...(read && { read: { ...read, cues: scriptCues } }),
+    ...(heard.words?.length && { words: placed(heard.words) }),
+    ...(read && {
+      read: {
+        ...read,
+        cues: scriptCues,
+        ...(read.words && { words: placed(read.words) }),
+      },
+    }),
+    ...(only && { only }),
   };
 }
 /** Captions made so far, when there are enough of them to be of any use. */
 function begunCaptions(job: Job) {
-  const captions = captionsOf(job, job.project);
-  const until = captions.cues.at(-1)?.end ?? 0;
-  return until < WORTH_KEEPING ? undefined : { ...captions, until };
+  const captions = captionsOf(job, job);
+  const last = captions.cues.at(-1);
+  if (!last) return;
+  const [start, end] = job.chunks.at(-1)!.timestamp;
+  const heard = job.excerpt ? (end ?? start ?? 0) : last.end;
+  return heard < WORTH_KEEPING ? undefined : { ...captions, until: last.end };
 }
 
 /** One transcription at a time, for the project and video that are open. */
@@ -74,6 +101,7 @@ export function useTranscription({
   apiKey,
   notify,
   onCaptions,
+  onNothingSaid,
   onWaveform,
 }: {
   projectRef: RefObject<Project | null>;
@@ -85,6 +113,8 @@ export function useTranscription({
   notify: (message: string) => void;
   /** Returns whether the captions are in the project now. */
   onCaptions: (captions: HeardCaptions) => boolean;
+  /** Gets the videos in which nobody talks, or nothing if that is everywhere. */
+  onNothingSaid: (only?: readonly number[]) => void;
   onWaveform: (waveform: Waveform, source: Blob) => void;
 }) {
   /** What is happening, or undefined when nothing is. */
@@ -93,9 +123,10 @@ export function useTranscription({
   const [problem, setProblem] = useState<TranscriptionProblem | null>(null);
   const job = useRef<Job | null>(null);
   // A transcription can take a long time; its result meets today's editor.
-  const editor = useRef({ notify, onCaptions, onWaveform });
+  const latest = { notify, onCaptions, onNothingSaid, onWaveform };
+  const editor = useRef(latest);
   useLayoutEffect(() => {
-    editor.current = { notify, onCaptions, onWaveform };
+    editor.current = latest;
   });
   const [seen, setSeen] = useState(media);
   if (seen !== media) {
@@ -110,23 +141,33 @@ export function useTranscription({
     [],
   );
 
-  /** Resolves to whether new captions are in the project now. */
+  /** Resolves to what has come of it. */
   async function start(
     language: string,
     model: TranscriptionModelId,
-  ): Promise<boolean> {
+    /** Videos that get captions, while those of the others stay. */
+    only?: readonly number[],
+  ): Promise<Transcribed> {
     const source = sourceRef.current;
     const project = projectRef.current;
-    if (!source || !project || job.current) return false;
+    if (!source || !project || job.current) return;
     const controller = new AbortController();
     const generation = editorEpoch.current;
-    const own: Job = { controller, project, chunks: [], words: [] };
+    const excerpt = only && excerptOf(project, only);
+    const own: Job = {
+      ...{ controller, project, excerpt, only },
+      ...{ chunks: [], words: [] },
+    };
     job.current = own;
     const active = () =>
       job.current === own &&
       generation === editorEpoch.current &&
       projectRef.current?.id === project.id &&
       !controller.signal.aborted;
+    const fail = (message: string) => {
+      setProblem({ message, begun: begunCaptions(own) });
+      tellOutside("Transcription needs attention", message);
+    };
     const cloudModel = getCloudSpeechModel(model);
     setProblem(null);
     setInCloud(!!cloudModel);
@@ -135,6 +176,7 @@ export function useTranscription({
       const options = {
         source,
         duration: project.duration,
+        excerpt,
         language,
         signal: controller.signal,
         onStatus: (message: string) => {
@@ -154,6 +196,8 @@ export function useTranscription({
             await import("@/lib/cloud-transcription")
           ).runCloudTranscription({
             ...options,
+            // Whoever talks in the other videos, too, is the same person.
+            known: only && knownVoices(project),
             key: apiKey,
             model: cloudModel,
           })
@@ -161,23 +205,25 @@ export function useTranscription({
             ...options,
             model: getSpeechModel(model).id,
           });
-      if (!active()) return false;
-      const captions = captionsOf(
-        { ...output, chunks: output.chunks ?? [] },
-        project,
-      );
+      if (!active()) return;
+      const heard = { ...output, chunks: output.chunks ?? [] };
+      const captions = { ...captionsOf(heard, own), complete: true };
       if (!captions.cues.length) {
-        editor.current.notify(
-          "No speech detected. Try importing a transcript.",
-        );
-        return false;
+        if (source === sourceRef.current) editor.current.onNothingSaid(only);
+        // In some of the videos that is an answer. In all of them, it is odd.
+        if (!only) fail(NOBODY_HEARD);
+        return "nothing said";
       }
-      const changed =
-        projectRef.current?.cues !== project.cues ||
-        sourceRef.current !== source;
+      const current = projectRef.current!;
+      const part = partOf(current);
+      // Captions of other videos can be corrected in the meantime.
+      const isTaken = only
+        ? current.cues.some((cue) => only.includes(part(cue)))
+        : current.cues !== project.cues;
+      const changed = isTaken || sourceRef.current !== source;
       if (!changed && editor.current.onCaptions(captions)) {
         tellOutside("Your captions are ready", project.name);
-        return true;
+        return "added";
       }
       const { cues } = captions.read ?? captions;
       download(
@@ -192,20 +238,18 @@ export function useTranscription({
           : "Generated captions exceed this project's limits. Downloaded the SRT so you can keep the transcript.",
       );
     } catch (error) {
-      if (!active()) return false;
-      const message =
+      if (!active()) return;
+      fail(
         error instanceof Error
           ? error.message
-          : "Could not prepare audio for transcription.";
-      setProblem({ message, begun: begunCaptions(own) });
-      tellOutside("Transcription needs attention", message);
+          : "Could not prepare audio for transcription.",
+      );
     } finally {
       if (job.current === own) {
         job.current = null;
         setStatus(undefined);
       }
     }
-    return false;
   }
 
   /** Ends it without a word, as when another project is opened. */

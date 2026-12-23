@@ -10,6 +10,7 @@ import {
 } from "./correct-captions";
 import { isCorrection, readAlong, type Reading } from "./follow-script";
 import { captionsOfParts } from "./part-captions";
+import type { Parts } from "./parts";
 import type { SpeechChunk } from "./transcript";
 import type { Project, Word } from "./types";
 
@@ -55,7 +56,7 @@ export function compareWithScript(
 export function captionsFromScript(
   heard: { chunks: readonly SpeechChunk[]; words?: readonly Word[] },
   script: string,
-  { parts, duration }: Pick<Project, "parts" | "duration">,
+  { parts, duration }: Parts,
 ):
   | (Captions & { /** How many words were misheard. */ corrected: number })
   | null {

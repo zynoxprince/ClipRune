@@ -4,6 +4,7 @@ import {
   canCopy,
   fillsFrame,
   frameFor,
+  usualEncoding,
   type JoinFacts,
 } from "../src/lib/join-plan";
 
@@ -43,6 +44,68 @@ describe("how several videos become one", () => {
     expect(
       frameFor([video(640, 360, 60), video(1920, 1080, 1), video(480, 480)]),
     ).toEqual({ width: 1920, height: 1080 });
+  });
+
+  it("keeps the shape that somebody has worked in", () => {
+    const like = { width: 1280, height: 720 };
+    const upright = [video(1080, 1920, 90), video(1080, 1920, 20)];
+    // Nothing else has that shape anymore, or most videos have another one.
+    expect(frameFor(upright, like)).toEqual(like);
+    expect(frameFor([...upright, video(1280, 720)], like)).toEqual(like);
+    // It grows with a larger picture, but not for one that is hardly larger.
+    expect(frameFor([...upright, video(1920, 1080)], like)).toEqual({
+      width: 1920,
+      height: 1080,
+    });
+    expect(frameFor([video(1366, 768)], like)).toEqual(like);
+    // A little of a picture is cut off before the shape changes.
+    expect(frameFor([video(1920, 1088)], like)).toEqual({
+      width: 1928,
+      height: 1084,
+    });
+    expect(frameFor([video(3840, 2160)], like)).toEqual({
+      width: 2560,
+      height: 1440,
+    });
+    expect(frameFor([], { width: 3840, height: 2160 })).toEqual({
+      width: 2560,
+      height: 1440,
+    });
+  });
+
+  it("does not move pictures into a frame of another shape", () => {
+    const upright = video(1080, 1920, 5, "h264");
+    expect(canCopy([upright, upright])).toBe(true);
+    expect(canCopy([upright, upright], { width: 1080, height: 1920 })).toBe(
+      true,
+    );
+    expect(canCopy([upright, upright], { width: 1920, height: 1080 })).toBe(
+      false,
+    );
+  });
+
+  it("knows which pictures are worth to stay as they are", () => {
+    const frame = { width: 1920, height: 1080 };
+    const [ours, theirs] = ["ours", "theirs"];
+    const long = video(1920, 1080, 60, ours);
+    expect(usualEncoding([long, video(1920, 1080, 20, theirs)], frame)).toBe(
+      ours,
+    );
+    // Several of one kind count together.
+    const short = video(1920, 1080, 25, theirs);
+    expect(
+      usualEncoding([short, video(1920, 1080, 40, ours), short], frame),
+    ).toBe(theirs);
+    // Others have to be made anew, whatever they are like.
+    expect(usualEncoding([video(1280, 720, 99, ours), short], frame)).toBe(
+      theirs,
+    );
+    expect(usualEncoding([video(1280, 720, 99, ours)], frame)).toBeUndefined();
+    expect(usualEncoding([video(1920, 1080, 99)], frame)).toBeUndefined();
+    // Nobody saves much time with so little.
+    expect(usualEncoding([video(1280, 720, 200, ours), short], frame)).toBe(
+      undefined,
+    );
   });
 
   it("is never larger than anybody can see in an export", () => {
