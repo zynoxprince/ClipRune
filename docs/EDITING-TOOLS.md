@@ -28,7 +28,7 @@ Voices are recorded as they are, without the filters for calls that browsers add
 - **On this device** judges whole sentences: a strong opening, a finished thought, a good pace, something to take away. It is quick, free and works offline.
 - **With AI** sends the transcript to the model you chose in **AI settings**. It understands wishes such as "surprising takes" better.
 
-Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template, a title on the picture, highlighted key words, tight cuts, even loudness, less noise, a drafted post, and a crop that follows faces. New clips are added to the ones you have.
+Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template, a title on the picture, highlighted key words, tight cuts, even loudness, less noise, a drafted post, a crop that follows faces, and views that switch by themselves in a split screen. New clips are added to the ones you have.
 
 **Polish this clip** and **Polish all** do the same for clips that exist, and only add what is missing. A message says what was done, with a button to take it back.
 
@@ -115,9 +115,24 @@ A split screen does not have to stay one. Introduce yourself alone, show both vi
 - The timeline shows what is seen when. Drag an edge to change the moment, drag a block to move both of its edges, or click it for its settings. `Delete` removes the change that you clicked. **Layout** lists the same, for everybody who prefers buttons.
 - These changes belong to one clip and use the time of the source, like focus points. Trimming, splitting or copying a clip keeps them, a highlight reel takes them along, and every shape of a batch has them.
 
+### Views that switch by themselves
+
+**Switch views for me** in **Layout** does all of this for you:
+
+- **A screen and a camera:** it looks closer where somebody writes, points or opens something, from just before that begins. While nothing happens on the screen and somebody talks, the camera has the frame. Whatever is new can be read first, for up to four seconds if most of the screen has changed. If the camera in the corner would cover what happens, the screen is shown without it.
+- **Two people:** whoever talks for a while is seen alone, and both of them while they talk to each other.
+
+You can go on editing while it looks at the video; a line in the clip list and in Layout says how far it is, with a button to stop it. What it makes are ordinary changes of views: drag them, change them or remove them, and one step of Undo takes all of them back.
+
+- **Do this in all clips** leaves those alone where you changed the views yourself. For the selected clip, the button makes new changes in place of yours.
+- With another layout or shape, a clip gets new changes that suit it, and so does every shape of a batch. That ends as soon as you change one of them, or load the page again.
+- A new recording of a screen and a camera does it from the start. If you don't want that, turn off **Switch between screen and camera for me** when you look at the recording. **Find clips** has the same choice for videos with a split screen, and **Polish** does it for clips that don't switch yet.
+
+[How it decides](FACE-FRAMING.md#switching-views) is described with face framing.
+
 ### A screen and a camera
 
-A recording of both opens as a split screen: all of the screen, and below it whoever talks, with the crop on the face. In a 16:9 video the screen fills the frame, with the camera in a corner. Everything about split screens works here as well, and besides:
+A recording of both opens as a split screen: all of the screen, and below it whoever talks, with the crop on the face. In a 16:9 video the screen fills the frame, with the camera in a corner. ClipRune switches between the two [by itself](#views-that-switch-by-themselves) if you like. Everything about split screens works here as well, and besides:
 
 - **Swap the two views**, or choose what each of them shows, **Screen** or **Camera**. Both can show parts of the same picture.
 - With **Fill frame**, choose **What fills the picture**. Add focus points to change between the two: the picture jumps then, as with two cameras in a studio. No view ever shows a piece of both.

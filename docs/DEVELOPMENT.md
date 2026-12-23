@@ -11,7 +11,7 @@ ClipRune is a Next.js app without a backend of its own. Two stateless routes for
 | `src/components/use-*.ts`                    | What the studio delegates: playback, listening, transcribing, polishing, following faces, posts, music, batches |
 | `src/components/*-panel.tsx`, `*-dialog.tsx` | One file for each tool and dialog                                                                               |
 | `src/lib`                                    | Everything that can be thought about without React, most of it pure functions                                   |
-| `src/workers`                                | Listening, speech recognition, faces, a screen with a camera, and the service worker                            |
+| `src/workers`                                | Listening, speech recognition, faces, what happens on a screen, a screen with a camera, and the service worker  |
 | `src/vendor`                                 | A wrapper around FFmpeg.wasm                                                                                    |
 | `tests`, `e2e`                               | Unit tests, and tests in a real browser                                                                         |
 
@@ -37,6 +37,8 @@ Good places to start in `src/lib`:
 **A text belongs to its clip.** Pictures cover a moment of the video and are shared by all clips that show it. Words are different: they are written for one clip. They have times of the source all the same. When a clip gets another edge, only those move along that began or ended with it (`followEdges()`). Pictures that stand still, such as previews at rest, covers and thumbnails, show texts complete, without their entrance.
 
 **Only the start of a view is stored.** What a split screen shows (`splitScenes`) holds until the next change, so there are never gaps or overlaps to repair, and switching while a clip plays adds a single time. A scene without a view means both. Settings that a scene leaves out follow from the rest of the layout, so it is right in every shape. Pictures at rest show a view the way it ends up, and only playing and exporting let it glide.
+
+**What was planned is planned again, what was chosen stays.** Focus points and views that ClipRune made for a clip look like any others. Only `planned-tracks.ts` remembers, for as long as the page is open, which ones nobody has touched. These are made anew for another layout or another shape in a batch. One change by hand, and all of them belong to that person.
 
 **A reel is a clip.** Cuts of two seconds or more divide a clip into moments. So a reel can be edited, tightened, styled and exported like any other clip, and transitions know where to appear.
 
@@ -112,6 +114,8 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Changing the speed of sound                                      | 30 to 150 times as fast as it plays; at 1.5×, beeps within 11 ms |
 | Removing noise                                                   | 80 to 130 times as fast as it plays; 20 dB less at a street      |
 | Planning a crop for four hours of conversation                   | 4 s                                                              |
+| Watching a recorded screen for 46 seconds                        | 5 s, after 14 s for the face next to it                          |
+| Choosing the views for an hour of video                          | 0.3 s                                                            |
 | Recording a flash with a beep                                    | the beep comes 23 to 38 ms later; with a screen, 0 to 28 ms      |
 
 ## Not verified
@@ -122,7 +126,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 - **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.
 - **Real cameras and microphones.** Recording was tested with the simulated devices of Chromium, with a real (virtual) screen, and with drawn people. Phones, Safari and Firefox were not tried.
 - **Real voices in real rooms** for the removal of noise. It was tuned and measured with generated speech and noise.
-- **Real footage of people** for face framing. Drawings test the mechanics, not the quality.
+- **Real footage of people** for face framing, and for views that switch by themselves. Drawings test the mechanics, not the quality.
 
 ## Ideas for next steps
 

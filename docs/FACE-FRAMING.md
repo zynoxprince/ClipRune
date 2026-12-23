@@ -42,16 +42,29 @@ If nobody is found for a while, the crop goes back to where it was aimed by hand
 - **A view that is seen alone for a while** has all of the frame, and one that **looks closer** shows less around a face. Both keep to their people in a way of their own. If you aim one of them by hand, it stays where you put it.
 - Another shape of the frame, or another room for both views, plans all of this again.
 
+### Switching views
+
+[**Switch views for me**](EDITING-TOOLS.md#views-that-switch-by-themselves) decides which views of a split screen are seen when. For a screen and a camera:
+
+1. **Watching the screen.** Five times a second, the screen is compared with the look before, in 48 by 27 fields. What differs only because a video is never stored exactly does not count.
+2. **What is new.** A clock, a cursor that blinks, a mouse pointer that hardly moves, or a film that plays all the time is no news. Text that grows, a menu, a pointer on its way or another slide is.
+3. **What each view is worth.** For every moment, each view gets points: a closer look for all that can be read better, but only if it shows nearly everything that happens; the camera for a face that talks while the screen stands still; both for everything else. Missing something costs more than anything can gain.
+4. **The best way through the clip.** Changing a view costs something, and more if the one before has only just begun. Out of all possible orders of views, the one with the most points is taken. So a closer look begins before the first letter is written, and nothing flickers.
+5. **Rhythm.** After about twelve seconds alone, the camera makes room for a look at both views. Where a sentence begins close by, the view changes with it.
+
+A closer look goes up to 2.4 times as close, and never so far that it gets blurry. For two people, points go to whoever talks for more than a few seconds, and are lost while somebody says something without being seen.
+
 ## Limits
 
 - Any video that the browser can decode works, of any length. A clip holds up to 2,000 focus points; very long or hectic clips get a calmer camera to stay below that, and are left alone if even this is too much.
+- Views switch by what moves, not by what it means. A closer look can be on the wrong half of two things that happen at once, and somebody who only talks about a part of the screen, without pointing there, gets no closer look at it.
 - Mouths tell who talks, not voices. Somebody who chews, laughs or turns away can be taken for the speaker or be missed. Voice labels in the transcript (from Scribe v2 or Gemini 3.5 Transcribe) help.
 - Faces that are smaller than about a twentieth of the picture's height are not found, and neither are people who only show the side or the back of their head. Among people who are clearly larger, small ones are not searched for.
 - A clip that shows the whole video, by its layout or because it has the same shape without zoom, leaves nothing out, so there is nothing to follow.
 
 Have a look at the result before you post it.
 
-It takes roughly as long as this on a computer with 4 slow cores, for 1080p: a quarter of the playing time for one person or nobody, and two thirds to four fifths of it for two or three. Computers with more cores look at several parts of long videos at the same time, with up to three workers.
+It takes roughly as long as this on a computer with 4 slow cores, for 1080p: a quarter of the playing time for one person or nobody, and two thirds to four fifths of it for two or three. Watching a screen takes another tenth to fifth of it. Computers with more cores look at several parts of long videos at the same time, with up to three workers.
 
 ## Models and privacy
 
@@ -84,14 +97,21 @@ A worker holds one full-size picture and a few small ones at a time. It closes t
 | `src/lib/split-view.ts`, `split-panels.ts`                                          | What a split screen shows when and where, for renderer and editor |
 | `src/lib/scenes.ts`, `scene-motion.ts`                                              | When both views are seen or only one, and how they change         |
 | `src/lib/follow-faces.ts`                                                           | Applies all of it to clips, and again when their layout changes   |
+| `src/workers/screen-changes.ts`, `src/lib/screen-changes.ts`                        | Compares pictures of a screen                                     |
+| `src/lib/screen.ts`, `screen-news.ts`                                               | Remembers what changed, and tells what of it is news              |
+| `src/lib/direct-screen.ts`, `direct-talk.ts`, `best-path.ts`, `view-timing.ts`      | Choose the views; pure functions                                  |
+| `src/lib/direct-views.ts`                                                           | Turns that into changes of views on a clip                        |
+| `src/lib/look-job.ts`, `look-worker.ts`                                             | What both workers have in common                                  |
 
-A framing belongs to the clip that it was made for. The dialog closes when the video, the clip's length, or its framing changes in the meantime, and late results are ignored. Edits to captions do not matter.
+A suggestion belongs to the clip that it was made for. The dialog closes when the video, the clip's length, or its framing changes in the meantime, and late results are ignored. Edits to captions do not matter.
 
 ## Verification
 
 Unit tests cover each step with described scenes: people who talk, walk, leave and come back, camera cuts, crowds, four hours of conversation, workers that fail or hang, and what is looked at again. Browser tests steer a stand-in for the worker, and `e2e/face-framing-runtime.spec.ts` runs the real worker and models on a drawn conversation: two faces made of simple shapes, of which the left one talks first and then the right one.
 
 While this was developed, drawn films of 30 to 45 seconds with known speakers measured the choices: whoever talked was in an upright picture for 94 to 100 percent of the time. In split screens of films with two and three people, both halves showed exactly their own person in all of 558 looks. Drawn heads were found when they turned up to 80 degrees to the side, with sunglasses, a mask, a beard, a hand or a microphone in front of them, out of focus and in the dark. In 16 films without anybody (test patterns, noise, windows, a game, charts, a football field from above), nobody was found; three plates with fried eggs for eyes were. Drawn people are easier than real ones, and none of the tests use pictures of real people, so take this as a check of the mechanics rather than a benchmark.
+
+Switching views was tried with a drawn tutorial of 46 seconds, with an editor, a shop and somebody who walks about in front of the camera, also recorded through the app from a (virtual) screen. Every closer look showed what was being written or clicked, in upright and in wide videos. With a drawn conversation of two people, all eight changes came within 0.15 seconds of the moment when the speaker changed.
 
 To try the real worker on a video of your own:
 
