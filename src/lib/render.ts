@@ -319,7 +319,7 @@ export function drawFrame(
   ctx.fillStyle = project.backgroundColor ?? "#111817";
   ctx.fillRect(0, 0, width, height);
   const range = clip ?? sourceRange(project);
-  const change = changeAt(project.transition, range, time);
+  const change = changeAt(project.transition, range, time, project.parts);
   const track = followedAt(project, time);
   const began =
     pictureTime ??

@@ -1,5 +1,5 @@
-import { momentsOf, speedOf, type ClipRange } from "./cuts";
-import type { Transition } from "./types";
+import { JUMP_SECONDS, keptRanges, speedOf, type ClipRange } from "./cuts";
+import type { Part, Transition } from "./types";
 
 export const TRANSITIONS: {
   value: Transition;
@@ -35,35 +35,66 @@ export type PictureChange = {
 };
 const UNCHANGED: PictureChange = { zoom: 1, shift: 0 };
 
-/** Rendering asks for the same clip every frame; clips update immutably. */
-const known = new WeakMap<ClipRange, ReturnType<typeof momentsOf>>();
-function cachedMoments(clip: ClipRange) {
-  let moments = known.get(clip);
-  if (!moments) known.set(clip, (moments = momentsOf(clip)));
-  return moments;
+/** Nobody sees what is there for a shorter time than this. */
+const UNSEEN = 0.1;
+/**
+ * What a clip shows, one shot after the other. Another one begins where the clip
+ * jumps to another moment, and where the next of several videos begins.
+ */
+export function shotsOf(clip: ClipRange, parts: readonly Part[] = []) {
+  const joints = parts.slice(1).map(({ start }) => start);
+  const shots: { start: number; end: number }[] = [];
+  for (const [start, end] of keptRanges(clip)) {
+    const last = shots.at(-1);
+    const isOther = (until: number) =>
+      start - until >= JUMP_SECONDS ||
+      joints.some((at) => at > until - UNSEEN && at < start + UNSEEN);
+    if (last && !isOther(last.end)) last.end = end;
+    else shots.push({ start, end });
+    for (const at of joints) {
+      if (at < start + UNSEEN || at > end - UNSEEN) continue;
+      shots[shots.length - 1].end = at;
+      shots.push({ start: at, end });
+    }
+  }
+  return shots;
 }
 
-/** How the change between two moments of a clip looks at some source time. */
+/** Rendering asks for the same clip every frame; clips update immutably. */
+const known = new WeakMap<
+  ClipRange,
+  { parts?: readonly Part[]; shots: ReturnType<typeof shotsOf> }
+>();
+function cachedShots(clip: ClipRange, parts?: readonly Part[]) {
+  let entry = known.get(clip);
+  if (!entry || entry.parts !== parts)
+    known.set(clip, (entry = { parts, shots: shotsOf(clip, parts) }));
+  return entry.shots;
+}
+
+/** How the change between two shots of a clip looks at some source time. */
 export function changeAt(
   transition: Transition | undefined,
   clip: ClipRange,
   time: number,
+  /** Where the source was made of several videos. */
+  parts?: readonly Part[],
 ): PictureChange {
   if (!transition || transition === "none") return UNCHANGED;
-  const moments = cachedMoments(clip);
-  const index = moments.findIndex(
+  const shots = cachedShots(clip, parts);
+  const index = shots.findIndex(
     ({ start, end }) => time >= start - 1e-3 && time < end,
   );
   if (index < 0) return UNCHANGED;
-  const { start, end } = moments[index];
+  const { start, end } = shots[index];
   const most = (end - start) / 2;
   const speed = speedOf(clip);
   const before = Math.min(most, LENGTHS[transition].before * speed);
   const after = Math.min(most, LENGTHS[transition].after * speed);
-  /** From 0 to 1 while this moment leaves. */
+  /** From 0 to 1 while this shot leaves. */
   const leaving =
-    index < moments.length - 1 ? Math.max(0, 1 - (end - time) / before) : 0;
-  /** From 1 to 0 once this moment has come. */
+    index < shots.length - 1 ? Math.max(0, 1 - (end - time) / before) : 0;
+  /** From 1 to 0 once this shot has come. */
   const coming = index
     ? Math.min(1, Math.max(0, 1 - (time - start) / after))
     : 0;

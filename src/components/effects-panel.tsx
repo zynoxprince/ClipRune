@@ -3,10 +3,9 @@ import { useMemo } from "react";
 import { RotateCcw } from "lucide-react";
 import { LOGO_DEFAULTS } from "@/lib/logo";
 import { LOOKS } from "@/lib/looks";
-import { momentsOf } from "@/lib/cuts";
 import { readLogo } from "@/lib/picture-file";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
-import { TRANSITIONS } from "@/lib/transitions";
+import { shotsOf, TRANSITIONS } from "@/lib/transitions";
 import type {
   Clip,
   Motion,
@@ -145,7 +144,7 @@ export function EffectsPanel({
           " Movement needs Fill frame or Split screen in Layout."}
       </p>
 
-      {clip && momentsOf(clip).length > 1 && (
+      {clip && shotsOf(clip, project.parts).length > 1 && (
         <>
           <h4 className={styles.section}>Between moments</h4>
           <Choice<Transition>

@@ -1118,10 +1118,11 @@ export function Studio() {
   async function importJoined(
     { source, files }: Joined,
     becoming: Becoming,
+    transition: Transition,
   ): Promise<void> {
     setBusy(true);
     try {
-      const made = joinedProject(source, files, becoming);
+      const made = joinedProject(source, files, becoming, transition);
       const { saved } = await beginWith(made, source.media);
       const all = `Your ${files.length} ${sourceWord(made)}s are`;
       if (saved)
@@ -2777,7 +2778,7 @@ export function Studio() {
           onClose={() => setModal(null)}
           onFile={(file) => void importSource(file)}
           onApart={(files) => void importApart(files)}
-          onJoined={(joined, becoming) => void importJoined(joined, becoming)}
+          onJoined={(...made) => void importJoined(...made)}
         />
       )}
       {modal === "record" && (

@@ -37,7 +37,7 @@ export function ReelDialog({
   onMake: (parts: ReelPart[], transition: Transition) => string | undefined;
   onClose: () => void;
 }) {
-  const { clips, cues } = project;
+  const { clips, cues, parts: videos } = project;
   const [chosen, setChosen] = useState<ReadonlySet<string>>(
     () => new Set(clips.filter((clip) => !isReel(clip)).map(({ id }) => id)),
   );
@@ -61,11 +61,11 @@ export function ReelDialog({
   const parts = useMemo(
     () =>
       planReel(
-        { cues },
+        { cues, parts: videos },
         clips.filter(({ id }) => chosen.has(id)),
         lines ? Number(length) : undefined,
       ),
-    [cues, clips, chosen, lines, length],
+    [cues, videos, clips, chosen, lines, length],
   );
   const taken = new Map(parts.map((part) => [part.clip.id, part]));
   const seconds = reelSeconds(parts);

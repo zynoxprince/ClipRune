@@ -4,7 +4,7 @@ import { PROJECT_LIMITS } from "./project-limits";
 import { clipOfAll } from "./recorded-project";
 import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
 import { projectFrom, readSourceFile, type SourceFile } from "./source-file";
-import type { Part, Project } from "./types";
+import type { Part, Project, Transition } from "./types";
 
 type Facts = Omit<SourceFile, "media">;
 /** What several files become: a clip for each of them, or one with all. */
@@ -15,6 +15,8 @@ export function joinedProject(
   joined: Facts & Pick<SourceFile, "media">,
   files: readonly (Facts & { name: string })[],
   becoming: Becoming,
+  /** What happens where one of them ends and the next begins. */
+  transition: Transition = "none",
 ): Project {
   const names = files.map(({ name }) => name);
   const starts = startsOf(files.map(({ duration }) => duration));
@@ -41,9 +43,11 @@ export function joinedProject(
     })),
   };
   if (becoming === "all")
-    return fitsOneClip(project.duration)
-      ? { ...project, clips: [clipOfAll(project)] }
-      : project;
+    return {
+      ...project,
+      ...(transition !== "none" && { transition }),
+      ...(fitsOneClip(project.duration) && { clips: [clipOfAll(project)] }),
+    };
   const titles = files.map(({ title }) => title);
   return { ...project, clips: clipOfEach(project, titles) };
 }

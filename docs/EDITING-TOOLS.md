@@ -26,7 +26,7 @@ Voices are recorded as they are, without the filters for calls that browsers add
 Choose or drop several files together, or share them with the installed app. ClipRune puts them in order (2 comes before 10, and the parts of a GoPro recording stay together), and asks what they should become:
 
 - **A clip for each** makes one project with a clip of every video, called like its file. They share one look, one transcription makes all captions, and one batch export makes all files. Each clip can still have settings of its own.
-- **One clip of all** plays them one after the other. Move them with the arrows or drag them, and leave out what you don't need.
+- **One clip of all** plays them one after the other. Move them with the arrows or drag them, and leave out what you don't need. A flash, fade, zoom or slide can lead from one to the next; **Between moments** in **Effects** changes it later.
 - **A project for each** keeps them apart, which is best for long ones such as the episodes of a podcast.
 
 For the first two, they become one file on your device. Videos that were made in the same way, by one camera for example, are joined within seconds and stay exactly as they are. Others are encoded anew, in the shape that is seen the longest; those of another shape are shown as a whole, on a blurred copy of themselves. Up to 100 files fit into a project, with 8 GB and 24 hours together. A clip has at most 30 minutes, so longer videos are there to find clips in.
@@ -46,7 +46,7 @@ Both take a length, a number of clips and what you are looking for. **Ready to p
 
 **Polish this clip** and **Polish all** do the same for clips that exist, and only add what is missing. A message says what was done, with a button to take it back.
 
-**Make a highlight reel** joins whole clips, or only their strongest lines, up to a length you choose. The reel is an ordinary clip whose cuts leave out everything else, so every tool below works on it. Flash, fade, zoom or slide join its moments; they appear only where at least two seconds were left out.
+**Make a highlight reel** joins whole clips, or only their strongest lines, up to a length you choose. The reel is an ordinary clip whose cuts leave out everything else, so every tool below works on it. Flash, fade, zoom or slide join its moments; they appear only where at least two seconds were left out, or where another video begins.
 
 **Clips by hand:** press `N` at the playhead, or choose **Start** and **End** beside two captions of the transcript and then **Create clip**. **Or use all of it as one clip** takes the whole video.
 

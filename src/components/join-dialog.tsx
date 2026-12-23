@@ -18,6 +18,8 @@ import { canCopy, fillsFrame, frameFor } from "@/lib/join-plan";
 import type { Becoming } from "@/lib/joined-project";
 import { USUAL_STYLE } from "@/lib/starting-style";
 import { formatTime } from "@/lib/transcript";
+import { TRANSITIONS } from "@/lib/transitions";
+import type { Transition } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import { followPointer } from "./follow-pointer";
@@ -55,9 +57,14 @@ export function JoinDialog({
   /** Only one of them is left. */
   onFile: (file: File) => void;
   onApart: (files: NamedSource[]) => void;
-  onJoined: (joined: Joined, becoming: Becoming) => void;
+  onJoined: (
+    joined: Joined,
+    becoming: Becoming,
+    transition: Transition,
+  ) => void;
 }) {
   const [answer, setAnswer] = useState<Answer>("each");
+  const [transition, setTransition] = useState<Transition>("none");
   const joining = useJoining(files, answer !== "apart");
   const { entries, looking, seconds, share, failure } = joining;
   /** The order while one of them is dragged. */
@@ -132,7 +139,8 @@ export function JoinDialog({
     if (entries.length === 1) return onFile(entries[0].file);
     if (answer === "apart") return onApart(joining.sources);
     const joined = await joining.join();
-    if (joined) onJoined(joined, answer);
+    if (joined)
+      onJoined(joined, answer, answer === "all" ? transition : "none");
   }
 
   return (
@@ -241,6 +249,18 @@ export function JoinDialog({
             onChange={setAnswer}
           />
           <p className="hint">{explain(entries, answer, seconds)}</p>
+          {answer === "all" && joining.hasPicture && (
+            <>
+              <span className="field-label">Between them</span>
+              <Choice
+                label="Between them"
+                value={transition}
+                options={TRANSITIONS}
+                disabled={working}
+                onChange={setTransition}
+              />
+            </>
+          )}
         </>
       )}
       {(styleTools.own.length > 0 || styleTools.starting !== USUAL_STYLE) && (

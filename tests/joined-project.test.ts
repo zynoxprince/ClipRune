@@ -79,12 +79,20 @@ describe("a project of several files", () => {
     const project = joinedProject(joined(), files, "all");
     expect(ranges(project)).toEqual([[0, 12, "Beach"]]);
     expect(project.parts).toHaveLength(3);
+    expect(project).not.toHaveProperty("transition");
+    expect(joinedProject(joined(), files, "all", "none")).not.toHaveProperty(
+      "transition",
+    );
+    const faded = joinedProject(joined(), files, "all", "fade");
+    expect(faded.transition).toBe("fade");
+    expect(projectSchema.safeParse(faded).success).toBe(true);
   });
 
   it("has no clip of all of them if nobody could export that", () => {
     const long = [file("Talk 1.mp4", 1200), file("Talk 2.mp4", 1200)];
     const source = joined({ duration: 2400 });
     expect(joinedProject(source, long, "all").clips).toEqual([]);
+    expect(joinedProject(source, long, "all", "fade").transition).toBe("fade");
     expect(joinedProject(source, long, "each").clips).toHaveLength(2);
   });
 

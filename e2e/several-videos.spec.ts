@@ -257,6 +257,49 @@ test("their order can be changed before they are put together", async ({
   }
 });
 
+test("one clip of all can fade from one video to the next", async ({
+  page,
+}, testInfo) => {
+  await choose(page, beach(testInfo));
+  const between = page.getByRole("group", { name: "Between them" });
+  await expect(between).toHaveCount(0);
+  await button(page, "One clip of all").click();
+  await expect(
+    between.getByRole("button", { name: "None", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await between.getByRole("button", { name: "Fade" }).click();
+  await expectAccessible(page, "dialog");
+  await button(page, "Create project").click();
+  await expect(toast(page)).toContainText("one after the other now");
+
+  // It can be changed like the one of a reel.
+  await button(page, "Effects").click();
+  await expect(
+    page
+      .getByRole("group", { name: "Between moments" })
+      .getByRole("button", { name: "Fade" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const waiting = page.waitForEvent("download");
+  await button(page, "Export clip").click();
+  await button(page, "Export video").click();
+  const seen = execFileSync("ffmpeg", [
+    ...["-v", "error", "-i", (await (await waiting).path())!],
+    ...["-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+  ]);
+  const brightest = (time: number) => {
+    const at = Math.round(time * 30) * 3;
+    return Math.max(...seen.subarray(at, at + 3));
+  };
+  // The first picture of a video is as dark as the last one before it.
+  for (const joint of [3, 5]) {
+    expect(brightest(joint - 1 / 30)).toBeLessThan(60);
+    expect(brightest(joint)).toBeLessThan(60);
+    for (const away of [-0.4, 0.4])
+      expect(brightest(joint + away)).toBeGreaterThan(200);
+  }
+  expect(brightest(0)).toBeGreaterThan(200);
+});
+
 test("clips of the videos can be made later, too", async ({
   page,
 }, testInfo) => {
