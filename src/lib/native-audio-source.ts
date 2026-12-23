@@ -15,6 +15,7 @@ import {
   type Stretches,
 } from "./audio-stretches";
 import { readMp4AudioPresentation } from "./mp4-presentation";
+import { NoAudioError } from "./no-audio-error";
 import { awaitWithSignal } from "./speech-channel";
 import type { Mp4AudioPresentation } from "./mp4-presentation";
 
@@ -187,7 +188,7 @@ export async function openNativeAudioSource(
     if (tracks.length > 64)
       throw new Error("Audio source has too many tracks.");
     const track = await guarded(input.getPrimaryAudioTrack());
-    if (!track) throw new Error("This source has no audio track.");
+    if (!track) throw new NoAudioError();
     const [
       codec,
       sampleRate,
