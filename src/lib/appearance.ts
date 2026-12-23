@@ -6,7 +6,10 @@ import type { Clip, Project, VisualSettings } from "./types";
 export type SettingsKind = "picture" | "sound";
 const SOUND: ReadonlySet<string> = new Set(SOUND_KEYS);
 
-export function projectForClip(project: Project, clip?: Clip): Project {
+export function projectForClip<Styled extends Partial<Project>>(
+  project: Styled,
+  clip?: Pick<Clip, "appearance">,
+): Styled {
   if (!clip?.appearance) return project;
   const overrides = Object.fromEntries(
     Object.entries(clip.appearance).filter(([, value]) => value !== undefined),

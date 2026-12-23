@@ -1,8 +1,8 @@
-import { spread } from "./caption-words";
 import { partRanges, rangeAt, type Parts } from "./parts";
 import { wordsOf } from "./sentences";
 import { speechChunksToCues, type SpeechChunk } from "./transcript";
 import type { Cue } from "./types";
+import { spread } from "./word-times";
 
 /**
  * Captions for what was heard. A speech model does not know where one file ends

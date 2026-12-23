@@ -3,17 +3,39 @@ class FakeParam {
   value: number;
   /** Changes that glide; everything else happens at once. */
   glides: number[] = [];
-  constructor(value: number) {
+  /** What is planned, and where that begins. */
+  private plan: { to: number; at: number; within: number }[] = [];
+  private from: number;
+  constructor(
+    value: number,
+    private readonly now = () => 0,
+  ) {
     this.value = value;
+    this.from = value;
   }
-  setTargetAtTime(value: number) {
+  setTargetAtTime(value: number, at = 0, within = 0) {
     this.value = value;
     this.glides.push(value);
+    this.plan.push({ to: value, at, within });
   }
-  setValueAtTime(value: number) {
+  setValueAtTime(value: number, at = 0) {
     this.value = value;
+    this.plan.push({ to: value, at, within: 0 });
   }
-  cancelScheduledValues() {}
+  cancelScheduledValues() {
+    this.from = this.heard();
+    this.plan = [];
+  }
+  /** What it really is by now, however far it still has to go. */
+  heard(time = this.now()): number {
+    const plan = this.plan
+      .filter(({ at }) => at <= time)
+      .sort((a, b) => a.at - b.at);
+    return plan.reduce((value, { to, at, within }, index) => {
+      const until = plan[index + 1]?.at ?? time;
+      return within ? to + (value - to) * Math.exp((at - until) / within) : to;
+    }, this.from);
+  }
 }
 
 export class FakeNode {
@@ -37,7 +59,11 @@ export class FakeNode {
   }
 }
 class FakeGain extends FakeNode {
-  gain = new FakeParam(1);
+  readonly gain: FakeParam;
+  constructor(now: () => number) {
+    super("gain");
+    this.gain = new FakeParam(1, now);
+  }
 }
 export class FakeTrack extends FakeNode {
   buffer: unknown;
@@ -96,7 +122,7 @@ export class FakeAudioContext {
     FakeAudioContext.created.push(this);
   }
   createGain() {
-    const node = new FakeGain("gain");
+    const node = new FakeGain(() => this.currentTime);
     this.gains.push(node);
     return node;
   }

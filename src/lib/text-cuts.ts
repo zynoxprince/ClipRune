@@ -1,4 +1,3 @@
-import { followCaption, spread } from "./caption-words";
 import {
   MIN_CUT_SECONDS,
   MIN_KEPT_SECONDS,
@@ -13,6 +12,7 @@ import { joinSentences, wordsOf } from "./sentences";
 import { MIN_CLIP_SECONDS } from "./timeline";
 import type { Clip, Cut, Project, Word } from "./types";
 import { lettersOf } from "./word-likeness";
+import { followCaption, spread, spreadSpeech, wordsDuring } from "./word-times";
 
 type Range = { start: number; end: number };
 type Spoken = Pick<Project, "cues" | "words" | "waveform" | "parts">;
@@ -59,6 +59,35 @@ export function clipText(project: Spoken, range: Range): ClipText {
     }),
   );
   return { pieces: settle(pieces, project.waveform?.quiet), exact: false };
+}
+
+/** A single word of a clip. */
+export type SpokenWord = Piece & {
+  /** When it is said is only an estimate. */
+  estimated?: true;
+};
+/** What is said in a clip word by word, however much is known about when. */
+export function clipWords(project: Spoken, range: Range): SpokenWord[] {
+  const { words = [], cues, waveform } = project;
+  const isInside = ({ start, end }: Range) =>
+    start + end >= range.start * 2 && start + end < range.end * 2;
+  const heard = wordsDuring(words, range).filter(isInside);
+  // Some of it may have been written down by somebody with better ears.
+  const others = cues
+    .filter((cue) => shared(cue, range) && !wordsDuring(words, cue).length)
+    .flatMap(({ start, end, text, speaker }) => {
+      const written = wordsOf(text);
+      return spreadSpeech(start, end, written, waveform?.quiet).map(
+        ([start, end], at): SpokenWord => ({
+          ...{ text: written[at], start, end, speaker, estimated: true },
+        }),
+      );
+    })
+    .filter(isInside);
+  return [
+    ...(heard.length ? correctSpelling(project, heard) : []),
+    ...others,
+  ].sort((a, b) => a.start - b.start);
 }
 
 const lettersIn = (texts: readonly string[]) => texts.map(lettersOf).join("");

@@ -160,6 +160,16 @@ function anyProject(random: Random): Project {
     }),
     cues: said.map((cue, index) => ({ ...cue, id: `cue ${index}` })),
     words: said,
+    bleeps: several(upTo(3), (index) => {
+      const { start, end } = range(0.2, 0.9);
+      return {
+        ...{ id: `bleep ${index}`, start, end },
+        ...(chance(0.5) && {
+          of: [start, start + 0.1] as [number, number],
+          text: "word",
+        }),
+      };
+    }),
     broll: several(upTo(3), (index) => ({
       ...range(0.5, 5),
       id: `picture ${index}`,
@@ -283,6 +293,30 @@ describe("a project whose videos have changed places", () => {
         for (const [index, { start }] of list.entries())
           expect(start).toBeGreaterThanOrEqual(list[index - 1]?.start ?? 0);
     }
+  });
+
+  it("still leaves out what nobody gets to hear", () => {
+    let count = 0;
+    for (const { before, after, moves } of cases(COUNT)) {
+      for (const bleep of before.bleeps ?? []) {
+        const now = after.bleeps?.find(has(bleep.id));
+        const place = placeOf(moves, middle(bleep));
+        if (!place) {
+          expect(now).toBeUndefined();
+          continue;
+        }
+        const { start: from, end: to } = place.from!;
+        if (bleep.start < from || bleep.end > to) continue;
+        const at = (time: number) => expect.closeTo(movedTime(place, time), 5);
+        expect(now).toEqual({
+          ...bleep,
+          ...{ start: at(bleep.start), end: at(bleep.end) },
+          ...(bleep.of && { of: bleep.of.map(at) }),
+        });
+        count++;
+      }
+    }
+    expect(count).toBeGreaterThan(COUNT);
   });
 
   it("has pictures and texts over what they were made for", () => {

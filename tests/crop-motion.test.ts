@@ -372,7 +372,8 @@ describe("rendered crop motion", () => {
       appearance: { cropKeyframes: project.cropKeyframes },
     };
     const beforeTrim = projectForClip(project, clip);
-    const afterTrim = projectForClip(project, { ...clip, start: 10 });
+    const trimmed = { ...clip, start: 10 };
+    const afterTrim = projectForClip(project, trimmed);
     expect(sourceRectangle(beforeTrim, 12, 200, 100)).toEqual([
       50, 0, 100, 100, 0, 0, 100, 100,
     ]);

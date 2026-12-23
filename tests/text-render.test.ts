@@ -113,6 +113,7 @@ const draw = (
     aspect = "9:16" as Aspect,
     range = clip as Parameters<typeof drawTexts>[3],
     accent = "#d4f77d",
+    settings = {} as Partial<Parameters<typeof drawTexts>[1]>,
   } = {},
 ) => {
   const { context, drawn } = canvas();
@@ -120,7 +121,7 @@ const draw = (
   const width = height * ASPECTS[aspect];
   const boxes = drawTexts(
     context,
-    { accent, aspect },
+    { accent, aspect, ...settings },
     items,
     range,
     time,
@@ -311,6 +312,16 @@ describe("how a text looks", () => {
       expect(drawn.map(({ what }) => what)).toEqual(["box", "letters"]);
       expect(drawn.map(({ color }) => color)).toEqual([box, contrastInk(box)]);
     }
+  });
+  it("has stars for what a list has", () => {
+    const said = (settings: Parameters<typeof draw>[2]) =>
+      draw([text({ text: "Holy shit, Anna!" })], 13, settings)
+        .drawn.flatMap(({ text }) => text ?? [])
+        .join(" ");
+    expect(said({})).toBe("Holy shit, Anna!");
+    expect(said({ settings: { bleep: "strong", bleepList: ["Anna"] } })).toBe(
+      "Holy s***, ****!",
+    );
   });
   it("draws every box first, so that none covers a letter", () => {
     const { drawn } = draw([text({ text: "One\ntwo\nthree" })], 13);

@@ -4,7 +4,13 @@ import { soundKey } from "./effect-sounds";
 import { createLimiter } from "./limiter";
 import type { Noise } from "./noise-remover";
 import { foldToStereo, resampleAudio } from "./resample";
-import { GAIN_STEP, NOISE_LEFT, type Gains, type SoundMix } from "./sound-mix";
+import {
+  GAIN_STEP,
+  NOISE_LEFT,
+  type Gains,
+  type Range,
+  type SoundMix,
+} from "./sound-mix";
 import { spliceAudio, type KeptParts } from "./splice";
 import { stretchAudio } from "./stretch";
 
@@ -135,6 +141,20 @@ function applyGains(plane: Float32Array, gains: Gains, start: number) {
   }
 }
 
+/** In so many seconds a voice leaves, and comes back. */
+const LEAVES_WITHIN = 0.01;
+/** Takes everything out of these times that nobody gets to hear. */
+function hide(plane: Float32Array, times: readonly Range[], start: number) {
+  const leaving = LEAVES_WITHIN * MIX_RATE;
+  for (const [begins, ends] of times) {
+    const from = Math.floor(begins * MIX_RATE) - start;
+    const to = Math.ceil(ends * MIX_RATE) - start;
+    const last = Math.min(plane.length, to + leaving);
+    for (let index = Math.max(0, from - leaving); index < last; index++)
+      plane[index] *= Math.max(0, from - index, index - to) / leaving;
+  }
+}
+
 /**
  * The finished sound of a clip that starts at zero, as one run of frames: its
  * voice, the music under it, the sounds over it, and nothing louder than a file
@@ -195,7 +215,10 @@ export function mixAudio(
             const middle = (sound[0][index] + sound[1][index]) / 2;
             for (const plane of planes) plane[index] = middle;
           }
-        for (const plane of planes) applyGains(plane, mix.voice, mixed);
+        for (const plane of planes) {
+          applyGains(plane, mix.voice, mixed);
+          hide(plane, mix.hidden ?? [], mixed);
+        }
         if (music && mix.music)
           for (const [side, plane] of planes.entries()) {
             const track = music.planes[side] ?? music.planes[0];

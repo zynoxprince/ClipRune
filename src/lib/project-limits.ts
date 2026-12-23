@@ -23,6 +23,10 @@ export const PROJECT_LIMITS = {
   textsPerClip: 100,
   textCharacters: 300,
   soundsPerClip: 200,
+  bleeps: 2_000,
+  bleepWords: 200,
+  bleepWordCharacters: 60,
+  bleepTextCharacters: 300,
   handleCharacters: 40,
   /** About 300 KB, as a logo travels with backups, presets and undo. */
   logoCharacters: 400_000,

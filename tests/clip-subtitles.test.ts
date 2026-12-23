@@ -70,6 +70,29 @@ describe("subtitles for tightened clips", () => {
     expect(reread.at(-1)!.end).toBeLessThanOrEqual(outputDuration(tightened));
   });
 
+  it("has stars for what nobody gets to hear, with cuts or without", () => {
+    const secret = { cues, words, bleepList: ["here"] };
+    const texts = (project: Parameters<typeof clipCues>[0], of = clip()) =>
+      readSubtitles(serializeClipSubtitles(project, of)).cues.map(
+        ({ text }) => text,
+      );
+    expect(texts(secret)).toEqual([
+      "Said before we start",
+      "Um, so **** we go",
+      "After the pause",
+    ]);
+    const cuts: Clip["cuts"] = [{ start: 11, end: 11.38, kind: "filler" }];
+    expect(texts(secret, clip({ cuts }))[1]).toBe("So **** we go");
+    // One clip can have what the others leave out, and the other way around.
+    const appearance: Clip["appearance"] = { bleepList: [] };
+    expect(texts(secret, clip({ appearance }))[1]).toBe("Um, so here we go");
+    expect(
+      texts({ cues, words }, clip({ appearance: { bleepList: ["pause"] } })),
+    ).toContain("After the *****");
+    const vtt = serializeClipSubtitles(secret, clip(), true);
+    expect(vtt).toContain("so **** we go");
+  });
+
   it("leaves out captions whose footage was removed completely", () => {
     const result = clipCues(
       { cues, words },
@@ -94,6 +117,7 @@ describe("caption words after cuts", () => {
   it("keeps the words and exact timing when there are no cuts", () => {
     expect(captionWords({ words }, line)).toEqual({
       tokens: ["um", "this", "uh", "really", "works"],
+      said: ["um", "this", "uh", "really", "works"],
       timings: words.map((word) => [word.start, word.end]),
       trimmed: false,
     });

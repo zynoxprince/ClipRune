@@ -1,8 +1,8 @@
 import { graphemes } from "./caption-layout";
-import { clipCues } from "./clip-subtitles";
+import { clipCues, type Subtitled } from "./clip-subtitles";
 import { isStopWord } from "./emphasis";
 import { joinSentences, spokenSentences, wordsOf } from "./sentences";
-import type { Clip, Cue, Project } from "./types";
+import type { Clip, Cue } from "./types";
 
 /** Few and fitting beats many. */
 const TAGS = 5;
@@ -186,7 +186,7 @@ function vocabularyOf(cues: readonly Cue[]): Vocabulary {
  * how words are used in the video, so it needs no dictionary and no network.
  */
 export function topicTags(
-  project: Pick<Project, "cues" | "words">,
+  project: Subtitled,
   clip: Clip,
   title = clip.title,
 ): string[] {

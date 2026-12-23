@@ -9,6 +9,7 @@ import {
 } from "../src/lib/project-backup";
 import {
   createProject,
+  type Bleep,
   type ClipSound,
   type Project,
   type TextOverlay,
@@ -238,6 +239,52 @@ describe("portable project backups", () => {
       { clips: [{ ...clip, sounds: many }] },
       { soundFor: ["everything"] },
       { soundVolume: 101 },
+    ])
+      await expect(back({ ...project, ...changes })).rejects.toThrow();
+  });
+
+  it("keeps which words nobody gets to hear", async () => {
+    const [clip, ...others] = demoProject().clips;
+    const bleeps: Bleep[] = [
+      { id: "a", start: 3, end: 3.4 },
+      { id: "b", start: 8, end: 8.6, of: [8.1, 8.4], text: "Anna" },
+      { id: "c", start: 12, end: 12.2, off: true },
+    ];
+    const project: Project = {
+      ...demoProject(),
+      bleeps,
+      bleep: "strong",
+      bleepList: ["Anna", "Acme Corp"],
+      bleepSound: "silence",
+      clips: [
+        { ...clip, appearance: { bleep: "keep", bleepShown: true } },
+        ...others,
+      ],
+    };
+    const back = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    expect(await back(project)).toEqual(project);
+    expect("bleeps" in (await back(demoProject()))).toBe(false);
+    const [first] = bleeps;
+    const wrong: Record<string, unknown>[] = [
+      { end: 3 },
+      { start: -1 },
+      { of: [3] },
+      { of: [4, 3] },
+      { text: "x".repeat(301) },
+      { off: false },
+    ];
+    for (const changes of wrong)
+      await expect(
+        back({ ...project, bleeps: [{ ...first, ...changes }] }),
+        JSON.stringify(changes),
+      ).rejects.toThrow();
+    for (const changes of [
+      { bleeps: Array.from({ length: 2001 }, () => first) },
+      { bleep: "everything" },
+      { bleepList: Array.from({ length: 201 }, () => "word") },
+      { bleepList: ["x".repeat(61)] },
+      { bleepSound: "moo" },
     ])
       await expect(back({ ...project, ...changes })).rejects.toThrow();
   });

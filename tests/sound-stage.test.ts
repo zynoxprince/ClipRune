@@ -51,7 +51,7 @@ function stageFor(source = new FakeNode("source")) {
     output as unknown as AudioNode,
     source as unknown as AudioNode,
   );
-  const [voice, bed, over] = context.gains;
+  const [gate, voice, bed, over] = context.gains;
   const playing = () => context.tracks.filter((track) => track.plays);
   /** Playback that reports its place 50 times a second. */
   const play = (from: number, to: number, speed = 1) => {
@@ -60,7 +60,10 @@ function stageFor(source = new FakeNode("source")) {
       context.currentTime += 0.02;
     }
   };
-  return { context, output, source, stage, voice, bed, over, playing, play };
+  return {
+    ...{ context, output, source, stage, playing, play },
+    ...{ gate, voice, bed, over },
+  };
 }
 
 describe("playing a mix", () => {
@@ -341,6 +344,165 @@ describe("playing sounds over a clip", () => {
   });
 });
 
+describe("a voice that nobody gets to hear for a while", () => {
+  const hidden = [
+    [1, 1.4],
+    [3, 3.5],
+  ] as const;
+  const hiding = (): StagedMix => ({
+    // Every edit makes a new mix, with the same times in it.
+    mix: mixOf({ hidden: hidden.map((range) => [...range] as const) }),
+  });
+  type Stage = ReturnType<typeof stageFor>;
+  /** How much of the voice is heard at every hundredth of a second. */
+  function listen(
+    { stage, gate, context }: Stage,
+    /** Whenever playback tells where it is, and when that is. */
+    reports: readonly (readonly [at: number, time: number])[],
+    until: number,
+    speed = 1,
+  ) {
+    const heard = new Map<number, number>();
+    const left = [...reports];
+    for (let step = 0; step <= Math.round(until * 100); step++) {
+      context.currentTime = step / 100;
+      while (left.length && left[0][0] <= context.currentTime + 1e-9)
+        stage.follow(left.shift()![1], speed);
+      heard.set(step, gate.gain.heard());
+    }
+    return (at: number) => heard.get(Math.round(at * 100))!;
+  }
+  const every = (seconds: number, until: number, place = (at: number) => at) =>
+    Array.from({ length: Math.ceil(until / seconds) }, (_, index) => {
+      const at = index * seconds;
+      return [at, place(at)] as const;
+    });
+  const silent = (value: number) => expect(value).toBeLessThan(0.01);
+  const audible = (value: number) => expect(value).toBeGreaterThan(0.98);
+
+  it("leaves before the first of them, and comes back after the last", () => {
+    const player = stageFor();
+    player.stage.set(hiding());
+    player.stage.cue(0);
+    const heard = listen(player, every(0.02, 5), 5);
+    for (const at of [0, 0.5, 0.97, 1.5, 2.5, 2.97, 3.6, 5]) audible(heard(at));
+    for (const at of [1, 1.2, 1.4, 3, 3.25, 3.5]) silent(heard(at));
+    // Nobody hears a click either.
+    expect(player.gate.gain.glides.length).toBeGreaterThan(0);
+  });
+
+  it("does so in time however rarely a slow computer looks", () => {
+    for (const seconds of [0.1, 0.35, 0.7]) {
+      const player = stageFor();
+      player.stage.set(hiding());
+      player.stage.cue(0);
+      const heard = listen(player, every(seconds, 5), 5);
+      for (const [start, end] of hidden)
+        for (let at = start; at <= end; at += 0.05) silent(heard(at));
+      audible(heard(0.95));
+      audible(heard(2.95));
+      // It never comes back before playback has really passed them.
+      audible(heard(1.4 + seconds + 0.1));
+    }
+  });
+
+  it("waits with a video that stands still for a moment", () => {
+    const player = stageFor();
+    player.stage.set(hiding());
+    player.stage.cue(0);
+    /** From 0.9 on, it takes half a second until playback goes on. */
+    const place = (at: number) => (at < 0.9 ? at : Math.max(0.9, at - 0.5));
+    const heard = listen(player, every(0.02, 4, place), 4);
+    // The end of the wait is known only once it is over.
+    audible(heard(1.38));
+    for (const at of [1.5, 1.7, 1.9]) silent(heard(at));
+    audible(heard(2));
+    audible(heard(3.4));
+    silent(heard(3.5));
+  });
+
+  it("follows somebody who watches faster, or jumps", () => {
+    const player = stageFor();
+    player.stage.set(hiding());
+    player.stage.cue(0);
+    const fast = listen(
+      player,
+      every(0.02, 2, (at) => at * 2),
+      2,
+      2,
+    );
+    audible(fast(0.47));
+    for (const at of [0.5, 0.6, 0.7]) silent(fast(at));
+    audible(fast(0.8));
+    const jumping = stageFor();
+    jumping.stage.set(hiding());
+    jumping.stage.cue(0);
+    const place = (at: number) => (at < 0.3 ? at : at + 2.8);
+    const heard = listen(jumping, every(0.02, 1, place), 1);
+    audible(heard(0.29));
+    silent(heard(0.36));
+    audible(heard(0.8));
+  });
+
+  it("is silent from the beginning where playback begins in one", () => {
+    const { stage, gate } = stageFor();
+    stage.set(hiding());
+    stage.cue(1.1);
+    expect(gate.gain.heard()).toBe(0);
+    expect(gate.gain.glides).toEqual([]);
+    stage.follow(1.12);
+    expect(gate.gain.heard()).toBe(0);
+    // Whoever stops there hears nothing of it while the sound fades.
+    stage.pause();
+    expect(gate.gain.heard()).toBe(0);
+    stage.cue(1.45);
+    expect(gate.gain.heard()).toBe(1);
+  });
+
+  it("comes back when nothing is hidden there anymore", () => {
+    const { stage, gate, context } = stageFor();
+    const opens = (act: () => void) => {
+      stage.set(hiding());
+      stage.cue(1.1);
+      act();
+      context.currentTime += 0.2;
+      return gate.gain.heard();
+    };
+    audible(
+      opens(() => {
+        stage.set({ mix: mixOf() });
+        stage.follow(1.12);
+      }),
+    );
+    audible(opens(() => stage.follow(undefined)));
+    audible(
+      opens(() => {
+        stage.set(undefined);
+        stage.follow(1.12);
+      }),
+    );
+    // Changing something else does not let a part of it through.
+    silent(
+      opens(() => {
+        stage.set(hiding());
+        stage.follow(1.12);
+      }),
+    );
+  });
+
+  it("is silent before noise is removed, which takes a moment", async () => {
+    vi.stubGlobal("AudioWorkletNode", FakeWorkletNode);
+    const { stage, gate, source, voice } = stageFor();
+    const noise = { sampleRate: 48_000, powers: new Float32Array(9) };
+    stage.set({ mix: { ...hiding().mix, noise: "remove" }, noise });
+    await settled();
+    expect([...source.targets]).toEqual([gate]);
+    expect(gate.targets.has(voice)).toBe(false);
+    expect(gate.reaches(voice)).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 describe("removing noise while it plays", () => {
@@ -360,12 +522,12 @@ describe("removing noise while it plays", () => {
   });
 
   it("leads a video through the remover once that is there", async () => {
-    const { stage, source, voice, output } = stageFor();
+    const { stage, source, gate, voice, output } = stageFor();
     stage.set(removing("remove"));
     // Nobody has to wait for it in silence.
-    expect(names(source)).toEqual(["gain"]);
+    expect([...gate.targets]).toEqual([voice]);
     await settled();
-    expect(names(source)).toEqual(["noise-remover"]);
+    expect(names(gate)).toEqual(["noise-remover"]);
     const [remover] = FakeWorkletNode.created;
     expect([...remover.targets]).toEqual([voice]);
     expect(remover.options.processorOptions).toEqual({ least: 0.06, noise });
@@ -373,7 +535,7 @@ describe("removing noise while it plays", () => {
   });
 
   it("changes its settings without an interruption", async () => {
-    const { stage, source } = stageFor();
+    const { stage, gate } = stageFor();
     stage.set(removing("remove"));
     await settled();
     stage.set(removing("reduce"));
@@ -382,29 +544,29 @@ describe("removing noise while it plays", () => {
     expect(FakeWorkletNode.created).toHaveLength(1);
     const [remover] = FakeWorkletNode.created;
     expect(remover.messages).toEqual([{ least: 0.25, noise }]);
-    expect(names(source)).toEqual(["noise-remover"]);
+    expect(names(gate)).toEqual(["noise-remover"]);
   });
 
   it("plays past it when the noise may stay, and ends it", async () => {
-    const { stage, source, voice } = stageFor();
+    const { stage, gate, voice } = stageFor();
     stage.set(removing("reduce"));
     await settled();
     stage.set({ mix: mixOf() });
-    expect([...source.targets]).toEqual([voice]);
+    expect([...gate.targets]).toEqual([voice]);
     const [remover] = FakeWorkletNode.created;
     expect(remover.targets.size).toBe(0);
     expect(remover.messages).toEqual([null]);
     // It is there right away the second time.
     stage.set(removing("reduce"));
-    expect(names(source)).toEqual(["noise-remover"]);
+    expect(names(gate)).toEqual(["noise-remover"]);
   });
 
   it("does not begin when nobody wants it any more", async () => {
-    const { stage, source, voice } = stageFor();
+    const { stage, gate, voice } = stageFor();
     stage.set(removing("remove"));
     stage.set(undefined);
     await settled();
-    expect([...source.targets]).toEqual([voice]);
+    expect([...gate.targets]).toEqual([voice]);
     const closed = stageFor();
     closed.stage.set(removing("remove"));
     closed.stage.close();

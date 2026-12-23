@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spokenWords } from "@/lib/caption-words";
+import { spokenWords } from "@/lib/word-times";
 import type { Decided } from "@/lib/correct-captions";
 import { captionsFromScript, compareWithScript } from "@/lib/script-captions";
 import { wordsOf } from "@/lib/sentences";

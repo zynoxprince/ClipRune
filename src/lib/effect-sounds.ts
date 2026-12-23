@@ -21,12 +21,20 @@ export const EFFECTS = [
   { id: "sparkle", name: "Sparkle", group: "notice", seconds: 1.6, peak: 0 },
   { id: "camera", name: "Camera", group: "notice", seconds: 0.4, peak: 0 },
   {
-    ...{ id: "typing", name: "Typing", group: "notice" },
-    ...{ seconds: 1.5, peak: 0, every: 1.5 },
+    id: "typing",
+    name: "Typing",
+    group: "notice",
+    seconds: 1.5,
+    peak: 0,
+    every: 1.5,
   },
   {
-    ...{ id: "clock", name: "Clock", group: "notice" },
-    ...{ seconds: 3.1, peak: 0, every: 3 },
+    id: "clock",
+    name: "Clock",
+    group: "notice",
+    seconds: 3.1,
+    peak: 0,
+    every: 3,
   },
   { id: "correct", name: "Correct", group: "react", seconds: 1.3, peak: 0 },
   { id: "wrong", name: "Wrong", group: "react", seconds: 0.8, peak: 0 },
@@ -35,12 +43,20 @@ export const EFFECTS = [
   { id: "applause", name: "Applause", group: "react", seconds: 3.6, peak: 0 },
   { id: "trombone", name: "Trombone", group: "react", seconds: 3.2, peak: 0 },
   {
-    ...{ id: "crickets", name: "Crickets", group: "react" },
-    ...{ seconds: 3.4, peak: 0, every: 3.15 },
+    id: "crickets",
+    name: "Crickets",
+    group: "react",
+    seconds: 3.4,
+    peak: 0,
+    every: 3.15,
   },
   {
-    ...{ id: "heartbeat", name: "Heartbeat", group: "react" },
-    ...{ seconds: 2.5, peak: 0, every: 2.58 },
+    id: "heartbeat",
+    name: "Heartbeat",
+    group: "react",
+    seconds: 2.5,
+    peak: 0,
+    every: 2.58,
   },
 ] as const satisfies readonly Effect[];
 type Effect = {
@@ -53,12 +69,26 @@ type Effect = {
 };
 export type EffectId = (typeof EFFECTS)[number]["id"];
 
-const effectOf = (sound: EffectId): Effect =>
-  EFFECTS.find(({ id }) => id === sound)!;
-export const soundName = (sound: SoundChoice): string =>
+/** What is heard instead of words that nobody gets to hear. */
+const BEEP = {
+  id: "beep",
+  name: "Beep",
+  group: "react",
+  // One leaves while the next one comes, so nobody hears that it is another.
+  seconds: 1.005,
+  peak: 0,
+  every: 1,
+} as const satisfies Effect;
+/** Everything that ClipRune can make. */
+export type MadeSound = EffectId | typeof BEEP.id;
+export type AnySound = SoundChoice | MadeSound;
+
+const effectOf = (sound: MadeSound): Effect =>
+  [...EFFECTS, BEEP].find(({ id }) => id === sound)!;
+export const soundName = (sound: AnySound): string =>
   typeof sound === "string" ? effectOf(sound).name : sound.name;
 /** Names what is heard, among all sounds that there are. */
-export const soundKey = (sound: SoundChoice): string =>
+export const soundKey = (sound: AnySound): string =>
   typeof sound === "string" ? sound : sound.id;
 
 export type Extent = {
@@ -71,7 +101,7 @@ export type Extent = {
 };
 /** One of somebody's own begins at its moment. */
 export const extentOf = (
-  sound: SoundChoice,
+  sound: AnySound,
   own: readonly { id: string; from: number; to: number }[] = [],
 ): Extent => {
   if (typeof sound === "string") {

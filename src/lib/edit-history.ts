@@ -3,6 +3,7 @@ import { PROJECT_LIMITS } from "./project-limits";
 import { movedResults } from "./rearrange";
 import {
   revise,
+  type Bleep,
   type Broll,
   type Clip,
   type ClipSound,
@@ -104,6 +105,7 @@ export const EDIT_BURST_MS = 800;
 const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "accent",
   "backgroundColor",
+  "bleepList",
   "brightness",
   "captionColor",
   "captionOutline",
@@ -156,6 +158,11 @@ const CONTINUOUS_BROLL: ReadonlySet<string> = new Set<keyof Broll>([
   "y",
 ]);
 
+const CONTINUOUS_BLEEP: ReadonlySet<string> = new Set<keyof Bleep>([
+  "end",
+  "of",
+  "start",
+]);
 const CONTINUOUS_SOUND: ReadonlySet<string> = new Set<keyof ClipSound>([
   "seconds",
   "time",
@@ -363,6 +370,13 @@ export function editSignature(before: Project, after: Project): string | null {
         before.broll,
         after.broll,
         CONTINUOUS_BROLL,
+      );
+    if (own.length === 1 && own[0] === "bleeps")
+      return entrySignature(
+        "bleep",
+        before.bleeps,
+        after.bleeps,
+        CONTINUOUS_BLEEP,
       );
     // A project-wide style change also clears that setting from single clips.
     if (before.clips.length !== after.clips.length) return null;

@@ -1,3 +1,4 @@
+import { shownText } from "./bleeps";
 import { captionFontSpec } from "./caption-fonts";
 import { captionDirection, wrapCaption } from "./caption-layout";
 import { outputDuration, outputTimeAt, type ClipRange } from "./cuts";
@@ -135,7 +136,7 @@ export function drawHeadline(
   /** What is in the corners, and must not be covered. */
   marks: readonly OverlayBox[] = [],
 ): OverlayBox | undefined {
-  const text = clip.headline?.trim();
+  const text = shownText(project, clip.headline?.trim() ?? "");
   if (!text) return;
   const alpha = headlineAlpha(project, clip, time);
   if (alpha <= 0) return;

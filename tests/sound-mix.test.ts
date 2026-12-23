@@ -15,7 +15,7 @@ import type { Waveform } from "@/lib/waveform";
 
 const db = (gain: number) => 20 * Math.log10(gain);
 const music = { id: "song", name: "Song.mp3" };
-type Heard = Pick<Project, "words" | "waveform" | "cues" | "parts">;
+type Heard = Pick<Project, "words" | "waveform" | "cues" | "parts" | "bleeps">;
 const project = (settings: SoundSettings & Partial<Heard>) => ({
   cues: [],
   ...settings,
@@ -369,14 +369,17 @@ describe("sounds over a clip", () => {
     { id: "b", time: 15, sound: "boom" as const, volume: 50 },
   ];
   const withSounds = { ...clip(0, 20, [[5, 10]]), sounds };
-  const level = (settings: Parameters<typeof project>[0], time = 2) =>
-    gainAt(soundMix(project(settings), withSounds)!.sounds!.gains, time);
+  const level = (settings: Parameters<typeof project>[0], time = 2) => {
+    const { list, gains } = soundMix(project(settings), withSounds)!.sounds!;
+    return list[0].gain * gainAt(gains, time);
+  };
 
   it("are a part of the mix, and leave the voice alone", () => {
     const mix = soundMix(project({}), withSounds)!;
+    const gain = soundLevel(project({}), withSounds);
     expect(mix.sounds!.list).toEqual([
-      { sound: "ding", time: 2, gain: 1 },
-      { sound: "boom", time: 10, gain: 0.5 },
+      { sound: "ding", time: 2, gain },
+      { sound: "boom", time: 10, gain: gain / 2 },
     ]);
     expect(mix.voice.every((gain) => gain === 1)).toBe(true);
     expect(mix.duration).toBe(15);
@@ -436,6 +439,75 @@ describe("sounds over a clip", () => {
     expect(hasSounds(project({ music, evenLoudness: true }), quiet)).toBe(
       false,
     );
+  });
+});
+
+describe("words that nobody gets to hear", () => {
+  const bleeps = [
+    { id: "a", start: 2, end: 2.5, of: [2, 2.5] as [number, number] },
+    { id: "b", start: 12, end: 13, of: [12, 13] as [number, number] },
+  ];
+  const cut = clip(0, 20, [[5, 10]]);
+  const mixed = (
+    settings: Parameters<typeof project>[0],
+    of: Parameters<typeof soundMix>[1] = cut,
+  ) => soundMix(project({ bleeps, ...settings }), of)!;
+  const sound = "beep";
+
+  it("are a part of the mix, with a beep for each of them", () => {
+    const mix = mixed({});
+    expect(mix.hidden).toEqual([
+      [2, 2.5],
+      [7, 8],
+    ]);
+    const gain = expect.closeTo(0.1);
+    expect(mix.sounds!.list).toEqual([
+      { sound, time: 2, seconds: 0.5, gain },
+      { sound, time: 7, seconds: 1, gain },
+    ]);
+    // The voice comes back as loud as it was, and nothing is louder than it.
+    expect(mix.voice.every((gain) => gain === 1)).toBe(true);
+    expect(mix.limited).toBe(false);
+    expect(soundMix(project({ bleeps }), clip(14, 20))).toBeUndefined();
+  });
+
+  it("can be silent instead", () => {
+    const mix = mixed({ bleepSound: "silence" });
+    expect(mix.hidden).toHaveLength(2);
+    expect(mix.sounds).toBeUndefined();
+    expect(hasSounds(project({ bleeps }), cut)).toBe(true);
+    expect(hasSounds(project({ bleeps, bleepSound: "silence" }), cut)).toBe(
+      false,
+    );
+    expect(hasSounds(project({ bleeps }), clip(14, 20))).toBe(false);
+    // A beep fits the recording, so it matters how loud that is.
+    expect(needsLoudness(project({ bleeps }), cut)).toBe(true);
+    expect(needsLoudness(project({ bleeps, bleepSound: "silence" }), cut)).toBe(
+      false,
+    );
+  });
+
+  it("beep as loud as the voice that they are heard instead of", () => {
+    const beep = (settings: Parameters<typeof project>[0]) =>
+      mixed(settings).sounds?.list[0].gain ?? 0;
+    expect(beep({ volume: 50 })).toBeCloseTo(0.05);
+    expect(beep({ volume: 0 })).toBe(0);
+    const waveform = heard([[20, -24]]);
+    expect(db(beep({ waveform }) / 0.1)).toBeCloseTo(-10, 0);
+    expect(beep({ waveform, evenLoudness: true })).toBeCloseTo(0.1);
+    // How loud somebody wants effects to be is another matter.
+    expect(beep({ soundVolume: 0 })).toBeCloseTo(0.1);
+  });
+
+  it("are heard in one order with all other sounds", () => {
+    const sounds = [
+      { id: "x", time: 1, sound: "ding" as const },
+      { id: "y", time: 11, sound: "pop" as const },
+    ];
+    const { list } = mixed({}, { ...cut, sounds }).sounds!;
+    expect(list.map(({ sound }) => sound)).toEqual([
+      ...["ding", "beep", "pop", "beep"],
+    ]);
   });
 });
 

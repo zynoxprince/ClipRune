@@ -118,6 +118,25 @@ describe("caption drawing", () => {
       0,
     );
   });
+  it("has stars for what nobody gets to hear", () => {
+    const bleeps = [{ id: "a", start: 3, end: 3.9 }];
+    expect(draw(project({ bleeps }), 1).shown).toEqual([
+      "um this is ****** good",
+    ]);
+    // They follow the voice, and matter as much as the word itself.
+    const styled = project({
+      ...{ bleeps, captionWordLimit: 2, captionKeywords: true },
+      cues: [{ id: "cue", start: 0, end: 5, text, keywords: ["really"] }],
+    });
+    const { calls } = draw(styled, 3.5);
+    expect(calls.map(({ text }) => text).join("")).toContain("is ******");
+    // Outlines come first, and letters on top of them.
+    const letters = calls.findLast((call) => call.text.includes("*"))!;
+    expect(letters.color).toBe(styled.accent);
+    expect(draw(project({ bleeps, bleepShown: true }), 1).shown).toEqual([
+      text,
+    ]);
+  });
   it("applies the chosen letter case to what is drawn", () => {
     expect(draw(project({ captionCase: "upper" }), 1).shown).toEqual([
       text.toUpperCase(),
@@ -372,5 +391,12 @@ describe("clip titles", () => {
     expect(paint(3).shown).toEqual([]);
     expect(paint(1, { headline: "  " }).shown).toEqual([]);
     expect(paint(1, { headline: undefined }).boxes.headline).toBeUndefined();
+  });
+  it("has stars in a title for what a list has", () => {
+    const appearance: Clip["appearance"] = { bleepList: ["for it"] };
+    const { calls, context } = canvas();
+    const styled = project({ captionStyle: "none", ...appearance });
+    drawFrame(context, null, styled, 1, 1000, 1000, clip);
+    expect(calls.map((call) => call.text)).toEqual(["Wait *** **"]);
   });
 });

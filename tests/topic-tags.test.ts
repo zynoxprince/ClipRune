@@ -40,6 +40,25 @@ describe("topic tags", () => {
     expect(found).not.toContain("copilot");
   });
 
+  it("never tells what nobody gets to hear", () => {
+    const lines = [
+      "Acme Corp sells the best coffee machines.",
+      "We bought a machine from Acme Corp for the bakery.",
+      "The fucking machine broke, and Acme did nothing.",
+    ];
+    const project = createProject("p", 12, "a.mp4", 1920, 1080);
+    project.cues = lines.map((text, index) => ({
+      ...{ id: `${index}`, start: index * 4, end: index * 4 + 3.8, text },
+    }));
+    const clip = { id: "c", title: "", start: 0, end: 12 };
+    const found = (settings: Partial<typeof project>) =>
+      topicTags({ ...project, ...settings }, clip).join(" ");
+    expect(found({})).toMatch(/acme/i);
+    const hidden = found({ bleepList: ["Acme"], bleep: "all" });
+    expect(hidden).not.toBe("");
+    expect(hidden).not.toMatch(/acme|f|\*/i);
+  });
+
   it("puts what the title is about first", () => {
     const lines = [
       "The bakery on the corner gave me an answer.",

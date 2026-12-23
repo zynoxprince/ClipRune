@@ -1,5 +1,4 @@
-import { clipCues } from "./clip-subtitles";
-import type { ClipRange } from "./cuts";
+import { clipCues, type Subtitled } from "./clip-subtitles";
 import { ENDS_SENTENCE, joinSentences, wordsOf } from "./sentences";
 import { speakerLabels } from "./speakers";
 import { formatTime } from "./transcript";
@@ -66,6 +65,6 @@ export function plainTranscript(
 
 /** What is said in a finished clip, without the words that were cut. */
 export const clipTranscript = (
-  project: Pick<Project, "cues" | "words" | "speakers">,
-  clip: ClipRange,
+  project: Subtitled & Pick<Project, "speakers">,
+  clip: Parameters<typeof clipCues>[1],
 ) => plainTranscript(clipCues(project, clip), { speakers: project.speakers });

@@ -6,6 +6,7 @@ import {
   type ClipRange,
 } from "./cuts";
 import { cutawaysIn } from "./cutaways";
+import type { AnySound } from "./effect-sounds";
 import { GLIDE_SECONDS } from "./scene-motion";
 import { scenesOf } from "./scenes";
 import { HAPPENINGS } from "./sound-settings";
@@ -15,8 +16,8 @@ import { shotsOf } from "./transitions";
 import type { Clip, ClipSound, Happening, Project, SoundChoice } from "./types";
 
 /** A sound that is heard at some moment of a finished clip. */
-export type HeardSound = {
-  sound: SoundChoice;
+export type HeardSound<Sound = AnySound> = {
+  sound: Sound;
   /** When its peak is there, in seconds since the clip began. */
   time: number;
   /** How loud it is, where 1 is as usual. */
@@ -27,6 +28,7 @@ export type HeardSound = {
 /** What happens in the picture that can have a sound, best with its settings. */
 type Pictured = Partial<Project> & Pick<Project, "cues">;
 type Heard = ClipRange & Pick<Clip, "texts" | "sounds">;
+type ClipSounds = HeardSound<SoundChoice>[];
 
 /** In the order in which they are heard, or nothing for an empty list. */
 export const sortSounds = (sounds: readonly ClipSound[]) =>
@@ -47,13 +49,12 @@ const APART = 0.25;
 const EMOJI_APART = 1;
 
 /** All sounds of a finished clip, in the order in which they are heard. */
-export function clipSounds(project: Pictured, clip: Heard): HeardSound[] {
+export function clipSounds(project: Pictured, clip: Heard): ClipSounds {
   const own = heardSounds(clip);
   return inOrder([...own, ...addedSounds(project, clip, own)]);
 }
-const inOrder = (sounds: HeardSound[]) =>
-  sounds.sort((a, b) => a.time - b.time);
-function heardSounds(clip: Heard): HeardSound[] {
+const inOrder = (sounds: ClipSounds) => sounds.sort((a, b) => a.time - b.time);
+function heardSounds(clip: Heard): ClipSounds {
   const clock = outputClock(clip);
   return soundsIn(clip).map(({ sound, time, volume = 100, seconds }) => ({
     sound,
@@ -67,7 +68,7 @@ export function addedSounds(
   project: Pictured,
   clip: Heard,
   own = heardSounds(clip),
-): (HeardSound & { happening: Happening })[] {
+): (HeardSound<SoundChoice> & { happening: Happening })[] {
   if (!project.soundFor?.length) return [];
   const clock = outputClock(clip);
   const end = outputDuration(clip);
@@ -90,7 +91,7 @@ export function addedSounds(
 }
 /** The same ones, for somebody who wants to change them one by one. */
 export function asOwnSounds(
-  added: readonly HeardSound[],
+  added: readonly HeardSound<SoundChoice>[],
   clip: ClipRange,
   newId: (index: number) => string,
 ): ClipSound[] {
@@ -107,7 +108,7 @@ export function asOwnSounds(
 type Clock = (time: number) => number;
 const soundsFor: Record<
   Happening,
-  (project: Pictured, clip: Heard, clock: Clock) => HeardSound[]
+  (project: Pictured, clip: Heard, clock: Clock) => ClipSounds
 > = {
   jumps: ({ parts, transition }, clip, clock) =>
     shotsOf(clip, parts)

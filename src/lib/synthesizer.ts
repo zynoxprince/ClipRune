@@ -1,4 +1,4 @@
-import type { EffectId } from "./effect-sounds";
+import type { EffectId, MadeSound } from "./effect-sounds";
 import { MIX_RATE } from "./mix-audio";
 import { evenGain } from "./sound-level";
 
@@ -688,6 +688,18 @@ function clock(): Planes {
   return canvas.planes;
 }
 
+/** A tone that goes on evenly when it begins again after a second. */
+function beep(): Planes {
+  const moving = 0.005;
+  const { planes, add } = silence(1 + moving);
+  add(0, 1 + moving, (time) => {
+    const left = 1 + moving - time;
+    const level = Math.min(1, time / moving, left / moving);
+    return level * Math.sin(2 * Math.PI * 1000 * time);
+  });
+  return planes;
+}
+
 const RECIPES: Record<EffectId, () => Planes> = {
   whoosh: () => rush(0.9, 0.42, [260, 2600, 500], 1),
   swish: () => rush(0.36, 0.17, [1100, 6200, 2400], 2),
@@ -721,7 +733,8 @@ const QUIETER: Partial<Record<EffectId, number>> = {
 };
 
 /** One of the sounds in stereo at `MIX_RATE`, as loud as the others. */
-export function synthesize(id: EffectId): Planes {
+export function synthesize(id: MadeSound): Planes {
+  if (id === "beep") return beep();
   const planes = RECIPES[id]();
   const frames = planes[0].length;
   const ending = Math.round(0.02 * MIX_RATE);

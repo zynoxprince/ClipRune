@@ -1,3 +1,4 @@
+import { shownText, type Bleeping } from "./bleeps";
 import { captionFontSpec } from "./caption-fonts";
 import { captionDirection, graphemes, wrapCaption } from "./caption-layout";
 import { captionEntrance, EMOJI_FONT } from "./caption-render";
@@ -7,7 +8,9 @@ import { letterSize } from "./text-sizes";
 import type { Project, TextOverlay } from "./types";
 
 /** What texts take from the project that they are in. */
-type Written = Pick<Project, "accent" | "aspect" | "captionFont">;
+type Written = Pick<Project, "accent" | "aspect" | "captionFont"> &
+  Bleeping &
+  Partial<Pick<Project, "cues">>;
 /** A text that was drawn, with the box that it fills before it is turned. */
 export type DrawnText = { id: string; box: OverlayBox; angle: number };
 
@@ -145,7 +148,7 @@ function drawText(
   width: number,
   height: number,
 ): DrawnText {
-  const words = item.text.trim();
+  const words = shownText(project, item.text.trim());
   const sticker = isSticker(words);
   const style = sticker ? "shadow" : item.style;
   const color = item.color === "accent" ? project.accent : item.color;

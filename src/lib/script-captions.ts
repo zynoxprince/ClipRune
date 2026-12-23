@@ -1,4 +1,3 @@
-import { spread } from "./caption-words";
 import {
   compare,
   decide,
@@ -13,6 +12,7 @@ import { captionsOfParts } from "./part-captions";
 import type { Parts } from "./parts";
 import type { SpeechChunk } from "./transcript";
 import type { Project, Word } from "./types";
+import { spread } from "./word-times";
 
 /** What a script says about captions. */
 export type ScriptComparison = Pick<Comparison, "differences" | "correct"> & {

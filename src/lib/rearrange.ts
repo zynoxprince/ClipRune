@@ -25,6 +25,7 @@ import { MIN_CLIP_SECONDS } from "./timeline";
 import {
   revise,
   uid,
+  type Bleep,
   type Clip,
   type Cut,
   type Project,
@@ -74,6 +75,19 @@ function movedSaid<T extends Range>(said: T[], moves: Moves): T[] {
   });
   return kept(said, moved.sort(byStart));
 }
+
+/** What nobody gets to hear, together with the words that it is about. */
+const movedBleeps = (bleeps: readonly Bleep[], moves: Moves): Bleep[] =>
+  bleeps.flatMap((bleep) => {
+    const { of, ...other } = bleep;
+    const place = placeOf(moves, (bleep.start + bleep.end) / 2);
+    if (!place) return [];
+    const at = (time: number) => movedTime(place, time);
+    const [start, end] = [at(bleep.start), at(bleep.end)];
+    return end > start
+      ? [{ ...other, start, end, ...(of && { of: [at(of[0]), at(of[1])] }) }]
+      : [];
+  });
 
 /**
  * A clip that shows the same as before, in the order in which the source has it
@@ -259,13 +273,14 @@ export function rearranged(
     }
   // A list in another order was sorted by something else, such as by a score.
   if (isSorted(project.clips)) clips.sort(byStart);
-  const { cues, words, broll, screenOnly } = project;
+  const { cues, words, bleeps, broll, screenOnly } = project;
   const only = names.length === 1 ? names[0] : undefined;
   const next = revise(project, {
     ...movedTracks(project, project, moves, () => true),
     ...movedResults(project, moves),
     cues: movedSaid(cues, moves),
     ...(words && { words: movedSaid(words, moves) }),
+    ...(bleeps && { bleeps: movedBleeps(bleeps, moves) }),
     ...(broll && {
       broll: sortCutaways(
         broll.flatMap((item) => {

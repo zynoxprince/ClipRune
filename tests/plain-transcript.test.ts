@@ -112,5 +112,8 @@ describe("plain transcripts", () => {
       cuts: [{ start: 12, end: 14, kind: "manual" as const }],
     };
     expect(clipTranscript(project, clip)).toBe("This stays. This stays too.\n");
+    expect(clipTranscript({ ...project, bleepList: ["stays"] }, clip)).toBe(
+      "This *****. This ***** too.\n",
+    );
   });
 });

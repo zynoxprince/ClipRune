@@ -2,14 +2,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { projectForClip } from "@/lib/appearance";
 import type { HeardSound } from "@/lib/clip-sounds";
-import { soundKey } from "@/lib/effect-sounds";
+import { soundKey, type AnySound } from "@/lib/effect-sounds";
 import type { LoadedSounds } from "@/lib/mix-audio";
 import { loadMusic, type DecodedMusic } from "@/lib/music-store";
 import type { Noise } from "@/lib/noise-remover";
 import { loadSound } from "@/lib/sound-library";
 import { soundMix } from "@/lib/sound-mix";
 import { createSoundPlayer, type SoundPlayer } from "@/lib/sound-player";
-import type { Clip, Project, SoundChoice } from "@/lib/types";
+import type { Clip, Project } from "@/lib/types";
 import { lacksLevels } from "@/lib/wave-settings";
 import type { Listening } from "./use-listening";
 import type { MusicLibrary } from "./use-music";
@@ -134,7 +134,7 @@ function useLoadedSounds(
   }, [list, files]);
   useEffect(() => {
     let current = true;
-    const choices = JSON.parse(wanted) as [SoundChoice, number?][];
+    const choices = JSON.parse(wanted) as [AnySound, number?][];
     const load = async () => {
       const sounds = new Map();
       const problems = new Map<string, string>();

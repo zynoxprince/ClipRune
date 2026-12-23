@@ -24,6 +24,7 @@ import {
 import {
   createProject,
   type AnalysisRun,
+  type Bleep,
   type Clip,
   type ClipSound,
   type Cue,
@@ -318,6 +319,27 @@ describe("undo grouping", () => {
     expect(
       editSignature(before, applyAppearance(before, { soundFor: ["texts"] })),
     ).toBeNull();
+  });
+  it("keeps moving the edge of what is hidden together", () => {
+    const [a, b] = [1, 5].map((start) => ({ id: `${start}`, start, end: 6 }));
+    const before: Project = { ...project, bleeps: [a, b] };
+    const after = (...bleeps: Bleep[]) =>
+      editSignature(before, { ...before, bleeps });
+    expect(after({ ...a, end: 7 }, b)).toBe("bleep:1:end");
+    // The words that it is about are only written down with the first move.
+    const of: Bleep["of"] = [5, 6];
+    expect(after(a, { ...b, start: 4, of })).toBe("bleep:5:of,start");
+    expect(after(a)).toBeNull();
+    expect(after(a, b, { ...b, id: "c" })).toBeNull();
+    expect(after({ ...a, end: 7 }, { ...b, end: 8 })).toBeNull();
+    // Somebody types a list of words, but switches the others on and off.
+    const change = (changes: Partial<Project>) =>
+      editSignature(before, applyAppearance(before, changes));
+    expect(change({ bleepList: ["Ann"] })).toBe(
+      change({ bleepList: ["Anna"] }),
+    );
+    expect(change({ bleepList: ["Ann"] })).not.toBeNull();
+    expect(change({ bleep: "all" })).toBeNull();
   });
   it("keeps typing a name together, or trying colors for one person", () => {
     const before: Project = { ...project, speakers: [{ name: "Anna" }] };

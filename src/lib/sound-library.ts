@@ -1,13 +1,17 @@
 import type { HeardSound } from "./clip-sounds";
-import { extentOf, soundKey, type EffectId } from "./effect-sounds";
+import {
+  extentOf,
+  soundKey,
+  type AnySound,
+  type MadeSound,
+} from "./effect-sounds";
 import type { LoadedSound, LoadedSounds } from "./mix-audio";
-import type { SoundChoice } from "./types";
 
 /** What ClipRune has made already. It is the same for every clip. */
-const effects = new Map<EffectId, Promise<LoadedSound>>();
+const effects = new Map<MadeSound, Promise<LoadedSound>>();
 
 /** Rejects if somebody's own sound is not on this device. */
-export function loadSound(sound: SoundChoice): Promise<LoadedSound> {
+export function loadSound(sound: AnySound): Promise<LoadedSound> {
   if (typeof sound !== "string")
     return import("./music-store").then(({ loadOwnSound }) =>
       loadOwnSound(sound),

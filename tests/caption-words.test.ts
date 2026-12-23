@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { captionWords, spokenWords } from "@/lib/caption-words";
+import { captionWords } from "@/lib/caption-words";
+import { spokenWords } from "@/lib/word-times";
 import { wordsOf } from "@/lib/sentences";
 import { speechChunksToCues } from "@/lib/transcript";
 import type { Cue, Cut, Word } from "@/lib/types";
@@ -175,11 +176,12 @@ describe("the words behind a caption", () => {
 
     it("shows only what is heard once words are cut", () => {
       const text = "Today I show you ClipRune and Supabase";
-      const during = { text, start: 0, end: 9.8 };
+      const during = { id: "all", text, start: 0, end: 9.8 };
       const cut = (start: number, end: number, kind: Cut["kind"] = "manual") =>
         captionWords({ words }, during, [{ kind, start, end }]);
       expect(cut(4.9, 6.9)).toEqual({
         tokens: ["Today", "I", "show", "you", "and", "Supabase"],
+        said: ["Today", "I", "show", "you", "and", "Supabase"],
         timings: [
           [0, 0.8],
           [2, 2.8],

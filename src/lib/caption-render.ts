@@ -4,7 +4,7 @@ import {
   type CaptionLine,
 } from "./caption-layout";
 import { captionFontSpec } from "./caption-fonts";
-import { activeWordIndex, captionGroup, captionWords } from "./caption-words";
+import { captionGroup, captionWords } from "./caption-words";
 import { speedOf } from "./cuts";
 import { isKeyword } from "./emphasis";
 import {
@@ -17,6 +17,7 @@ import {
 import { givenName, speakerColor } from "./speakers";
 import { activeCue } from "./transcript";
 import { ASPECTS, type Clip, type Cue, type Project } from "./types";
+import { activeWordIndex } from "./word-times";
 
 export const EMOJI_FONT =
   '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
@@ -248,7 +249,9 @@ export function drawCaption(
   const ink = inkOf(project, cue);
   const keywordOn =
     !!project.captionKeywords && style !== "karaoke" && style !== "highlight";
-  const isKey = (index: number) => keywordOn && isKeyword(cue, tokens[index]);
+  // Whatever everybody can read of it, a word is as important as it was said.
+  const isKey = (index: number) =>
+    keywordOn && isKeyword(cue, words.said[group.from + index]);
   const direction = captionDirection(cue.text);
   /** Returns how much higher everything has to be that is above the words. */
   const nameAt = (top: number, bottom: number) => {

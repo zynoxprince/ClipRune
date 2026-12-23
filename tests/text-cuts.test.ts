@@ -8,6 +8,7 @@ import {
 } from "@/lib/cuts";
 import {
   clipText,
+  clipWords,
   cutPieces,
   foldRemoved,
   removedPieces,
@@ -76,6 +77,41 @@ describe("the words of a clip", () => {
     );
     // A new one without any captions leaves the words of the other as they are.
     expect(clipText({ cues: [], words, parts }, both).exact).toBe(true);
+  });
+
+  it("can be listed one by one, whatever is known about each video", () => {
+    const cues = [
+      cue(1.8, 2.78, "Welcome back to the Show!"),
+      cue(51, 53, "This one is new."),
+    ];
+    const both = { start: 1.8, end: 60 };
+    const one = clipWords({ cues, words }, both);
+    const [first] = clipText({ cues, words }, clip).pieces.slice(2);
+    expect(one[0]).toEqual(first);
+    expect(one.slice(0, 5).map(({ text }) => text)).toEqual(
+      "Welcome back to the Show!".split(" "),
+    );
+    const guessed = one.filter(({ estimated }) => estimated);
+    expect(guessed.map(({ text }) => text)).toEqual(
+      "This one is new.".split(" "),
+    );
+    expect(guessed[0].start).toBe(51);
+    expect(guessed.at(-1)!.end).toBeCloseTo(53);
+    // They are told by their middle, like all other parts of a clip.
+    const [, middle] = guessed;
+    const from = (start: number) =>
+      clipWords({ cues, words }, { start, end: 60 });
+    expect(from((middle.start + middle.end) / 2)).toHaveLength(3);
+    expect(from((middle.start + middle.end) / 2 + 0.01)).toHaveLength(2);
+    expect(clipWords({ cues: [] }, both)).toEqual([]);
+  });
+
+  it("are listed as they were heard where captions say something else", () => {
+    const translated = cue(1.8, 2.78, "Bienvenidos otra vez al programa.");
+    const during = { start: 1.8, end: 2.78 };
+    expect(clipWords({ cues: [translated], words }, during)).toEqual(
+      clipWords({ cues: [], words }, during),
+    );
   });
 
   it("shows a name as one word, even if it was heard as several", () => {

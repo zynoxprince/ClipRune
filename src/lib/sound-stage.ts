@@ -30,6 +30,15 @@ const MAX_AHEAD = 2;
 const GLIDE = 0.012;
 /** Sounds are told when to begin so many seconds before they do. */
 const SOON = 0.15;
+/**
+ * A word that nobody gets to hear must not come through because a slow computer
+ * was busy, so its end is planned this early.
+ */
+const EARLY = 1;
+/** So long before such a word, the sound begins to leave. */
+const LEAVES_WITHIN = 0.015;
+/** Seconds by which the moment of a word can seem to move while it plays. */
+const UNSTEADY = 0.1;
 /** Later than this, a sound begins in its middle. */
 const LATE = 0.02;
 const THRESHOLD = -3;
@@ -70,6 +79,8 @@ export function createSoundStage(
   output: AudioNode,
   source?: AudioNode,
 ) {
+  // It comes first: what is behind it can take a while to arrive.
+  const gate = context.createGain();
   const voice = context.createGain();
   const bed = context.createGain();
   const over = context.createGain();
@@ -85,7 +96,7 @@ export function createSoundStage(
   limiter.connect(makeup).connect(output);
   bed.connect(limiter);
   over.connect(limiter);
-  source?.connect(voice);
+  source?.connect(gate).connect(voice);
 
   const fader = (gain: AudioParam) => {
     let target = gain.value;
@@ -130,18 +141,18 @@ export function createSoundStage(
     const wanted = staged?.mix.noise;
     if (!wanted) {
       if (!remover) return;
-      source.disconnect(remover.node);
+      gate.disconnect(remover.node);
       remover.close();
       remover = undefined;
-      source.connect(voice);
+      gate.connect(voice);
       return;
     }
     const settings = { least: NOISE_LEFT[wanted], noise: staged?.noise };
     if (remover) return remover.set(settings);
     remover = createNoiseNode(context, settings);
     if (remover) {
-      source.disconnect(voice);
-      source.connect(remover.node).connect(voice);
+      gate.disconnect(voice);
+      gate.connect(remover.node).connect(voice);
       return;
     }
     // Until it is there, a video sounds as recorded.
@@ -156,6 +167,32 @@ export function createSoundStage(
     voice.channelCountMode = mix?.mono ? "explicit" : "max";
   };
   route();
+
+  /** The time for which the gate closes or has closed, and when it does. */
+  let shut: { from: number; at: number } | undefined;
+  function openGate() {
+    shut = undefined;
+    gate.gain.cancelScheduledValues(0);
+    gate.gain.setTargetAtTime(1, context.currentTime, GLIDE);
+  }
+  /** Lets nobody hear what is hidden now, or will be in a moment. */
+  function hide(time: number, speed: number) {
+    // It stays shut until playback has really passed the end of that.
+    const next = staged?.mix.hidden?.find(([, end]) => end > time);
+    const begins = next ? (next[0] - time) / speed - LEAVES_WITHIN : Infinity;
+    const at = context.currentTime + Math.max(0, begins);
+    const isPlanned =
+      shut?.from === next?.[0] &&
+      !!shut &&
+      shut.at < at + 0.005 &&
+      (begins <= 0 || shut.at > at - UNSTEADY);
+    if (isPlanned) return;
+    // That is over, or playback was not as fast as it seemed to be.
+    if (shut) openGate();
+    if (!next || begins > EARLY) return;
+    gate.gain.setTargetAtTime(0, at, LEAVES_WITHIN / 5);
+    shut = { from: next[0], at };
+  }
 
   function stopMusic() {
     if (playing) hush(context, playing);
@@ -248,6 +285,12 @@ export function createSoundStage(
     cue(time: number | undefined) {
       stop();
       const mix = time === undefined ? undefined : staged?.mix;
+      const hidden = mix?.hidden?.find(
+        ([start, end]) => time! >= start - LEAVES_WITHIN && time! < end,
+      );
+      shut = hidden && { from: hidden[0], at: context.currentTime };
+      gate.gain.cancelScheduledValues(0);
+      gate.gain.setValueAtTime(hidden ? 0 : 1, context.currentTime);
       setVoice(mix ? gainAt(mix.voice, time!) : 1, true);
       setBed(mix?.music ? gainAt(mix.music.gains, time!) : 0, true);
       setOver(mix?.sounds ? gainAt(mix.sounds.gains, time!) : 0, true);
@@ -259,7 +302,11 @@ export function createSoundStage(
     follow(time: number | undefined, speed = 1) {
       const mix = staged?.mix;
       setVoice(mix && time !== undefined ? gainAt(mix.voice, time) : 1);
-      if (!mix || time === undefined) return stop();
+      if (!mix || time === undefined) {
+        if (shut) openGate();
+        return stop();
+      }
+      hide(time, speed);
       const goesOn = playsOn(time, speed);
       if (mix.music && staged?.music) {
         setBed(gainAt(mix.music.gains, time));
@@ -274,13 +321,15 @@ export function createSoundStage(
       startSounds(time, speed);
     },
     /** Playback has stopped. */
+    /** What is hidden stays so until it is known where playback goes on. */
     pause: stop,
     close() {
       stop();
       closed = true;
-      source?.disconnect(remover?.node ?? voice);
+      source?.disconnect(gate);
       remover?.close();
-      for (const node of [voice, bed, over, limiter, makeup]) node.disconnect();
+      for (const node of [gate, voice, bed, over, limiter, makeup])
+        node.disconnect();
     },
   };
 }

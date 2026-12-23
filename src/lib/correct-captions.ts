@@ -1,8 +1,8 @@
-import { spread, wordTimes } from "./caption-words";
 import { normalizeToken } from "./emphasis";
 import type { Reading } from "./follow-script";
 import { wordsOf } from "./sentences";
 import type { Cue, Project, Word } from "./types";
+import { spread, wordTimes } from "./word-times";
 
 /**
  * Writes something else into captions than what was heard, wherever somebody

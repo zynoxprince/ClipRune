@@ -1,3 +1,4 @@
+import { hiddenTimes } from "./bleep-times";
 import { clipSounds, type HeardSound } from "./clip-sounds";
 import { keptRanges, speedOf, type ClipRange } from "./cuts";
 import { amplitude, loudnessOf, overallLoudness, powerOf } from "./loudness";
@@ -42,6 +43,8 @@ export type SoundMix = {
   duration: number;
   /** For the sound of the video itself. */
   voice: Gains;
+  /** When nobody gets to hear any of it, in this order. */
+  hidden?: readonly Range[];
   mono: boolean;
   /** What to do with noise under it, before anything else. */
   noise?: Exclude<NoiseChoice, "keep">;
@@ -54,15 +57,15 @@ export type SoundMix = {
     /** For a track that is as loud as `TARGET_LOUDNESS`. */
     gains: Gains;
   };
-  /** Sounds on top of all that. */
+  /** Sounds on top of all that, or instead of what nobody gets to hear. */
   sounds?: {
     list: readonly HeardSound[];
-    /** The same for all of them. */
+    /** How all of them come and go with the clip. */
     gains: Gains;
   };
 };
 
-type Range = readonly [start: number, end: number];
+export type Range = readonly [start: number, end: number];
 /** What is known about when somebody speaks, and how loud. */
 type Heard = Pick<Project, "words" | "waveform" | "cues" | "parts">;
 
@@ -84,7 +87,9 @@ export function soundMix(
   const kept = keptRanges(clip);
   if (!kept.length) return undefined;
   const sounds = clipSounds(project, clip);
-  if (!louder && !mono && !noise && !music && !sounds.length) return undefined;
+  const hidden = hiddenTimes(project, clip);
+  const changes = mono || noise || music || sounds.length || hidden.length;
+  if (!louder && !changes) return undefined;
   const speed = speedOf(clip);
   const duration = splicedDuration(kept) / speed;
   const count = Math.max(1, Math.ceil(duration / GAIN_STEP) + 1);
@@ -123,19 +128,28 @@ export function soundMix(
     }
     under = { choice: music, start: project.musicStart ?? 0, gains };
   }
+  const level = sounds.length ? soundLevel(project, clip) : 0;
+  const list: HeardSound[] = sounds.map((sound) => {
+    return { ...sound, gain: sound.gain * level };
+  });
+  // It goes with the volume of the voice that it is heard instead of.
+  const beep = BEEP * (volume / 100) * fitting(project, kept);
+  if (beeps(project) && beep)
+    for (const [time, end] of hidden)
+      list.push({ sound: "beep", time, seconds: end - time, gain: beep });
   let over: SoundMix["sounds"];
-  if (sounds.length) {
-    const level = soundLevel(project, clip);
+  if (list.length) {
     const gains = new Float32Array(count);
     for (let index = 0; index < count; index++) {
       const time = index * GAIN_STEP;
-      gains[index] = level * fade(time, 0, SOUND_ENDING) * faded(time);
+      gains[index] = fade(time, 0, SOUND_ENDING) * faded(time);
     }
-    over = { list: sounds, gains };
+    over = { list: list.sort((a, b) => a.time - b.time), gains };
   }
   return {
     duration,
     voice,
+    ...(hidden.length && { hidden }),
     mono,
     noise,
     limited: volume > 100 || !!evenLoudness || !!music || !!sounds.length,
@@ -161,10 +175,19 @@ export function soundLevel(project: Levels, clip: ClipRange): number {
   const level = LOUDEST_SOUNDS * (soundVolume / 100) ** 2;
   return kept.length ? level * fitting(project, kept) : level;
 }
+/**
+ * How loud a beep is where the voice is as loud as `TARGET_LOUDNESS`. A tone
+ * that never changes gets on people's nerves, so it is 6 dB quieter.
+ */
+const BEEP = 0.1;
+const beeps = ({ bleepSound = "beep" }: SoundSettings) => bleepSound === "beep";
+
 type Mixed = Parameters<typeof soundMix>;
 /** Whether anything is heard over the recording, or instead of it. */
 export const hasSounds = (project: Mixed[0], clip?: Mixed[1]): boolean =>
-  !!clip && clipSounds(project, clip).length > 0;
+  !!clip &&
+  (clipSounds(project, clip).length > 0 ||
+    (beeps(project) && hiddenTimes(project, clip).length > 0));
 /**
  * Whether it matters how loud a recording is: to make it louder or quieter, or
  * for whatever is heard together with it.

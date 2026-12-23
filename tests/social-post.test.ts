@@ -75,6 +75,28 @@ describe("drafting a post on the device", () => {
     ).toBe("First customers");
   });
 
+  it("writes stars for what nobody gets to hear", () => {
+    const project: Project = { ...interview(), bleepList: ["Sequoia", "shop"] };
+    const post = draftPost(
+      project,
+      clip({
+        start: 16,
+        title: "The shop next door",
+        hook: "Always ask Sequoia for money.",
+      }),
+    );
+    expect(post.title).toBe("The **** next door");
+    expect(post.caption).toMatch(/^Always ask \*{7} for money\./);
+    expect(JSON.stringify(post)).not.toMatch(/sequoia|shop\b/i);
+    // One clip can have settings of its own.
+    const open = clip({ title: "Sequoia said yes" });
+    const appearance: Clip["appearance"] = { bleepList: [] };
+    expect(draftPost(project, open).title).toBe("******* said yes");
+    expect(draftPost(project, { ...open, appearance }).title).toBe(
+      "Sequoia said yes",
+    );
+  });
+
   it("says nothing twice", () => {
     const post = draftPost(
       interview(["Stop waiting for the perfect idea.", "Stop waiting."]),
@@ -239,6 +261,36 @@ describe("posts from an AI model", () => {
     expect(user.content).toContain("asks for: Casual tone");
     expect(user.content).toContain(`${LINES[0]} ${LINES[1]}`);
     expect(user.content).not.toContain(LINES[2]);
+  });
+
+  it("does not tell a model what nobody gets to hear", async () => {
+    const fetchImpl = vi.fn(async (..._call: Parameters<typeof fetch>) => {
+      void _call;
+      return answer([{ i: 0, title: "One", caption: "", hashtags: [] }]);
+    });
+    const ask = async (project: Project) => {
+      await writePosts({
+        ...request,
+        project,
+        clips: [clip({ title: "Why Sequoia said yes", start: 24, end: 30 })],
+        onPosts: () => {},
+        fetchImpl,
+      });
+      const body = JSON.parse(String(fetchImpl.mock.lastCall![1]?.body));
+      return body.messages.map(({ content }: { content: string }) => content);
+    };
+    const [usual, all] = await ask(interview());
+    expect(all).toContain("Sequoia");
+    const [told, hidden] = await ask({
+      ...interview(),
+      bleepList: ["Sequoia"],
+    });
+    expect(hidden).not.toContain("Sequoia");
+    expect(hidden).toContain("before ******* said yes.");
+    expect(hidden).toContain("Working title: Why ******* said yes");
+    expect(told).toContain(usual);
+    expect(told).toContain("Never write these words");
+    expect(usual).not.toContain("Never write these words");
   });
 
   it("hands over finished posts before a later request fails", async () => {

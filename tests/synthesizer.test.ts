@@ -139,6 +139,41 @@ describe("generated sounds", () => {
   });
 });
 
+describe("the beep", () => {
+  const planes = synthesize("beep");
+  const { seconds, every } = extentOf("beep");
+  it("is one clear tone on both sides", () => {
+    for (const plane of planes) {
+      expect(plane).toHaveLength(Math.round(seconds * MIX_RATE));
+      expect(crossings(plane, 0.1, 0.9)).toBeCloseTo(1000, -1);
+    }
+    expect(peakOf(planes)).toBeCloseTo(1, 3);
+    // Its gain in a mix is what it is below a voice of the usual loudness.
+    expect(measureLoudness([...planes], MIX_RATE)).toBeCloseTo(0, 0);
+  });
+
+  it("goes on for as long as it has to, without a seam", () => {
+    const sound = { planes: [...planes], lead: 0, every };
+    const [plane] = lasting(sound, 3.2).planes;
+    expect(plane).toHaveLength(3.2 * MIX_RATE);
+    // Every one of its waves is as high as all others.
+    for (let from = 480; from < 3.18 * MIX_RATE; from += 48) {
+      const wave = plane.subarray(from, from + 48);
+      expect(Math.max(...wave)).toBeCloseTo(1, 3);
+      expect(Math.min(...wave)).toBeCloseTo(-1, 3);
+    }
+    expect(Math.abs(plane[0])).toBeLessThan(0.001);
+    expect(Math.abs(plane.at(-1)!)).toBeLessThan(0.01);
+  });
+
+  it("is not a sound that somebody can choose", () => {
+    expect(EFFECTS.map(({ id }) => id as string)).not.toContain("beep");
+    // Nobody can ask for one that there is not, either.
+    // @ts-expect-error There is no such sound.
+    expect(() => synthesize("vuvuzela")).toThrow();
+  });
+});
+
 describe("the level of a sound", () => {
   const tone = (level: number, seconds: number) =>
     Float32Array.from(

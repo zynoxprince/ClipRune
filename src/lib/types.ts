@@ -20,6 +20,22 @@ export type Broll = {
   x?: number;
   y?: number;
 };
+/**
+ * Something somebody says that nobody gets to hear, in seconds of the source.
+ * It counts in every clip, or a name that is hidden in one could be heard in
+ * another one.
+ */
+export type Bleep = {
+  id: string;
+  start: number;
+  end: number;
+  /** Where the words are that this is about, if that is somewhere else. */
+  of?: [start: number, end: number];
+  /** These words, if nobody knows exactly when they are said. */
+  text?: string;
+  /** They are heard after all, although one of the lists has them. */
+  off?: true;
+};
 export type Cue = {
   id: string;
   start: number;
@@ -225,6 +241,8 @@ export type TranslationRun = {
 };
 /** A track from this device's own collection; the name helps where it is gone. */
 export type MusicChoice = { id: string; name: string };
+/** Which of the swear words that ClipRune knows nobody gets to hear. */
+export type BleepChoice = "keep" | "strong" | "all";
 /** What happens to noise that never changes, such as a fan or a street. */
 export type NoiseChoice = "keep" | "reduce" | "remove";
 /** How a clip sounds. Absent settings leave the sound as it was recorded. */
@@ -250,6 +268,14 @@ export type SoundSettings = {
   soundFor?: Happening[];
   /** Of all sounds over a clip, in percent. */
   soundVolume?: number;
+  /** Swear words that are not heard. */
+  bleep?: BleepChoice;
+  /** The same for other words, such as names. A star stands for any ending. */
+  bleepList?: string[];
+  /** What is heard in their place. */
+  bleepSound?: "beep" | "silence";
+  /** Captions and other texts have them all the same, and no stars. */
+  bleepShown?: boolean;
 };
 /** How a clip looks and sounds, for the whole project or for one clip. */
 export type VisualSettings = SoundSettings & {
@@ -375,6 +401,8 @@ export type Project = VisualSettings & {
   script?: string;
   /** Cutaways by source time; the pictures live in browser storage. */
   broll?: Broll[];
+  /** What somebody has decided about single words, besides the lists. */
+  bleeps?: Bleep[];
   clips: Clip[];
   demo?: boolean;
   /** The source is a recording without video; its artwork is the picture. */

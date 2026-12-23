@@ -54,6 +54,16 @@ const broll = z
     y: z.number().min(0).max(100).optional(),
   })
   .refine((b) => b.end > b.start);
+const bleep = z
+  .object({
+    id: z.string().max(80),
+    start: seconds,
+    end: seconds,
+    of: z.tuple([seconds, seconds]).optional(),
+    text: z.string().max(PROJECT_LIMITS.bleepTextCharacters).optional(),
+    off: z.literal(true).optional(),
+  })
+  .refine((b) => b.end > b.start && (!b.of || b.of[1] >= b.of[0]));
 const cut = z
   .object({
     start: seconds,
@@ -249,6 +259,13 @@ const visualSchema = z.object({
   musicStart: seconds.max(86400).optional(),
   soundFor: z.array(z.enum(HAPPENINGS)).max(HAPPENINGS.length).optional(),
   soundVolume: percent.optional(),
+  bleep: z.enum(["keep", "strong", "all"]).optional(),
+  bleepList: z
+    .array(z.string().max(PROJECT_LIMITS.bleepWordCharacters))
+    .max(PROJECT_LIMITS.bleepWords)
+    .optional(),
+  bleepSound: z.enum(["beep", "silence"]).optional(),
+  bleepShown: z.boolean().optional(),
 });
 const text = z
   .object({
@@ -329,6 +346,7 @@ export const projectSchema = z
       .optional(),
     script: z.string().max(PROJECT_LIMITS.scriptCharacters).optional(),
     broll: z.array(broll).max(PROJECT_LIMITS.broll).optional(),
+    bleeps: z.array(bleep).max(PROJECT_LIMITS.bleeps).optional(),
     clips: z.array(clip).max(PROJECT_LIMITS.clips),
     ...visualSchema.shape,
     demo: z.boolean().optional(),

@@ -384,6 +384,81 @@ describe("sounds over a clip", () => {
   });
 });
 
+describe("a voice that is not heard for a while", () => {
+  const voice = new Float32Array(2 * MIX_RATE).fill(0.4);
+  const hidden = [
+    [0.5, 0.7],
+    [1.2, 1.4],
+  ] as const;
+  const at = (samples: number[], time: number) =>
+    samples[Math.round(time * MIX_RATE)];
+  it("is exactly silent then, and as loud as before next to that", async () => {
+    const mix = mixOf(2, { hidden });
+    const both = await render(mixAudio(reader([voice, voice]), mix));
+    for (const samples of both) {
+      const silent = samples.flatMap((value, index) =>
+        value === 0 ? [index / MIX_RATE] : [],
+      );
+      expect(silent).toHaveLength(2 * (0.2 * MIX_RATE + 1));
+      expect([silent[0], silent.at(-1)]).toEqual([0.5, 1.4]);
+      // It leaves and comes back in a hundredth of a second, without a click.
+      for (const [time, level] of [
+        [0.48, 1],
+        [0.4899, 1],
+        [0.495, 0.5],
+        [0.705, 0.5],
+        [0.7101, 1],
+        [1.195, 0.5],
+        [1.9, 1],
+      ])
+        expect(at(samples, time)).toBeCloseTo(0.4 * level, 3);
+      const steps = samples.slice(1).map((value, i) => value - samples[i]);
+      expect(Math.max(...steps.map(Math.abs))).toBeLessThan(0.001);
+    }
+  });
+
+  it("leaves everything else that is heard then", async () => {
+    const beat = new Float32Array(MIX_RATE).fill(0.05);
+    const music = { planes: [beat], from: 0, to: MIX_RATE, gain: 1 };
+    const mix = mixOf(2, {
+      hidden,
+      music: {
+        ...{ choice: { id: "song", name: "Song" }, start: 0 },
+        gains: constant(1, 2),
+      },
+      sounds: {
+        list: [{ sound: "beep", time: 0.5, seconds: 0.2, gain: 0.5 }],
+        gains: constant(1, 2),
+      },
+    });
+    const beep = { planes: [new Float32Array(MIX_RATE).fill(0.6)], lead: 0 };
+    const sounds: LoadedSounds = new Map([["beep", beep]]);
+    const [left] = await render(
+      finishedSound(reader([voice]), [[0, 2]], { mix, music, sounds })!,
+    );
+    expect(at(left, 0.4)).toBeCloseTo(0.45, 5);
+    expect(at(left, 0.6)).toBeCloseTo(0.35, 5);
+    expect(at(left, 1)).toBeCloseTo(0.45, 5);
+    expect(at(left, 1.3)).toBeCloseTo(0.05, 5);
+  });
+
+  it("can be silent from the first or to the last moment", async () => {
+    const mix = mixOf(1, {
+      hidden: [
+        [0, 0.3],
+        [0.8, 1],
+      ],
+    });
+    const [left] = await render(
+      finishedSound(reader([voice]), [[0, 1]], { mix })!,
+    );
+    expect(left).toHaveLength(MIX_RATE);
+    expect(left.findIndex((value) => value !== 0)).toBe(0.3 * MIX_RATE + 1);
+    expect(left.findLastIndex((value) => value !== 0)).toBe(0.8 * MIX_RATE - 1);
+    expect(at(left, 0.5)).toBeCloseTo(0.4, 5);
+  });
+});
+
 describe("sound for a clip at another speed", () => {
   const passes = (samples: readonly number[]) =>
     samples.filter((value, at) => at && samples[at - 1] < 0 && value >= 0)

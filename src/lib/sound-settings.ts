@@ -14,6 +14,10 @@ export const SOUND_KEYS = [
   "musicStart",
   "soundFor",
   "soundVolume",
+  "bleep",
+  "bleepList",
+  "bleepSound",
+  "bleepShown",
 ] as const satisfies readonly (keyof SoundSettings)[];
 
 /** Everything that can have a sound, and what matters most first. */
