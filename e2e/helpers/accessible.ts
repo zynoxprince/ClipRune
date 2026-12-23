@@ -17,8 +17,17 @@ export async function expectAccessible(page: Page, part: string) {
       ),
   );
   await expect
-    .poll(() => page.evaluate(() => document.getAnimations().length))
-    .toBe(0);
+    .poll(() =>
+      page.evaluate(() =>
+        document
+          .getAnimations()
+          .map(({ effect }) => (effect as KeyframeEffect).target)
+          // Whatever is in a closed section never gets to the end of a change.
+          .filter((element) => element?.checkVisibility())
+          .map((element) => element?.outerHTML.slice(0, 200)),
+      ),
+    )
+    .toEqual([]);
   const { violations } = await new AxeBuilder({ page })
     .include(part)
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
