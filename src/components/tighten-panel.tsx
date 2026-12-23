@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Captions, ChevronDown, Play } from "lucide-react";
 import {
   DEFAULT_MAX_PAUSE,
@@ -17,9 +17,13 @@ import { shorten } from "@/lib/local-suggestions";
 import { clipText, wordsInCut } from "@/lib/text-cuts";
 import { formatTime } from "@/lib/transcript";
 import { sourceWord, type Clip, type Cut, type Project } from "@/lib/types";
+import { BleepPicker } from "./bleep-controls";
 import { ClipSpeed } from "./clip-speed";
+import { Choice } from "./controls";
 import { TextCuts } from "./text-cuts";
+import type { BleepTools } from "./use-bleeps";
 import type { Listening } from "./use-listening";
+import type { PlaceInClip } from "./word-picker";
 import styles from "./tighten-panel.module.css";
 
 const PAUSE_CHOICES = [
@@ -40,24 +44,25 @@ export type ListeningControls = Listening & {
 export function TightenPanel({
   project,
   clip,
-  time,
-  playing,
+  place,
+  bleeps,
   listening,
-  seek,
   onPlayFrom,
   onChange,
   onSpeedToAll,
+  onFindBleeps,
   onTranscribe,
 }: {
   project: Project;
   clip?: Clip;
-  time: number;
-  playing: boolean;
+  place: PlaceInClip;
+  bleeps: BleepTools;
   listening: ListeningControls;
-  seek: (time: number) => void;
   onPlayFrom: (time: number) => void;
   onChange: (changes: Partial<Clip>) => void;
   onSpeedToAll: () => void;
+  /** Goes to where lists of words are chosen. */
+  onFindBleeps: () => void;
   onTranscribe: () => void;
 }) {
   const { cues, words, waveform, parts } = project;
@@ -67,6 +72,7 @@ export function TightenPanel({
     () => clipText({ cues, words, waveform, parts }, { start, end }),
     [cues, words, waveform, parts, start, end],
   );
+  const [purpose, setPurpose] = useState<"cut" | "bleep">("cut");
   if (!clip)
     return (
       <p className="hint">
@@ -102,23 +108,45 @@ export function TightenPanel({
       />
       <h4>Edit by text</h4>
       {text.pieces.length ? (
-        <TextCuts
-          key={clip.id}
-          project={project}
-          clip={clip}
-          text={text}
-          time={time}
-          playing={playing}
-          seek={seek}
-          onChange={onChange}
-        />
+        <div>
+          <Choice
+            label="What pressing a word does"
+            value={purpose}
+            options={[
+              { value: "cut", label: "Cut" },
+              { value: "bleep", label: "Bleep" },
+            ]}
+            onChange={setPurpose}
+          />
+          {purpose === "cut" ? (
+            <TextCuts
+              key={clip.id}
+              project={project}
+              clip={clip}
+              text={text}
+              place={place}
+              onChange={onChange}
+            />
+          ) : (
+            <>
+              <BleepPicker
+                key={clip.id}
+                project={project}
+                tools={bleeps}
+                place={place}
+              />
+              <button className="text-link" onClick={onFindBleeps}>
+                Find swear words and names for me
+              </button>
+            </>
+          )}
+        </div>
       ) : cues.length ? (
         <p className="hint">Nobody says anything in this clip.</p>
       ) : (
         <>
           <p className="hint">
-            With captions, you can cut words from the video by pressing them
-            here.
+            With captions, you can cut or bleep words by pressing them here.
           </p>
           <button className="button secondary" onClick={onTranscribe}>
             <Captions size={15} /> Get captions

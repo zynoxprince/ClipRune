@@ -38,6 +38,19 @@ function spokenLanguages(said: Said): Language[] {
   }
   return languages;
 }
+
+/** Words and names that somebody has typed, with commas between them. */
+export function readWords(text: string): string[] {
+  const words = new Map<string, string>();
+  for (const part of text.split(/[,;，、؛،\n]+/u)) {
+    const word = part.trim().replace(/\s+/gu, " ");
+    // One star would stand for everything that anybody says.
+    if (/[\p{L}\p{N}]/u.test(word) && !words.has(word.toLowerCase()))
+      words.set(word.toLowerCase(), word);
+  }
+  return [...words.values()];
+}
+
 /** What to look for in what is said, or in what is written about it. */
 export function rulesFor(
   { bleep, bleepList: own = [] }: Bleeping,
@@ -205,10 +218,7 @@ function decided(project: Captioned, cue: Cue, places: Place[]): Place[] {
     ...places.filter((place) => !decide(momentOf(place, located))?.off),
     ...located.flatMap(({ from, to, ...moment }): Place[] => {
       const decision = decide(moment);
-      const isKnown = places.some(
-        (place) => place.from < to && place.to > from,
-      );
-      if (!decision || decision.off || isKnown) return [];
+      if (!decision || decision.off) return [];
       // Everybody may still know which swear word it was.
       const languages = spokenLanguages(cues);
       const swears = { swearing: "all", own: [], languages } as const;

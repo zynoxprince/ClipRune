@@ -325,12 +325,15 @@ describe("undo grouping", () => {
     const before: Project = { ...project, bleeps: [a, b] };
     const after = (...bleeps: Bleep[]) =>
       editSignature(before, { ...before, bleeps });
-    expect(after({ ...a, end: 7 }, b)).toBe("bleep:1:end");
+    expect(after({ ...a, end: 7 }, b)).toBe("bleep:1");
     // The words that it is about are only written down with the first move.
     const of: Bleep["of"] = [5, 6];
-    expect(after(a, { ...b, start: 4, of })).toBe("bleep:5:of,start");
+    expect(after(a, { ...b, start: 4, of })).toBe("bleep:5");
+    // One that a list has found becomes an entry of its own with that move.
+    expect(after(a, b, { ...b, id: "c", start: 4, of })).toBe("bleep:c");
     expect(after(a)).toBeNull();
     expect(after(a, b, { ...b, id: "c" })).toBeNull();
+    expect(after({ ...a, off: true }, b)).toBeNull();
     expect(after({ ...a, end: 7 }, { ...b, end: 8 })).toBeNull();
     // Somebody types a list of words, but switches the others on and off.
     const change = (changes: Partial<Project>) =>

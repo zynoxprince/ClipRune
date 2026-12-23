@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  dragHidden,
   hideMoment,
   hideWords,
   moveHidden,
@@ -88,6 +89,16 @@ describe("showing words", () => {
     expect(left({ ...now, bleeps: shown })).toBe("fuck");
   });
 
+  it("leaves everything else as it was decided", () => {
+    const own = hideWords(heard, [what, the], counted());
+    const [bleep] = showWords({ ...heard, bleeps: own }, [shit], counted());
+    expect(bleep).toBe(own[0]);
+    // Somebody may want to have the list again.
+    const off: Bleep = { id: "a", start: 1, end: 1.4, off: true };
+    const project = { ...heard, bleeps: [off] };
+    expect(showWords(project, [fuck], counted())).toEqual([off]);
+  });
+
   it("leaves the others of a decision hidden, on both sides", () => {
     const bleeps = hideWords(heard, words.slice(0, 5), counted());
     const project = { ...heard, bleeps };
@@ -173,6 +184,45 @@ describe("changing what is hidden where it is seen", () => {
     const guessed: Bleeped = { ...written, bleep: "strong" };
     const [guess] = hiddenIn(guessed, all);
     expect(moveHidden(guessed, guess, range, counted())[0].text).toBe("fuck");
+  });
+
+  it("never begins before the video does", () => {
+    const project: Bleeped = {
+      ...{ cues: [caption("fuck this")], words: spoken("fuck this") },
+      bleep: "strong",
+    };
+    const [item] = hiddenIn(project, all);
+    // A word is left out a little earlier than it is said.
+    const range = { start: -0.05, end: 0.6 };
+    const [bleep] = moveHidden(project, item, range, counted());
+    expect(bleep).toMatchObject({ start: 0, end: 0.6 });
+    const saved = {
+      ...createProject("A", 9, "a.mp4", 10, 10),
+      bleeps: [bleep],
+    };
+    expect(projectSchema.safeParse(saved).error).toBeUndefined();
+  });
+});
+
+describe("dragging what is left out", () => {
+  const clip = { start: 2, end: 9 };
+  const item = { start: 4, end: 5 };
+  it("moves one edge, but not over the other one", () => {
+    expect(dragHidden(item, "start", 4.4, clip)).toEqual({
+      start: 4.4,
+      end: 5,
+    });
+    expect(dragHidden(item, "start", 6, clip)).toEqual({ start: 4.95, end: 5 });
+    expect(dragHidden(item, "end", 4.4, clip)).toEqual({ start: 4, end: 4.4 });
+    expect(dragHidden(item, "end", 3, clip)).toEqual({ start: 4, end: 4.05 });
+  });
+
+  it("stays inside the clip, as long as it was", () => {
+    expect(dragHidden(item, "start", 0, clip)).toEqual({ start: 2, end: 5 });
+    expect(dragHidden(item, "end", 12, clip)).toEqual({ start: 4, end: 9 });
+    expect(dragHidden(item, "whole", 6, clip)).toEqual({ start: 6, end: 7 });
+    expect(dragHidden(item, "whole", 0, clip)).toEqual({ start: 2, end: 3 });
+    expect(dragHidden(item, "whole", 12, clip)).toEqual({ start: 8, end: 9 });
   });
 });
 

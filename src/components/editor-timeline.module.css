@@ -374,6 +374,27 @@
   opacity: 0.45;
 }
 
+/* Over the sound, where nobody gets to hear it. */
+.bleep {
+  --fill: var(--bleeps);
+  --fill-ink: var(--bleeps-ink);
+  top: calc(var(--below) + 2px);
+  height: 30px;
+  padding: 0 9px;
+  justify-content: center;
+}
+
+.bleep.narrow {
+  padding: 0;
+}
+
+.bleep svg {
+  position: static;
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
 .byItself {
   --fill: var(--track);
   --fill-ink: var(--text);

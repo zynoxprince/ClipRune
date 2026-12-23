@@ -62,6 +62,7 @@ describe("colors", () => {
     ["view-ink", "view"],
     ["views-ink", "views"],
     ["sounds-ink", "sounds"],
+    ["bleeps-ink", "bleeps"],
     ["text", "track"],
   ];
   const visible = [
@@ -75,6 +76,8 @@ describe("colors", () => {
     ["words", "track"],
     ["view", "track"],
     ["sounds", "track"],
+    ["bleeps", "track"],
+    ["bleeps", "surface"],
   ];
 
   it("is the same around the page as on it", () => {

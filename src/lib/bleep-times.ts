@@ -117,10 +117,10 @@ export function isHidden(
 ): boolean {
   const middle = (start + end) / 2;
   return hidden.some(
-    ({ id, start, end, of, around }) =>
+    ({ start, end, of, around }) =>
       (middle >= of[0] && middle <= of[1]) ||
       // More words may be under it since somebody has moved its edges.
-      (!!id && !estimated && middle > start + around && middle < end - around),
+      (!estimated && middle > start + around && middle < end - around),
   );
 }
 
@@ -137,6 +137,14 @@ const isHeard = (
   { start, end, around }: Hidden,
   [from, to]: readonly [number, number],
 ) => Math.min(to, end - around) - Math.max(from, start + around) >= LEAST;
+
+/**
+ * Whether it would help to know where nobody speaks: words whose times are only
+ * estimated are never said in a pause.
+ */
+export const wantsPauses = (project: Bleeped, clip: ClipRange): boolean =>
+  !project.waveform?.quiet &&
+  hiddenInClip(project, clip).some(({ estimated }) => estimated);
 
 /** Shorter breaks between two of them would only stutter. */
 const TOGETHER = 0.12;

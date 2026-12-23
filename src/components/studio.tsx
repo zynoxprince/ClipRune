@@ -155,6 +155,7 @@ import type { Style } from "@/lib/style-templates";
 import { startingStyle, startWith } from "@/lib/starting-style";
 import { workTitle } from "@/lib/tab-title";
 import { formatTime } from "@/lib/transcript";
+import type { Hidden } from "@/lib/bleep-times";
 import { deleteProjectBrollImages } from "@/lib/broll-store";
 import { momentOf, sortCutaways } from "@/lib/cutaways";
 import { momentOfText } from "@/lib/text-overlays";
@@ -192,6 +193,7 @@ import { PLAYBACK_SPEEDS, usePlayback } from "./use-playback";
 import { useScrollPlaces } from "./use-scroll-places";
 import { useScenes } from "./use-scenes";
 import { TITLE, useTexts } from "./use-texts";
+import { bleepKey, useBleeps } from "./use-bleeps";
 import { useBroll } from "./use-broll";
 import { useOffline } from "./use-device";
 import { useFileDrop, usePicturePaste } from "./use-file-drop";
@@ -225,6 +227,7 @@ import {
 } from "./studio-commands";
 import type { Waveform } from "@/lib/waveform";
 import { ClipPanel, type ClipPanelTab } from "./clip-panel";
+import { BLEEPS_ID } from "./bleep-controls";
 import { CAPTION_SPEAKERS_ID } from "./caption-speakers";
 import { goOnAt } from "./go-on-at";
 import { SPEAKERS_ID } from "./speaker-list";
@@ -901,12 +904,34 @@ export function Studio() {
     update,
     notify,
   });
+  const bleeps = useBleeps({
+    projectRef,
+    project: visualProject,
+    clip: selected,
+    now: playback.now,
+    playing,
+    onOpen: () => effects.open(),
+    update,
+    updateAlone,
+    notify,
+  });
   /** Shows a sound with its settings, or how some come by themselves. */
   function openSound(id?: string) {
     const item = selected?.sounds?.find((sound) => sound.id === id);
     effects.open(item?.id);
+    if (item) bleeps.open();
     showTool("sound");
     if (item) seek(item.time);
+  }
+  /** The same for something that nobody gets to hear. */
+  function openBleep(item: Hidden) {
+    bleeps.open(bleepKey(item));
+    showTool("sound");
+    seek(item.start);
+  }
+  function showBleeps() {
+    showTool("sound");
+    goOnAt(BLEEPS_ID);
   }
   const listeningBlocked = transcribing || !!faceFraming.session?.busy;
   /** Somebody waits for what is heard. */
@@ -1809,9 +1834,13 @@ export function Studio() {
       inspector === "frame"
         ? scenes.openedAt(scenesOf(projectForClip(project!, clip)), time)
         : undefined;
+    const openedBleep = bleeps.hidden.find(
+      (item) => bleepKey(item) === bleeps.opened,
+    );
     if (inspector === "text" && clip.texts?.some(isOpen)) texts.remove(opened!);
     else if (inspector === "sound" && clip.sounds?.some(isOpen))
       effects.remove(opened!);
+    else if (inspector === "sound" && openedBleep) bleeps.show(openedBleep);
     else if (change !== undefined) scenes.remove(change);
     else if (inspector === "broll" && project?.broll?.some(isOpen))
       pictures.remove(opened!);
@@ -2040,6 +2069,8 @@ export function Studio() {
         return texts.add();
       case "add-sound":
         return effects.add();
+      case "bleep":
+        return bleeps.toggleHere();
       case "show-both":
         return scenes.show();
       case "show-first":
@@ -2879,6 +2910,13 @@ export function Studio() {
                   // Two drags are two steps back.
                   onChange: (items) => void effects.put(items, updateAlone),
                 }}
+                bleeps={{
+                  hidden: bleeps.hidden,
+                  opened: inspector === "sound" ? bleeps.opened : undefined,
+                  onOpen: openBleep,
+                  onChange: (item, range) =>
+                    bleeps.move(item, range, updateAlone),
+                }}
                 views={
                   visualProject && !visualProject.demo
                     ? {
@@ -2951,6 +2989,9 @@ export function Studio() {
                     void addMusic(file, missing).catch(() => {}),
                   effects,
                   onShow: openSound,
+                  bleeps,
+                  onShowBleep: openBleep,
+                  onFindBleeps: showBleeps,
                 }}
                 texts={texts}
                 onShowText={openText}
@@ -3359,6 +3400,12 @@ export function Studio() {
                   onRemoveNoise: () => {
                     updateAppearance({ noise: "remove" });
                     showTool("sound");
+                  },
+                  onBleep: () => {
+                    // Whoever hides all of them already keeps that.
+                    if (!visualProject?.bleep || visualProject.bleep === "keep")
+                      updateAppearance({ bleep: "strong" });
+                    showBleeps();
                   },
                   onSound: effects.add,
                   onSoundsByThemselves: () => {

@@ -489,9 +489,10 @@ describe("words that nobody gets to hear", () => {
 
   it("beep as loud as the voice that they are heard instead of", () => {
     const beep = (settings: Parameters<typeof project>[0]) =>
-      mixed(settings).sounds?.list[0].gain ?? 0;
+      mixed(settings).sounds!.list[0].gain;
     expect(beep({ volume: 50 })).toBeCloseTo(0.05);
-    expect(beep({ volume: 0 })).toBe(0);
+    // Nothing is heard of either of them.
+    expect(mixed({ volume: 0 }).sounds).toBeUndefined();
     const waveform = heard([[20, -24]]);
     expect(db(beep({ waveform }) / 0.1)).toBeCloseTo(-10, 0);
     expect(beep({ waveform, evenLoudness: true })).toBeCloseTo(0.1);

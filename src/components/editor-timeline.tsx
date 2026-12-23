@@ -19,8 +19,11 @@ import {
   Plus,
   Scissors,
   Volume2,
+  VolumeX,
 } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
+import { dragHidden } from "@/lib/bleep-edits";
+import type { Hidden } from "@/lib/bleep-times";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { dragCutaway } from "@/lib/cutaways";
@@ -84,6 +87,7 @@ import { followPointer } from "./follow-pointer";
 import type { WrittenTexts } from "./preview-handles";
 import { stretchName } from "./scene-controls";
 import { useShortcutHint } from "./shortcut-keys";
+import { bleepKey, bleepName } from "./use-bleeps";
 import type { Listening } from "./use-listening";
 import { useWheel, wheelZoom } from "./use-wheel";
 import { useWidth } from "./use-width";
@@ -110,6 +114,8 @@ const SNAP_PIXELS = 8;
 const MAX_LABELS = 160;
 /** Narrower blocks can only be moved: their edges would cover them. */
 const MIN_EDGES_WIDTH = 28;
+/** Less of a word than fits in here says nothing. */
+const MIN_WORD_WIDTH = 46;
 /** Texts at the same time have rows of their own, but not without an end. */
 const MAX_TEXT_ROWS = 3;
 /** The same for sounds. Most of them are over before the next one comes. */
@@ -150,6 +156,16 @@ export type SoundTrack = Draft<ClipSound> & {
   onChange: (items: ClipSound[]) => void;
 };
 
+/** What nobody gets to hear, over the sound that it covers. */
+export type BleepTrack = {
+  hidden: readonly Hidden[];
+  /** Its key. */
+  opened?: string;
+  onOpen: (item: Hidden) => void;
+  /** Called once per finished drag. */
+  onChange: (item: Hidden, range: ClipRange) => void;
+};
+
 export function EditorTimeline({
   ref,
   project,
@@ -171,6 +187,7 @@ export function EditorTimeline({
   texts,
   views,
   sounds,
+  bleeps,
   listening,
   blocked = false,
 }: {
@@ -200,6 +217,7 @@ export function EditorTimeline({
   /** Absent without a clip, and for the sample. */
   views?: ViewTools;
   sounds: SoundTrack;
+  bleeps: BleepTrack;
   listening: Listening;
   blocked?: boolean;
 }) {
@@ -216,6 +234,10 @@ export function EditorTimeline({
   /** Scrolled away from the playhead on purpose. */
   const [away, setAway] = useState(false);
   const [drag, setDrag] = useState<ClipRange | null>(null);
+  /** What is left out in another place, until it is let go there. */
+  const [movedBleep, setMovedBleep] = useState<
+    (ClipRange & { key: string }) | null
+  >(null);
   const length = view.end - view.start;
   const whole = isWholeView(view, duration);
   const contains = (range: TimelineView, at: number) =>
@@ -355,7 +377,7 @@ export function EditorTimeline({
     part: Edge | "whole",
     {
       seen,
-      targets = [],
+      targets = snapTargets(project, "", time),
       move,
       onDraft,
       onOpen,
@@ -363,7 +385,7 @@ export function EditorTimeline({
     }: Draft<T> & {
       /** The part of it that can be grabbed. */
       seen: ClipRange;
-      /** Moments to land on, besides those of the project. */
+      /** Moments to land on, unless it is all those of the project. */
       targets?: number[];
       /** All that are there, and where this one is after it has moved. */
       move: (to: number) => { items: T[]; range: ClipRange };
@@ -376,7 +398,6 @@ export function EditorTimeline({
     const size = seen.end - seen.start;
     const grabbed =
       timeAt(event.clientX) - (part === "end" ? seen.end : seen.start);
-    const moments = [...snapTargets(project, "", time), ...targets];
     const reach = (SNAP_PIXELS / Math.max(1, width)) * length;
     let moved: T[] = [];
     followPointer(event, {
@@ -385,8 +406,8 @@ export function EditorTimeline({
         const to = pointer.altKey
           ? at
           : part === "whole"
-            ? snapStart(at, size, moments, reach)
-            : snapTime(at, moments, reach);
+            ? snapStart(at, size, targets, reach)
+            : snapTime(at, targets, reach);
         const { items, range } = move(to);
         moved = items;
         onDraft(moved);
@@ -433,9 +454,12 @@ export function EditorTimeline({
       ...texts,
       onOpen: () => texts.onOpen(item.id),
       seen: seenIn(item, clip),
-      targets: items
-        .filter(({ id }) => id !== item.id)
-        .flatMap(({ start, end }) => [start, end]),
+      targets: [
+        ...snapTargets(project, "", time),
+        ...items
+          .filter(({ id }) => id !== item.id)
+          .flatMap(({ start, end }) => [start, end]),
+      ],
       move: (to) => placed(items, item, dragText(item, part, to, clip)),
     });
   }
@@ -447,13 +471,15 @@ export function EditorTimeline({
   ) {
     const extent = extentOf(item.sound, sounds.own);
     const spans = soundSpans(clip);
-    const { time } = item;
     dragBlock(event, part, {
       ...sounds,
       onOpen: () => sounds.onOpen(item.id),
       // What counts is the moment of a sound, and not when it can be heard.
-      seen: part === "end" ? block : { start: time, end: time },
-      targets: soundMoments(sounds.project, clip),
+      seen: part === "end" ? block : { start: item.time, end: item.time },
+      targets: [
+        ...snapTargets(project, "", time),
+        ...soundMoments(sounds.project, clip),
+      ],
       move: (to) => {
         const next = dragSound(item, part, to, clip, extent);
         const { start, end } =
@@ -466,6 +492,27 @@ export function EditorTimeline({
           ),
           range: { start, end },
         };
+      },
+    });
+  }
+  /** Leaves something out at another time, or for longer. */
+  function dragBleep(
+    event: ReactPointerEvent<HTMLElement>,
+    item: Hidden,
+    part: Edge | "whole",
+    clip: Clip,
+  ) {
+    dragBlock<ClipRange>(event, part, {
+      seen: item,
+      // Words have a little room around them. Only the playhead is worth more.
+      targets: [time],
+      onOpen: () => bleeps.onOpen(item),
+      onDraft: (moved) =>
+        setMovedBleep(moved && { key: bleepKey(item), ...moved[0] }),
+      onChange: ([range]) => bleeps.onChange(item, range),
+      move: (to) => {
+        const range = dragHidden(item, part, to, clip);
+        return { items: [range], range };
       },
     });
   }
@@ -624,8 +671,8 @@ export function EditorTimeline({
     };
   };
 
-  const isNarrow = ({ start, end }: ClipRange) =>
-    ((end - start) / length) * width < MIN_EDGES_WIDTH;
+  const isNarrow = ({ start, end }: ClipRange, least = MIN_EDGES_WIDTH) =>
+    ((end - start) / length) * width < least;
 
   return (
     <section
@@ -787,6 +834,40 @@ export function EditorTimeline({
           {shown?.cuts?.filter(inView).map((cut) => (
             <i key={cut.start} className={styles.cut} style={place(cut)} />
           ))}
+          {selected &&
+            bleeps.hidden
+              .map((item) => ({ item, key: bleepKey(item) }))
+              .map(({ item, key }) => ({
+                ...{ item, key },
+                heard: movedBleep?.key === key ? movedBleep : item,
+              }))
+              .filter(({ heard }) => inView(heard))
+              .map(({ item, key, heard }, index) => (
+                <div
+                  key={`${key} ${index}`}
+                  className={`${styles.block} ${styles.bleep} ${bleeps.opened === key ? styles.opened : ""} ${isNarrow(heard) ? styles.narrow : ""}`}
+                  style={place(heard)}
+                  title={`${item.text ? `“${bleepName(item)}”` : "This moment"} is bleeped: drag to move, click to change`}
+                  onPointerDown={(event) =>
+                    dragBleep(event, item, "whole", selected)
+                  }
+                >
+                  {isNarrow(heard, MIN_WORD_WIDTH) ? (
+                    <VolumeX size={11} />
+                  ) : (
+                    <span dir="auto">{bleepName(item)}</span>
+                  )}
+                  {(["start", "end"] as const).map((edge) => (
+                    <i
+                      key={edge}
+                      data-edge={edge}
+                      onPointerDown={(event) =>
+                        dragBleep(event, item, edge, selected)
+                      }
+                    />
+                  ))}
+                </div>
+              ))}
           {focusPoints
             ?.filter((point) => contains(view, point.time))
             .map((point) => (

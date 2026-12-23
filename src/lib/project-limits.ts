@@ -57,6 +57,7 @@ export function projectLimitError(
     | "cues"
     | "clips"
     | "analyses"
+    | "bleeps"
     | "duration"
     | "cropKeyframes"
     | "cropScenes"
@@ -70,6 +71,8 @@ export function projectLimitError(
     return `A project can contain up to ${PROJECT_LIMITS.clips.toLocaleString("en-US")} clips. Delete some clips before adding more.`;
   if ((project.analyses?.length ?? 0) > PROJECT_LIMITS.analysisRuns)
     return `A project can retain up to ${PROJECT_LIMITS.analysisRuns.toLocaleString("en-US")} AI analyses. Start a new project before running another analysis.`;
+  if ((project.bleeps?.length ?? 0) > PROJECT_LIMITS.bleeps)
+    return `A project can hold up to ${PROJECT_LIMITS.bleeps.toLocaleString("en-US")} words that you have bleeped one by one. Add the ones that come often to the list in Sound instead.`;
   const motionError = movementError(project, project.duration);
   if (motionError) return `Project focus: ${motionError}`;
   for (const [index, clip] of project.clips.entries()) {

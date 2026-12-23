@@ -2,6 +2,7 @@
 import { useRef } from "react";
 import { Music } from "lucide-react";
 import { keptRanges, outputDuration } from "@/lib/cuts";
+import type { Hidden } from "@/lib/bleep-times";
 import { SOUND_FILES } from "@/lib/dropped-file";
 import { DISTURBING, noiseBelowVoice } from "@/lib/noise-level";
 import { knowsSpeech, loudnessGain, SOUND_DEFAULTS } from "@/lib/sound-mix";
@@ -13,11 +14,14 @@ import {
   type Project,
   type SoundSettings,
 } from "@/lib/types";
+import { BleepControls, BLEEPS_ID } from "./bleep-controls";
 import { Choice, Slider } from "./controls";
 import { SoundEffects } from "./sound-effects";
 import type { ListeningControls } from "./tighten-panel";
+import type { BleepTools } from "./use-bleeps";
 import type { MusicLibrary } from "./use-music";
 import type { SoundEffectTools } from "./use-sounds";
+import type { PlaceInClip } from "./word-picker";
 import styles from "./inspector.module.css";
 
 export type SoundTools = {
@@ -32,6 +36,11 @@ export type SoundTools = {
   problems: ReadonlyMap<string, string>;
   /** Opens a sound and goes to its moment. */
   onShow: (id: string) => void;
+  bleeps: BleepTools;
+  /** The same for something that nobody gets to hear. */
+  onShowBleep: (item: Hidden) => void;
+  /** Goes to where lists of such words are chosen. */
+  onFindBleeps: () => void;
 };
 
 export function SoundPanel({
@@ -39,16 +48,20 @@ export function SoundPanel({
   clip,
   tools,
   listening,
+  place,
   update,
   onPlayFrom,
+  onTranscribe,
 }: {
   /** With the clip's own settings applied. */
   project: Project;
   clip?: Clip;
   tools: SoundTools;
   listening: ListeningControls;
+  place: PlaceInClip;
   update: (changes: Partial<SoundSettings>) => void;
   onPlayFrom: (time: number) => void;
+  onTranscribe: () => void;
 }) {
   const { evenLoudness = false, mono = false } = project;
   const { fadeIn = 0, fadeOut = 0 } = project;
@@ -56,7 +69,10 @@ export function SoundPanel({
     <>
       <div className="control-heading">
         <h3>Get heard.</h3>
-        <p>Loudness, noise, music and sound effects. Press play to listen.</p>
+        <p>
+          Loudness, noise, bleeps, music and sound effects. Press play to
+          listen.
+        </p>
       </div>
       <h4 className={styles.section}>Voices</h4>
       {project.demo && (
@@ -125,6 +141,19 @@ export function SoundPanel({
           <p className="hint">{noiseNote(project, clip)}</p>
         </>
       )}
+      <h4 id={BLEEPS_ID} tabIndex={-1} className={styles.section}>
+        Bleep words
+      </h4>
+      <BleepControls
+        project={project}
+        clip={clip}
+        tools={tools.bleeps}
+        place={place}
+        update={update}
+        onShow={tools.onShowBleep}
+        onPlayFrom={onPlayFrom}
+        onTranscribe={onTranscribe}
+      />
       <h4 className={styles.section}>Music</h4>
       <MusicControls
         project={project}

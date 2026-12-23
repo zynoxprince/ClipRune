@@ -53,7 +53,8 @@ beforeEach(() => {
 });
 
 async function run(
-  settings: Partial<VisualSettings> & Pick<Project, "waveform" | "audioOnly">,
+  settings: Partial<VisualSettings> &
+    Partial<Pick<Project, "waveform" | "audioOnly" | "cues" | "words">>,
   {
     clip = {},
     signal = new AbortController().signal,
@@ -108,6 +109,25 @@ describe("the sound of an export", () => {
     expect(state.listen).toHaveBeenCalledOnce();
     expect(stages[0]).toBe("Listening to how loud this video is");
     expect(sound!.mix.voice[250]).toBeCloseTo(10 ** (6 / 20), 2);
+  });
+
+  it("listens for pauses where words without a time are left out", async () => {
+    // The word is said after a pause that takes the first half of its caption.
+    state.listen.mockResolvedValue({ ...quietVoice, quiet: [[2, 5]] });
+    const settings = {
+      ...({ bleep: "strong", bleepSound: "silence" } as const),
+      cues: [{ id: "a", start: 2, end: 8, text: "fuck" }],
+    };
+    const { sound, stages } = await run(settings);
+    expect(stages[0]).toBe("Listening for pauses in this video");
+    expect(sound!.mix.hidden).toEqual([[4.8, 8.2]]);
+    // There is nothing to find out where every word has its time.
+    state.native.mockClear();
+    state.listen.mockClear();
+    const words = [{ text: "fuck", start: 6, end: 7 }];
+    const exact = await run({ ...settings, words });
+    expect(exact.sound!.mix.hidden).toEqual([[5.95, 7.05]]);
+    expect(state.listen).not.toHaveBeenCalled();
   });
 
   it("says what to do when leveling is impossible", async () => {

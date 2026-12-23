@@ -336,6 +336,29 @@ function speakerEdit(
   return edits.length === 1 ? edits[0] : null;
 }
 
+/**
+ * Moving the edges of what is left out. If a list has found the word, its first
+ * step writes down where it is, and all the others only change that.
+ */
+function bleepEdit(
+  before: readonly Bleep[] = [],
+  after: readonly Bleep[] = [],
+): string | null {
+  const last = after.at(-1);
+  const isFirst =
+    last?.of &&
+    after.length === before.length + 1 &&
+    before.every((bleep, index) => bleep === after[index]);
+  if (isFirst) return `bleep:${last.id}`;
+  const entry = onlyChange(before, after);
+  if (!entry) return null;
+  return changedKeys(entry.before, entry.after).every((field) =>
+    CONTINUOUS_BLEEP.has(field),
+  )
+    ? `bleep:${entry.after.id}`
+    : null;
+}
+
 /** One entry of a list that changes little by little. */
 function entrySignature<T extends { id: string }>(
   kind: string,
@@ -372,12 +395,7 @@ export function editSignature(before: Project, after: Project): string | null {
         CONTINUOUS_BROLL,
       );
     if (own.length === 1 && own[0] === "bleeps")
-      return entrySignature(
-        "bleep",
-        before.bleeps,
-        after.bleeps,
-        CONTINUOUS_BLEEP,
-      );
+      return bleepEdit(before.bleeps, after.bleeps);
     // A project-wide style change also clears that setting from single clips.
     if (before.clips.length !== after.clips.length) return null;
     return styleSignature(before, after, own);

@@ -238,10 +238,27 @@ A recording of both opens as a split screen: all of the screen, and below it who
 - **Background noise** turns down what sounds the same all the time: a fan, hiss, hum, a street. **Reduce** (12 dB) is hardly ever wrong. **Remove** (24 dB) is for loud noise; it may take something from music in the recording. People who talk in the background stay. Once ClipRune has listened to the video, for example because you polished a clip, it says how far the noise is below the voices. From 40 dB on it is hard to hear: publishers of audiobooks [ask for about as much](https://help.acx.com/s/article/acx-audio-submission-requirements).
 - **Same sound on both sides** repairs a microphone that is only heard left or right.
 - **Music** from your own files (up to 10 minutes and 60 MB each) repeats as long as the clip lasts, and gets quieter while somebody speaks. It returns only in breaks of at least 1.6 seconds, so it does not pump. Only use music that you may publish.
+- [**Bleep words**](#bleep-words) that nobody should hear.
 - [**Sound effects**](#sound-effects) by themselves or wherever you want them.
 - Volume, and fades at the beginning and the end.
 
 The preview plays exactly the mix that is exported. Tracks and sounds of your own are kept in a library in this browser, which **Device storage** lists. Projects only remember which ones they use, and say so when one is missing.
+
+### Bleep words
+
+A beep takes the place of a word, or silence, and captions, titles and texts on the picture show stars instead: "Damn" becomes "D***", and nothing is left of a name. All of it is found in the captions, on your device.
+
+- **Swear words** has two lists, in 14 languages: strong ones, or all of them. A word that is harmless in another language only counts where its own is spoken, so "dick" in a German video stays what it is, which is "thick". The lists have common words and only a few slurs. **Listen to a clip before you post it**, and add what is missing.
+- **Names and other words** is for clients, addresses, or a competitor. A star stands for any ending, so "Acme*" finds "Acmes", too.
+- **Choose words in the text** shows what is said in the clip. Press a word, or drag across a phrase. In **Tighten**, a switch above the text does the same.
+- `B` bleeps the word at the playhead, or the one you have just heard while the video plays. Press it again to hear the word after all. Where nobody has written anything down, it takes four tenths of a second.
+- **On the timeline**, a dark band over the waveform shows what is left out. Drag it, or its edges, if a piece of the word can still be heard.
+
+Words that you choose by hand count in every clip that has them. Lists can be different for each clip, with the switch between **All clips** and **This clip** at the top of the tools.
+
+Files with captions and the drafts of posts have the stars as well, unless you switch them off. The transcript itself keeps what was really said: it is only for you, and finding clips and translating work better with it.
+
+**How exact is it?** Transcripts from a cloud model say when each word is heard. Everything else, such as captions from Whisper on your device or from a file, only says when a whole line is heard, so the time of a word is estimated and more is left out around it. With captions of up to six words, that covered 98% of the longer words in recordings of people who read sentences aloud. In a long sentence without captions of its own it was 94%, and people who talk freely are less even. The list says which times are estimates. ClipRune also listens for pauses then, because no word is said in one.
 
 ### Sound effects
 
@@ -291,7 +308,7 @@ An export uses the state from the moment it started, whatever you go on editing.
 
 The timeline has pictures from the video, the waveform, captions, your texts and pictures, what is seen when, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
 
-`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
+`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `B` bleeps a word, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
 
 ## Long videos and links
 

@@ -111,6 +111,17 @@ describe("swear words", () => {
     expect(found("Don't be a dick. DICK!")).toEqual(["dick", "DICK"]);
   });
 
+  it("are found where a transcript puts spaces that nobody writes", () => {
+    const chinese = { languages: ["zh" as const] };
+    expect(found("我 说 他 妈 的 好", chinese)).toEqual(["他 妈 的"]);
+    expect(hidden("我 说 他 妈 的 好", chinese)).toBe("我 说 他 * * 好");
+    expect(found("今日 は ク ソ 暑い", { languages: ["ja"] })).toEqual([
+      "ク ソ",
+    ]);
+    // Between other words, a space is never without a meaning.
+    expect(found("sh it", { languages: ["zh"] })).toEqual([]);
+  });
+
   it("may have been left out before", () => {
     const text = "What the f***, this [ __ ] is f*cking s**t **** [bleep]";
     expect(found(text, { swearing: "strong" })).toEqual([
@@ -183,6 +194,18 @@ describe("stars", () => {
       "****** *******",
     );
   });
+  it("cover everything of two that overlap, and leave nothing of a name", () => {
+    const text = "that shit storm again";
+    expect(hidden(text)).toBe("that s*** storm again");
+    expect(hidden(text, { own: ["shit storm"] })).toBe("that **** ***** again");
+    expect(hidden(text, { own: ["that shit"] })).toBe("**** **** storm again");
+    const name = "that mother fucker Jones";
+    expect(found(name)).toEqual(["mother fucker"]);
+    expect(hidden(name, { own: ["fucker Jones"] })).toBe(
+      "that ****** ****** *****",
+    );
+  });
+
   it("count letters the way people do", () => {
     expect(hidden("씨발")).toBe("씨*");
     expect(hidden("चूतिया है", { languages: ["hi"] })).toBe("चू** है");

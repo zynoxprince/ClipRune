@@ -4,6 +4,7 @@ import {
   hiddenInClip,
   hiddenTimes,
   isHidden,
+  wantsPauses,
   type Bleeped,
 } from "@/lib/bleep-times";
 import type { ClipRange } from "@/lib/cuts";
@@ -130,6 +131,12 @@ describe("what nobody gets to hear", () => {
     ]);
   });
 
+  it("is somewhere in a sentence that has no spaces", () => {
+    const cue = { id: "a", start: 10, end: 20, text: "今日はクソ暑いですね" };
+    const [item] = hidden({ cues: [cue], bleep: "strong" }, { cues: [] });
+    expect(item).toMatchObject({ text: "クソ", of: [13, 15] });
+  });
+
   it("covers a word whose edges another transcript knows better", () => {
     const words = spoken(TEXT, 0.12);
     const own: Bleep = { id: "a", start: 1, end: 1.4 };
@@ -151,11 +158,18 @@ describe("the words that are hidden", () => {
     expect(which({ bleeps: [{ id: "a", start: 1.5, end: 1.9 }] })).toEqual([
       "this",
     ]);
+    const short = { text: "a", start: 1.41, end: 1.47 };
+    expect(isHidden(short, hidden({ bleep: "strong" }))).toBe(false);
     const long: Bleep = { id: "a", start: 1, end: 2.5, of: [1.5, 1.9] };
     expect(which({ bleeps: [long] })).toEqual(["fuck", "this", "shit"]);
     // What is hidden somewhere else was still said there.
     const away: Bleep = { id: "a", start: 3, end: 3.1, of: [1.5, 1.9] };
     expect(which({ bleeps: [away] })).toEqual(["this"]);
+    // Where times are estimates, only the words that were chosen are.
+    const guessed = hidden({ bleeps: [{ ...long, text: "this" }] }, written);
+    expect(
+      clipWords(written, all).filter((word) => isHidden(word, guessed)),
+    ).toMatchObject([{ text: "this" }]);
   });
 });
 
@@ -193,6 +207,12 @@ describe("what is left out of a finished clip", () => {
       near([0.45, 0.7]),
     );
     expect(times(clip({ start: 1.2 }))[0]).toEqual(near([0, 0.25]));
+    // What is left before a cut has nothing to do with it.
+    expect(times(clip({ cuts: [cut(0.6, 1.2)] }))[0]).toEqual(
+      near([0.1, 0.35]),
+    );
+    // Nobody recognizes a word by its first hundredth of a second.
+    expect(inClip(clip({ cuts: [cut(1.01, 1.5)] }))).toEqual(["shit"]);
     expect(times(clip({ end: 2.2 }))[1]).toEqual(near([1.45, 1.7]));
   });
 
@@ -200,10 +220,30 @@ describe("what is left out of a finished clip", () => {
     expect(times(clip(), { bleepList: ["this"] })).toEqual([
       near([0.45, 1.95]),
     ]);
+    // One of them can be inside another one.
+    const bleeps = [
+      { id: "a", start: 1, end: 2.9 },
+      { id: "b", start: 1.5, end: 1.9 },
+    ];
+    expect(times(clip(), { bleep: "keep", bleeps })).toEqual([
+      near([0.45, 2.45]),
+    ]);
     // A cut brings two of them together.
     expect(times(clip({ cuts: [cut(1.45, 1.9)] }))).toEqual([
       near([0.45, 1.5]),
     ]);
+  });
+
+  it("can be found better where pauses are known, if times are estimates", () => {
+    const wants = (project: Bleeped, changes: Partial<Bleeped> = {}) =>
+      wantsPauses({ ...project, bleep: "strong", ...changes }, clip());
+    expect(wants(written)).toBe(true);
+    expect(wants(written, { bleep: "keep" })).toBe(false);
+    expect(wants(heard)).toBe(false);
+    const waveform = { peaks: [], duration: 60 };
+    expect(wants(written, { waveform })).toBe(true);
+    const known = { ...waveform, quiet: [] };
+    expect(wants(written, { waveform: known })).toBe(false);
   });
 
   it("is sure to cover its words at another tempo", () => {

@@ -1,0 +1,25 @@
+/* The heading of the section is right above it. */
+.first {
+  margin-top: 0;
+}
+
+.words summary {
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.words[open] {
+  padding-bottom: 6px;
+}
+
+.stars {
+  margin-top: 14px;
+}
+
+/* Phones have no keyboard. */
+@media (hover: none) {
+  .keys {
+    display: none;
+  }
+}

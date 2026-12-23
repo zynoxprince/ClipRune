@@ -444,6 +444,21 @@ describe("a voice that nobody gets to hear for a while", () => {
     audible(heard(0.8));
   });
 
+  it("leaves sooner when somebody makes it faster just before", () => {
+    const { stage, gate, context } = stageFor();
+    stage.set(hiding());
+    stage.cue(0);
+    const seen = (at: number, time: number, speed: number) => {
+      context.currentTime = at;
+      stage.follow(time, speed);
+    };
+    seen(0.6, 0.6, 1);
+    seen(0.65, 0.65, 2);
+    context.currentTime = 0.82;
+    audible(gate.gain.heard(0.8));
+    silent(gate.gain.heard(0.83));
+  });
+
   it("is silent from the beginning where playback begins in one", () => {
     const { stage, gate } = stageFor();
     stage.set(hiding());

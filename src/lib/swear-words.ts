@@ -243,6 +243,9 @@ const swearPatterns = remembered((key) => {
     patternOf(pick(all.filter(isUnspaced)), true),
   ];
 });
+/** In so many languages, a filter knows what is common. */
+export const LANGUAGE_COUNT = Object.keys(WORDS).length;
+
 /** Somebody's own words, with a star for any ending. */
 const ownPatterns = remembered((key) => {
   const words = key.split("\n").flatMap((entry) => {

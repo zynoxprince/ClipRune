@@ -135,10 +135,30 @@ export function moveHidden(
   const { bleeps = [] } = project;
   const { id = newId(), of } = item;
   const words = named(wordsUnder(project, item));
-  const moved: Bleep = { id, start, end, of, ...words };
+  // Around the very first word there is less to leave out.
+  const moved: Bleep = { id, start: Math.max(0, start), end, of, ...words };
   return item.id
     ? bleeps.map((bleep) => (bleep.id === id ? moved : bleep))
     : [...bleeps, moved];
+}
+
+/** Nobody would notice that less is left out. */
+export const SHORTEST_BLEEP = 0.05;
+/** When something is left out after it was dragged, or one of its edges. */
+export function dragHidden(
+  { start, end }: Range,
+  part: "start" | "end" | "whole",
+  to: number,
+  clip: Range,
+): Range {
+  const between = (lowest: number, value: number, highest: number) =>
+    Math.max(lowest, Math.min(value, highest));
+  if (part === "start")
+    return { start: between(clip.start, to, end - SHORTEST_BLEEP), end };
+  if (part === "end")
+    return { start, end: between(start + SHORTEST_BLEEP, to, clip.end) };
+  const from = between(clip.start, to, clip.end - (end - start));
+  return { start: from, end: from + end - start };
 }
 
 /** Nobody hits a key right in the middle of a word. */

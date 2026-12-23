@@ -1,4 +1,5 @@
 import { projectForClip } from "./appearance";
+import { wantsPauses } from "./bleep-times";
 import { followBrollImages } from "./broll-store";
 import { loadFonts, neededFonts } from "./caption-fonts";
 import { cutawaysIn } from "./cutaways";
@@ -29,12 +30,14 @@ async function hearSound(
   const { evenLoudness, waveform, duration } = project;
   const wave = lacksLevels(project);
   // Music needs to know the voice's level as well, but can do without.
-  const level = !waveform?.loudness && needsLoudness(project, clip);
-  if (!source || !(wave || level)) return project;
+  const level = wave || (!waveform?.loudness && needsLoudness(project, clip));
+  if (!source || !(level || wantsPauses(project, clip))) return project;
   onStage?.(
     project.audioOnly
       ? "Listening to this recording"
-      : "Listening to how loud this video is",
+      : level
+        ? "Listening to how loud this video is"
+        : "Listening for pauses in this video",
   );
   const [{ listen }, { NoAudioError }] = await Promise.all([
     import("./listen"),

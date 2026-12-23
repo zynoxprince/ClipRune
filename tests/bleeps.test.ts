@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  decisionOn,
   decisionsOf,
   leavesOut,
+  readWords,
   shownCaption,
   shownText,
   type Captioned,
@@ -20,6 +22,21 @@ const read = (settings: Partial<Project>, text = TEXT) =>
 const during = (first: number, last = first, more: Partial<Bleep> = {}) => ({
   ...{ id: `${first}`, start: first / 2, end: last / 2 + 0.4 },
   ...more,
+});
+
+describe("words that somebody types", () => {
+  it("have commas between them, however these are written", () => {
+    expect(readWords("Acme, Anna  Smith;Ben\nCem")).toEqual([
+      ...["Acme", "Anna Smith", "Ben", "Cem"],
+    ]);
+    expect(readWords("アンナ、ベン，陈、")).toEqual(["アンナ", "ベン", "陈"]);
+    expect(readWords("آنا، بن")).toEqual(["آنا", "بن"]);
+  });
+
+  it("count once, and only if there is something to look for", () => {
+    expect(readWords("Acme, acme, ACME*, *, …, ,")).toEqual(["Acme", "ACME*"]);
+    expect(readWords(" , ")).toEqual([]);
+  });
 });
 
 describe("captions of what nobody gets to hear", () => {
@@ -81,10 +98,26 @@ describe("captions of what nobody gets to hear", () => {
     expect(read({ bleep: "all", bleeps: [during(4, 4, { off: true })] })).toBe(
       "What the f***, this shit is d*** good",
     );
+    // Without the list, nobody has to object anymore.
+    const off = during(2, 2, { off: true });
+    expect(read({ bleeps: [during(3), off] })).toBe(
+      "What the fuck, **** shit is damn good",
+    );
     // A beep that somebody has moved is still about the same words.
     const moved = during(7, 7, { of: [1.5, 1.9] });
     expect(read({ bleeps: [moved] })).toBe(
       "What the fuck, **** shit is damn ****",
+    );
+  });
+
+  it("hide all of a word that somebody has chosen", () => {
+    const text = "This damn-good shit";
+    const settings = { words: spoken(text), cues: [caption(text)] };
+    const say = (changes: Partial<Project>) =>
+      shownCaption({ ...settings, ...changes }, settings.cues[0]);
+    expect(say({ bleep: "all" })).toBe("This d***-good s***");
+    expect(say({ bleep: "all", bleeps: [during(1)] })).toBe(
+      "This d***-**** s***",
     );
   });
 
@@ -104,6 +137,13 @@ describe("captions of what nobody gets to hear", () => {
     );
     expect(read({ words: heard, bleep: "strong" }, german)).toBe(
       german.replace("scheiße", "s******"),
+    );
+    // Other words can mean something else there.
+    const english = spoken("Some of them die in Rome");
+    const after = "Manche von ihnen sterben, die nach Rome gehen";
+    const bleep = [during(3), during(5)];
+    expect(read({ words: english, bleeps: bleep }, after)).toBe(
+      after.replace("Rome", "****"),
     );
     // Nobody hides a name that may be heard after all.
     const off = [during(2, 2, { off: true })];
@@ -168,6 +208,21 @@ describe("titles and other texts", () => {
   });
 });
 
+describe("a decision", () => {
+  const word = { start: 1, end: 1.4 };
+  it("is about the words that were chosen, and those under its edges", () => {
+    const own: Bleep = { id: "a", start: 1, end: 1.4 };
+    expect(decisionOn([own], word)).toBe(own);
+    expect(decisionOn([own], { start: 1.3, end: 1.9 })).toBeUndefined();
+    const moved: Bleep = { id: "b", start: 0.9, end: 2.5, of: [1.5, 1.9] };
+    expect(decisionOn([moved], word)).toBe(moved);
+    // Nobody knows whether a word is there if its time is only an estimate.
+    expect(decisionOn([moved], { ...word, estimated: true })).toBeUndefined();
+    const same = { start: 1.5, end: 1.9, estimated: true };
+    expect(decisionOn([moved], same)).toBe(moved);
+  });
+});
+
 describe("a decision about words that nobody has heard one by one", () => {
   const cues = [caption("we all know that fucking thing is late", 0)];
   /** The same decision, by all that is known. */
@@ -188,6 +243,18 @@ describe("a decision about words that nobody has heard one by one", () => {
     expect(place({ words }, { text: "fucking" })).toEqual({
       ...{ id: "a", start: 2.5, end: 2.9, text: "fucking" },
     });
+    // They are the same however somebody writes them now.
+    const loud = [caption("We all know THAT, Fucking, thing is late", 0)];
+    expect(place({ cues: loud, words }, { text: "fucking" }).start).toBe(2.5);
+  });
+
+  it("is looked for again as soon as more is known", () => {
+    const bleeps = [{ id: "a", start: 1.6, end: 2.1, text: "fucking" }];
+    const start = (words?: Captioned["words"]) =>
+      decisionsOf({ cues, bleeps, words })[0].start;
+    expect(start()).toBeCloseTo(1.6, 1);
+    expect(start(spoken(cues[0].text, 0.5))).toBe(2.5);
+    expect(start(spoken(cues[0].text, 1))).toBe(3);
   });
 
   it("means the nearest one of several, and stays if there is none", () => {
@@ -215,5 +282,11 @@ describe("a decision about words that nobody has heard one by one", () => {
     expect(place({ words }, moved)).toEqual({
       ...{ id: "a", text: "fucking", start: 1, end: 3, of: [2.5, 2.9] },
     });
+    // It is about the words that were chosen, wherever its edges are now.
+    const twice = spoken("damn it this damn thing");
+    const far = { text: "damn", start: 0, end: 0.3, of: [1.6, 2] } as const;
+    expect(place({ words: twice }, { ...far, of: [...far.of] }).of).toEqual([
+      1.5, 1.9,
+    ]);
   });
 });

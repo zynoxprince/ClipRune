@@ -158,6 +158,7 @@ export function Inspector({
   const moving = movementIn(styled);
   const aimed = !!clip?.appearance?.[moving];
   const kind = tab === "sound" ? "sound" : "picture";
+  const place = { time: source.time, playing: source.playing, seek };
   const scopePicker = (
     <ScopePicker
       clip={clip}
@@ -184,13 +185,13 @@ export function Inspector({
           <TightenPanel
             project={project}
             clip={clip}
-            time={source.time}
-            playing={source.playing}
+            place={place}
+            bleeps={sound.bleeps}
             listening={listening}
-            seek={seek}
             onPlayFrom={onPlayFrom}
             onChange={updateClip}
             onSpeedToAll={onSpeedToAll}
+            onFindBleeps={sound.onFindBleeps}
             onTranscribe={onTranscribe}
           />
         )}
@@ -271,8 +272,10 @@ export function Inspector({
             clip={clip}
             tools={sound}
             listening={listening}
+            place={place}
             update={updateStyle}
             onPlayFrom={onPlayFrom}
+            onTranscribe={onTranscribe}
           />
         )}
         {tab === "frame" && (

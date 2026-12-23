@@ -72,6 +72,23 @@ describe("editor and backup limits", () => {
     );
   });
 
+  it("says where many words to bleep belong", () => {
+    const project = demoProject();
+    const bleeps = Array.from(
+      { length: PROJECT_LIMITS.bleeps },
+      (_, index) => ({
+        ...{ id: `${index}`, start: index / 100, end: index / 100 + 0.01 },
+      }),
+    );
+    expect(projectLimitError({ ...project, bleeps })).toBeUndefined();
+    const more = [...bleeps, { id: "more", start: 1, end: 2 }];
+    expect(projectLimitError({ ...project, bleeps: more })).toContain(
+      "Add the ones that come often to the list in Sound instead.",
+    );
+    expect(projectSchema.safeParse({ ...project, bleeps: more }).success).toBe(
+      false,
+    );
+  });
   it("rejects oversized imported caption text without truncating it", () => {
     const project = demoProject();
     const text = "x".repeat(PROJECT_LIMITS.captionCharacters + 1);

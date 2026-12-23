@@ -43,7 +43,7 @@ Browsers without a streaming decoder (`AudioDecoder`) fall back to Web Audio, wh
 2. `resample.ts` folds surround sound to stereo and changes the sample rate.
 3. `clean-audio.ts`, if the clip asks for it, takes steady noise out.
 4. `stretch.ts`, for a clip with a speed of its own, takes more or less time for the same sound without changing how high it is.
-5. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), adds music that makes room for speech and [sound effects](#sound-effects), and holds peaks below −1.5 dB with a limiter that sees them coming.
+5. `mix-audio.ts`, if the clip asks for it, applies the gains that `sound-mix.ts` has planned (even loudness, volume, fades), leaves out [what nobody should hear](#bleeps), adds music that makes room for speech and [sound effects](#sound-effects), and holds peaks below −1.5 dB with a limiter that sees them coming.
 
 **Without the noise of the room.** `noise-remover.js` divides the sound into pitches, about 23 Hz wide, and learns how loud each of them is when nobody speaks. It starts with the quietest moments in the first four seconds of the clip (`clip-noise.ts`), so that nothing has to fade away first, and goes on listening. For every pitch and moment it then asks how likely it is that somebody is heard there, looking at its neighbors in time and pitch as well. What is a voice passes as it is, everything else gets 12 dB (**Reduce**) or 24 dB (**Remove**) quieter. Silence teaches it nothing, so a muted stretch does not make it forget.
 
@@ -87,6 +87,28 @@ Compared with FFmpeg's `atempo`, on generated speech and on 132 short bursts of 
 
 The preview plays the same plan through Web Audio (`sound-player.ts`), so both sound alike. Music and sounds are started 0.15 s ahead there, since a timer that is late would be heard.
 
+### Bleeps
+
+`bleep-times.ts` says what is left out, and `hiddenTimes()` when that is in the finished clip, after cuts and speed. Nothing that a list has found is stored, only what somebody has decided (`bleeps`), so another list, a corrected caption or a new transcript count at once.
+
+**Nothing of the word is left.** Between its edges the voice is not quieter but zero, with 10 ms of fading outside of them. It is taken out before the limiter and before anything is added, so not even a trace of it is in the file. The beep is one of the calculated sounds, 6 dB below the voice.
+
+**The edges have some room.** It is 0.05 s on each side where a model has timed every word, which makes up for how exact these times are. If only the time of a whole caption is known, its words share it by their letters, pauses are left out of the sum (`spreadSpeech()` in `word-times.ts`), and the room is 0.2 s. That number was measured with 160 sentences of the TIMIT corpus, whose words were timed by hand. The table says how many of the 867 words with four letters or more are covered, with at most 30 ms of them outside:
+
+| Room on each side | Captions of up to six words | Whole sentences |
+| ----------------- | --------------------------- | --------------- |
+| 0.05 s            | 68%                         | 51%             |
+| 0.10 s            | 84%                         | 70%             |
+| 0.15 s            | 94%                         | 86%             |
+| **0.20 s**        | **98%**                     | **94%**         |
+| 0.25 s            | 99%                         | 97%             |
+
+These people read aloud, and the captions had exact times. Real talk will be somewhat worse, which is why the interface calls such times estimates and asks to listen.
+
+Pauses are only known once ClipRune has listened to the recording. Where such an estimate decides what is left out, it does that by itself, in the editor and before an export (`wantsPauses()`).
+
+**In the preview, a gate closes on time even on a busy computer.** `sound-stage.ts` tells the audio thread up to a second ahead when a word begins, and plans it anew if playback turns out slower or faster than that. The gate opens again only once playback has passed the end of the word. It comes before the noise remover, which passes on what it has heard 43 ms earlier.
+
 `export-audio-pump.ts` passes the finished sound to the encoder in step with the picture. **Browsers without an AAC encoder** get their MP4 like this: the sound alone is encoded as Opus, FFmpeg.wasm turns it into AAC, and the packets go into the video while the picture is encoded. That way the video is written once, and a converter that cannot load fails at the start and not at the end. The intermediate file is a WebM, because the converter only leaves out an encoder's run-up when the container says how long it is.
 
 ## What the preview does differently
@@ -107,10 +129,10 @@ npx vitest run \
   tests/clip-noise.test.ts tests/noise-level.test.ts \
   tests/sound-stage.test.ts tests/loudness.test.ts \
   tests/quiet.test.ts tests/listen.test.ts tests/export-audio-pump.test.ts \
-  tests/aac-sound.test.ts
+  tests/aac-sound.test.ts tests/bleep-times.test.ts tests/word-times.test.ts
 ```
 
-In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. `e2e/noise.spec.ts` measures what is left of a fan in both kinds of exports and in the preview. Other specs measure loudness, fades, ducking and joints. All media is generated.
+In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. `e2e/noise.spec.ts` measures what is left of a fan in both kinds of exports and in the preview, and `e2e/bleep.spec.ts` what is left of a word. Other specs measure loudness, fades, ducking and joints. All media is generated.
 
 Two things to know when you measure:
 

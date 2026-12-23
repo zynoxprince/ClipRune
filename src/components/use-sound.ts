@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { projectForClip } from "@/lib/appearance";
+import { wantsPauses } from "@/lib/bleep-times";
 import type { HeardSound } from "@/lib/clip-sounds";
 import { soundKey, type AnySound } from "@/lib/effect-sounds";
 import type { LoadedSounds } from "@/lib/mix-audio";
@@ -41,13 +42,12 @@ export function useSound({
   blocked: boolean;
   library: MusicLibrary;
 }) {
-  const mix = useMemo(
-    () =>
-      project && clip
-        ? soundMix(projectForClip(project, clip), clip)
-        : undefined,
-    [project, clip],
-  );
+  const { mix, guesses } = useMemo(() => {
+    if (!project || !clip) return {};
+    const styled = projectForClip(project, clip);
+    const mix = soundMix(styled, clip);
+    return { mix, guesses: !!mix?.hidden && wantsPauses(styled, clip) };
+  }, [project, clip]);
   const choice = mix?.music?.choice;
   const id = choice?.id;
   const track = library.tracks?.find((track) => track.id === id);
@@ -83,12 +83,13 @@ export function useSound({
   useEffect(() => player.mute(muted), [player, muted]);
 
   // Leveling, and music or sounds that fit the voice, need to know how loud it
-  // is. A wave shows it.
+  // is. A wave shows it. Words that nobody has timed are not said in a pause.
   const wanted = project && projectForClip(project, clip);
   const unknown =
     !!wanted &&
     ((!!(wanted.evenLoudness || wanted.music || mix?.sounds) &&
       !wanted.waveform?.loudness) ||
+      guesses ||
       lacksLevels(wanted));
   const ready = !!media && unknown && !busy && !blocked;
   const asked = useRef<Blob | undefined>(undefined);

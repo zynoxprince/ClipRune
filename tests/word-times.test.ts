@@ -42,6 +42,19 @@ describe("words that nobody has heard one by one", () => {
     );
   });
 
+  it("have nothing to do with the pauses before them", () => {
+    const quiet: [number, number][] = [
+      [0, 1],
+      [4, 4.5],
+    ];
+    expect(spreadSpeech(3, 5, ["aa", "aa"], quiet)).toEqual(
+      near([
+        [3, 3.75],
+        [3.75, 5],
+      ]),
+    );
+  });
+
   it("are somewhere even if nothing was heard at all", () => {
     expect(spreadSpeech(2, 4, ["a", "b"], [[0, 9]])).toEqual(
       near([

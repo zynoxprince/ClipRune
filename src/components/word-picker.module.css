@@ -47,12 +47,17 @@
   color: var(--tint-ink);
 }
 
-.words button[aria-pressed="true"],
-.sentences button[aria-pressed="true"] {
+.cut button[aria-pressed="true"] {
   color: var(--muted);
   text-decoration: line-through;
   text-decoration-color: var(--danger);
   text-decoration-thickness: 1.5px;
+}
+
+/* Like a black bar, but whoever edits has to be able to read it. */
+.bleep button[aria-pressed="true"] {
+  background: var(--bleeps);
+  color: var(--bleeps-ink);
 }
 
 .words button[data-mark="cut"],
@@ -60,6 +65,11 @@
   background: var(--danger-soft);
   color: var(--danger);
   text-decoration: line-through;
+}
+
+.words button[data-mark="bleep"] {
+  background: var(--bleeps);
+  color: var(--bleeps-ink);
 }
 
 .words button[data-mark="kept"],

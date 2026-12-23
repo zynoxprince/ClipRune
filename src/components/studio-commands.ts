@@ -16,6 +16,7 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
   split: "cut divide",
   "add-text": "write note sticker emoji words title label callout overlay",
   "add-sound": "effect sfx noise again same",
+  bleep: "censor beep hide silence unbleep",
   "new-clip": "create add",
   duplicate: "copy",
   delete: "remove",
@@ -37,7 +38,8 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   frame:
     "crop reframe zoom split screen aspect face corner bubble picture in picture pip reaction gaming",
   effects: "look filter color progress bar handle watermark logo",
-  sound: "volume loudness music level audio mono fade mix song noise effects",
+  sound:
+    "volume loudness music level audio mono fade mix song noise effects bleep",
   tighten:
     "cut words edit by text filler um uh pause silence dead air remove speed",
   broll: "images cutaway pictures photos screenshot slide insert overlay",
@@ -170,6 +172,7 @@ export function editorCommands({
   director,
   onEvenLoudness,
   onRemoveNoise,
+  onBleep,
   onSound,
   onSoundsByThemselves,
   onSpeed,
@@ -208,6 +211,8 @@ export function editorCommands({
   director?: { name: string; onDirect: () => void; onDirectAll?: () => void };
   onEvenLoudness: () => void;
   onRemoveNoise: () => void;
+  /** Leaves out what not everybody should hear. */
+  onBleep: () => void;
   /** Puts a sound where the playhead is. */
   onSound: (sound: EffectId) => void;
   /** Gives everything a sound that happens in the picture. */
@@ -453,6 +458,14 @@ export function editorCommands({
             run: onRemoveNoise,
           },
         ]),
+    {
+      id: "bleep-words",
+      label: "Bleep swear words",
+      group: "Tools",
+      keywords:
+        "censor beep curse profanity explicit bad language names hide stars family friendly",
+      run: onBleep,
+    },
     {
       id: "sounds",
       label: "Sounds where something happens",
