@@ -1,18 +1,24 @@
 import { normalizeCuts, retighten, type Sound } from "./cuts";
+import { edgeAt } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { followEdges, sortTexts } from "./text-overlays";
 import { MIN_CLIP_SECONDS } from "./timeline";
-import type { Clip } from "./types";
+import type { Clip, Project } from "./types";
+
+/** What has to be known about a source to change its clips. */
+type Source = Sound & Pick<Project, "parts">;
 
 /** Change a clip's edges and bring everything that depends on them along. */
 export function resizeClip(
   clip: Clip,
   changes: Partial<Clip>,
-  sound: Sound,
+  source: Source,
 ): Clip {
   const next = { ...clip, ...changes };
+  next.start = edgeAt(source, "start", next.start);
+  next.end = edgeAt(source, "end", next.end);
   // Automatic cuts are found again; a person's own cuts are kept as they are.
-  if (next.tighten) next.cuts = retighten(next, sound);
+  if (next.tighten) next.cuts = retighten(next, source);
   if (next.texts) next.texts = followEdges(next.texts, clip, next);
   return next;
 }
@@ -25,13 +31,13 @@ export const canSplit = (clip: Pick<Clip, "start" | "end">, time: number) =>
 export function splitClip(
   clip: Clip,
   time: number,
-  sound: Sound,
+  source: Source,
   newId: string,
 ): [Clip, Clip] | null {
   if (!canSplit(clip, time)) return null;
   const half = (whole: Clip): Clip => {
     const part = whole.texts ? { ...whole, texts: textsOf(whole) } : whole;
-    if (part.tighten) return { ...part, cuts: retighten(part, sound) };
+    if (part.tighten) return { ...part, cuts: retighten(part, source) };
     if (!part.cuts?.length) return part;
     const cuts = normalizeCuts(part.cuts, part);
     return { ...part, cuts: cuts.length ? cuts : undefined };
@@ -43,11 +49,11 @@ export function splitClip(
     Object.entries(opening).filter(([, value]) => value !== undefined),
   );
   return [
-    half({ ...rest, ...kept, end: time }),
+    half({ ...rest, ...kept, end: edgeAt(source, "end", time) }),
     half({
       ...rest,
       id: newId,
-      start: time,
+      start: edgeAt(source, "start", time),
       title: titled(clip.title, " (part 2)"),
     }),
   ];

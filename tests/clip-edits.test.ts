@@ -99,6 +99,36 @@ describe("splitClip", () => {
   });
 });
 
+describe("clips where two videos of a source meet", () => {
+  const parts = [
+    { name: "a.mp4", start: 0 },
+    { name: "b.mp4", start: 5 },
+  ];
+
+  it("end before the next one is seen, and start with it", () => {
+    const [first, second] = splitClip(clip, 5, { words, parts }, "b")!;
+    expect([first.start, first.end]).toEqual([0, 4.999]);
+    expect([second.start, second.end]).toEqual([5, 8]);
+    const plain = splitClip(clip, 5, { words }, "b")!;
+    expect(plain.map(({ start, end }) => [start, end])).toEqual([
+      [0, 5],
+      [5, 8],
+    ]);
+  });
+
+  it("keep to their side when an edge is moved to that moment", () => {
+    const edges = (changes: Partial<Clip>) => {
+      const { start, end } = resizeClip(clip, changes, { words, parts });
+      return [start, end];
+    };
+    expect(edges({ end: 5 })).toEqual([0, 4.999]);
+    expect(edges({ start: 5 })).toEqual([5, 8]);
+    // Anywhere else, people may well want a bit of both.
+    expect(edges({ end: 5.2 })).toEqual([0, 5.2]);
+    expect(edges({ start: 4.8 })).toEqual([4.8, 8]);
+  });
+});
+
 describe("resizeClip", () => {
   it("leaves manual cuts alone and refreshes automatic ones", () => {
     expect(resizeClip({ ...clip, cuts }, { end: 6 }, { words }).cuts).toEqual(

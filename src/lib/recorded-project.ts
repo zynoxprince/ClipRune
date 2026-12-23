@@ -1,5 +1,5 @@
 import { HEAD_HEIGHT } from "./crop-motion";
-import { maxExportSeconds } from "./export-settings";
+import { fitsOneClip } from "./export-settings";
 import { SPLIT_FOCUS } from "./framing";
 import { across } from "./pictures";
 import { PROJECT_LIMITS } from "./project-limits";
@@ -70,7 +70,7 @@ export function recordedProject(
     }),
   };
   // Whoever just said something wants all of it, not a part.
-  return project.duration <= maxExportSeconds(720)
+  return fitsOneClip(project.duration)
     ? { ...project, clips: [clipOfAll(project)] }
     : project;
 }

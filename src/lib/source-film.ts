@@ -1,4 +1,4 @@
-import type { InputVideoTrack } from "mediabunny";
+import type { InputVideoTrack, VideoSample } from "mediabunny";
 import { untaggedColorSpace } from "./source-color";
 
 export const MAX_SOURCE_PIXELS = 4096 * 2160;
@@ -6,14 +6,22 @@ export const MAX_SOURCE_PIXELS = 4096 * 2160;
 const LOOK_AHEAD = 0.0005;
 
 /** A picture of the source, and when it begins there. */
-export type SourcePicture = { canvas: HTMLCanvasElement; began: number };
+export type SourcePicture = {
+  canvas: HTMLCanvasElement;
+  began: number;
+  /** How long it is seen, in seconds. */
+  duration: number;
+};
+type Pictures = {
+  /** The next one; it is only there until this is called again. */
+  next: () => Promise<SourcePicture | undefined>;
+  close: () => Promise<void>;
+};
 export type SourceFilm = {
   /** Goes through the pictures of these moments, which have to be in order. */
-  at: (times: readonly number[]) => {
-    /** The next one; it is only there until this is called again. */
-    next: () => Promise<SourcePicture | undefined>;
-    close: () => Promise<void>;
-  };
+  at: (times: readonly number[]) => Pictures;
+  /** Goes through all pictures. */
+  all: () => Pictures;
 };
 
 /** Gets ready to read a video, or returns null where that is not possible. */
@@ -43,42 +51,53 @@ export async function openFilm(
   // Sinks read their decoder settings from the track itself.
   if (colorSpace)
     track.getDecoderConfig = async () => ({ ...config, colorSpace });
+  const sink = new VideoSampleSink(track);
   return {
-    at(times) {
-      const canvas = document.createElement("canvas");
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Canvas is unavailable.");
-      // Like a player, this holds the first and the last picture where a clip
-      // starts before the one or goes on after the other.
-      const samples = new VideoSampleSink(track).samplesAtTimestamps(
-        times.map((time) => Math.max(first, time + LOOK_AHEAD)),
-      );
-      return {
-        async next() {
-          const { value: sample } = await samples.next();
-          if (!sample) return;
-          try {
-            check();
-            const { displayWidth, displayHeight } = sample;
-            if (displayWidth * displayHeight > MAX_SOURCE_PIXELS)
-              throw new Error(
-                "This source changes to a frame size too large for browser encoding.",
-              );
-            if (canvas.width !== displayWidth) canvas.width = displayWidth;
-            if (canvas.height !== displayHeight) canvas.height = displayHeight;
-            context.clearRect(0, 0, displayWidth, displayHeight);
-            sample.draw(context, 0, 0, displayWidth, displayHeight);
-            return { canvas, began: sample.timestamp };
-          } finally {
-            sample.close();
-          }
-        },
-        async close() {
-          await samples.return();
-          // Safari frees big canvases late, unless they are small.
-          canvas.width = canvas.height = 1;
-        },
-      };
+    at: (times) =>
+      drawn(
+        // Like a player, this holds the first and the last picture where a clip
+        // starts before the one or goes on after the other.
+        sink.samplesAtTimestamps(
+          times.map((time) => Math.max(first, time + LOOK_AHEAD)),
+        ),
+        check,
+      ),
+    all: () => drawn(sink.samples(), check),
+  };
+}
+
+/** Pictures of a video, each of them on the same canvas. */
+function drawn(
+  samples: AsyncGenerator<VideoSample | null, void>,
+  check: () => void,
+): Pictures {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas is unavailable.");
+  return {
+    async next() {
+      const { value: sample } = await samples.next();
+      if (!sample) return;
+      try {
+        check();
+        const { displayWidth, displayHeight, timestamp, duration } = sample;
+        if (displayWidth * displayHeight > MAX_SOURCE_PIXELS)
+          throw new Error(
+            "This source changes to a frame size too large for browser encoding.",
+          );
+        if (canvas.width !== displayWidth) canvas.width = displayWidth;
+        if (canvas.height !== displayHeight) canvas.height = displayHeight;
+        context.clearRect(0, 0, displayWidth, displayHeight);
+        sample.draw(context, 0, 0, displayWidth, displayHeight);
+        return { canvas, began: timestamp, duration };
+      } finally {
+        sample.close();
+      }
+    },
+    async close() {
+      await samples.return();
+      // Safari frees big canvases late, unless they are small.
+      canvas.width = canvas.height = 1;
     },
   };
 }

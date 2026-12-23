@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { partRanges, rangeAt, type Parts } from "./parts";
+import { PROJECT_LIMITS } from "./project-limits";
 export const analysisSchema = z
   .object({
     model: z
@@ -11,6 +13,11 @@ export const analysisSchema = z
     maxDuration: z.number().int().min(10).max(180),
     count: z.number().int().min(1).max(10),
     focus: z.string().max(1000),
+    /** Several recordings in one source, and where each of them begins. */
+    parts: z
+      .array(z.object({ start: z.number().nonnegative() }))
+      .max(PROJECT_LIMITS.parts)
+      .optional(),
     cues: z
       .array(
         z.object({
@@ -51,24 +58,26 @@ export const resultSchema = z.object({
 });
 export function parseAnalysis(
   content: string,
-  duration: number,
+  source: Parts,
   min: number,
   max: number,
 ) {
+  const parts = partRanges(source);
   const parsed = resultSchema.parse(
     JSON.parse(
       content.replace(/^\s*```(?:json)?\s*/, "").replace(/\s*```\s*$/, ""),
     ),
   );
   const clips = parsed.clips
+    .filter((c) => c.end > c.start && c.end <= source.duration + 0.1)
+    .map((c) => {
+      const part = rangeAt(parts, (c.start + c.end) / 2);
+      const start = Math.max(c.start, part.start);
+      return { ...c, start, end: Math.min(c.end, part.end) };
+    })
     .filter(
-      (c) =>
-        c.end > c.start &&
-        c.end <= duration + 0.1 &&
-        c.end - c.start >= min - 0.1 &&
-        c.end - c.start <= max + 0.1,
-    )
-    .map((c) => ({ ...c, end: Math.min(c.end, duration) }));
+      (c) => c.end - c.start >= min - 0.1 && c.end - c.start <= max + 0.1,
+    );
   if (!clips.length)
     throw new Error(
       "The model returned no clips within your requested duration. Try a wider duration range.",

@@ -1,0 +1,92 @@
+/* The videos that somebody has chosen, in the order in which they are seen. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 42vh;
+  margin: 0 -6px;
+  padding: 2px 6px;
+  overflow: auto;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line);
+  user-select: none;
+}
+
+@media (hover: hover) {
+  .list li {
+    cursor: grab;
+  }
+
+  .list li:active {
+    cursor: grabbing;
+  }
+}
+
+.picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 44px;
+  border-radius: 6px;
+  background: var(--sunken) center / contain no-repeat;
+  color: var(--muted);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+}
+
+.name strong,
+.name small {
+  display: block;
+}
+
+.name strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.useless .name small {
+  color: var(--danger);
+}
+
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin: 10px 0 20px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.under span {
+  margin-left: auto;
+}
+
+@media (max-width: 480px) {
+  .size {
+    display: none;
+  }
+}

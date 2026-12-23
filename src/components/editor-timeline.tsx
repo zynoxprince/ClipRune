@@ -22,6 +22,7 @@ import { projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { dragCutaway } from "@/lib/cutaways";
+import { filesIn } from "@/lib/parts";
 import {
   moveScene,
   moveStretch,
@@ -170,7 +171,7 @@ export function EditorTimeline({
   listening: Listening;
   blocked?: boolean;
 }) {
-  const { accent, cues, duration, speakers } = project;
+  const { accent, clips, cues, duration, parts, speakers } = project;
   const root = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
@@ -510,6 +511,10 @@ export function EditorTimeline({
       (cue) => ((cue.end - cue.start) / length) * width > 34,
     );
   }, [cues, view.start, view.end, length, width]);
+  const files = useMemo(
+    () => filesIn({ clips, duration, parts }),
+    [clips, duration, parts],
+  );
   const ticks = useMemo(() => rulerTicks(view, width), [view, width]);
   const filmed = project.demo || (!!sourceUrl && !project.audioOnly);
   // The rows of what is saved, so none of them jumps while one is dragged. As
@@ -675,6 +680,15 @@ export function EditorTimeline({
               <path key={speaker} d={path} fill={color} />
             ))}
           </svg>
+          {files.filter(inView).map((file) => (
+            <div
+              key={file.start}
+              className={`${styles.file} ${file.start > view.start ? styles.begins : ""}`}
+              style={place(file)}
+            >
+              {file.name && <span>{file.name}</span>}
+            </div>
+          ))}
           {labels.map((cue) => (
             <span key={cue.id} className={styles.cue} style={place(cue)}>
               {cue.text}

@@ -13,6 +13,9 @@ export function maxExportSeconds(
     engine === "capture" ? { 720: 10, 1080: 5 } : { 720: 30, 1080: 20 };
   return minutes[resolution] * 60;
 }
+/** Longer videos cannot be exported as they are, only in parts. */
+export const fitsOneClip = (seconds: number) =>
+  seconds <= maxExportSeconds(720);
 /** What encoders aim for, in bits per second. */
 export const AUDIO_BITRATE = 192_000;
 export const videoBitrate = (resolution: ExportResolution) =>

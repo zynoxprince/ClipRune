@@ -49,6 +49,8 @@ export type ClipActions = {
   onCreate: () => void;
   /** Absent when all of the video is too long for one clip. */
   onUseAll?: () => void;
+  /** For projects that were made of several videos. */
+  onUseEach?: () => void;
   onDuplicate: () => void;
   onSplit: () => void;
   onDelete: () => void;
@@ -164,6 +166,11 @@ export function ClipList({
                 onClick={actions.onTranscript}
               >
                 Add transcript
+              </button>
+            )}
+            {actions.onUseEach && (
+              <button className="text-link" onClick={actions.onUseEach}>
+                Or make a clip of each {sourceWord(project)}
               </button>
             )}
             {actions.onUseAll && (

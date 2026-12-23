@@ -226,6 +226,21 @@ describe("a reel of strong lines", () => {
     expect(part.line).toBeUndefined();
   });
 
+  it("does not find a line that begins in one video and ends in the next", () => {
+    const project = talk();
+    const plan = (parts?: Project["parts"]) =>
+      planReel({ ...project, parts }, project.clips, 45).map(
+        ({ ranges: [range], line }) => ({ ...range, line }),
+      );
+    const joints = plan().map(({ start, end }) => (start + end) / 2);
+    const parts = [0, ...joints].map((start) => ({ name: "a.mp4", start }));
+    const found = plan(parts);
+    for (const [index, { start, end, line }] of found.entries()) {
+      expect(end < joints[index] || start >= joints[index]).toBe(true);
+      expect(line).toBeTruthy();
+    }
+  });
+
   it("skips what is cut from the clip already", () => {
     const project = talk();
     const clip: Clip = {

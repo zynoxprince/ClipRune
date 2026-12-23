@@ -329,6 +329,8 @@ export type VisualSettings = SoundSettings & {
   logoSize?: number;
   logoOpacity?: number;
 };
+/** One of several files that became the source of a project. */
+export type Part = { name: string; start: number };
 export type Project = VisualSettings & {
   id: string;
   name: string;
@@ -355,6 +357,8 @@ export type Project = VisualSettings & {
   artwork?: string;
   /** The source is a recording of a screen, and of nothing else. */
   screenOnly?: boolean;
+  /** The files that the source was made of, one after the other. */
+  parts?: Part[];
   /**
    * Only of a screen with the picture of a camera next to it: where that one
    * begins, as a share of the width.

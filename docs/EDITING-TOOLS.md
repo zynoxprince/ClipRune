@@ -21,6 +21,20 @@ Voices are recorded as they are, without the filters for calls that browsers add
 
 **Nothing gets lost.** Every two seconds are written to the disk. Close the dialog, reload the page or let the browser crash: the recording is listed under **Not in a project yet** until you use it or delete it. **Save the file** gives you the video itself.
 
+## Several videos at once
+
+Choose or drop several files together, or share them with the installed app. ClipRune puts them in order (2 comes before 10, and the parts of a GoPro recording stay together), and asks what they should become:
+
+- **A clip for each** makes one project with a clip of every video, called like its file. They share one look, one transcription makes all captions, and one batch export makes all files. Each clip can still have settings of its own.
+- **One clip of all** plays them one after the other. Move them with the arrows or drag them, and leave out what you don't need.
+- **A project for each** keeps them apart, which is best for long ones such as the episodes of a podcast.
+
+For the first two, they become one file on your device. Videos that were made in the same way, by one camera for example, are joined within seconds and stay exactly as they are. Others are encoded anew, in the shape that is seen the longest; those of another shape are shown as a whole, on a blurred copy of themselves. Up to 100 files fit into a project, with 8 GB and 24 hours together. A clip has at most 30 minutes, so longer videos are there to find clips in.
+
+The timeline shows where each file begins, and what it is called. Captions, suggested clips and playback stop where a file ends. Edges of clips snap to that place, but can go beyond it. **Or make a clip of each video**, in the empty list of clips or in the command menu, does that later.
+
+To attach the files of a restored backup again, choose all of them. They find their places by their names and lengths.
+
 ## Find clips
 
 **Find clips** needs captions. Without any, it offers to transcribe the video first.
@@ -260,7 +274,7 @@ ClipRune stays on your device after the first visit. It opens without a connecti
 - **On your device**, at the top of the start page, shows what works offline. On phones it is **Install or use offline** at the bottom.
 - **Get everything ready** brings the converter for MP4, what finds faces, and the speech model that you have chosen: about 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
 - **Install ClipRune** is there when the browser offers it. In others, look for “Install” or “Add to Home Screen” in the menu, or in the share menu of an iPhone or iPad.
-- An installed ClipRune can be chosen to open video and sound files, and takes one that another app shares with it. The file goes straight to the studio and not to a server. Which of this works depends on the browser and the system; Chrome and Edge do the most.
+- An installed ClipRune can be chosen to open video and sound files, and takes those that another app shares with it. They go straight to the studio and not to a server. Which of this works depends on the browser and the system; Chrome and Edge do the most.
 - AI models that use your key and link imports always need a connection. ClipRune says so when there is none, and loses nothing.
 
 With a connection, the newest version opens. If its server does not answer within four seconds, the one on your device does.

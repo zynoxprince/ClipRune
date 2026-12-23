@@ -68,6 +68,32 @@ describe("analysis route", () => {
       "Bearer test-user-key",
     );
   });
+  it("tells the model about several recordings, but not what they are called", async () => {
+    const clip = { title: "Hi", score: 88, reason: "Good", hook: "Hello" };
+    const clips = [{ ...clip, start: 2, end: 26 }];
+    const fetch = vi.fn(async (_: string, init: RequestInit) => {
+      asked.push(String(init.body));
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ clips }) } }],
+      });
+    });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", fetch);
+    const parts = [
+      { start: 0, name: "Secret plans.mp4" },
+      { start: 25, name: "More of them.mp4" },
+    ];
+    const response = await POST(request({ ...body, parts }));
+    expect((await response.json()).clips).toMatchObject([
+      { start: 2, end: 24.999 },
+    ]);
+    await POST(request());
+    expect(asked[0]).toContain(
+      "The source consists of 2 separate recordings, which begin at 0, 25 seconds. Every clip has to stay within one of them.",
+    );
+    expect(asked[0]).not.toContain("Secret");
+    expect(asked[1]).not.toContain("separate recordings");
+  });
   it("returns actionable credit errors without provider payload leakage", async () => {
     vi.stubGlobal(
       "fetch",

@@ -1,0 +1,293 @@
+import {
+  ALL_FORMATS,
+  BlobSource,
+  BufferTarget,
+  EncodedPacket,
+  EncodedPacketSink,
+  EncodedVideoPacketSource,
+  Input,
+  Mp4OutputFormat,
+  Output,
+  WebMOutputFormat,
+  type Rotation,
+} from "mediabunny";
+import { describe, expect, it, vi } from "vitest";
+import { canCopy } from "../src/lib/join-plan";
+import { joinSources, lookInto, type Joining } from "../src/lib/join-sources";
+
+type Picture = { time: number; key?: boolean };
+type Making = {
+  codec?: "avc" | "vp9";
+  width?: number;
+  height?: number;
+  rotation?: Rotation;
+  /** In the order in which they are stored. */
+  pictures?: Picture[];
+  rate?: number;
+  /** What the pictures are made of, to tell them apart later. */
+  content?: number;
+  /** Says how an encoder was set up. */
+  setup?: number;
+};
+/** Ten pictures in one second. */
+const steady: Picture[] = Array.from({ length: 10 }, (_, index) => ({
+  time: index / 10,
+  key: index % 5 === 0,
+}));
+
+/** A film without sound. Nothing can be seen in it, but it has all its times. */
+async function film({
+  codec = "avc",
+  width = 64,
+  height = 36,
+  rotation = 0,
+  pictures = steady,
+  rate = 10,
+  content = 1,
+  setup = 0xce,
+}: Making = {}): Promise<Blob> {
+  const target = new BufferTarget();
+  const format =
+    codec === "avc" ? new Mp4OutputFormat() : new WebMOutputFormat();
+  const output = new Output({ format, target });
+  const video = new EncodedVideoPacketSource(codec);
+  output.addVideoTrack(video, { rotation });
+  await output.start();
+  const decoderConfig = {
+    codec: codec === "avc" ? "avc1.42001e" : "vp09.00.10.08",
+    codedWidth: width,
+    codedHeight: height,
+    ...(codec === "avc" && {
+      description: new Uint8Array([
+        ...[1, 0x42, 0, 30, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 30],
+        ...[1, 0, 2, 0x68, setup],
+      ]),
+    }),
+  };
+  for (const [index, { time, key = false }] of pictures.entries()) {
+    const unit = [key ? 0x65 : 0x41, content, index];
+    const data = new Uint8Array(
+      codec === "avc" ? [0, 0, 0, unit.length, ...unit] : unit,
+    );
+    await video.add(
+      new EncodedPacket(data, key ? "key" : "delta", time, 1 / rate),
+      { decoderConfig },
+    );
+  }
+  await output.finalize();
+  return new Blob([target.buffer!], { type: format.mimeType });
+}
+const source = (name: string, media: Blob, duration = 1): Joining => ({
+  name,
+  media,
+  duration,
+  width: 64,
+  height: 36,
+});
+async function packetsOf(media: Blob) {
+  const input = new Input({
+    source: new BlobSource(media),
+    formats: ALL_FORMATS,
+  });
+  const track = (await input.getPrimaryVideoTrack())!;
+  const packets: EncodedPacket[] = [];
+  for await (const packet of new EncodedPacketSink(track).packets())
+    packets.push(packet);
+  return { packets, track };
+}
+const options = () => ({
+  signal: new AbortController().signal,
+  onProgress: vi.fn(),
+});
+
+describe("looking into a video", () => {
+  const encodingOf = async (making?: Making, duration?: number) =>
+    (await lookInto(source("a.mp4", await film(making), duration))).encoding;
+
+  it("finds out which ones were made in the same way", async () => {
+    const usual = await encodingOf();
+    expect(usual).toBeDefined();
+    expect(await encodingOf({ content: 9, pictures: steady.slice(5) })).toBe(
+      usual,
+    );
+    for (const other of [
+      { width: 128, height: 72 },
+      { rotation: 180 as const },
+      { setup: 0xcf },
+      { codec: "vp9" as const },
+    ]) {
+      const encoding = await encodingOf(other);
+      expect(encoding).toBeDefined();
+      expect(encoding).not.toBe(usual);
+    }
+  });
+
+  it("keeps to the facts that are known already", async () => {
+    const facts = await lookInto(source("a.mp4", await film(), 0.95));
+    expect(facts).toMatchObject({ width: 64, height: 36, duration: 0.95 });
+  });
+
+  it("has nothing to look for in a recording of sound", async () => {
+    const media = new Blob(["no video at all"]);
+    const facts = await lookInto({
+      ...source("a.mp3", media),
+      audioOnly: true,
+    });
+    expect(facts).toEqual({ width: 64, height: 36, duration: 1 });
+  });
+
+  it.each<[string, Making, number]>([
+    ["goes on after the end that players know", {}, 0.85],
+    [
+      "begins in the middle of something",
+      { pictures: [{ time: -0.1, key: true }, ...steady.slice(1)] },
+      1,
+    ],
+    [
+      "shows something before its first complete picture",
+      {
+        pictures: [
+          { time: 0.2, key: true },
+          { time: 0 },
+          { time: 0.1 },
+          { time: 0.3 },
+        ],
+      },
+      0.4,
+    ],
+  ])("does not move one that %s", async (_, making, duration) => {
+    const encoding = await encodingOf(making, duration);
+    expect(encoding).toBeUndefined();
+    expect(canCopy([{ width: 1, height: 1, duration, encoding }])).toBe(false);
+  });
+
+  it("does not move one that has no complete picture to begin with", async () => {
+    const whole = await film({ codec: "vp9" });
+    const bytes = new Uint8Array(await whole.arrayBuffer());
+    // The first block of the first cluster: its track, its time, its flags.
+    const cluster = bytes.findIndex((_, at) =>
+      [0x1f, 0x43, 0xb6, 0x75].every(
+        (byte, index) => bytes[at + index] === byte,
+      ),
+    );
+    const block = bytes.findIndex(
+      (_, at) =>
+        at > cluster &&
+        [0x81, 0, 0, 0x80].every((byte, index) => bytes[at + index] === byte),
+    );
+    bytes[block + 3] = 0;
+    const encodingOf = async (media: Blob) =>
+      (await lookInto(source("a.webm", media))).encoding;
+    expect(await encodingOf(whole)).toBeDefined();
+    expect(await encodingOf(new Blob([bytes]))).toBeUndefined();
+  });
+
+  it("does move one whose pictures are stored in another order", async () => {
+    const pictures = [
+      { time: 0, key: true },
+      { time: 0.3 },
+      { time: 0.1 },
+      { time: 0.2 },
+    ];
+    expect(await encodingOf({ pictures }, 0.4)).toBe(await encodingOf());
+  });
+
+  it("says which file is not a video", async () => {
+    const media = new Blob(["Dear diary, today I was at the beach."]);
+    await expect(lookInto(source("Diary.mp4", media))).rejects.toThrow();
+  });
+});
+
+describe("putting videos together", () => {
+  it("moves their pictures without changing them", async () => {
+    const { signal, onProgress } = options();
+    const pictures = [
+      { time: 0, key: true },
+      { time: 0.3 },
+      { time: 0.1 },
+      { time: 0.2 },
+    ];
+    const joined = await joinSources(
+      [
+        source("a.mp4", await film({ content: 1 })),
+        // Its length is not a whole number of milliseconds.
+        source("b.mp4", await film({ content: 2, pictures }), 0.4004),
+        source("c.mp4", await film({ content: 3 })),
+      ],
+      { signal, onProgress },
+    );
+    expect(joined.type).toBe("video/mp4");
+    const { packets, track } = await packetsOf(joined);
+    expect(await track.getCodec()).toBe("avc");
+    expect(packets.map(({ data }) => data[5])).toEqual([
+      ...Array(10).fill(1),
+      ...Array(4).fill(2),
+      ...Array(10).fill(3),
+    ]);
+    // Every one of them comes when it should, only the first of a video is
+    // there a little earlier.
+    const expected = [
+      ...steady.map(({ time }) => time),
+      ...[1 - 0.0002, 1.3, 1.1, 1.2],
+      ...steady.map(({ time }) => 1.401 + (time || -0.0002)),
+    ];
+    packets.forEach(({ timestamp }, index) =>
+      expect(Math.abs(timestamp - expected[index])).toBeLessThan(0.00003),
+    );
+    expect(packets.map(({ type }) => type === "key")).toEqual(
+      [...steady, ...pictures, ...steady].map(({ key = false }) => key),
+    );
+    expect(await track.computeDuration()).toBeCloseTo(2.401, 3);
+    const shares = onProgress.mock.calls.map(([share]) => share);
+    expect(shares).toEqual([...shares].sort((a, b) => a - b));
+    expect(shares.at(-1)).toBe(1);
+  });
+
+  it("keeps the format and the way in which videos are turned", async () => {
+    const web = await film({ codec: "vp9" });
+    const joined = await joinSources(
+      [source("a.webm", web), source("b.webm", web)],
+      options(),
+    );
+    expect(joined.type).toBe("video/webm");
+    const upright = await film({ rotation: 90 });
+    const turned = await packetsOf(
+      await joinSources(
+        [source("a.mp4", upright), source("b.mp4", upright)],
+        options(),
+      ),
+    );
+    expect(await turned.track.getRotation()).toBe(90);
+    expect(turned.packets).toHaveLength(20);
+  });
+
+  it("puts the index of a file in front, where players look first", async () => {
+    const part = await film();
+    const joined = await joinSources(
+      [source("a.mp4", part), source("b.mp4", part)],
+      options(),
+    );
+    const text = new TextDecoder("latin1").decode(await joined.arrayBuffer());
+    expect(text.indexOf("moov")).toBeGreaterThan(0);
+    expect(text.indexOf("moov")).toBeLessThan(text.indexOf("mdat"));
+  });
+
+  it("can be called off", async () => {
+    const part = await film();
+    const parts = Array.from({ length: 20 }, () => source("a.mp4", part));
+    const controller = new AbortController();
+    const onProgress = vi.fn(() => controller.abort());
+    await expect(
+      joinSources(parts, { signal: controller.signal, onProgress }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(onProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which of them cannot be read", async () => {
+    const good = source("Good.mp4", await film());
+    const broken = source("Broken.mp4", new Blob(["This is not a video."]));
+    await expect(joinSources([good, broken], options())).rejects.toThrow(
+      "This browser cannot read all of “Broken.mp4”. Save it as an H.264 MP4 file, or leave it out.",
+    );
+  });
+});

@@ -3,10 +3,12 @@ import {
   openingAppeal,
   shorten,
   suggestClips,
+  takenMoments,
   tidySentence,
   titleFrom,
 } from "@/lib/local-suggestions";
 import { spokenSentences } from "@/lib/sentences";
+import type { Clip } from "@/lib/types";
 import { interview } from "./fixtures/interview";
 
 const talk = interview();
@@ -105,6 +107,110 @@ describe("finding clips on the device", () => {
     expect(suggestClips(talk, { ...standard, taken: everything })).toHaveLength(
       0,
     );
+  });
+
+  it("finds moments in a clip that is much longer than them", () => {
+    const clip = { id: "a", title: "All of it", score: 0 };
+    const all = { ...clip, start: 0, end: talk.duration };
+    const short = { ...clip, start: 10, end: 60 };
+    expect(takenMoments([all, short], standard)).toEqual([
+      { start: 10, end: 60 },
+    ]);
+    // Clips that are found in it are taken then, and not found again.
+    const first = suggestClips(talk, {
+      ...standard,
+      taken: takenMoments([all], standard),
+    });
+    expect(first).toEqual(suggestClips(talk, standard));
+    const found = first.map((range) => ({ ...clip, ...range }));
+    expect(takenMoments([all, ...found], standard)).toEqual(
+      found.map(({ start, end }) => ({ start, end })),
+    );
+    // What counts is how long it plays, not where it is.
+    const reel: Clip = {
+      ...all,
+      cuts: [{ start: 20, end: talk.duration - 20, kind: "manual" }],
+    };
+    expect(takenMoments([reel], standard)).toHaveLength(2);
+  });
+
+  it("finds in each of several videos what is in it alone", () => {
+    const start = Math.ceil(talk.duration);
+    const again = talk.cues.map((cue) => ({
+      ...cue,
+      id: `again-${cue.id}`,
+      start: cue.start + start,
+      end: cue.end + start,
+    }));
+    const both = suggestClips(
+      {
+        cues: [...talk.cues, ...again],
+        duration: start + talk.duration,
+        parts: [
+          { name: "a.mp4", start: 0 },
+          { name: "b.mp4", start },
+        ],
+      },
+      { ...standard, count: 100 },
+    );
+    const alone = suggestClips(talk, { ...standard, count: 100 });
+    expect(alone.length).toBeGreaterThan(2);
+    const facts = ({ start, end, title, score }: (typeof both)[0], by = 0) =>
+      [(start + by).toFixed(2), (end + by).toFixed(2), title, score].join(" ");
+    expect(both.map((clip) => facts(clip)).sort()).toEqual(
+      alone.flatMap((clip) => [facts(clip), facts(clip, start)]).sort(),
+    );
+  });
+
+  it("does not end a thought with the words of the next video", () => {
+    const say = (start: number, text: string) => ({
+      id: `cue-${start}`,
+      start,
+      end: start + 6,
+      text,
+    });
+    const cues = [
+      say(0, "The biggest mistake I ever made was hiring too fast."),
+      say(6, "I had ten people in two months, and then I"),
+      say(12, "Nobody tells you how lonely the first year is."),
+      say(18, "That is why you should find somebody who did it before."),
+    ];
+    const parts = [
+      { name: "a.mp4", start: 0 },
+      { name: "b.mp4", start: 12 },
+    ];
+    const options = { minDuration: 10, maxDuration: 20, count: 5 };
+    const found = suggestClips({ cues, duration: 24, parts }, options);
+    expect(found.map(({ start }) => start)).toEqual([12, 0]);
+    expect(found[0].reason).toContain("ends on a finished thought");
+    // The first video was broken off, and is no better with another behind it.
+    const [alone] = suggestClips(
+      { cues: cues.slice(0, 2), duration: 12 },
+      options,
+    );
+    expect(alone.reason).not.toMatch(/takeaway|finished/);
+    expect(found[1]).toMatchObject({
+      reason: alone.reason,
+      score: alone.score,
+      title: alone.title,
+    });
+  });
+
+  it("never goes from one video into the next", () => {
+    const whole = suggestClips(talk, { ...standard, count: 10 });
+    // A joint in the middle of each moment that would be good otherwise.
+    const joints = whole
+      .map(({ start, end }) => Math.round((start + end) * 500) / 1000)
+      .sort((a, b) => a - b);
+    const parts = [0, ...joints].map((start) => ({ name: "a.mp4", start }));
+    const clips = suggestClips(
+      { ...talk, parts },
+      { ...standard, minDuration: 10, count: 10 },
+    );
+    expect(clips.length).toBeGreaterThan(2);
+    for (const { start, end } of clips)
+      for (const joint of joints)
+        expect(end < joint || start >= joint).toBe(true);
   });
 
   it("reads whole sentences where captions show only a few words", () => {

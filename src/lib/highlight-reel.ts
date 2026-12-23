@@ -89,7 +89,7 @@ export const reelSpeed = (parts: readonly ReelPart[]) =>
 
 /** What a clip would be remembered for, in at most this much of the video. */
 function strongestPart(
-  project: Pick<Project, "cues">,
+  project: Pick<Project, "cues" | "parts">,
   clip: Clip,
   seconds: number,
 ): ReelPart {
@@ -99,9 +99,10 @@ function strongestPart(
     return { start: at, end: at + 1e-6 };
   };
   const cues = project.cues.filter((cue) => heard(middle(cue)));
+  const parts = project.parts?.filter(({ start }) => start < clip.end);
   const find = (minDuration: number) =>
     suggestClips(
-      { cues, duration: clip.end },
+      { cues, duration: clip.end, parts },
       { minDuration, maxDuration: seconds, count: 1 },
     ).at(0);
   // A single sentence rarely explains itself, so a second one may join it.
@@ -123,7 +124,7 @@ function strongestPart(
  * its strongest lines when there is a limit of so many seconds.
  */
 export function planReel(
-  project: Pick<Project, "cues">,
+  project: Pick<Project, "cues" | "parts">,
   clips: readonly Clip[],
   seconds?: number,
 ): ReelPart[] {

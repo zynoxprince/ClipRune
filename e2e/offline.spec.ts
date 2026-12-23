@@ -225,7 +225,7 @@ test("a shared video opens in the studio and never reaches the server", async ({
   // Another app that shares a file sends it in the same way.
   server.show(
     "/another-app",
-    '<form method="post" enctype="multipart/form-data" action="/share"><input type="file" name="file"><button>Share</button></form>',
+    '<form method="post" enctype="multipart/form-data" action="/share"><input type="file" name="file" multiple><button>Share</button></form>',
   );
   await page.goto(server.address);
   await waitUntilKept(page);
@@ -234,9 +234,18 @@ test("a shared video opens in the studio and never reaches the server", async ({
   await page.getByRole("button", { name: "Share" }).click();
   await expect(page.getByLabel("Project name")).toHaveValue("test-video");
   expect(page.url()).toMatch(/\?project=[\w-]+$/);
-  expect(server.asked.filter((asked) => asked.startsWith("POST"))).toEqual([]);
   await page.goto(server.address);
   await expect(page.locator(".project-card")).toHaveCount(1);
+  // Several of them arrive together.
+  await page.goto(`${server.address}another-app`);
+  await page.locator("input").setInputFiles([VIDEO, VIDEO]);
+  await page.getByRole("button", { name: "Share" }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Several videos at once" })
+      .getByText("test-video.mp4"),
+  ).toHaveCount(2);
+  expect(server.asked.filter((asked) => asked.startsWith("POST"))).toEqual([]);
   server.close();
 });
 

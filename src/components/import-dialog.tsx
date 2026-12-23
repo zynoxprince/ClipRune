@@ -15,7 +15,7 @@ import { StartingStyle } from "./starting-style";
 import type { StyleTools } from "./use-styles";
 export function ImportDialog({
   onClose,
-  onFile,
+  onFiles,
   onRecord,
   onRestore,
   onLink,
@@ -25,7 +25,8 @@ export function ImportDialog({
   busy,
 }: {
   onClose: () => void;
-  onFile: (file: File) => void;
+  /** Several of them become one project. */
+  onFiles: (files: File[]) => void;
   /** Somebody has no video yet. */
   onRecord: () => void;
   onRestore: (file: File) => void;
@@ -67,8 +68,8 @@ export function ImportDialog({
         onDrop={(e) => {
           e.preventDefault();
           setDrag(false);
-          const f = e.dataTransfer.files[0];
-          if (f && !busy) onFile(f);
+          const files = [...e.dataTransfer.files];
+          if (files.length && !busy) onFiles(files);
         }}
       >
         <span className="upload-icon">
@@ -77,7 +78,7 @@ export function ImportDialog({
         <strong>
           {busy
             ? "Preparing your workspace…"
-            : "Drop a video or podcast, or browse files"}
+            : "Drop videos or podcasts, or browse files"}
         </strong>
         <span>MP4, MOV, WebM, MP3, M4A, WAV · up to 8 GB</span>
         <span className="local-tag">
@@ -87,14 +88,15 @@ export function ImportDialog({
       <input
         ref={video}
         type="file"
+        multiple
         accept={`${VIDEO_FILES},${SOUND_FILES}`}
         className="sr-only"
         aria-label="Upload video"
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const files = [...(e.target.files ?? [])];
           // Choosing the same file again has to count as well.
           e.target.value = "";
-          if (f) onFile(f);
+          if (files.length) onFiles(files);
         }}
       />
       {/* Whoever starts out has enough to choose already. */}

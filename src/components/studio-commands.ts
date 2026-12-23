@@ -3,7 +3,7 @@ import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
 import { isOwnStyle, type Style } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { speedLabel } from "@/lib/cuts";
-import type { Aspect, Clip, Project } from "@/lib/types";
+import { sourceWord, type Aspect, type Clip, type Project } from "@/lib/types";
 import type { ViewName } from "@/lib/view-names";
 import { COMMON_SPEEDS } from "./clip-speed";
 import { INSPECTOR_TABS, type InspectorTab } from "./inspector";
@@ -131,6 +131,7 @@ export function editorCommands({
   open,
   onTab,
   onUseAll,
+  onUseEach,
   onAspect,
   styles,
   onStyle,
@@ -159,6 +160,8 @@ export function editorCommands({
   onTab: (tab: InspectorTab) => void;
   /** Absent when all of the video is too long for one clip. */
   onUseAll?: () => void;
+  /** For projects that were made of several videos. */
+  onUseEach?: () => void;
   onAspect: (aspect: Aspect) => void;
   /** The templates, and what somebody saved. */
   styles: readonly Style[];
@@ -207,6 +210,17 @@ export function editorCommands({
             group: "Project",
             keywords: "whole full complete episode everything create add",
             run: onUseAll,
+          },
+        ]
+      : []),
+    ...(onUseEach
+      ? [
+          {
+            id: "use-each",
+            label: `Make a clip of each ${sourceWord(project)}`,
+            group: "Project",
+            keywords: "whole full separate every single files create add",
+            run: onUseEach,
           },
         ]
       : []),

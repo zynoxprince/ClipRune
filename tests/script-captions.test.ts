@@ -276,7 +276,36 @@ describe("captions in the words of a script", () => {
       text,
       timestamp: [start, end],
     }));
-    expect(captionsFromScript({ chunks }, script, 60)?.corrected).toBe(2);
+    expect(
+      captionsFromScript({ chunks }, script, { duration: 60 })?.corrected,
+    ).toBe(2);
+  });
+  it("end with the video that they are in", () => {
+    const words = speak("welcome to clip rune today we cut a long video");
+    const chunks = words.map(({ text, start, end }): SpeechChunk => ({
+      text: ` ${text}`,
+      timestamp: [start, end],
+    }));
+    const captionsIn = (parts?: Project["parts"]) =>
+      captionsFromScript(
+        { chunks },
+        "Welcome to ClipRune! Today we cut a long video.",
+        { parts, duration: 60 },
+      )?.cues.map(({ start, end, text }) => [start, end, text]);
+    expect(captionsIn()).toEqual([
+      [0, 1.9, "Welcome to ClipRune!"],
+      [2, 4.9, "Today we cut a long video."],
+    ]);
+    expect(
+      captionsIn([
+        { name: "a.mp4", start: 0 },
+        { name: "b.mp4", start: 3 },
+      ]),
+    ).toEqual([
+      [0, 1.9, "Welcome to ClipRune!"],
+      [2, 2.9, "Today we"],
+      [3, 4.9, "cut a long video."],
+    ]);
   });
   it("show what is around a difference", () => {
     const words = speak("clip rune is what I use and I do love it all");
@@ -362,7 +391,9 @@ describe("new captions for a recording that was read from a script", () => {
       "it is free for all of",
       "you",
     ]);
-    const found = captionsFromScript({ chunks, words }, script, 20)!;
+    const found = captionsFromScript({ chunks, words }, script, {
+      duration: 20,
+    })!;
     expect(texts(found.cues)).toEqual([
       "Welcome to ClipRune!",
       "It cuts a podcast into short",
@@ -393,7 +424,7 @@ describe("new captions for a recording that was read from a script", () => {
       },
       { text: " and it is free for all of you", timestamp: [8, null] },
     ];
-    const found = captionsFromScript({ chunks }, script, 12)!;
+    const found = captionsFromScript({ chunks }, script, { duration: 12 })!;
     expect(texts(found.cues)).toEqual([
       "Welcome to ClipRune!",
       "It cuts a podcast",
@@ -413,11 +444,17 @@ describe("new captions for a recording that was read from a script", () => {
   it("leave everything as it was heard if nobody read the script", () => {
     const words = speak("this is about the weather of today and nothing else");
     expect(
-      captionsFromScript({ chunks: chunksOf(words), words }, script, 20),
+      captionsFromScript({ chunks: chunksOf(words), words }, script, {
+        duration: 20,
+      }),
     ).toBeNull();
-    expect(captionsFromScript({ chunks: [] }, script, 20)).toBeNull();
     expect(
-      captionsFromScript({ chunks: chunksOf(words), words }, "", 20),
+      captionsFromScript({ chunks: [] }, script, { duration: 20 }),
+    ).toBeNull();
+    expect(
+      captionsFromScript({ chunks: chunksOf(words), words }, "", {
+        duration: 20,
+      }),
     ).toBeNull();
   });
   it("keep other words than those in the script", () => {
@@ -425,7 +462,7 @@ describe("new captions for a recording that was read from a script", () => {
     const found = captionsFromScript(
       { chunks: chunksOf(words), words },
       script,
-      20,
+      { duration: 20 },
     )!;
     expect(texts(found.cues).join(" ")).toBe(
       "Welcome to ClipRune! It turns a podcast into short clips. And it is free for each of you.",

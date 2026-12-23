@@ -1,0 +1,103 @@
+import { fitsOneClip } from "./export-settings";
+import { clipOfEach, inOrder, nameTogether, startsOf } from "./parts";
+import { PROJECT_LIMITS } from "./project-limits";
+import { clipOfAll } from "./recorded-project";
+import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
+import { projectFrom, readSourceFile, type SourceFile } from "./source-file";
+import type { Part, Project } from "./types";
+
+type Facts = Omit<SourceFile, "media">;
+/** What several files become: a clip for each of them, or one with all. */
+export type Becoming = "each" | "all";
+
+/** A new project for files that are one after the other in a single one now. */
+export function joinedProject(
+  joined: Facts & Pick<SourceFile, "media">,
+  files: readonly (Facts & { name: string })[],
+  becoming: Becoming,
+): Project {
+  const names = files.map(({ name }) => name);
+  const starts = startsOf(files.map(({ duration }) => duration));
+  const name = nameTogether(names);
+  // The picture of a podcast is in one of its files, if there is any.
+  const { width, height, artwork } = joined.audioOnly
+    ? (files.find(({ artwork }) => artwork) ?? joined)
+    : joined;
+  const source: Facts = {
+    width,
+    height,
+    artwork,
+    audioOnly: joined.audioOnly,
+    // Encoders like to add a moment of silence at the end.
+    duration: Math.min(joined.duration, starts[files.length]),
+  };
+  const ending = joined.media.type.endsWith("webm") ? ".webm" : ".mp4";
+  const project: Project = {
+    ...projectFrom(source, { name, fileName: `${name}${ending}` }),
+    ...(!joined.audioOnly && names.every(isScreenRecording) && SCREEN_ONLY),
+    parts: names.map((name, index) => ({
+      name: name.slice(0, PROJECT_LIMITS.fileNameCharacters),
+      start: starts[index],
+    })),
+  };
+  if (becoming === "all")
+    return fitsOneClip(project.duration)
+      ? { ...project, clips: [clipOfAll(project)] }
+      : project;
+  const titles = files.map(({ title }) => title);
+  return { ...project, clips: clipOfEach(project, titles) };
+}
+/** The files that a project was made of, in words. */
+export function filesOf(parts: readonly Part[]): string {
+  const names = parts.map(({ name }) => name);
+  const shown = names.length > 4 ? names.slice(0, 3) : names;
+  const rest = names.length - shown.length;
+  return new Intl.ListFormat("en").format([
+    ...shown,
+    ...(rest ? [`${rest} more`] : []),
+  ]);
+}
+
+/** Lengths that differ by more than this are not those of the same file. */
+const NEAR = 1;
+/** Puts the files of a project together again, in whatever order they come. */
+export async function joinAgain(
+  files: readonly File[],
+  { parts = [], duration, audioOnly }: Project,
+  options: { signal: AbortSignal; onProgress: (share: number) => void },
+): Promise<SourceFile> {
+  if (files.length !== parts.length)
+    throw new Error(
+      `Choose all ${parts.length} files that this project was made of: ${filesOf(parts)}.`,
+    );
+  const left: (SourceFile & { name: string })[] = [];
+  for (const file of inOrder(files)) {
+    left.push({ ...(await readSourceFile(file)), name: file.name });
+    options.signal.throwIfAborted();
+  }
+  const lengths = parts.map(
+    ({ start }, index) => (parts[index + 1]?.start ?? duration) - start,
+  );
+  const take = (index: number, name?: string) => {
+    const at = left.findIndex(
+      (file) =>
+        !!file.audioOnly === !!audioOnly &&
+        Math.abs(file.duration - lengths[index]) <= NEAR &&
+        (name === undefined || file.name === name),
+    );
+    return at < 0 ? undefined : left.splice(at, 1)[0];
+  };
+  // Some may have another name by now, but only those can take another place.
+  const known = parts.map(({ name }, index) => take(index, name));
+  const sources = parts.map(({ name }, index) => {
+    const source = known[index] ?? take(index);
+    if (!source)
+      throw new Error(
+        `None of these files is like “${name}”. Choose the ones that this project was made of.`,
+      );
+    // Everything has to be exactly where it was.
+    return { ...source, duration: lengths[index] };
+  });
+  const { joinSources } = await import("./join-sources");
+  return readSourceFile(await joinSources(sources, options));
+}

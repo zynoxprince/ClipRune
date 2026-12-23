@@ -13,6 +13,8 @@ export const PROJECT_LIMITS = {
   /** Reading that aloud takes about two hours. */
   scriptCharacters: 100_000,
   clips: 1_000,
+  parts: 100,
+  fileNameCharacters: 300,
   analysisRuns: 1_000,
   projectNameCharacters: 300,
   clipTitleCharacters: 300,

@@ -97,11 +97,12 @@ export function rulerTicks(
 
 /** Moments worth landing on when an edge is dragged: speech and other clips. */
 export function snapTargets(
-  project: Pick<Project, "cues" | "clips" | "duration" | "words">,
+  project: Pick<Project, "cues" | "clips" | "duration" | "words" | "parts">,
   clipId: string,
   playhead: number,
 ): number[] {
   const moments = [0, project.duration, playhead];
+  for (const { start } of project.parts ?? []) moments.push(start);
   for (const { start, end } of project.cues) moments.push(start, end);
   for (const { start, end } of project.words ?? []) moments.push(start, end);
   for (const clip of project.clips)

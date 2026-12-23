@@ -14,8 +14,9 @@ export class SubtitleLimitError extends Error {
 }
 export function formatTime(seconds: number, precise = false): string {
   const value = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-  // Whole milliseconds: 35.24 - 30.24 is a little less than 5 to a computer.
-  const tenths = Math.floor(Math.round(value * 1000) / 100);
+  // Whole milliseconds: 35.24 - 30.24 is a little less than 5 to a computer. A
+  // single one less than that is as good as there, for videos that end so.
+  const tenths = Math.floor((Math.round(value * 1000) + 1) / 100);
   const [total, tenth] = [Math.floor(tenths / 10), tenths % 10];
   const hours = Math.floor(total / 3600);
   const two = (part: number) => String(part).padStart(2, "0");

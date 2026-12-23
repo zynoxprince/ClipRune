@@ -57,11 +57,13 @@ export function Choice<T extends string>({
   label,
   value,
   options,
+  disabled,
   onChange,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string }[];
+  disabled?: boolean;
   onChange: (value: T) => void;
 }) {
   return (
@@ -69,6 +71,7 @@ export function Choice<T extends string>({
       {options.map((option) => (
         <button
           key={option.value}
+          disabled={disabled}
           className={value === option.value ? "active" : ""}
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}

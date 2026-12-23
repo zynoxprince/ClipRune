@@ -9,17 +9,14 @@ import {
 import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
 import type { Captions } from "@/lib/correct-captions";
+import { captionsOfParts } from "@/lib/part-captions";
 import { captionsFromScript } from "@/lib/script-captions";
 import {
   getCloudSpeechModel,
   getSpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
-import {
-  serializeSubtitles,
-  speechChunksToCues,
-  type SpeechChunk,
-} from "@/lib/transcript";
+import { serializeSubtitles, type SpeechChunk } from "@/lib/transcript";
 import { runTranscriptionJob } from "@/lib/transcription-job";
 import type { PartialTranscription } from "@/lib/transcription-protocol";
 import { uid, type Project, type Word } from "@/lib/types";
@@ -47,11 +44,12 @@ type Job = {
 
 function captionsOf(
   heard: { chunks: SpeechChunk[]; words?: Word[] },
-  { duration, script }: Pick<Project, "duration" | "script">,
+  project: Pick<Project, "duration" | "parts" | "script">,
 ): HeardCaptions {
-  const read = script ? captionsFromScript(heard, script, duration) : null;
+  const { script } = project;
+  const read = script ? captionsFromScript(heard, script, project) : null;
   const [cues, scriptCues] = [
-    speechChunksToCues(heard.chunks, duration),
+    captionsOfParts(heard.chunks, project),
     read?.cues ?? [],
   ].map((cues) => cues.map((cue) => ({ ...cue, id: uid() })));
   return {

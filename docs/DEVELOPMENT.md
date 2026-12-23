@@ -58,6 +58,8 @@ Good places to start in `src/lib`:
 
 **A screen and a camera are one video with two pictures.** Two files would have to stay in step through every seek, cut and export. In one file they cannot drift apart, and everything that takes a video works. The project only remembers where the camera begins (`cameraAt`), and `pictures.ts` has the rule for it: focus positions from 0 to 50 belong to the screen, from 50 to 100 to the camera, and no crop shows a piece of both. The screen keeps its own shape, so nothing of it is cut off or framed in black.
 
+**Several videos become one, too.** A list of sources would have to be carried through every seek, caption, search and export, for the same reasons. So `join-sources.ts` writes one file when they are imported, and the project only remembers where each part begins (`parts`). Pictures are copied without being encoded if every file has the same decoder settings, if it starts with a complete picture, and if none of its pictures come after its end; players cope with all of that at the ends of a file, but not in the middle. Sound is always written anew, with 4 ms of fading at both ends of a part, because two encoders never meet without a click. A part begins at a whole millisecond, its first picture 0.2 ms earlier, and it ends one millisecond before the next: whatever a file makes of these times, nobody who stops at the end of one sees the next.
+
 **A recording is safe before it is finished.** It cannot be made again, so each piece of two seconds goes to the disk at once, with a lock that ends with the tab. Whatever has pieces but no lock was left behind by a crash. A recording is only removed when a project has been saved with it, or when somebody says so.
 
 **Noise is removed by arithmetic, not by a neural network.** A trained model may take more out of a noisy room, but it is a download with a license of its own, and nobody can say what it takes for noise: laughter, a cough, music. The filter in `noise-remover.js` is one file of 17 KB that runs in exports and in the audio thread of the preview. Browsers load it there as it is, so it has to be plain JavaScript without imports. Its types come from comments.
@@ -68,9 +70,9 @@ Good places to start in `src/lib`:
 
 **Work goes on in hidden tabs.** Browsers paint nothing there, delay timers by up to a minute and may freeze the page. So direct export uses no timers and no animation frames, a recording rests until somebody is back, and a [watchdog](../src/lib/watchdog.ts) forgives a pause before it calls anything stuck.
 
-**An export is a snapshot.** It uses the project as it was when it started, for the video, its subtitles, retries and the archive.
-
 **The preview is never empty between two moments.** A video that is asked for another moment has no picture until it gets there. The canvas keeps the last one for so long, or every cut would flicker. While somebody drags the playhead, a video that always starts over never gets anywhere, so `video-moves.ts` lets it arrive, shows that, and only then sends it to where the playhead is by now.
+
+**An export is a snapshot.** It uses the project as it was when it started, for the video, its subtitles, retries and the archive.
 
 **Long work can be stopped, and loses nothing.** Every task has an `AbortSignal`, one end, and ignores answers to a question that is no longer asked. Transcripts are kept up to where they got. AI results are saved as soon as they arrive, and space for them is reserved before the request is paid for.
 
@@ -88,7 +90,7 @@ The service worker only answers:
 
 - **The page comes from the server** if it answers within four seconds, and from the device if not. Nobody works with an old studio without a reason.
 - **Files come from the device**, because their addresses change with their content. That is why the converter, the speech engine and the face models are in folders named after their versions. Keep it that way when you update one.
-- **Nothing else is touched.** Requests to other hosts, AI routes and headers pass by. Shared files are the exception: the worker takes the `POST` to `/share` and puts the file away for the studio, so that it never gets to the server.
+- **Nothing else is touched.** Requests to other hosts, AI routes and headers pass by. Shared files are the exception: the worker takes the `POST` to `/share` and puts the files away for the studio, so that they never get to the server.
 - If another app answers at the address of the studio, which happens on `localhost`, the worker removes itself and the store. The development server does the same with one that a build has left behind.
 
 Big files of single tools (converter, faces, speech engine) are kept from their first use, or fetched ahead in the dialog. The weights of speech models are in the cache of Transformers.js.

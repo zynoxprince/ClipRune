@@ -9,7 +9,8 @@ import {
   type Comparison,
 } from "./correct-captions";
 import { isCorrection, readAlong, type Reading } from "./follow-script";
-import { speechChunksToCues, type SpeechChunk } from "./transcript";
+import { captionsOfParts } from "./part-captions";
+import type { SpeechChunk } from "./transcript";
 import type { Project, Word } from "./types";
 
 /** What a script says about captions. */
@@ -54,7 +55,7 @@ export function compareWithScript(
 export function captionsFromScript(
   heard: { chunks: readonly SpeechChunk[]; words?: readonly Word[] },
   script: string,
-  duration: number,
+  { parts, duration }: Pick<Project, "parts" | "duration">,
 ):
   | (Captions & { /** How many words were misheard. */ corrected: number })
   | null {
@@ -79,7 +80,7 @@ export function captionsFromScript(
     timestamp: [start, end],
   }));
   return {
-    cues: speechChunksToCues(chunks, duration),
+    cues: captionsOfParts(chunks, { parts, duration }),
     ...(heard.words && {
       words: rewriteWords(heard.words, findIn(heard.words).readings, corrects),
     }),

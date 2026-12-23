@@ -1,5 +1,6 @@
-import { isFiller } from "./cuts";
+import { isFiller, keptSeconds, momentsOf } from "./cuts";
 import { isPowerWord, isStopWord, normalizeToken } from "./emphasis";
+import { partRanges, rangeAt } from "./parts";
 import {
   ENDS_SENTENCE,
   isPunctuated,
@@ -227,6 +228,32 @@ const answered = (lines: readonly Line[], first: number, last: number) =>
     .slice(first + 1, Math.min(last, first + 3) + 1)
     .some((line) => line.words > 6 && !line.smallTalk);
 
+/** All that is said, with the part of the source in which that is. */
+function linesOf(
+  { cues, ...source }: Pick<Project, "cues" | "duration" | "parts">,
+  terms: readonly string[],
+): (Line & { part: Range })[] {
+  const parts = partRanges(source);
+  const said = new Map(parts.map((part) => [part, [] as Cue[]]));
+  for (const cue of cues)
+    said.get(rangeAt(parts, (cue.start + cue.end) / 2))!.push(cue);
+  return parts.flatMap((part) =>
+    readLines(said.get(part)!, terms).map((line) => ({ ...line, part })),
+  );
+}
+
+/**
+ * Moments that are clips already. One that is much longer than what somebody is
+ * looking for, like all of a video, is what they are looking in.
+ */
+export const takenMoments = (
+  clips: readonly Clip[],
+  { maxDuration }: Pick<SuggestionOptions, "maxDuration">,
+): Range[] =>
+  clips
+    .filter((clip) => keptSeconds(clip) <= 2 * maxDuration)
+    .flatMap(momentsOf);
+
 type Candidate = Range & { first: number; last: number; value: number };
 
 /** A share of 100, spread so that ordinary moments land around the middle. */
@@ -236,14 +263,15 @@ const asScore = (value: number) =>
 /**
  * Find moments worth clipping from the transcript alone. Nothing leaves the
  * device: this looks for a strong opening, a finished thought and a lively
- * pace, which is an editorial guess and not a prediction of views.
+ * pace, which is an editorial guess and not a prediction of views. None of them
+ * goes from one part of the source into the next.
  */
 export function suggestClips(
-  { cues, duration }: Pick<Project, "cues" | "duration">,
+  source: Pick<Project, "cues" | "duration" | "parts">,
   { minDuration, maxDuration, count, focus, taken = [] }: SuggestionOptions,
 ): Suggestion[] {
   const terms = focusTerms(focus);
-  const lines = readLines(cues, terms);
+  const lines = linesOf(source, terms);
   const known = union(taken);
   const ideal = minDuration + (maxDuration - minDuration) * 0.45;
   const spread = Math.max(1, maxDuration - minDuration);
@@ -292,22 +320,24 @@ export function suggestClips(
     const found: Candidate[] = [];
     for (let first = 0; first < lines.length; first++) {
       if (lines[first].opens < threshold) continue;
+      const { part } = lines[first];
       const start = Math.max(
-        0,
+        part.start,
         first ? lines[first - 1].end : 0,
         lines[first].start - 0.15,
       );
       const endings: Candidate[] = [];
-      for (let last = first; last < lines.length; last++) {
-        const next = lines[last + 1]?.start ?? duration;
+      for (let last = first; lines[last]?.part === part; last++) {
+        const next = lines[last + 1]?.start ?? part.end;
         const end = Math.min(
-          duration,
+          part.end,
           Math.max(lines[last].end, Math.min(next, lines[last].end + 0.3)),
         );
         if (end - start > maxDuration) break;
         if (end - start < minDuration || lines[last].closes < threshold)
           continue;
-        const range = { start: Math.min(start, lines[first].start), end };
+        const from = Math.min(start, lines[first].start);
+        const range = { start: Math.max(part.start, from), end };
         // At least half of a suggestion has to be news.
         if (
           known.reduce((sum, clip) => sum + shared(clip, range), 0) >

@@ -15,6 +15,7 @@ import {
   filmStep,
   fillingPart,
 } from "@/lib/film";
+import { nameOf } from "@/lib/parts";
 import { drawDemoArt } from "@/lib/render";
 import type { TimelineView } from "@/lib/timeline";
 import { activeCue, formatTime } from "@/lib/transcript";
@@ -211,6 +212,7 @@ function Glance({
     else if (still) drawFilling(context, still, 0, box);
   }, [demo, still, time]);
   const words = activeCue(project.cues, time)?.text;
+  const file = project.parts?.findLast(({ start }) => start <= time)?.name;
   const half = GLANCE.width / 2 + 7;
   return (
     <div
@@ -230,6 +232,7 @@ function Glance({
         />
       )}
       <strong>{formatTime(time, true)}</strong>
+      {file && <small>{nameOf(file)}</small>}
       {words && <span>{words}</span>}
     </div>
   );

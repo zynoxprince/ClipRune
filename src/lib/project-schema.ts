@@ -324,6 +324,16 @@ export const projectSchema = z
     audioOnly: z.boolean().optional(),
     artwork: picture(PROJECT_LIMITS.artworkCharacters).optional(),
     screenOnly: z.boolean().optional(),
+    parts: z
+      .array(
+        z.object({
+          name: z.string().max(PROJECT_LIMITS.fileNameCharacters),
+          start: seconds,
+        }),
+      )
+      .min(2)
+      .max(PROJECT_LIMITS.parts)
+      .optional(),
     cameraAt: z.number().min(0.1).max(0.9).optional(),
     waveform: z
       .object({
@@ -425,4 +435,13 @@ export const projectSchema = z
         clips.every((c) => !movementError(c.appearance, p.duration)),
       ),
     "Focus points must be within the source video",
+  )
+  .refine(
+    ({ parts = [], duration }) =>
+      parts.every(
+        ({ start }, index) =>
+          start < duration &&
+          (index ? start > parts[index - 1].start : start === 0),
+      ),
+    "The parts of the source must follow each other",
   );

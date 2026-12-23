@@ -27,12 +27,16 @@ export const TWO: Somebody[] = [
     ],
   },
 ];
-/** A red picture with boxes on it. */
+/** A picture of one color with boxes on it. */
 export type Film = {
   width: number;
   height: number;
+  /** Red, if nothing else is wanted. */
+  color?: string;
+  /** What is heard all the time, in Hz. */
+  tone?: number;
   /** For FFmpeg's drawbox, which can also be told when to begin with it. */
-  boxes: readonly string[];
+  boxes?: readonly string[];
   /** How long it is. */
   seconds?: number;
   rate?: number;
@@ -46,7 +50,15 @@ const RED_AND_BLUE: Film = {
 /** Makes a video with some sound, and returns where it is. */
 export function makeFilm(
   testInfo: TestInfo,
-  { width, height, boxes, seconds = 12, rate = 30 }: Film,
+  {
+    width,
+    height,
+    color = "0xff0000",
+    tone = 330,
+    boxes = [],
+    seconds = 12,
+    rate = 30,
+  }: Film,
   name = "talk.mp4",
 ): string {
   const source = testInfo.outputPath(name);
@@ -54,12 +66,14 @@ export function makeFilm(
     ...["-hide_banner", "-loglevel", "error", "-y"],
     ...["-f", "lavfi", "-i"],
     [
-      `color=c=0xff0000:size=${width}x${height}:rate=${rate}:duration=${seconds}`,
+      `color=c=${color}:size=${width}x${height}:rate=${rate}:duration=${seconds}`,
       ...boxes.map((box) => `drawbox=${box}:t=fill`),
     ].join(),
-    ...["-f", "lavfi", "-i", `sine=frequency=330:duration=${seconds}`],
-    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"],
-    ...["-movflags", "+faststart", source],
+    ...["-f", "lavfi", "-i", `sine=frequency=${tone}:duration=${seconds}`],
+    ...(name.endsWith(".webm")
+      ? ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-c:a", "libopus"]
+      : ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]),
+    ...["-shortest", "-movflags", "+faststart", source],
   ]);
   return source;
 }

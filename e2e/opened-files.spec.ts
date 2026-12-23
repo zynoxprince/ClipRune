@@ -45,16 +45,36 @@ async function openFiles(page: Page, names: string[]) {
   );
 }
 
-test("files that are opened with the app become projects, one after another", async ({
+test("a file that is opened with the app becomes a project", async ({
   page,
 }) => {
   await queueLaunches(page);
   await page.goto("/");
-  await openFiles(page, ["First.mp4", "Second.mp4"]);
-  await expect(page.getByLabel("Project name")).toHaveValue("Second");
+  await openFiles(page, ["First.mp4"]);
+  await expect(page.getByLabel("Project name")).toHaveValue("First");
   await expect(button(page, "Clips 0")).toBeVisible();
+  // Another one that is opened later gets a project of its own.
+  await openFiles(page, ["Second.mp4"]);
+  await expect(page.getByLabel("Project name")).toHaveValue("Second");
   await button(page, "Back to projects").click();
   await expect(page.locator(".project-card")).toHaveCount(2);
+});
+
+test("files that are opened together can become one project", async ({
+  page,
+}) => {
+  await queueLaunches(page);
+  await page.goto("/");
+  await openFiles(page, ["Second.mp4", "First.mp4"]);
+  const dialog = page.getByRole("dialog", { name: "Several videos at once" });
+  await expect(dialog.locator("li strong")).toHaveText([
+    "First.mp4",
+    "Second.mp4",
+  ]);
+  await button(page, "Create project").click();
+  await expect(button(page, "Clips 2")).toBeVisible();
+  await button(page, "Back to projects").click();
+  await expect(page.locator(".project-card")).toHaveCount(1);
 });
 
 test("an opened file waits until nothing else is going on", async ({

@@ -64,6 +64,7 @@ import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
+import { JoinDialog } from "./join-dialog";
 import { RecordDialog } from "./record-dialog";
 import { SettingsDialog, type Settings } from "./settings";
 import {
@@ -95,7 +96,6 @@ import { withNames } from "@/lib/name-captions";
 import {
   heardIn,
   knowsPauses,
-  momentsOf,
   outputDuration,
   speedLabel,
   speedOf,
@@ -126,13 +126,14 @@ import {
   type FinderOptions,
   type FinderPlace,
 } from "@/lib/clip-finder";
-import { maxExportSeconds } from "@/lib/export-settings";
+import { fitsOneClip } from "@/lib/export-settings";
 import { clipOfAll, recordedProject } from "@/lib/recorded-project";
 import type { Take } from "@/lib/recording-session";
 import { removeRecording } from "@/lib/recording-store";
 import { finishClips } from "@/lib/finish-clips";
 import { makeReel, type ReelPart } from "@/lib/highlight-reel";
-import { suggestClips } from "@/lib/local-suggestions";
+import { suggestClips, takenMoments } from "@/lib/local-suggestions";
+import { clipOfEach, partRanges, rangeAt } from "@/lib/parts";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
@@ -147,6 +148,12 @@ import { momentOf, sortCutaways } from "@/lib/cutaways";
 import { momentOfText } from "@/lib/text-overlays";
 import { loadLogo } from "@/lib/logo";
 import { loadArtwork } from "@/lib/artwork";
+import {
+  filesOf,
+  joinAgain,
+  joinedProject,
+  type Becoming,
+} from "@/lib/joined-project";
 import { importedProject, readSourceFile } from "@/lib/source-file";
 import { keepCovers } from "@/lib/cover-store";
 import { ExportDialog } from "./export-dialog";
@@ -156,6 +163,7 @@ import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
 import { useCameraWork } from "./use-camera-work";
+import type { Joined } from "./use-joining";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
 import { usePolish } from "./use-polish";
@@ -237,7 +245,13 @@ export function Studio() {
     [project, setProject] = useState<Project | null>(null),
     [ready, setReady] = useState(false);
   const [modal, setModal] = useState<
-      StudioDialog | "export" | "shortcuts" | "palette" | "framing" | null
+      | StudioDialog
+      | "several"
+      | "export"
+      | "shortcuts"
+      | "palette"
+      | "framing"
+      | null
     >(null),
     [settings, setSettings] = useState<Settings>({
       key: "",
@@ -248,8 +262,12 @@ export function Studio() {
   const [batchClip, setBatchClip] = useState<string>();
   const [toast, setToast] = useState<Notice | null>(null),
     [busy, setBusy] = useState(false),
+    /** Files that somebody wants to have in one project. */
+    [several, setSeveral] = useState<readonly File[]>([]),
     /** A video or recording is being read and stored for this project. */
     [attaching, setAttaching] = useState(false),
+    /** How far its files are, where they are put together for that. */
+    [joinedShare, setJoinedShare] = useState<number>(),
     [sourceUrl, setSourceUrl] = useState<string>(),
     [media, setMedia] = useState<Blob>();
   const [selectedId, setSelectedId] = useState<string | null>(null),
@@ -298,6 +316,8 @@ export function Studio() {
   const projectRef = useRef<Project | null>(null);
   const generationReservations = useRef(new Map<string, number>());
   const pendingMedia = useRef<Promise<void> | null>(null);
+  /** Stops files that are put together. Those can be attached again. */
+  const joiningAgain = useRef<AbortController>(null);
   const mediaRef = useRef<Blob | undefined>(undefined);
   const mediaNeedsSave = useRef(false);
   const navigationVersion = useRef(0);
@@ -321,7 +341,10 @@ export function Studio() {
   );
   const selected = project?.clips.find((c) => c.id === selectedId);
   const canFind = !!project?.cues.length || !!media;
-  const allFits = !!project && project.duration <= maxExportSeconds(720);
+  const allFits = !!project && fitsOneClip(project.duration);
+  const anyPartFits =
+    !!project?.parts &&
+    partRanges(project).some(({ start, end }) => fitsOneClip(end - start));
   const [emphasisBusy, setEmphasisBusy] = useState(false);
   const [linkProgress, setLinkProgress] = useState<{
     loaded: number;
@@ -952,6 +975,7 @@ export function Studio() {
     navigationRequest?: number,
   ) {
     const request = navigationRequest ?? ++navigationVersion.current;
+    joiningAgain.current?.abort();
     await pendingMedia.current;
     if (request !== navigationVersion.current) return;
     const previousId = projectRef.current?.id;
@@ -1059,6 +1083,12 @@ export function Studio() {
       setLinkProgress(null);
     }
   }
+  /** One file is a project, and several can become one. */
+  function importFiles(files: readonly File[]) {
+    if (files.length === 1) return void importSource(files[0]);
+    setSeveral(files);
+    setModal("several");
+  }
   /** Starts a project with a video, or with sound alone. */
   async function importSource(
     file: File,
@@ -1077,28 +1107,81 @@ export function Studio() {
       const made = take
         ? recordedProject(source, take)
         : importedProject(source, file.name);
-      const p = startWith(made, await startingStyle());
-      let saved = true;
-      try {
-        await saveProject(p, media);
-      } catch {
-        saved = false;
-      }
-      await open(p, media);
-      if (!saved && projectRef.current?.id === p.id) {
-        mediaNeedsSave.current = true;
-        unsaved.current = true;
-        setSaveState("Save failed");
-        notify(
-          `${source.audioOnly ? "Recording" : "Video"} could not be saved to browser storage. You can still edit it; download a project backup before leaving.`,
-        );
-      }
-      return { id: p.id, saved };
+      return await beginWith(made, media);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not import this file.");
     } finally {
       setBusy(false);
     }
+  }
+  /** Starts a project with several files that have just become one. */
+  async function importJoined(
+    { source, files }: Joined,
+    becoming: Becoming,
+  ): Promise<void> {
+    setBusy(true);
+    try {
+      const made = joinedProject(source, files, becoming);
+      const { saved } = await beginWith(made, source.media);
+      const all = `Your ${files.length} ${sourceWord(made)}s are`;
+      if (saved)
+        notify(
+          becoming === "all"
+            ? `${all} one after the other now.`
+            : made.clips.length === files.length
+              ? `${all} in one project now, with a clip for each of them.`
+              : `${all} in one project now.`,
+          undefined,
+          { label: "Add captions", accept: () => setModal("transcript") },
+        );
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Could not import these files.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** Makes a project of each file, and shows them all. */
+  async function importApart(files: Joined["files"]) {
+    setBusy(true);
+    let made = 0;
+    try {
+      // The newest is at the top of the list, and the first belongs there.
+      for (const { name, media, ...source } of files.toReversed()) {
+        const project = importedProject(source, name);
+        await saveProject(startWith(project, await startingStyle()), media);
+        made++;
+      }
+    } catch {
+      // How many there are says enough: the rest had no room.
+    }
+    await goHome();
+    setModal(null);
+    setBusy(false);
+    notify(
+      made === files.length
+        ? `Each of your ${made} files has a project now.`
+        : `${made ? `Only ${made}` : "None"} of your ${files.length} files could be stored on this device. Make room for ${made ? "the others" : "them"} in Device storage.`,
+    );
+  }
+  /** Opens a new project, also where this device cannot keep it. */
+  async function beginWith(made: Project, media: Blob) {
+    const p = startWith(made, await startingStyle());
+    let saved = true;
+    try {
+      await saveProject(p, media);
+    } catch {
+      saved = false;
+    }
+    await open(p, media);
+    if (!saved && projectRef.current?.id === p.id) {
+      mediaNeedsSave.current = true;
+      unsaved.current = true;
+      setSaveState("Save failed");
+      notify(
+        `${p.audioOnly ? "Recording" : "Video"} could not be saved to browser storage. You can still edit it; download a project backup before leaving.`,
+      );
+    }
+    return { id: p.id, saved };
   }
   /** Makes a project of a recording. Only then it can leave its own place. */
   async function takeRecording(take: Take, { views }: { views: boolean }) {
@@ -1143,6 +1226,7 @@ export function Studio() {
   }
   async function goHome() {
     const request = ++navigationVersion.current;
+    joiningAgain.current?.abort();
     await pendingMedia.current;
     if (request !== navigationVersion.current) return;
     stopWork();
@@ -1174,9 +1258,9 @@ export function Studio() {
     setSourceUrl(undefined);
     setProjects(await listProjects().catch(() => []));
   }
-  function relink(file: File) {
+  function relink(files: readonly File[]) {
     if (pendingMedia.current) return;
-    const operation = attachSource(file);
+    const operation = attachSource(files);
     pendingMedia.current = operation;
     setAttaching(true);
     void operation.finally(() => {
@@ -1185,16 +1269,29 @@ export function Studio() {
       setAttaching(false);
     });
   }
-  async function attachSource(file: File) {
+  async function attachSource(files: readonly File[]) {
     if (!project) return;
-    if (file.size > MAX_IMPORT_BYTES) {
-      notify("Choose a file under 8 GB.");
+    const [file] = files;
+    if (files.reduce((sum, { size }) => sum + size, 0) > MAX_IMPORT_BYTES) {
+      notify(
+        files.length > 1
+          ? "Choose files that have less than 8 GB together."
+          : "Choose a file under 8 GB.",
+      );
       return;
     }
     const recording = !!project.audioOnly;
     const reservationId = `media:${uid()}`;
+    const joining = new AbortController();
+    joiningAgain.current = joining;
     try {
-      const info = await readSourceFile(file);
+      const info =
+        files.length > 1
+          ? await joinAgain(files, project, {
+              signal: joining.signal,
+              onProgress: setJoinedShare,
+            })
+          : await readSourceFile(file);
       if (!!info.audioOnly !== recording)
         throw new Error(
           recording
@@ -1203,15 +1300,18 @@ export function Studio() {
         );
       if (Math.abs(info.duration - project.duration) > 1)
         throw new Error(
-          recording
-            ? "This recording has a different duration. Reattach the original one."
-            : "This video has a different duration. Reattach the original source video.",
+          project.parts
+            ? `This project was made of ${project.parts.length} files. Choose all of them at once: ${filesOf(project.parts)}.`
+            : recording
+              ? "This recording has a different duration. Reattach the original one."
+              : "This video has a different duration. Reattach the original source video.",
         );
       if (projectRef.current?.id !== project.id) return;
       const before = projectRef.current;
       // Somebody may have chosen other cover art for a recording since.
       const { width, height } = recording ? before : info;
-      const details = { width, height, fileName: file.name };
+      const fileName = files.length > 1 ? before.fileName : file.name;
+      const details = { width, height, fileName };
       const attached = { ...details, demo: false, waveform: undefined };
       const proposed = revise(before, attached);
       const preflightError = mutationError(proposed);
@@ -1234,6 +1334,7 @@ export function Studio() {
       setSourceUrl(URL.createObjectURL(info.media));
       notify(recording ? "Recording attached." : "Source video attached.");
     } catch (e) {
+      if (joining.signal.aborted) return;
       reportStorageError(
         e,
         project.id,
@@ -1241,6 +1342,8 @@ export function Studio() {
       );
     } finally {
       releaseGeneration(reservationId);
+      if (joiningAgain.current === joining) joiningAgain.current = null;
+      setJoinedShare(undefined);
     }
   }
   function pickClip(id: string | null) {
@@ -1253,12 +1356,14 @@ export function Studio() {
   }
   function newClip() {
     if (!project) return;
-    const start = Math.min(playback.now(), Math.max(0, project.duration - 1));
+    const now = playback.now();
+    const part = rangeAt(partRanges(project), now);
+    const start = Math.max(part.start, Math.min(now, part.end - 1));
     const clip = {
       id: uid(),
       title: `Clip ${project.clips.length + 1}`,
       start,
-      end: Math.min(start + 30, project.duration),
+      end: Math.min(start + 30, part.end),
     };
     if (!update({ clips: [...project.clips, clip] })) return;
     pickClip(clip.id);
@@ -1271,6 +1376,29 @@ export function Studio() {
     const clip = clipOfAll(current);
     if (!update({ clips: [...current.clips, clip] })) return;
     selectClip(clip);
+    setTab("clips");
+  }
+  function clipOfEveryPart() {
+    const current = projectRef.current;
+    if (!current) return;
+    const possible = clipOfEach(current);
+    // Those that are there already would only be there twice.
+    const added = possible.filter(
+      ({ start, end }) =>
+        !current.clips.some(
+          (clip) =>
+            Math.abs(clip.start - start) < 0.1 &&
+            Math.abs(clip.end - end) < 0.1,
+        ),
+    );
+    if (!added.length)
+      return notify(
+        possible.length === current.parts?.length
+          ? `Each ${sourceWord(current)} has a clip already.`
+          : `The ${sourceWord(current)}s without a clip are too long for one. Find clips in them instead.`,
+      );
+    if (!update({ clips: [...current.clips, ...added] })) return;
+    selectClip(added[0]);
     setTab("clips");
   }
   function clipFromTranscript(start: number, end: number, title: string) {
@@ -1720,11 +1848,15 @@ export function Studio() {
       !sourceUrl &&
       (file.name === project.fileName ||
         kind === (project.audioOnly ? "music" : "video"));
+    const recorded = files.filter((file) =>
+      ["video", "music"].includes(fileKind(file)),
+    );
     if (kind === "project") void restore(file);
-    else if (lost) relink(file);
+    // Only a project of several files has a use for more than one of them.
+    else if (lost) relink(project.parts ? recorded : [file]);
     // Clips of an open project use sound as music. Without one it is a podcast.
     else if (kind === "video" || (kind === "music" && !project))
-      void importSource(file);
+      importFiles(recorded);
     else if (kind === "captions" && project) {
       setDroppedCaptions(file);
       setModal("transcript");
@@ -1751,8 +1883,8 @@ export function Studio() {
     open: (what) => {
       if (what === "new") setModal("import");
       else if (what === "record") setModal("record");
-      else if (fileKind(what) === "project") void restore(what);
-      else void importSource(what);
+      else if (fileKind(what[0]) === "project") void restore(what[0]);
+      else importFiles(what);
     },
     lost: () => notify("The shared file did not get here. Import it instead."),
   });
@@ -1962,7 +2094,7 @@ export function Studio() {
     if (!current) return;
     const clips: Clip[] = suggestClips(current, {
       ...finder,
-      taken: current.clips.flatMap(momentsOf),
+      taken: takenMoments(current.clips, finder),
     }).map((clip) => ({ ...clip, id: uid() }));
     const ids = clips.map(({ id }) => id);
     const next = finishClips(
@@ -2070,6 +2202,8 @@ export function Studio() {
           maxDuration,
           count,
           focus,
+          // Where they begin, but not what they are called.
+          parts: project.parts?.map(({ start }) => ({ start })),
         }),
       });
       const response = await reach(answer, "the server of this studio");
@@ -2317,22 +2451,28 @@ export function Studio() {
                       aria-hidden="true"
                     />
                     <span>
-                      Getting your {sourceWord(project)} ready. Big files take a
-                      moment.
+                      {joinedShare === undefined
+                        ? `Getting your ${sourceWord(project)} ready. Big files take a moment.`
+                        : `Putting your files together again… ${Math.round(joinedShare * 100)}%`}
                     </span>
                   </>
                 ) : (
                   <>
                     <Film size={17} />
                     <span>
-                      Attach <strong>{project.fileName}</strong> to preview and
-                      export this project.
+                      Attach{" "}
+                      <strong>
+                        {project.parts
+                          ? filesOf(project.parts)
+                          : project.fileName}
+                      </strong>{" "}
+                      to preview and export this project.
                     </span>
                     <button
                       className="text-link"
                       onClick={() => relinkRef.current?.click()}
                     >
-                      {project.audioOnly ? "Attach recording" : "Attach video"}
+                      {`Attach ${sourceWord(project)}${project.parts ? "s" : ""}`}
                     </button>
                   </>
                 )}
@@ -2342,6 +2482,7 @@ export function Studio() {
               ref={relinkRef}
               className="sr-only"
               type="file"
+              multiple={!!project.parts}
               // A recording can be in the same kinds of files as a video.
               accept={
                 project.audioOnly
@@ -2350,10 +2491,10 @@ export function Studio() {
               }
               aria-label={`Reattach source ${sourceWord(project)}`}
               onChange={(e) => {
-                const f = e.target.files?.[0];
+                const files = [...(e.target.files ?? [])];
                 // Choosing the same file again has to count as well.
                 e.target.value = "";
-                if (f) relink(f);
+                if (files.length) relink(files);
               }}
             />
             <div className="editor-grid" data-pane={mobilePane}>
@@ -2377,6 +2518,7 @@ export function Studio() {
                   },
                   onCreate: newClip,
                   onUseAll: allFits ? clipOfEverything : undefined,
+                  onUseEach: anyPartFits ? clipOfEveryPart : undefined,
                   onDuplicate: duplicateSelectedClip,
                   onSplit: splitSelectedClip,
                   onDelete: deleteSelectedClip,
@@ -2619,12 +2761,23 @@ export function Studio() {
             linkController.current?.abort();
             setModal(null);
           }}
-          onFile={(file) => void importSource(file)}
+          onFiles={importFiles}
           onRecord={() => setModal("record")}
           onRestore={restore}
           onLink={importLink}
           onCancelLink={() => linkController.current?.abort()}
           linkProgress={linkProgress}
+        />
+      )}
+      {modal === "several" && (
+        <JoinDialog
+          files={several}
+          styles={styles}
+          busy={busy}
+          onClose={() => setModal(null)}
+          onFile={(file) => void importSource(file)}
+          onApart={(files) => void importApart(files)}
+          onJoined={(joined, becoming) => void importJoined(joined, becoming)}
         />
       )}
       {modal === "record" && (
@@ -2882,6 +3035,7 @@ export function Studio() {
                     showTool(tab);
                   },
                   onUseAll: allFits ? clipOfEverything : undefined,
+                  onUseEach: anyPartFits ? clipOfEveryPart : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   styles: styles.all,
                   onStyle: restyle,

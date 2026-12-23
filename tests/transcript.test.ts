@@ -107,6 +107,10 @@ describe("subtitle imports", () => {
     expect(formatTime(35.24 - 30.24)).toBe("00:05");
     expect(formatTime(2.3, true)).toBe("00:02.3");
     expect(formatTime(0.2 * 3, true)).toBe("00:00.6");
+    // Videos end a millisecond before the next one begins.
+    expect(formatTime(8.999, true)).toBe("00:09.0");
+    expect(formatTime(8.999)).toBe("00:09");
+    expect(formatTime(8.998, true)).toBe("00:08.9");
     expect(parseTime("01:02:03,250")).toBe(3723.25);
     expect(parseTime("-1")).toBeNaN();
   });

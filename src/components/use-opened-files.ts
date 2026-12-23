@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useEffectEvent, useRef } from "react";
+import { fileKind } from "@/lib/dropped-file";
 import { takeShared } from "@/lib/shared-file";
 
 /** What browsers tell an installed app each time it is opened. */
@@ -8,8 +9,8 @@ type Launch = {
   files?: readonly { getFile(): Promise<File> }[];
 };
 type LaunchQueue = { setConsumer(consumer: (launch: Launch) => void): void };
-/** Without a file, somebody wants to start something new. */
-type Opened = File | "new" | "record";
+/** Without files, somebody wants to start something new. */
+type Opened = File[] | "new" | "record";
 
 /**
  * Files that the device opens with the installed studio, or that another app
@@ -33,11 +34,16 @@ export function useOpenedFiles(
     for (const start of ["new", "record"] as const)
       if (searchParams.has(start)) waiting.current.push(start);
     if (searchParams.has("shared")) {
-      const file = await takeShared().catch(() => undefined);
-      if (file) waiting.current.push(file);
+      const shared = await takeShared().catch(() => []);
+      if (shared.length) waiting.current.push(shared);
       else on.lost();
     }
-    for (const handle of files) waiting.current.push(await handle.getFile());
+    const opened = await Promise.all(files.map((handle) => handle.getFile()));
+    // Each project is opened on its own, but all videos can become one.
+    const isProject = (file: File) => fileKind(file) === "project";
+    for (const file of opened.filter(isProject)) waiting.current.push([file]);
+    const sources = opened.filter((file) => !isProject(file));
+    if (sources.length) waiting.current.push(sources);
     next();
   });
   useEffect(() => {

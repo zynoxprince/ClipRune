@@ -82,6 +82,9 @@ describe("dragging clip edges", () => {
     expect(targets).toContain(12.34);
     expect(targets).toContain(second.start);
     expect(targets).toContain(project.cues[0].end);
+    const parts = [0, 17.123].map((start) => ({ name: "a.mp4", start }));
+    expect(targets).not.toContain(17.123);
+    expect(snapTargets({ ...project, parts }, first.id, 0)).toContain(17.123);
     expect(snapTime(12.3, [12.34], 0.05)).toBe(12.34);
     expect(snapTime(12.2, [12.34], 0.05)).toBe(12.2);
     expect(snapTime(5, [4.9, 5.05], 0.2)).toBe(5.05);

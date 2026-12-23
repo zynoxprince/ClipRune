@@ -20,6 +20,27 @@ describe("project portability", () => {
     ).toBe(false);
     expect(projectSchema.safeParse({ ...p, duration: 0 }).success).toBe(false);
   });
+  it("keeps which files it was made of, if they follow each other", () => {
+    const project = demoProject();
+    const made = (...starts: number[]) => ({
+      ...project,
+      parts: starts.map((start) => ({ name: `At ${start}.mp4`, start })),
+    });
+    const good = made(0, 4.034, 9);
+    expect(projectSchema.parse(good)).toEqual(good);
+    for (const starts of [
+      // One file alone has no parts, and no part has nothing in it.
+      [0],
+      [1, 4],
+      [0, 9, 4],
+      [0, 4, 4],
+      [0, project.duration],
+      Array.from({ length: 101 }, (_, index) => index / 10),
+    ])
+      expect(projectSchema.safeParse(made(...starts)).success).toBe(false);
+    const parts = good.parts.with(1, { name: "x".repeat(301), start: 4 });
+    expect(projectSchema.safeParse({ ...project, parts }).success).toBe(false);
+  });
   it("round-trips every styling option, clip title and post text", () => {
     const visual = {
       captionStyle: "typewriter",
