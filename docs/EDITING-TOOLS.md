@@ -66,6 +66,18 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 
 Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed when they are imported, unknown tags stay as text, and what is exported can be imported again without a change.
 
+### Who is talking
+
+The button with two people above the transcript lists everybody who talks. Give them a name and a color, and press play next to somebody to hear their voice. The menu next to each caption says who is talking. It counts from there until somebody else does, or only for that caption.
+
+- **Cloud transcription** tells people apart by itself, and somebody keeps the same number through a whole recording. If one person has two numbers all the same, give both the same name: ClipRune offers to make them one.
+- For captions from anywhere else, you say who talks. In an interview, that is one choice for each change of speaker.
+- **A color for each speaker** and **Show their names**, in **Captions**, show it in the video, for all clips or for one. Both work with every caption style: one that marks the word that is being said marks it in the color of whoever talks, and in all others their words have it. The first person has the accent color until you choose another one.
+- **Names in files.** WebVTT files keep them as voices (`<v Anna>`), and text begins each paragraph with them. Both are understood when they are imported, as are transcripts in which every caption begins with a name and a colon.
+- Who talks when belongs to the recording. It stays when captions are translated or replaced by others, the timeline shows it below the captions, and face framing turns to whoever talks with its help.
+
+Names are a part of the project and its backups. They are not sent to AI models.
+
 ## Text
 
 Everything that is written on the picture, apart from what is said.

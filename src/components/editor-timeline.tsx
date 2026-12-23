@@ -28,6 +28,7 @@ import {
   type Stretch,
 } from "@/lib/scenes";
 import { FRAME_STEP } from "@/lib/shortcuts";
+import { speakerColor, speakersIn } from "@/lib/speakers";
 import {
   dragText,
   followEdges,
@@ -84,6 +85,8 @@ type Edge = keyof ClipRange;
 /** Vertical layout below the film: audio on top, captions underneath. */
 const AUDIO = { center: 17, reach: 15 };
 const CAPTIONS = { top: 34, height: 15 };
+/** A line below a caption has the color of whoever says it. */
+const SPEAKER_LINE = 3;
 const PICTURE_HEIGHT = 51;
 const ZOOM_STEP = 1.6;
 /** How close, in pixels, a dragged edge jumps to a word or caption. */
@@ -165,7 +168,7 @@ export function EditorTimeline({
   listening: Listening;
   blocked?: boolean;
 }) {
-  const { duration, cues } = project;
+  const { accent, cues, duration, speakers } = project;
   const root = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
@@ -474,6 +477,20 @@ export function EditorTimeline({
     () => rangesPath(cues, CAPTIONS.top, CAPTIONS.height),
     [cues],
   );
+  const turns = useMemo(() => {
+    const talking = speakersIn(cues);
+    // Whoever is alone needs no color to be told apart.
+    if (talking.length < 2) return [];
+    return talking.map((speaker) => ({
+      speaker,
+      color: speakerColor({ accent, speakers }, speaker),
+      path: rangesPath(
+        cues.filter((cue) => cue.speaker === speaker),
+        CAPTIONS.top + CAPTIONS.height - SPEAKER_LINE,
+        SPEAKER_LINE,
+      ),
+    }));
+  }, [accent, cues, speakers]);
   const waveform = useMemo(
     () =>
       project.waveform
@@ -653,6 +670,9 @@ export function EditorTimeline({
           >
             {waveform && <path d={waveform} className="audio-peaks" />}
             <path d={captions} className="caption-regions" />
+            {turns.map(({ speaker, color, path }) => (
+              <path key={speaker} d={path} fill={color} />
+            ))}
           </svg>
           {labels.map((cue) => (
             <span key={cue.id} className={styles.cue} style={place(cue)}>

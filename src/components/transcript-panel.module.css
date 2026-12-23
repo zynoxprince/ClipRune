@@ -79,12 +79,28 @@
   overflow: auto;
 }
 
+/* The people who talk begin where the list does. */
+.list > section {
+  margin: -8px -10px 8px;
+}
+
 .cue {
   padding: 10px 8px;
   border-bottom: 1px solid var(--line);
   border-radius: 6px;
   content-visibility: auto;
   contain-intrinsic-size: auto 134px;
+}
+
+.brief .cue {
+  padding-block: 7px 5px;
+  contain-intrinsic-size: auto 62px;
+}
+
+/* As high as the text, where browsers know how. */
+.brief textarea {
+  field-sizing: content;
+  resize: none;
 }
 
 .current {
@@ -101,15 +117,6 @@
 .time:hover {
   color: var(--ink);
   text-decoration: underline;
-}
-
-.speaker {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--sunken);
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 650;
 }
 
 .cue textarea {

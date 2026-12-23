@@ -411,6 +411,11 @@
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
+/* One line is enough between two of them. */
+.emphasis + .emphasis {
+  margin-top: -18px;
+  border-top: 0;
+}
 .emphasis h4 {
   margin: 0;
   font-size: 13px;

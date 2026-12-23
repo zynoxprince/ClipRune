@@ -191,6 +191,9 @@ import {
 } from "./studio-commands";
 import type { Waveform } from "@/lib/waveform";
 import { ClipPanel, type ClipPanelTab } from "./clip-panel";
+import { CAPTION_SPEAKERS_ID } from "./caption-speakers";
+import { goOnAt } from "./go-on-at";
+import { SPEAKERS_ID } from "./speaker-list";
 import { Dashboard } from "./dashboard";
 import {
   applyAppearance,
@@ -243,6 +246,8 @@ export function Studio() {
     [media, setMedia] = useState<Blob>();
   const [selectedId, setSelectedId] = useState<string | null>(null),
     [tab, setTab] = useState<ClipPanelTab>("clips"),
+    /** Those who talk are listed above the transcript. */
+    [listsSpeakers, setListsSpeakers] = useState(false),
     [inspector, setInspector] = useState<InspectorTab>("captions"),
     // Phones show one editor pane at a time; wider screens ignore this.
     [mobilePane, setMobilePane] = useState<"clips" | "preview" | "style">(
@@ -594,6 +599,15 @@ export function Studio() {
   function showTool(tool: InspectorTab) {
     setInspector(tool);
     setMobilePane("style");
+  }
+  function showTranscript() {
+    setTab("transcript");
+    setMobilePane("clips");
+  }
+  function showSpeakers() {
+    setListsSpeakers(true);
+    showTranscript();
+    goOnAt(SPEAKERS_ID);
   }
   function changeScope(next: StyleScope) {
     setStyleScope(next);
@@ -952,6 +966,7 @@ export function Studio() {
     lastEdit.current = null;
     setStyleScope("all");
     styles.setNaming(false);
+    setListsSpeakers(false);
     replaceProject(p);
     setSaveState("Saved on this device");
     setProjects((previous) => [
@@ -2271,13 +2286,20 @@ export function Studio() {
                   onTranscript: () => setModal("transcript"),
                 }}
                 transcript={{
+                  listsSpeakers,
+                  onListSpeakers: setListsSpeakers,
                   seek,
+                  onPlayFrom: playback.playFrom,
                   update,
                   notify,
                   onTranscript: () => setModal("transcript"),
                   onFindClips: media ? () => setModal("analyze") : undefined,
                   onTranslate: () => setModal("translate"),
                   onCreateClip: clipFromTranscript,
+                  onCaptions: () => {
+                    showTool("captions");
+                    goOnAt(CAPTION_SPEAKERS_ID);
+                  },
                 }}
               />
               <PreviewPanel
@@ -2433,6 +2455,7 @@ export function Studio() {
                 onSpeedToAll={copySpeedToAll}
                 onDeleteClip={deleteSelectedClip}
                 onTranscribe={() => setModal("transcript")}
+                onSpeakers={showSpeakers}
               />
             </div>
             <nav className="mobile-tabs" aria-label="Editor sections">
@@ -2761,10 +2784,8 @@ export function Studio() {
                       showTool("tighten");
                     }),
                   onClip: selectClip,
-                  onTranscriptTab: () => {
-                    setTab("transcript");
-                    setMobilePane("clips");
-                  },
+                  onTranscriptTab: showTranscript,
+                  onSpeakers: showSpeakers,
                   onBackup: backupProject,
                   onHome: goHome,
                   theme,

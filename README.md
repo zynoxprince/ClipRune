@@ -37,6 +37,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Captions and transcript**
 
 - Transcribes up to 4 hours: on the device with Whisper, or in the cloud with ElevenLabs Scribe v2 or Google Gemini 3.5 Transcribe, which also time every word and tell speakers apart.
+- **Who is talking**: give the people in an interview a name and a color. Captions can show both, and names go into WebVTT and text files. Cloud models know the same person through a whole recording; for all other captions, a menu next to them says who talks from there on.
 - Imports SRT, WebVTT and plain text, finds and replaces words, and translates captions into 13 languages.
 - 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. **Save your own style**, with your handle and logo, and let new projects start with it.
 

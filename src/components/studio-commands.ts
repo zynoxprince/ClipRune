@@ -145,6 +145,7 @@ export function editorCommands({
   onSpeed,
   onClip,
   onTranscriptTab,
+  onSpeakers,
   onBackup,
   onHome,
   theme,
@@ -178,6 +179,7 @@ export function editorCommands({
   onSpeed?: (speed: number) => void;
   onClip: (clip: Clip) => void;
   onTranscriptTab: () => void;
+  onSpeakers: () => void;
   onBackup: () => void;
   onHome: () => void;
 }): Command[] {
@@ -271,6 +273,14 @@ export function editorCommands({
             group: "Project",
             keywords: "captions words text search replace",
             run: onTranscriptTab,
+          },
+          {
+            id: "speakers",
+            label: "Say who is talking",
+            group: "Project",
+            keywords:
+              "speaker speakers people person names colors guest host interview conversation",
+            run: onSpeakers,
           },
         ]
       : []),

@@ -3,6 +3,7 @@ import { BookmarkPlus, Check, Sparkles, Wand2 } from "lucide-react";
 import type { CaptionStyle, Project, VisualSettings } from "@/lib/types";
 import { CaptionDetails } from "./caption-details";
 import { CaptionSample } from "./caption-sample";
+import { CaptionSpeakers } from "./caption-speakers";
 import { ColorRow } from "./controls";
 const STYLES: { id: CaptionStyle; name: string; sample: string }[] = [
   { id: "pop", name: "Spotlight", sample: "MAKE IT HAPPEN" },
@@ -33,11 +34,14 @@ export function CaptionControls({
   project,
   update,
   onSaveStyle,
+  onSpeakers,
   emphasis,
 }: {
   project: Project;
   update: (changes: Partial<VisualSettings>) => void;
   onSaveStyle: () => void;
+  /** Goes to the names and colors of those who talk. */
+  onSpeakers: () => void;
   emphasis?: EmphasisControls;
 }) {
   /** These styles already mark the spoken word, so key words would compete. */
@@ -189,6 +193,13 @@ export function CaptionControls({
             OpenRouter. You can edit any caption afterward.
           </p>
         </div>
+      )}
+      {!!project.cues.length && project.captionStyle !== "none" && (
+        <CaptionSpeakers
+          project={project}
+          update={update}
+          onSpeakers={onSpeakers}
+        />
       )}
       <button className="text-link" onClick={onSaveStyle}>
         <BookmarkPlus size={14} aria-hidden="true" /> Save this style for other

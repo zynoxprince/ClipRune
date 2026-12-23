@@ -22,7 +22,7 @@ Good places to start in `src/lib`:
 - **Recording:** `recording-session.ts` leads from choosing a camera to a finished recording, `capture.ts` opens devices, `recording-store.ts` keeps every piece, `side-by-side.ts` puts a screen next to a camera, and `recorded-project.ts` decides how the project begins.
 - **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly; `artwork.ts` is for the cover of a recording.
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `text-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape. `text-overlays.ts` and `cutaways.ts` move texts and pictures in time. For split screens, `split-panels.ts` divides the frame, `scenes.ts` knows which views are seen when, `scene-motion.ts` how they change, and `split-view.ts` puts it all together.
-- **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md).
+- **Sound:** see [how sound works](INCREMENTAL-AUDIO.md). **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md); `speakers.ts` knows who says what, and what they are called.
 - **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
 - **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `record-clip.ts` records in real time, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
 - **Working offline:** `offline-store.ts` (what is kept), `offline-copy.ts` (how it gets there), `offline-answers.ts` (what the service worker does with it), `shared-file.ts`, `install-app.ts`.
@@ -33,6 +33,8 @@ Good places to start in `src/lib`:
 **One renderer.** `drawFrame()` draws the preview, thumbnails, covers and every exported frame, and gets nothing but a project, a clip and a time. What people see is what they get, and a new effect only has to be written once.
 
 **Times belong to the source.** Captions, cuts, focus points and pictures are stored in the time of the original video. Trimming, tightening or copying a clip never has to move them. Only the last step, `outputClock()` and `splicedFrameTimes()`, turns source time into the time of the finished video. What is measured in seconds for a viewer (fades, entrances, transitions, breaks in the music) is multiplied or divided by the speed of the clip, so that it looks and sounds the same at any speed.
+
+**Who talks belongs to the recording.** Captions and words carry the number of a person, and the project what that person is called (`speakers`). New captions for the same recording get their people from the old ones by time (`replaceCaptions()`), so nobody has to be named twice. A person who was told apart by mistake is joined with one step, and their voice never leaves the browser for it.
 
 **A text belongs to its clip.** Pictures cover a moment of the video and are shared by all clips that show it. Words are different: they are written for one clip. They have times of the source all the same. When a clip gets another edge, only those move along that began or ended with it (`followEdges()`). Pictures that stand still, such as previews at rest, covers and thumbnails, show texts complete, without their entrance.
 
@@ -116,11 +118,13 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Planning a crop for four hours of conversation                   | 4 s                                                              |
 | Watching a recorded screen for 46 seconds                        | 5 s, after 14 s for the face next to it                          |
 | Choosing the views for an hour of video                          | 0.3 s                                                            |
+| Knowing voices again, for each hour of speech                    | 3 s                                                              |
 | Recording a flash with a beep                                    | the beep comes 23 to 38 ms later; with a screen, 0 to 28 ms      |
 
 ## Not verified
 
 - **Paid AI requests.** Routes, requests and answers are tested with controlled responses. No key was available for a live one.
+- **The same people through an hour of cloud transcription.** Voices were matched in excerpts of real meetings, with the labels that came with them, and in generated speech.
 - **Whisper with its real weights since long videos are possible.** Earlier checks with real weights are described in [speech models](SPEECH-MODELS.md); the streaming path was tested with a stand-in model.
 - **Installing on a phone, and sharing to the app.** Chromium finds nothing wrong with the manifest, and a form that sends a file like the share menu does is tested. The menus of a real system are not.
 - **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.

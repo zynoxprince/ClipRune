@@ -560,6 +560,24 @@ describe("who talks in a subtitle file", () => {
     }
   });
 
+  it("comes from the voices of a file, even if colons look like names", () => {
+    const said = [
+      "Question: why?",
+      "Answer: so",
+      "Question: how?",
+      "Answer: so",
+    ];
+    const { cues, speakers } = readSubtitles(
+      vtt(
+        ...said.map(
+          (text, index) => `<v ${index % 2 ? "Ben" : "Anna"}>${text}`,
+        ),
+      ),
+    );
+    expect(cues.map(({ text }) => text)).toEqual(said);
+    expect(speakers).toEqual([{ name: "Anna" }, { name: "Ben" }]);
+  });
+
   it("goes into a VTT file and comes back", () => {
     const cues = ["One", "Two <3", "Three"].map((text, i) => ({
       id: `cue-${i}`,

@@ -56,6 +56,8 @@ export function usePlayback({
   });
   /** Whether this run belongs to the clip or continues through the source. */
   const withinClip = useRef(true);
+  /** Where this run ends, if somebody only wanted to hear so much. */
+  const until = useRef(Infinity);
 
   /** A clip can play faster or slower than the video that it is from. */
   const rate = useCallback(() => {
@@ -90,6 +92,7 @@ export function usePlayback({
       : time;
   }, [videoRef]);
   const stop = useCallback(() => {
+    until.current = Infinity;
     videoRef.current?.pause();
     setPlaying(false);
   }, [videoRef]);
@@ -107,19 +110,17 @@ export function usePlayback({
     stop();
     show(exact);
   }, [now, show, stop]);
-  const play = useCallback(() => {
-    const { clip, duration, time } = live.current;
-    const end = clip?.end ?? duration;
+  const start = useCallback(() => {
+    const { clip, time } = live.current;
     // Past a clip's end the source plays on, so people can listen for more.
-    if (Math.abs(time - end) <= END_SLACK || time >= duration - END_SLACK)
-      seek(clip?.start ?? 0);
-    withinClip.current = !!clip && live.current.time < clip.end;
+    withinClip.current =
+      !!clip && time < clip.end && until.current === Infinity;
     adjustRate();
     const video = videoRef.current;
     if (video || project?.demo)
       sound.play(
         video ?? undefined,
-        withinClip.current ? clipTime(clip, live.current.time) : undefined,
+        withinClip.current ? clipTime(clip, time) : undefined,
       );
     if (video)
       video
@@ -127,7 +128,14 @@ export function usePlayback({
         .then(() => setPlaying(true))
         .catch(onBlocked);
     else if (project?.demo) setPlaying(true);
-  }, [seek, videoRef, sound, onBlocked, project?.demo, adjustRate]);
+  }, [videoRef, sound, onBlocked, project?.demo, adjustRate]);
+  const play = useCallback(() => {
+    const { clip, duration, time } = live.current;
+    const end = clip?.end ?? duration;
+    if (Math.abs(time - end) <= END_SLACK || time >= duration - END_SLACK)
+      seek(clip?.start ?? 0);
+    start();
+  }, [seek, start]);
   const toggle = useCallback(() => {
     if (live.current.playing) pause();
     else play();
@@ -153,11 +161,10 @@ export function usePlayback({
       // Playing a tightened clip jumps over its removed ranges.
       const cut = bounded && cutAt(bounded, position);
       if (cut) move(cut.end);
-      const end = bounded?.end ?? duration;
+      const end = Math.min(bounded?.end ?? duration, until.current);
       if (position >= end || video?.ended) {
-        if (!loop) {
-          video?.pause();
-          setPlaying(false);
+        if (!loop || until.current < Infinity) {
+          stop();
           show(end);
           return;
         }
@@ -178,7 +185,7 @@ export function usePlayback({
       cancelAnimationFrame(frame);
       sound.pause();
     };
-  }, [playing, project?.id, rate, show, sound, videoRef]);
+  }, [playing, project?.id, rate, show, sound, stop, videoRef]);
 
   useEffect(adjustRate);
 
@@ -192,13 +199,17 @@ export function usePlayback({
     seek,
     stop,
     toggle,
-    /** Start playing somewhere, to hear how that sounds. */
+    /**
+     * Start playing somewhere, to hear how that sounds. With an end, it is the
+     * recording itself that is heard up to there, whatever clips make of it.
+     */
     playFrom: useCallback(
-      (value: number) => {
+      (value: number, end = Infinity) => {
         seek(value);
-        play();
+        until.current = end;
+        start();
       },
-      [seek, play],
+      [seek, start],
     ),
     /** Move the playhead without touching the video, for one still loading. */
     show,

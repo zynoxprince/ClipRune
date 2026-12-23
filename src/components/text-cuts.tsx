@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ChevronLeft, ChevronRight, UnfoldVertical } from "lucide-react";
+import { speakerColor, speakerLabels } from "@/lib/speakers";
 import {
   cutPieces,
   foldRemoved,
@@ -208,7 +209,11 @@ export function TextCuts({
       paragraphs.push([]);
     paragraphs[paragraphs.length - 1].push(index);
   }
-  const speakers = new Set(pieces.map((piece) => piece.speaker)).size > 1;
+  const { speakers } = project;
+  const nameOf = useMemo(
+    () => speakerLabels(pieces, { speakers }),
+    [pieces, speakers],
+  );
   const stop = here.includes(tabStop) ? tabStop : here[0];
   return (
     <>
@@ -235,6 +240,7 @@ export function TextCuts({
         {paragraphs.map((paragraph) => {
           const [first] = paragraph;
           const { speaker } = pieces[first];
+          const name = nameOf(speaker);
           const hidden = folded.get(first);
           return (
             <Fragment key={first}>
@@ -255,12 +261,10 @@ export function TextCuts({
                 </button>
               )}
               <p>
-                {speakers && speaker !== undefined && (
-                  <span
-                    className={styles.speaker}
-                    title={`Speaker ${speaker + 1}`}
-                  >
-                    S{speaker + 1}
+                {name && speaker !== undefined && (
+                  <span className={styles.speaker}>
+                    <i style={{ background: speakerColor(project, speaker) }} />
+                    {name}
                   </span>
                 )}
                 {paragraph.map((index) => (

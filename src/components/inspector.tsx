@@ -106,6 +106,7 @@ export function Inspector({
   onSpeedToAll,
   onDeleteClip,
   onTranscribe,
+  onSpeakers,
 }: {
   tab: InspectorTab;
   onTab: (tab: InspectorTab) => void;
@@ -149,6 +150,8 @@ export function Inspector({
   onSpeedToAll: () => void;
   onDeleteClip: () => void;
   onTranscribe: () => void;
+  /** Goes to the names and colors of those who talk. */
+  onSpeakers: () => void;
 }) {
   const styling = STYLING.has(tab);
   const layout = scope === "clip" && clip ? styled : project;
@@ -249,6 +252,7 @@ export function Inspector({
             project={styled}
             update={updateStyle}
             onSaveStyle={onSaveStyle}
+            onSpeakers={onSpeakers}
             emphasis={emphasis}
           />
         )}

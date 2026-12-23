@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
 } from "lucide-react";
 import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { download, safeName } from "@/lib/media";
@@ -21,16 +22,23 @@ import {
   serializeSubtitles,
   splitCue,
 } from "@/lib/transcript";
+import { speakerAround } from "@/lib/speakers";
 import {
   resolveTranscriptSelection,
   type TranscriptSelection,
 } from "@/lib/transcript-selection";
 import { uid, type Cue, type Project } from "@/lib/types";
 import { SecondsField } from "./controls";
+import { goOnAt } from "./go-on-at";
+import { SpeakerList, SPEAKERS_ID, speakerNameId } from "./speaker-list";
+import { SpeakerMenu, useSpeakerMenus } from "./speaker-menu";
+import { useMedia } from "./use-media";
 import selectionStyles from "./transcript-selection.module.css";
 import styles from "./transcript-panel.module.css";
 
 const PAGE = 50;
+/** There is no room in these windows for more that stays above the captions. */
+const SHORT = "(max-height: 820px)";
 const NOTHING: TranscriptSelection = { startId: null, endId: null };
 const showCurrent = (list: HTMLElement | null) =>
   list?.querySelector("[data-current]")?.scrollIntoView({ block: "nearest" });
@@ -39,32 +47,49 @@ export function TranscriptPanel({
   project,
   time,
   playing,
+  listsSpeakers,
+  onListSpeakers,
   seek,
+  onPlayFrom,
   update,
   notify,
   onTranscript,
   onFindClips,
   onTranslate,
   onCreateClip,
+  onCaptions,
 }: {
   project: Project;
   time: number;
   playing: boolean;
+  /** Shows who talks, to give them names and colors. */
+  listsSpeakers: boolean;
+  onListSpeakers: (shown: boolean) => void;
   seek: (time: number) => void;
+  onPlayFrom: (start: number, end: number) => void;
   update: (changes: Partial<Project>) => void;
-  notify: (message: string) => void;
+  notify: (message: string, undoLabel?: string) => void;
   onTranscript: () => void;
   /** Transcribe the video and pick clips in one go; needs the video. */
   onFindClips?: () => void;
   onTranslate: () => void;
   onCreateClip: (start: number, end: number, title: string) => void | boolean;
+  /** Goes to where captions can show who talks. */
+  onCaptions: () => void;
 }) {
   const { cues, duration } = project;
+  const speakers = useSpeakerMenus(project, update, (speaker) => {
+    onListSpeakers(true);
+    goOnAt(speaker === undefined ? SPEAKERS_ID : speakerNameId(speaker));
+  });
   const [search, setSearch] = useState("");
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
   const [selection, setSelection] = useState(NOTHING);
+  /** With the list of speakers, captions are only about who says them. */
+  const brief = listsSpeakers && !selection.startId && !selection.endId;
+  const short = useMedia(SHORT);
   const list = useRef<HTMLDivElement>(null);
   const range = useMemo(
     () => resolveTranscriptSelection(cues, selection, duration),
@@ -117,6 +142,7 @@ export function TranscriptPanel({
     cues.map((cue) => (cue.id === id ? { ...cue, ...changes } : cue));
   function addCaption() {
     const start = Math.max(0, Math.min(time, duration - 0.1));
+    const speaker = speakerAround(cues, start);
     updateCues(
       [
         ...cues,
@@ -125,6 +151,7 @@ export function TranscriptPanel({
           start,
           end: Math.min(start + 2, duration),
           text: "New caption",
+          ...(speaker !== undefined && { speaker }),
         },
       ].sort((a, b) => a.start - b.start),
     );
@@ -137,6 +164,18 @@ export function TranscriptPanel({
     updateCues(cues.flatMap((entry) => (entry.id === cue.id ? parts : entry)));
   }
 
+  const speakerList = listsSpeakers && !!cues.length && (
+    <SpeakerList
+      project={project}
+      time={time}
+      playing={playing}
+      update={update}
+      notify={notify}
+      onPlayFrom={onPlayFrom}
+      onStop={() => seek(time)}
+      onCaptions={onCaptions}
+    />
+  );
   return (
     <>
       <div className={styles.toolbar}>
@@ -185,6 +224,15 @@ export function TranscriptPanel({
           </button>
           <button
             className="icon-button"
+            aria-label="Who is talking"
+            aria-pressed={listsSpeakers}
+            title="Who is talking: names and colors"
+            onClick={() => onListSpeakers(!listsSpeakers)}
+          >
+            <Users size={15} />
+          </button>
+          <button
+            className="icon-button"
             aria-label="Add caption at playhead"
             title="Add a caption at the playhead"
             onClick={addCaption}
@@ -205,6 +253,7 @@ export function TranscriptPanel({
           }}
         />
       )}
+      {!short && speakerList}
       {cues.some((cue) => cue.text.trim().split(/\s+/).length > 12) && (
         <button
           className={`text-link ${styles.reflow}`}
@@ -215,7 +264,7 @@ export function TranscriptPanel({
           Shorten long captions · estimated timing
         </button>
       )}
-      {!!cues.length && (
+      {!!cues.length && !brief && (
         <section
           className={selectionStyles.selection}
           aria-label="Transcript clip selection"
@@ -268,7 +317,11 @@ export function TranscriptPanel({
           )}
         </section>
       )}
-      <div className={`transcript-list ${styles.list}`} ref={list}>
+      <div
+        className={`transcript-list ${styles.list} ${brief ? styles.brief : ""}`}
+        ref={list}
+      >
+        {short && speakerList}
         {!cues.length ? (
           <div className="panel-empty">
             <FileText size={30} />
@@ -308,40 +361,44 @@ export function TranscriptPanel({
                   >
                     {formatTime(cue.start, true)}
                   </button>
-                  {cue.speaker !== undefined && (
-                    <span
-                      className={styles.speaker}
-                      title={`Speaker ${cue.speaker + 1}`}
-                    >
-                      S{cue.speaker + 1}
-                    </span>
+                  {(listsSpeakers || !!speakers.known.length) && (
+                    <SpeakerMenu
+                      id={cue.id}
+                      label={`Who talks at ${formatTime(cue.start, true)}`}
+                      speaker={cue.speaker}
+                      known={speakers.known}
+                      reach={speakers.reachOf(cue.id, index)}
+                      {...speakers.actions}
+                    />
                   )}
-                  <div className={selectionStyles.boundaries}>
-                    <button
-                      aria-label={`Start clip at ${name}`}
-                      aria-pressed={startCue?.id === cue.id}
-                      onClick={() =>
-                        setSelection({
-                          startId: cue.id,
-                          endId: endCue?.id ?? null,
-                        })
-                      }
-                    >
-                      Start
-                    </button>
-                    <button
-                      aria-label={`End clip at ${name}`}
-                      aria-pressed={endCue?.id === cue.id}
-                      onClick={() =>
-                        setSelection({
-                          startId: startCue?.id ?? null,
-                          endId: cue.id,
-                        })
-                      }
-                    >
-                      End
-                    </button>
-                  </div>
+                  {!brief && (
+                    <div className={selectionStyles.boundaries}>
+                      <button
+                        aria-label={`Start clip at ${name}`}
+                        aria-pressed={startCue?.id === cue.id}
+                        onClick={() =>
+                          setSelection({
+                            startId: cue.id,
+                            endId: endCue?.id ?? null,
+                          })
+                        }
+                      >
+                        Start
+                      </button>
+                      <button
+                        aria-label={`End clip at ${name}`}
+                        aria-pressed={endCue?.id === cue.id}
+                        onClick={() =>
+                          setSelection({
+                            startId: startCue?.id ?? null,
+                            endId: cue.id,
+                          })
+                        }
+                      >
+                        End
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <textarea
                   dir="auto"
@@ -350,62 +407,64 @@ export function TranscriptPanel({
                   maxLength={PROJECT_LIMITS.captionCharacters}
                   rows={Math.min(
                     8,
-                    Math.max(2, Math.ceil(cue.text.length / 32)),
+                    Math.max(brief ? 1 : 2, Math.ceil(cue.text.length / 32)),
                   )}
                   onChange={(event) =>
                     updateCues(changeCue(cue.id, { text: event.target.value }))
                   }
                 />
-                <div className={styles.controls}>
-                  <SecondsField
-                    label={`Caption ${index + 1} start seconds`}
-                    value={cue.start}
-                    min={0}
-                    max={cue.end - 0.01}
-                    valid={(next) => next >= 0 && next < cue.end}
-                    onChange={(start) =>
-                      update({
-                        cues: changeCue(cue.id, { start }).sort(
-                          (a, b) => a.start - b.start,
-                        ),
-                      })
-                    }
-                  />
-                  <span aria-hidden="true">→</span>
-                  <SecondsField
-                    label={`Caption ${index + 1} end seconds`}
-                    value={cue.end}
-                    min={cue.start + 0.01}
-                    max={duration}
-                    valid={(next) => next > cue.start && next <= duration}
-                    onChange={(end) =>
-                      update({ cues: changeCue(cue.id, { end }) })
-                    }
-                  />
-                  <button
-                    className="icon-button"
-                    aria-label={`Split ${name} at playhead`}
-                    title="Split at the playhead; words are divided proportionally"
-                    disabled={
-                      time <= cue.start ||
-                      time >= cue.end ||
-                      cue.text.trim().split(/\s+/).length < 2
-                    }
-                    onClick={() => splitCaption(cue)}
-                  >
-                    <Scissors size={13} />
-                  </button>
-                  <button
-                    className="icon-button"
-                    aria-label={`Delete ${name}`}
-                    title="Delete this caption"
-                    onClick={() =>
-                      updateCues(cues.filter((entry) => entry.id !== cue.id))
-                    }
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
+                {!brief && (
+                  <div className={styles.controls}>
+                    <SecondsField
+                      label={`Caption ${index + 1} start seconds`}
+                      value={cue.start}
+                      min={0}
+                      max={cue.end - 0.01}
+                      valid={(next) => next >= 0 && next < cue.end}
+                      onChange={(start) =>
+                        update({
+                          cues: changeCue(cue.id, { start }).sort(
+                            (a, b) => a.start - b.start,
+                          ),
+                        })
+                      }
+                    />
+                    <span aria-hidden="true">→</span>
+                    <SecondsField
+                      label={`Caption ${index + 1} end seconds`}
+                      value={cue.end}
+                      min={cue.start + 0.01}
+                      max={duration}
+                      valid={(next) => next > cue.start && next <= duration}
+                      onChange={(end) =>
+                        update({ cues: changeCue(cue.id, { end }) })
+                      }
+                    />
+                    <button
+                      className="icon-button"
+                      aria-label={`Split ${name} at playhead`}
+                      title="Split at the playhead; words are divided proportionally"
+                      disabled={
+                        time <= cue.start ||
+                        time >= cue.end ||
+                        cue.text.trim().split(/\s+/).length < 2
+                      }
+                      onClick={() => splitCaption(cue)}
+                    >
+                      <Scissors size={13} />
+                    </button>
+                    <button
+                      className="icon-button"
+                      aria-label={`Delete ${name}`}
+                      title="Delete this caption"
+                      onClick={() =>
+                        updateCues(cues.filter((entry) => entry.id !== cue.id))
+                      }
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
@@ -456,14 +515,14 @@ const plainText = (text: string) =>
 
 /** The words of the whole video; an export has those of its clip. */
 function Downloads({
-  project: { name, cues },
+  project: { name, cues, speakers },
 }: {
-  project: Pick<Project, "name" | "cues">;
+  project: Pick<Project, "name" | "cues" | "speakers">;
 }) {
   const files = {
-    TXT: () => plainTranscript(cues, { times: true }),
+    TXT: () => plainTranscript(cues, { times: true, speakers }),
     SRT: () => serializeSubtitles(cues),
-    VTT: () => serializeSubtitles(cues, 0, Infinity, true),
+    VTT: () => serializeSubtitles(cues, 0, Infinity, true, speakers),
   };
   return (
     <div className={styles.downloads}>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Download, Languages, LoaderCircle, Trash2 } from "lucide-react";
 import { Dialog } from "./dialog";
 import { reach } from "@/lib/connection";
+import { inOtherWords } from "@/lib/speakers";
 import {
   LANGUAGES,
   nextTranslationBatch,
@@ -455,7 +456,9 @@ export function TranslationDialog({
                   <button
                     className="button secondary"
                     disabled={deleting}
-                    onClick={() => onApply(run.source)}
+                    onClick={() =>
+                      onApply(inOtherWords(project.cues, run.source))
+                    }
                   >
                     Restore original captions
                   </button>
@@ -467,7 +470,10 @@ export function TranslationDialog({
                     !matchesOriginal ||
                     run.translated.length !== run.source.length
                   }
-                  onClick={() => translatedCues && onApply(translatedCues)}
+                  onClick={() =>
+                    translatedCues &&
+                    onApply(inOtherWords(project.cues, translatedCues))
+                  }
                 >
                   Apply translated captions
                 </button>

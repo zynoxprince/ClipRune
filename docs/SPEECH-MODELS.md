@@ -28,6 +28,10 @@ Browsers without a streaming audio decoder have to decode all of the sound at on
 
 The browser decodes the video, cuts the sound into windows of about two minutes at quiet moments, and sends them to OpenRouter as 16 kHz mono WAV, three at a time and with retries. Only the sound is sent, never the picture. Silent windows are left out. If a window fails for good, everything before it can still be used.
 
+Every answer numbers its speakers anew. So that somebody keeps one number, the browser compares what the voices of a window sound like on average with those before it (`src/lib/voices.ts`: the usual cepstral statistics, taken from moments in which one person talks alone). It decides nothing from less than a second and a half of speech. These numbers are compared within one transcription, in memory, and are gone afterwards: they are not stored, not sent, and cannot tell who somebody is. They are also not good enough to tell people apart that no model has told apart before, so on-device transcripts have no speakers.
+
+Tried with excerpts of five real meetings, it found the right people again in four. In the fifth, where people often said only a word or two, some of these short remarks went to somebody else, and one person got a second number. Joining them takes one press.
+
 ## Selection and recovery
 
 The editor keeps language and model choices in the current tab. Starting transcription captures both once. Closing and reopening the transcript dialog shows the active choices; controls are disabled while that job runs. Compatibility audio preparation retains the same selection.

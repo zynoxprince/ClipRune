@@ -135,6 +135,17 @@ export function describeSpeaker(
   return next.length ? next : undefined;
 }
 
+/** Two who have the same name, and so may be one person after all. */
+export function sameNames(project: Speakers): [number, number] | undefined {
+  const seen = new Map<string, number>();
+  for (const speaker of (project.speakers ?? []).keys()) {
+    const name = givenName(project, speaker).toLocaleLowerCase();
+    const other = seen.get(name);
+    if (name && other !== undefined) return [other, speaker];
+    seen.set(name, speaker);
+  }
+}
+
 /** A number that nobody has yet, unless there are too many people already. */
 export function newSpeaker(
   { cues, words = [], speakers = [] }: Spoken,
@@ -157,6 +168,12 @@ function saidBy<T extends Cue | Word>(said: T, speaker: number | undefined): T {
   if (speaker === undefined) delete next.speaker;
   return next;
 }
+
+/** Captions that say the same as those before in other words, one by one. */
+export const inOtherWords = (
+  before: readonly Cue[],
+  captions: readonly Cue[],
+): Cue[] => captions.map((cue, index) => saidBy(cue, before[index]?.speaker));
 
 /** Says who talks in some captions that follow each other. */
 export function assignSpeaker(
@@ -201,6 +218,17 @@ export function joinSpeakers(
       { name: undefined, color: undefined },
     ),
   };
+}
+
+/** Who talks at a moment that has no caption yet, if there can be no doubt. */
+export function speakerAround(
+  cues: readonly Cue[],
+  time: number,
+): number | undefined {
+  const next = cues.findIndex(({ start }) => start > time);
+  const before = cues.at(next < 0 ? -1 : Math.max(0, next - 1));
+  const after = cues.at(next);
+  return before?.speaker === after?.speaker ? before?.speaker : undefined;
 }
 
 /** For each caption, the first one after it in which somebody else talks. */

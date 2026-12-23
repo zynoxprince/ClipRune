@@ -4,11 +4,14 @@ import {
   describeSpeaker,
   endsOfTurns,
   givenName,
+  inOtherWords,
   joinSpeakers,
   knownSpeakers,
   longestTurn,
   newSpeaker,
   replaceCaptions,
+  sameNames,
+  speakerAround,
   speakerColor,
   speakerLabels,
   speakerName,
@@ -82,6 +85,16 @@ describe("people who talk", () => {
     expect(newSpeaker({ cues: said(...everybody) })).toBeUndefined();
   });
 
+  it("may be one person if they have one name", () => {
+    const named = (...names: (string | undefined)[]) =>
+      sameNames({ speakers: names.map((name) => ({ name })) });
+    expect(sameNames({})).toBeUndefined();
+    expect(named("Anna", "Ben", undefined, "", " ", undefined)).toBeUndefined();
+    expect(named("Anna", undefined, "Ben", " anna\n")).toEqual([0, 3]);
+    // Those who come first are dealt with first.
+    expect(named("Ben", "Anna", "Ben", "Anna")).toEqual([0, 2]);
+  });
+
   it("keep only what is known about them", () => {
     const anna = describeSpeaker(undefined, 1, { name: "Anna" });
     expect(anna).toEqual([{}, { name: "Anna" }]);
@@ -126,12 +139,18 @@ describe("colors of people", () => {
     const taken = everybody({ accent, speakers: [{}, { color: accent }] });
     expect(taken[1]).toBe(accent);
     expect(new Set(taken).size).toBe(6);
+    // Whoever takes the color that they had changes nobody else's.
+    const same = everybody({ accent, speakers: [{}, { color: violet }] });
+    expect(same).toEqual(everybody({ accent }));
   });
 
   it("do not run out", () => {
     const colors = everybody({ accent: "#d4f77d" }, 100);
     expect(colors.every((color) => /^#[0-9a-f]{6}$/.test(color))).toBe(true);
     expect(new Set(colors.slice(0, 8)).size).toBe(8);
+    // Even then, two who follow each other look different.
+    for (let index = 1; index < colors.length; index++)
+      expect(colors[index]).not.toBe(colors[index - 1]);
   });
 });
 
@@ -151,6 +170,22 @@ describe("saying who talks", () => {
     expect(assignSpeaker({ cues: said(0) }, 0, 1, 1)).not.toHaveProperty(
       "words",
     );
+    // Words are not timed as exactly as captions begin and end.
+    const early = { text: "And", start: 0.95, end: 1.3 };
+    const late = { text: "then", start: 1.9, end: 2.4 };
+    const timed = { cues: said(0, 0, 0), words: [early, late] };
+    expect(by(assignSpeaker(timed, 1, 2, 1).words)).toEqual([1, undefined]);
+  });
+
+  it("stays when the same is said in other words", () => {
+    const spanish = said(3, undefined, 0).map((cue) => ({
+      ...cue,
+      text: "Hola",
+    }));
+    const next = inOtherWords(said(1, 0, undefined), spanish);
+    expect(by(next)).toEqual([1, 0, undefined]);
+    expect(next.every(({ text }) => text === "Hola")).toBe(true);
+    expect(next[2]).not.toHaveProperty("speaker");
   });
 
   it("counts until somebody else talks", () => {
@@ -158,6 +193,19 @@ describe("saying who talks", () => {
       2, 2, 3, 5, 5, 6,
     ]);
     expect(endsOfTurns([])).toEqual([]);
+  });
+
+  it("goes on in a new caption if nobody else can be meant", () => {
+    const cues = said(0, 0, 1, undefined);
+    expect(speakerAround(cues, 0.5)).toBe(0);
+    // Somebody else may have begun already, or nobody knows who.
+    expect(speakerAround(cues, 1.5)).toBeUndefined();
+    expect(speakerAround(cues, 2.5)).toBeUndefined();
+    // Before everything and after it, there is only one neighbour.
+    const later = said(1, 0).map((cue) => ({ ...cue, start: cue.start + 5 }));
+    expect(speakerAround(later, 2)).toBe(1);
+    expect(speakerAround(later, 9)).toBe(0);
+    expect(speakerAround([], 0)).toBeUndefined();
   });
 
   it("finds the longest stretch of a voice", () => {
@@ -269,6 +317,12 @@ describe("new captions for the same recording", () => {
     );
     expect(by(next.cues)).toEqual([1]);
     expect(next.speakers).toEqual([{ name: "Anna" }]);
+    // Nor one number to all who are new.
+    const several = replaceCaptions(
+      { cues: said(0), speakers: [{ name: "Anna" }] },
+      { cues: said(2, 1, 0, 1) },
+    );
+    expect(by(several.cues)).toEqual([0, 2, 1, 2]);
   });
 
   it("are the same if nobody is known at all", () => {
