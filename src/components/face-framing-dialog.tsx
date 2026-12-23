@@ -12,7 +12,13 @@ import {
 } from "@/lib/follow-faces";
 import { formatTime } from "@/lib/transcript";
 import type { Clip, Project } from "@/lib/types";
-import { goesFurther, goStraight, moveTo } from "@/lib/video-moves";
+import {
+  goesFurther,
+  goStraight,
+  itsPicture,
+  moveTo,
+  sendTo,
+} from "@/lib/video-moves";
 import { Dialog } from "./dialog";
 import { Preview } from "./preview";
 import styles from "./face-framing-dialog.module.css";
@@ -87,12 +93,12 @@ export function FaceFramingDialog({
     const tick = (now: number) => {
       if (video.currentTime >= clip.end) {
         video.pause();
-        video.currentTime = clip.end;
+        sendTo(video, clip.end);
         setTime(clip.end);
         return;
       }
       const cut = cutAt(clip, video.currentTime);
-      if (cut && !video.seeking) video.currentTime = cut.end;
+      if (cut && !video.seeking) sendTo(video, cut.end);
       if (now - lastUpdate >= 100) {
         setTime(Math.max(clip.start, video.currentTime));
         lastUpdate = now;
@@ -256,15 +262,16 @@ export function FaceFramingDialog({
             setPreviewError("");
           }}
           onLoadedMetadata={(event) => {
-            event.currentTarget.currentTime = clip.start;
+            sendTo(event.currentTarget, clip.start);
             setTime(clip.start);
           }}
           onLoadedData={() => {
             setReady(true);
             setMediaFrame((value) => value + 1);
           }}
-          onSeeked={(event) => {
-            snapshotTime(event.currentTarget);
+          onSeeked={async ({ currentTarget: video }) => {
+            snapshotTime(video);
+            await itsPicture(video);
             setMediaFrame((value) => value + 1);
           }}
           onPlay={() => setPlaying(true)}
@@ -276,7 +283,7 @@ export function FaceFramingDialog({
             const video = event.currentTarget;
             if (video.currentTime >= clip.end && !video.paused) {
               video.pause();
-              video.currentTime = clip.end;
+              sendTo(video, clip.end);
             }
             snapshotTime(video);
           }}

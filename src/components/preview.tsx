@@ -4,6 +4,7 @@ import { drawFrame, outputSize, type FrameTexts } from "@/lib/render";
 import type { OverlayBox } from "@/lib/overlay-render";
 import { standing } from "@/lib/text-render";
 import type { Clip, Project } from "@/lib/types";
+import { isLate, itsPicture } from "@/lib/video-moves";
 import { useClipFonts } from "./frame-thumb";
 
 /** Where the parts of a resting frame are, as shares of it. */
@@ -70,14 +71,16 @@ export function Preview({
     const written =
       playing || !clip?.texts ? clip : { ...clip, texts: standing(clip.texts) };
     let frame = 0;
+    let isOver = false;
     const paint = (now: number) => {
       if (playing) frame = requestAnimationFrame(paint);
       const isReady =
         !!video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
       // On its way to another moment, a video has no picture. Until it is
       // there, the one before stays: a dark one would flicker at every cut.
-      if (video?.seeking && !isReady && video.currentSrc === seen.current)
-        return;
+      const isUnderway =
+        !!video && ((video.seeking && !isReady) || isLate(video));
+      if (isUnderway && video.currentSrc === seen.current) return;
       seen.current = isReady && !project.audioOnly ? video.currentSrc : "";
       const frameTime = playing
         ? (video?.currentTime ?? time + ((now - started) / 1000) * speed)
@@ -103,12 +106,17 @@ export function Preview({
         })),
       });
     };
-    // While somebody drags the playhead, it goes on right after it has arrived.
-    const arrived = () => paint(performance.now());
+    // While somebody drags the playhead, it goes on right after that.
+    const arrived = async () => {
+      if (video) await itsPicture(video);
+      if (!isOver) paint(performance.now());
+    };
     if (playing) report.current?.(NO_TEXT);
     else video?.addEventListener("seeked", arrived);
     paint(started);
+    if (!playing && video && isLate(video)) void arrived();
     return () => {
+      isOver = true;
       cancelAnimationFrame(frame);
       video?.removeEventListener("seeked", arrived);
     };

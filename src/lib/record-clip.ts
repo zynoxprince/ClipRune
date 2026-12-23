@@ -12,6 +12,7 @@ import { abortableMediaTask, waitForMediaEvent } from "./media-wait";
 import { drawFrame } from "./render";
 import type { SoundStage, StagedMix } from "./sound-stage";
 import type { Clip, Project } from "./types";
+import { itsPicture, sendTo } from "./video-moves";
 import { tabIsHidden, untilVisible } from "./visible-tab";
 
 const STALL_TIMEOUT_MS = 20_000;
@@ -124,10 +125,12 @@ export async function recordClip({
         media.src = sourceUrl;
       });
       media.playbackRate = speed;
-      if (clip.start > 0)
-        await waitForMediaEvent(media, "seeked", signal, 10000, () => {
-          media.currentTime = clip.start;
-        });
+      if (clip.start > 0) {
+        await waitForMediaEvent(media, "seeked", signal, 10000, () =>
+          sendTo(media, clip.start),
+        );
+        await itsPicture(media);
+      }
     }
     if (signal.aborted) throw cancelled();
     await prepareFrame(clip.start);
@@ -267,6 +270,7 @@ export async function recordClip({
         time = skipped.end;
       }
       if (skipped && video) {
+        const source = video;
         // The jump over a cut takes a moment that nobody should see or hear.
         jumping = true;
         if (running.state === "recording") running.pause();
@@ -274,14 +278,15 @@ export async function recordClip({
         const held = sound?.music && audio;
         if (held) void held.suspend();
         const land = async () => {
+          await itsPicture(source);
           if (!away) await held?.resume();
           jumping = false;
           if (away || signal.aborted) return;
           if (running.state === "paused") running.resume();
           paintNext();
         };
-        video.addEventListener("seeked", land, { once: true });
-        video.currentTime = skipped.end;
+        source.addEventListener("seeked", land, { once: true });
+        sendTo(source, skipped.end);
         return;
       }
       // It runs now, so this is where the clip begins, or goes on.

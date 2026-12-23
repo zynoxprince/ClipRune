@@ -72,6 +72,8 @@ Good places to start in `src/lib`:
 
 **The preview is never empty between two moments.** A video that is asked for another moment has no picture until it gets there. The canvas keeps the last one for so long, or every cut would flicker. While somebody drags the playhead, a video that always starts over never gets anywhere, so `video-moves.ts` lets it arrive, shows that, and only then sends it to where the playhead is by now.
 
+**Nor is it that of another moment.** A browser can say that a video has arrived a few milliseconds before the new picture is there, and draws the old one until then. So everything that moves a video goes through `sendTo` in the same file, and everything that draws from one waits for `itsPicture`: the preview, stills and recorded exports. It compares the time that a picture says it has with where the video was sent. Browsers that never tell are not waited for a second time.
+
 **An export is a snapshot.** It uses the project as it was when it started, for the video, its subtitles, retries and the archive.
 
 **Long work can be stopped, and loses nothing.** Every task has an `AbortSignal`, one end, and ignores answers to a question that is no longer asked. Transcripts are kept up to where they got. AI results are saved as soon as they arrive, and space for them is reserved before the request is paid for.
@@ -130,6 +132,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Choosing the views for an hour of video                          | 0.3 s                                                            |
 | Knowing voices again, for each hour of speech                    | 3 s                                                              |
 | Recording a flash with a beep                                    | the beep comes 23 to 38 ms later; with a screen, 0 to 28 ms      |
+| Pictures that come after a video says it has arrived             | about half of them, up to 21 ms later                            |
 
 ## Not verified
 

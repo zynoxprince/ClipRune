@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { showLate } from "./helpers/late-pictures";
 import { colors, watchColors } from "./helpers/preview-colors";
 import { openTalk } from "./helpers/talk";
 
@@ -46,6 +47,31 @@ test("pictures go by while the playhead is dragged", async ({
         wanted,
       );
   await expect.poll(isThere).toBe(true);
+});
+
+test("the picture is that of the playhead, also if it comes late", async ({
+  page,
+}, testInfo) => {
+  await showLate(page);
+  await openTalk(page, testInfo, {}, COLORS);
+  await expect.poll(() => colors(page, [0.5, 0.5])).toEqual(["red"]);
+  const playhead = page.getByLabel("Video playhead");
+  const isThere = () =>
+    page
+      .locator("video.source-video")
+      .evaluate((video) => !(video as HTMLVideoElement).seeking);
+  for (const [time, color] of [
+    [4.5, "green"],
+    [1.5, "red"],
+    [7.5, "blue"],
+  ] as const) {
+    await playhead.fill(String(time));
+    await expect.poll(isThere).toBe(true);
+    await expect.poll(() => colors(page, [0.5, 0.5])).toEqual([color]);
+    // Nothing paints it again while it rests, so it has to stay right.
+    await page.waitForTimeout(150);
+    expect(await colors(page, [0.5, 0.5])).toEqual([color]);
+  }
 });
 
 test("the picture stays while a clip jumps over what is cut out", async ({

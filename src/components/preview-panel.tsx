@@ -39,6 +39,7 @@ import {
   type Project,
   type VisualSettings,
 } from "@/lib/types";
+import { itsPicture, sendTo } from "@/lib/video-moves";
 import { Preview, type TextPlacement } from "./preview";
 import {
   PreviewHandles,
@@ -267,11 +268,12 @@ export function PreviewPanel({
           muted={playback.muted}
           preload="auto"
           onLoadedData={() => {
-            if (videoRef.current) videoRef.current.currentTime = time;
+            if (videoRef.current) sendTo(videoRef.current, time);
             onFrame();
           }}
-          onSeeked={() => {
-            playback.arrive(videoRef.current?.currentTime ?? 0);
+          onSeeked={async ({ currentTarget: video }) => {
+            playback.arrive(video.currentTime);
+            await itsPicture(video);
             onFrame();
           }}
           onEnded={playback.onEnded}

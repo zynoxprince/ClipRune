@@ -10,7 +10,7 @@ import {
 import { cutAt, outputTimeAt, speedOf } from "@/lib/cuts";
 import type { SoundPlayer } from "@/lib/sound-player";
 import type { Clip, Project } from "@/lib/types";
-import { goesFurther, goStraight, moveTo } from "@/lib/video-moves";
+import { goesFurther, goStraight, moveTo, sendTo } from "@/lib/video-moves";
 
 export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 /** Closer than this to the end counts as having finished. */
@@ -174,7 +174,7 @@ export function usePlayback({
       const soon = position + (video ? Math.min(step, LONGEST_STEP) : 0);
       const move = (value: number) => {
         position = value;
-        if (video) video.currentTime = value;
+        if (video) sendTo(video, value);
       };
       const bounded = withinClip.current ? clip : undefined;
       // Playing a tightened clip jumps over its removed ranges.

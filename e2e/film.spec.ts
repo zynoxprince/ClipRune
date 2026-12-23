@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Project } from "../src/lib/types";
+import { showLate } from "./helpers/late-pictures";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -104,6 +105,17 @@ test("the timeline shows the video, and a closer look at the pointer", async ({
   // Low windows keep their height for the preview.
   await page.setViewportSize({ width: 1280, height: 600 });
   await expect(film(page)).toBeHidden();
+});
+
+test("each picture is that of its moment, also if it comes late", async ({
+  page,
+}) => {
+  await showLate(page);
+  await open(page);
+  const seen = () => colors(film(page), ...PLACES);
+  await expect.poll(async () => (await seen()).join()).not.toMatch(/missing/);
+  // Nobody would ever replace a wrong one.
+  expect(await seen()).toEqual(HALVES);
 });
 
 test("pictures wait while the video plays", async ({ page }) => {

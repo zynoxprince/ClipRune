@@ -1,3 +1,5 @@
+import { itsPicture, sendTo } from "./video-moves";
+
 const SEEK_TIMEOUT = 8000;
 
 /** A video element that is only there to take pictures from. */
@@ -28,10 +30,11 @@ export async function readStill(
     video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
   ) {
     const seeked = settled(video, "seeked", signal);
-    video.currentTime = target;
+    sendTo(video, target);
     await seeked;
     // That was an earlier seek, which nobody waits for any more.
     while (video.seeking) await settled(video, "seeked", signal);
+    await itsPicture(video);
   }
   const { videoWidth: width, videoHeight: height } = video;
   if (!width || !height) return null;
