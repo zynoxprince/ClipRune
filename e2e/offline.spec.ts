@@ -184,10 +184,13 @@ test("a new version takes the place of the last one", async ({ page }) => {
   await page.reload();
   await expect(build).toHaveAttribute("content", "second");
   await expect.poll(() => keptVersion(page)).toBe("second");
-  // Everything else was here. Browsers always look for a new service worker.
-  expect(server.asked.filter((asked) => asked.includes("/_next/"))).toEqual([
-    "GET /_next/static/service-worker/sw.js",
-  ]);
+  // Everything else was here. Browsers always look for a new service worker,
+  // but not before they have shown the page.
+  await expect
+    .poll(() => [
+      ...new Set(server.asked.filter((asked) => asked.includes("/_next/"))),
+    ])
+    .toEqual(["GET /_next/static/service-worker/sw.js"]);
   server.disappear();
   await page.reload();
   await expect(build).toHaveAttribute("content", "second");
