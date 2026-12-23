@@ -8,7 +8,6 @@ import {
 import {
   cropFocusAtTime,
   focusPointTime,
-  halfFocusAtTime,
   positionAt,
   stillStretch,
   upsertCropKeyframe,
@@ -21,10 +20,11 @@ import {
   keepMiddle,
   moveWithin,
   pictureSpan,
+  type Pictures,
   type Shown,
 } from "./pictures";
 import { movedAlong } from "./planned-tracks";
-import { changeFrom, sceneAt } from "./scenes";
+import { changeFrom, sceneAt, scenesOf, withScenes } from "./scenes";
 import { dividedAt, firstShare, smallOne, splitPanels } from "./split-panels";
 import {
   aimPart,
@@ -34,12 +34,10 @@ import {
   isShared,
   mainView,
   mapParts,
-  ownZoom,
   panelsAt,
   ROOM_KEYS,
   SCENE_ZOOM,
   SPLIT_KEYS,
-  splitPlaces,
   splitViewAt,
   standing,
   standingView,
@@ -56,9 +54,10 @@ import {
   type CropKeyframe,
   type Project,
   type SplitPart,
-  type SplitScene,
+  type Scene,
   type VisualSettings,
 } from "./types";
+import { ownZoom, viewsAt } from "./views";
 
 type Point = { x: number; y: number };
 /** The frame on screen, and which view of a split screen is meant. */
@@ -132,29 +131,29 @@ function crop(project: Project, moment: FrameMoment) {
   const { width, height } = frameSize(project);
   const beside =
     half && !isShared(project, time) ? panelsOf(project, time)[1] : undefined;
-  const room = beside ?? { width, height };
-  const view =
-    project.frameMode === "split"
-      ? splitPlaces(project, time, room.width, room.height)[
-          viewOf(project, moment)
-        ]
-      : undefined;
-  const area = view?.place ?? beside ?? pictureArea(project, width, height);
-  const focus =
-    view?.focus ?? (half ? halfFocusAtTime : cropFocusAtTime)(project, time);
-  const pictures = view ? project : croppedPictures(project, half);
-  const rect = cropRect(
-    pictures,
-    project,
-    area,
-    focus,
-    view?.zoom ?? (project.cropZoom ?? MIN_ZOOM) / 100,
-  );
+  const { x: left, y: top } = beside ?? { x: 0, y: 0 };
+  const views = viewsAt(project, time, {
+    ...(beside ?? { width, height }),
+    half: !!beside,
+  });
+  const view = views[viewOf(project, moment)];
+  const { place: area, focus, zoom, pictures } = view;
+  const rect = cropRect(pictures, project, area, focus, zoom);
   const range = clip ?? { start: 0, end: project.duration };
-  const moving = zoomFrameRect(rect, motionZoom(project, time, range));
+  const moving = zoomFrameRect(
+    rect,
+    project.frameMode === "fit" ? 1 : motionZoom(project, time, range),
+  );
   return {
     focus,
     pictures,
+    /** Its middle, as shares of the frame. */
+    middle: {
+      x: (left + area.x + area.width / 2) / width,
+      y: (top + area.y + area.height / 2) / height,
+    },
+    /** What is there, in pixels of the source. */
+    seen: { x: rect.sx + rect.sw / 2, y: rect.sy + rect.sh / 2 },
     travel: {
       x: beyond(pictureSpan(pictures, project.width, focus.x).width, rect.sw),
       y: beyond(project.height, rect.sh),
@@ -169,8 +168,7 @@ function crop(project: Project, moment: FrameMoment) {
 
 /** In which directions a view can show another part of the video. */
 export function waysToMove(project: Project, moment: FrameMoment) {
-  if (project.demo || project.frameMode === "fit")
-    return { x: false, y: false };
+  if (project.demo) return { x: false, y: false };
   const { travel } = crop(project, moment);
   return { x: travel.x >= 1, y: travel.y >= 1 };
 }
@@ -198,27 +196,30 @@ export function movePicture(
     y: aim(focus.y, by.y, { travel: travel.y, reach: reach.y }),
   });
 }
-/** Where the picture is aimed at some moment. */
+/** Where the picture is aimed at some moment, */
 export const aimOf = (project: Project, moment: FrameMoment): Point =>
   crop(project, moment).focus;
+/** and what says which picture that is, in a video with two of them. */
+export const picturesOf = (project: Project, moment: FrameMoment): Pictures =>
+  crop(project, moment).pictures;
 /** Settings that aim it there at this moment. */
 export function aimAt(
   project: Project,
   moment: FrameMoment,
   { x, y }: Point,
 ): Partial<VisualSettings> {
+  const scene = ownSceneAt(project, moment);
+  if (scene) {
+    const { points = [], time } = scene;
+    return changeScene(project, scene, {
+      // It stays where somebody puts it, unless it follows something.
+      points:
+        points.length > 1
+          ? aimedAt(project, points, moment.time, { x, y })
+          : [{ time, x, y }],
+    });
+  }
   if (project.frameMode === "split") {
-    const scene = ownSceneAt(project, moment);
-    if (scene) {
-      const { points = [], time } = scene;
-      return changeScene(project, scene, {
-        // It stays where somebody puts it, unless it follows something.
-        points:
-          points.length > 1
-            ? aimedAt(project, points, moment.time, { x, y })
-            : [{ time, x, y }],
-      });
-    }
     const view = viewOf(project, moment);
     const track = project.splitKeyframes;
     if (track?.length)
@@ -251,8 +252,7 @@ export function ownSceneAt(
   project: Project,
   moment: FrameMoment,
 ): OwnScene | undefined {
-  if (project.frameMode !== "split") return;
-  const scene = sceneAt(project.splitScenes, moment.time);
+  const scene = sceneAt(scenesOf(project), moment.time);
   if (isLone(scene)) return scene;
   return isOwn(scene) &&
     isShared(project, moment.time) &&
@@ -262,16 +262,26 @@ export function ownSceneAt(
 }
 /** Gives one scene an aim or a zoom of its own, made by hand. */
 const changeScene = (
-  { splitScenes = [] }: Project,
-  scene: SplitScene,
-  changes: Pick<SplitScene, "points" | "zoom">,
-): Pick<VisualSettings, "splitScenes"> => ({
-  splitScenes: splitScenes.map((other) =>
-    other.time === scene.time
-      ? { ...other, ...changes, ...(changes.points && { follows: undefined }) }
-      : other,
-  ),
-});
+  project: Project,
+  scene: Scene,
+  changes: Pick<Scene, "points" | "zoom">,
+): Partial<VisualSettings> =>
+  replaceScene(project, scene, (scene) => ({
+    ...scene,
+    ...changes,
+    ...(changes.points && { follows: undefined }),
+  }));
+const replaceScene = (
+  project: Project,
+  { time }: Scene,
+  change: (scene: Scene) => Scene,
+): Partial<VisualSettings> =>
+  withScenes(
+    project,
+    (scenesOf(project) ?? []).map((scene) =>
+      scene.time === time ? change(scene) : scene,
+    ),
+  );
 /** How close the view of a scene is, in percent of what fills its room. */
 export function sceneZoom(project: Project, scene: OwnScene) {
   const { zoom, least, whole } = ownZoom(project, scene, frameSize(project));
@@ -304,22 +314,29 @@ export function zoomScene(
 const CLOSER = { screen: 2, person: 1.35 };
 /**
  * Looks closer from some moment on, at what is in the middle by then. While
- * both views are seen, that is the screen if there is one, and the other view
- * stays as it is. Whatever a view follows goes on being followed.
+ * both views of a split screen are seen, that is the screen if there is one,
+ * and the other view stays as it is. Whatever a view follows goes on being
+ * followed.
  */
 export function zoomFrom(
   project: Project,
   time: number,
   range: { start: number },
+  /** Which one of both views is meant. */
+  panel?: 0 | 1,
 ): Partial<VisualSettings> {
-  const before = sceneAt(project.splitScenes, time);
-  const scene: OwnScene = isOwn(before)
-    ? before
-    : { time, closer: mainView(project) };
+  const before = sceneAt(scenesOf(project), time);
+  const scene: OwnScene =
+    isLone(before) ||
+    (isOwn(before) && (panel === undefined || before.closer === panel))
+      ? before
+      : project.frameMode === "split"
+        ? { time, closer: panel ?? mainView(project) }
+        : { time, only: 0 };
   const { zoom, points = [], follows } = scene;
   const aimed = points.length > 0 && !follows;
-  const splitScenes = changeFrom(
-    project.splitScenes,
+  const scenes = changeFrom(
+    scenesOf(project),
     time,
     {
       ...plainly(scene),
@@ -330,33 +347,69 @@ export function zoomFrom(
     },
     range,
   );
-  const next = { ...project, splitScenes };
   return zoomScene(
-    next,
-    sceneAt(splitScenes, time) as OwnScene,
-    sceneZoom(project, scene).zoom * closerBy(project, scene),
+    { ...project, ...withScenes(project, scenes) },
+    sceneAt(scenes, time) as OwnScene,
+    closerThan(project, scene),
   );
 }
-const closerBy = (project: Project, scene: OwnScene) =>
-  sceneZoom(project, scene).whole ? CLOSER.screen : CLOSER.person;
+/**
+ * The same at what is at some point of the frame, which comes to the middle.
+ * Points are given as shares of the frame.
+ */
+export function zoomFromAt(
+  project: Project,
+  moment: FrameMoment,
+  { x, y }: Point,
+  range: { start: number },
+): Partial<VisualSettings> {
+  const { time, panel } = moment;
+  const { middle, seen: before, reach } = crop(project, moment);
+  const next = { ...project, ...zoomFrom(project, time, range, panel) };
+  const { focus, pictures, travel, seen } = crop(next, moment);
+  /** How far the picture has to move, in pixels of the source. */
+  const by = {
+    x: seen.x - before.x - (x - middle.x) * reach.x,
+    y: seen.y - before.y - (y - middle.y) * reach.y,
+  };
+  return aimAt(next, moment, {
+    x: moveWithin(pictures, focus.x, (focus) =>
+      aim(focus, by.x, { travel: travel.x, reach: 1 }),
+    ),
+    y: aim(focus.y, by.y, { travel: travel.y, reach: 1 }),
+  });
+}
+/** The zoom of a closer look, which is the usual one after a wider view. */
+function closerThan(project: Project, scene: OwnScene) {
+  const { zoom, whole } = sceneZoom(project, scene);
+  const usual = usualZoom(project, scene);
+  if (zoom < usual) return usual;
+  return zoom * (whole ? CLOSER.screen : CLOSER.person);
+}
 /** The same scene, with its view as usual. */
 const plainly = (scene: OwnScene) =>
   isLone(scene) ? { only: scene.only } : { closer: scene.closer };
-/** Whether a scene looks closer than its view does as usual. */
-export const isCloser = (project: Project, scene: OwnScene): boolean =>
-  sceneZoom(project, scene).zoom >
+const usualZoom = (project: Project, scene: OwnScene) =>
   sceneZoom(project, { time: scene.time, ...plainly(scene) } as OwnScene).zoom;
-/** Aims it at the same again as without this scene. */
-export const resetScene = (
-  { splitScenes = [] }: Project,
+/** Whether a scene looks closer than its view does as usual, or wider. */
+export function comparedWithUsual(
+  project: Project,
   scene: OwnScene,
-): Partial<VisualSettings> => ({
-  splitScenes: splitScenes.map((other) =>
-    other.time === scene.time
-      ? { time: scene.time, ...(isLone(scene) && { only: scene.only }) }
-      : other,
-  ),
-});
+): "closer" | "wider" | "same" {
+  const { zoom } = sceneZoom(project, scene);
+  const usual = usualZoom(project, scene);
+  return zoom > usual ? "closer" : zoom < usual ? "wider" : "same";
+}
+/** Shows the same again as without this scene. */
+export const resetScene = (
+  project: Project,
+  scene: OwnScene,
+): Partial<VisualSettings> =>
+  replaceScene(project, scene, ({ time }) => ({
+    time,
+    // One of both views is still the only one.
+    ...(project.frameMode === "split" && isLone(scene) && { only: scene.only }),
+  }));
 /** Looks closer at this one of both views, and at the other one as usual. */
 export function lookCloserAt(
   project: Project,
@@ -364,13 +417,10 @@ export function lookCloserAt(
   closer: 0 | 1,
 ): Partial<VisualSettings> {
   const scene: OwnScene = { time, closer };
-  const splitScenes = project.splitScenes?.map((other) =>
-    other.time === time ? scene : other,
-  );
   return zoomScene(
-    { ...project, splitScenes },
+    { ...project, ...replaceScene(project, scene, () => scene) },
     scene,
-    sceneZoom(project, scene).zoom * closerBy(project, scene),
+    closerThan(project, scene),
   );
 }
 
@@ -487,11 +537,25 @@ export function zoomPanel(
     : { splitX: x, splitY: y, splitZoom: part.zoom };
 }
 
-/** Both panels stay where they are at this moment, to be aimed by hand. */
+/** The picture stays where it is at this moment, to be aimed by hand. */
 export function stopFollowing(
   project: Project,
   time: number,
 ): Partial<VisualSettings> {
+  // What scenes show was following as well. They look at the same now.
+  const scenes = scenesOf(project);
+  const plain = scenes?.some(({ follows }) => follows)
+    ? withScenes(
+        project,
+        scenes.map((scene) =>
+          scene.follows && isOwn(scene) ? withoutAim(scene) : scene,
+        ),
+      )
+    : {};
+  if (project.frameMode !== "split") {
+    const { x, y } = cropFocusAtTime(project, time);
+    return { cropX: x, cropY: y, cropKeyframes: [], ...plain };
+  }
   const track = project.splitKeyframes ?? [];
   const away = (point: { time: number }) => Math.abs(point.time - time);
   const shared = track
@@ -502,12 +566,7 @@ export function stopFollowing(
   return {
     splitKeyframes: [],
     ...(second && standing([first, second])),
-    // What scenes show was following as well. They look at the same now.
-    ...(project.splitScenes?.some(({ follows }) => follows) && {
-      splitScenes: project.splitScenes.map((scene) =>
-        scene.follows && isOwn(scene) ? withoutAim(scene) : scene,
-      ),
-    }),
+    ...plain,
   };
 }
 
@@ -516,6 +575,7 @@ const AIMS: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "cropX",
   "cropY",
   "cropKeyframes",
+  "cropScenes",
   ...SPLIT_KEYS,
 ]);
 export const isAim = (changes: Partial<VisualSettings>): boolean =>
@@ -635,6 +695,7 @@ const RESHAPES: readonly (keyof VisualSettings)[] = [
   "aspect",
   "cardShape",
   "cropZoom",
+  "frameMode",
   "splitShape",
   "splitShape2",
 ];
@@ -677,8 +738,11 @@ export function aimAgain(
   before: Project,
   after: Project,
 ): Partial<VisualSettings> {
-  if (before.frameMode !== after.frameMode) return {};
-  if (before.frameMode === "split") {
+  const [was, is] = [before, after].map(({ frameMode = "fill" }) => frameMode);
+  // The other layouts have the same only view, with more or less around it.
+  if (was !== is)
+    return was === "split" || is === "split" ? {} : scenesAgain(before, after);
+  if (was === "split") {
     const viewIn = (
       project: Project,
       part: SplitPart,
@@ -705,19 +769,13 @@ export function aimAgain(
     const view = standingView(before);
     const { splitKeyframes: track = [] } = before;
     const moved = movedAlong(track, (track) => mapParts(track, again));
-    const { splitScenes: scenes = [] } = after;
-    const aimed = movedAlong(scenes, (scenes) =>
-      scenes.map((scene, index) =>
-        sceneAgain(before, after, before.splitScenes?.[index], scene),
-      ),
-    );
     return {
       ...changed(
         standing(view),
         standing([again(view[0], 0, view), again(view[1], 1, view)]),
       ),
       ...(!same(track, moved) && { splitKeyframes: moved }),
-      ...(!same(scenes, aimed) && { splitScenes: aimed }),
+      ...scenesAgain(before, after),
     };
   }
   const { cropX, cropY = 50, cropKeyframes = [] } = before;
@@ -738,26 +796,66 @@ export function aimAgain(
   return {
     ...changed({ cropX, cropY }, { cropX: x, cropY: y }),
     ...(!same(cropKeyframes, moved) && { cropKeyframes: moved }),
+    ...scenesAgain(before, after),
   };
 }
-/** The same for what somebody aimed in one scene. */
+/** The same for what each scene is aimed at, and how close it is. */
+export function scenesAgain(
+  before: Project,
+  after: Project,
+): Partial<VisualSettings> {
+  const [was, is] = [scenesOf(before), scenesOf(after) ?? []];
+  const aimed = movedAlong(is, (scenes) =>
+    scenes.map((scene, index) =>
+      sceneAgain(before, after, was?.[index], scene),
+    ),
+  );
+  return same(is, aimed) ? {} : withScenes(after, aimed);
+}
 function sceneAgain(
   before: Project,
   after: Project,
-  was: SplitScene | undefined,
-  is: SplitScene,
-): SplitScene {
-  if (!was?.points?.length || !is.points || !isOwn(was) || !isOwn(is))
-    return is;
+  was: Scene | undefined,
+  is: Scene,
+): Scene {
+  if (!was || !isOwn(was) || !isOwn(is)) return is;
+  const next: OwnScene = { ...is, ...asClose(before, after, is) };
+  if (!was.points?.length || !is.points) return next;
   const shownIn = (project: Project, scene: OwnScene): Shown | undefined => {
-    const { width, height } = frameSize(project);
-    const views = splitPlaces(project, scene.time, width, height, scene);
+    const views = viewsAt(project, scene.time, frameSize(project), { scene });
     const view = isLone(scene) ? views[0] : views[scene.closer];
     return view && { ...view.place, zoom: view.zoom };
   };
-  const [from, to] = [shownIn(before, was), shownIn(after, is)];
-  if (!from || !to) return is;
-  return { ...is, points: is.points.map(keepMiddle(before, before, from, to)) };
+  const [from, to] = [shownIn(before, was), shownIn(after, next)];
+  if (!from || !to) return next;
+  const [{ pictures }] = viewsAt(before, was.time, frameSize(before));
+  return {
+    ...next,
+    points: is.points.map(keepMiddle(before, pictures, from, to)),
+  };
+}
+/** The zoom of a scene that is as much closer than usual as it was before. */
+function asClose(
+  before: Project,
+  after: Project,
+  scene: OwnScene,
+): Pick<Scene, "zoom"> {
+  const { min, max } = SCENE_ZOOM;
+  // All of it is all of it, wherever that is.
+  if (scene.zoom === undefined || scene.zoom <= min) return {};
+  const [was, is] = [before, after].map((project) => {
+    const plain = { time: scene.time, ...plainly(scene) } as OwnScene;
+    return ownZoom(project, plain, frameSize(project));
+  });
+  const split = before.frameMode === "split";
+  // An only view has all of the frame, whatever it has beside the other one.
+  const times = !split
+    ? is.zoom / was.zoom
+    : isLone(scene) && was.whole && is.whole
+      ? is.least / was.least
+      : 1;
+  const zoom = Math.round(scene.zoom * times * 100) / 100;
+  return { zoom: Math.max(min, Math.min(max, zoom)) };
 }
 const same = (a: readonly object[], b: readonly object[]) =>
   JSON.stringify(a) === JSON.stringify(b);

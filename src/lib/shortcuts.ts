@@ -91,16 +91,20 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
     ],
   },
   {
-    title: "Split screen, from the playhead on",
+    title: "From the playhead on",
     items: [
-      { id: "show-both", label: "Show both views", keys: [["1"]] },
-      { id: "show-first", label: "Show only the first view", keys: [["2"]] },
-      { id: "show-second", label: "Show only the second view", keys: [["3"]] },
       {
         id: "show-closer",
-        label: "Look closer, or as usual again",
+        label: "Zoom in, or out again",
         keys: [["4"]],
       },
+      {
+        id: "show-both",
+        label: "Show both views of a split screen",
+        keys: [["1"]],
+      },
+      { id: "show-first", label: "Show only the first view", keys: [["2"]] },
+      { id: "show-second", label: "Show only the second view", keys: [["3"]] },
     ],
   },
   {
@@ -128,6 +132,7 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
 export const POINTER_TIPS: { label: string; keys: string[] }[] = [
   { label: "Move captions, the title or text", keys: ["Drag them"] },
   { label: "Aim the crop", keys: ["Drag the picture"] },
+  { label: "Zoom in right there, or out again", keys: ["Double-click it"] },
   { label: "Zoom the picture or timeline", keys: ["Mod", "Scroll"] },
   { label: "Move along the timeline", keys: ["Shift", "Scroll"] },
 ];

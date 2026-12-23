@@ -5,7 +5,7 @@ import type {
   Project,
   SpeakerInfo,
   SplitKeyframe,
-  SplitScene,
+  Scene,
   TextOverlay,
   VisualSettings,
 } from "./types";
@@ -175,10 +175,10 @@ function splitPointEdit(
   return new Set(edits).size === 1 ? edits[0] : null;
 }
 
-/** Aiming or zooming the view that one scene is about. */
+/** Aiming the view that one scene is about, or changing how close it is. */
 function sceneEdit(
-  before: readonly SplitScene[] = [],
-  after: readonly SplitScene[] = [],
+  before: readonly Scene[] = [],
+  after: readonly Scene[] = [],
 ): string | null {
   if (before.length !== after.length) return null;
   const edited = after.flatMap((scene, index) => {
@@ -209,7 +209,10 @@ const SPLIT_AIMS: Settings = [
 /** Settings that others take along, which is no edit of its own. */
 const TAKEN_ALONG: [by: keyof VisualSettings, Settings][] = [
   // Zooming keeps what the picture is aimed at.
-  ["cropZoom", ["cropKeyframes", "cropX", "cropY", ...SPLIT_AIMS]],
+  [
+    "cropZoom",
+    ["cropKeyframes", "cropScenes", "cropX", "cropY", ...SPLIT_AIMS],
+  ],
   ["splitZoom", ["splitX", "splitY"]],
   ["splitZoom2", ["splitX2", "splitY2"]],
   // So does moving the line between two views. Only one of them has a shape.
@@ -233,8 +236,8 @@ function styleSignature(
       ? focusPointEdit(before.cropKeyframes, after.cropKeyframes)
       : key === "splitKeyframes"
         ? splitPointEdit(before.splitKeyframes, after.splitKeyframes)
-        : key === "splitScenes"
-          ? sceneEdit(before.splitScenes, after.splitScenes)
+        : key === "splitScenes" || key === "cropScenes"
+          ? sceneEdit(before[key], after[key])
           : CONTINUOUS_STYLE.has(key)
             ? key
             : null,

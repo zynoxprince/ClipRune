@@ -5,18 +5,20 @@ import {
   followFaces,
   framedAlike,
   framingFor,
+  nothingToFollow,
 } from "../src/lib/follow-faces";
 import { cropRect } from "../src/lib/pictures";
 import { movePicture, stopFollowing } from "../src/lib/reframe";
 import { showFrom } from "../src/lib/scenes";
 import { splitPlaces } from "../src/lib/split-view";
+import { viewsAt } from "../src/lib/views";
 import {
   ASPECTS,
   createProject,
   type Aspect,
   type Clip,
   type Project,
-  type SplitScene,
+  type Scene,
 } from "../src/lib/types";
 import { looksAt, type Seen } from "./helpers/people";
 import { recorded, SHAPES } from "./helpers/two-pictures";
@@ -25,7 +27,7 @@ const [SCREEN, CAMERA] = [0, 1] as const;
 const clip: Clip = { id: "a", title: "A", start: 0, end: 30 };
 const withScenes = (
   project: Project,
-  splitScenes: SplitScene[],
+  splitScenes: Scene[],
   changes: Partial<Clip> = {},
 ): Project => ({
   ...project,
@@ -46,9 +48,9 @@ function seen(project: Project, time: number, view = 0) {
   const settings = own(project);
   const height = 1000;
   const width = ASPECTS[settings.aspect] * height;
-  const views = splitPlaces(settings, time, width, height);
-  const { place, focus, zoom } = views[view];
-  const { sx, sy, sw, sh } = cropRect(settings, settings, place, focus, zoom);
+  const views = viewsAt(settings, time, { width, height });
+  const { place, focus, zoom, pictures } = views[view];
+  const { sx, sy, sw, sh } = cropRect(pictures, settings, place, focus, zoom);
   return { left: sx, right: sx + sw, top: sy, bottom: sy + sh };
 }
 
@@ -56,7 +58,7 @@ describe("the camera of a recording, while only that is seen", () => {
   /** Walks through the picture of the camera, which begins at 1600. */
   const at = (time: number) => (time < 8 ? 1_850 : time < 16 ? 2_250 : 2_000);
   const people = peopleWho((time) => [{ x: at(time), y: 380, size: 130 }]);
-  const scenes: SplitScene[] = [
+  const scenes: Scene[] = [
     { time: 4, only: CAMERA },
     { time: 12, only: SCREEN },
     { time: 14, only: CAMERA, zoom: 180 },
@@ -93,7 +95,7 @@ describe("the camera of a recording, while only that is seen", () => {
   });
 
   it("stands still where all of it is seen", () => {
-    const whole: SplitScene[] = [{ time: 4, only: CAMERA, zoom: 10 }];
+    const whole: Scene[] = [{ time: 4, only: CAMERA, zoom: 10 }];
     const project = withScenes(recorded(), whole);
     const { splitScenes } = framingFor(
       project,
@@ -119,14 +121,14 @@ describe("the camera of a recording, while only that is seen", () => {
   });
 
   it("does not look for them on the screen", () => {
-    const close: SplitScene[] = [{ time: 4, only: SCREEN, zoom: 200 }];
+    const close: Scene[] = [{ time: 4, only: SCREEN, zoom: 200 }];
     const project = withScenes(recorded(), close);
     const next = followFaces(project, project.clips, people).project;
     expect(scenesOf(next)).toEqual(close);
   });
 
   it("does not take away what somebody has aimed", () => {
-    const aimed: SplitScene = {
+    const aimed: Scene = {
       time: 4,
       only: CAMERA,
       points: [{ time: 4, x: 90, y: 50 }],
@@ -206,7 +208,7 @@ describe("a closer look at somebody next to another view", () => {
   const people = peopleWho((time) => [{ x: at(time), y: 380, size: 130 }]);
 
   it.each<Aspect>(SHAPES)("keeps to them as well in %s", (aspect) => {
-    const scenes: SplitScene[] = [
+    const scenes: Scene[] = [
       { time: 4, closer: SCREEN, zoom: 200 },
       { time: 8, closer: CAMERA, zoom: 200 },
       { time: 20 },
@@ -270,6 +272,130 @@ describe("a closer look at somebody next to another view", () => {
       expect(x - 60).toBeGreaterThan(left);
       expect(x + 60).toBeLessThan(right);
     }
+  });
+});
+
+describe("closer looks where there is one view", () => {
+  const at = (time: number) => (time < 12 ? 500 : 1_400);
+  const people = peopleWho((time) => [{ x: at(time), y: 420, size: 130 }]);
+  const looking = (
+    cropScenes: Scene[],
+    changes: Partial<Project> = {},
+  ): Project => ({
+    ...createProject("Talk", 60, "talk.mp4", 1920, 1080),
+    ...changes,
+    clips: [{ ...clip, appearance: { cropScenes } }],
+  });
+  const looksOf = (project: Project) => own(project).cropScenes!;
+  const scenes: Scene[] = [
+    { time: 8, only: 0, zoom: 220 },
+    { time: 16, only: 0, zoom: 10 },
+    { time: 20 },
+    { time: 24, only: 0, zoom: 180, points: [{ time: 24, x: 5, y: 90 }] },
+  ];
+  const cases = (["fill", "card"] as const).flatMap((frameMode) =>
+    SHAPES.map((aspect) => ({ frameMode, aspect })),
+  );
+
+  it.each(cases)(
+    "keep to people as well: $frameMode in $aspect",
+    (settings) => {
+      // A card of another shape than the video leaves something out.
+      const project = looking(scenes, { ...settings, cardShape: "1:1" });
+      const next = followFaces(project, project.clips, people).project;
+      const [closer, whole, usual, aimed] = looksOf(next);
+      expect(closer).toMatchObject({ ...scenes[0], follows: true });
+      // Neither of these can follow anybody, or has to.
+      expect(usual).toEqual(scenes[2]);
+      expect(aimed).toEqual(scenes[3]);
+      if (settings.frameMode === "fill") expect(whole).toEqual(scenes[1]);
+      for (const time of [8, 11, 13.5, 15.9]) {
+        const { left, right, top, bottom } = seen(next, time);
+        expect(at(time) - 65).toBeGreaterThan(left);
+        expect(at(time) + 65).toBeLessThan(right);
+        expect(355).toBeGreaterThan(top);
+        expect(485).toBeLessThan(bottom);
+      }
+      // Nothing is planned for what this scene does not show.
+      expect(closer.points![0].time).toBeGreaterThanOrEqual(8);
+      expect(closer.points!.at(-1)!.time).toBeLessThanOrEqual(16);
+      // It is planned already, so there is nothing to do for others.
+      expect(followFaces(next, next.clips, people).project).toBe(next);
+    },
+  );
+
+  it("are planned again when they get closer, and stay where they are dragged", () => {
+    const project = looking(scenes.slice(0, 1));
+    const next = followFaces(project, project.clips, people).project;
+    const [before] = looksOf(next);
+    const zoomed = applyAppearance(
+      next,
+      { cropScenes: [{ ...before, zoom: 300 }] },
+      clip.id,
+    );
+    const [again] = looksOf(followAgain(next, zoomed, people));
+    expect(again).toMatchObject({ zoom: 300, follows: true });
+    expect(again.points).not.toEqual(before.points);
+    const dragged = applyAppearance(
+      next,
+      movePicture(own(next), { time: 9 }, { x: 0.05, y: 0 }),
+      clip.id,
+    );
+    expect(looksOf(dragged)[0].follows).toBeFalsy();
+    expect(followAgain(next, dragged, people)).toBe(dragged);
+  });
+
+  it("can follow somebody in a clip that shows all of the video", () => {
+    const wide = { aspect: "16:9" } as const;
+    const whole = looking([], wide);
+    const plain = own(whole);
+    expect(nothingToFollow(plain)).toMatch(/already shows the full source/);
+    const project = looking([{ time: 8, only: 0, zoom: 200 }], wide);
+    expect(nothingToFollow(own(project))).toBeUndefined();
+    const next = followFaces(project, project.clips, people).project;
+    expect(looksOf(next)[0].follows).toBe(true);
+    const { left, right } = seen(next, 20);
+    expect(right - left).toBeCloseTo(960, 0);
+    expect(at(20) - 65).toBeGreaterThan(left);
+    expect(at(20) + 65).toBeLessThan(right);
+    // Farther away than usual, there is nothing to follow either.
+    const far = looking([{ time: 8, only: 0, zoom: 50 }], wide);
+    expect(nothingToFollow(own(far))).toBeDefined();
+    const fitted = looking(scenes, { frameMode: "fit" });
+    expect(nothingToFollow(own(fitted))).toMatch(/Choose Fill frame/);
+  });
+
+  it("keep to whoever the camera shows, next to a screen", () => {
+    const camera = peopleWho(() => [{ x: 1_850, y: 380, size: 130 }]);
+    const project: Project = {
+      ...recorded({ frameMode: "fill", aspect: "9:16", cropX: 75 }),
+      clips: [{ ...clip, appearance: { cropScenes: scenes.slice(0, 1) } }],
+    };
+    const next = followFaces(project, project.clips, camera).project;
+    expect(looksOf(next)[0].follows).toBe(true);
+    const { left, right } = seen(next, 10);
+    expect(left).toBeGreaterThan(1_600);
+    expect(1_850 - 65).toBeGreaterThan(left);
+    expect(1_850 + 65).toBeLessThan(right);
+  });
+
+  it("are framed alike only if they show the same", () => {
+    const project = looking(scenes);
+    const alike = (other: Project) =>
+      framedAlike(
+        { project, clip: project.clips[0] },
+        { project: other, clip: other.clips[0] },
+      );
+    const showing = (cropScenes: Scene[]) =>
+      applyAppearance(project, { cropScenes }, clip.id);
+    expect(alike(showing([...scenes]))).toBe(true);
+    const later = [{ ...scenes[0], time: 9 }, ...scenes.slice(1)];
+    expect(alike(showing(later))).toBe(false);
+    // What another layout would show does not count.
+    const { appearance } = project.clips[0];
+    const splitScenes: Scene[] = [{ time: 3, only: 1 }];
+    const other = { ...clip, appearance: { ...appearance, splitScenes } };
+    expect(alike({ ...project, clips: [other] })).toBe(true);
   });
 });
 

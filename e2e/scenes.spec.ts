@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import type { Clip, Project, SplitScene } from "../src/lib/types";
+import type { Clip, Project, Scene } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { colorOf, colors, type Point } from "./helpers/preview-colors";
 import { backup, openTalk } from "./helpers/talk";
@@ -29,7 +29,7 @@ const TUTORIAL: Partial<Project> = {
 };
 const CAMERA = 1;
 const SCREEN = 0;
-const open = (page: Page, testInfo: TestInfo, scenes?: SplitScene[]) =>
+const open = (page: Page, testInfo: TestInfo, scenes?: Scene[]) =>
   openTalk(
     page,
     testInfo,

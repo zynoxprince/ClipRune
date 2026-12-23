@@ -59,11 +59,18 @@
   }
 }
 
-/* One of both views, or both, like the buttons of somebody who mixes live. */
+/* What is seen from now on, like the buttons of somebody who mixes live. */
+.now {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* One of both views, or both. */
 .views {
   display: flex;
   gap: 2px;
-  margin-left: auto;
   padding: 2px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
@@ -269,9 +276,18 @@
   }
 
   /* A row of their own, where thumbs hit them while the clip plays. */
-  .views {
+  .switched .now {
     flex: 1 1 100%;
     margin-bottom: 8px;
+  }
+
+  .views {
+    flex: 1;
+  }
+
+  .switched .now .toggle {
+    justify-content: center;
+    min-width: 44px;
   }
 
   .switched .toggle span {

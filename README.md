@@ -59,7 +59,8 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Picture**
 
 - 9:16, 4:5, 1:1 and 16:9, filled, whole on a blurred background, as a card with room for words, or split between two people, or a face and a screen: in halves, with a wide view, or with one of them small in a corner.
-- **Switch the views while it plays**, like a live director: press `1` for both, `2` or `3` for one of them, and `4` to look closer, also at a screen with the camera next to it. They glide from one to the other, or change with a hard cut. Or let ClipRune do it, for a screen with a camera and for two people who talk.
+- **Zoom in where it matters.** Double-click something in the preview, or press `4`, and the picture glides closer to it from there on, in every layout and also while it plays. Do the same again to zoom out.
+- **Switch the views of a split screen while it plays**, like a live director: press `1` for both, `2` or `3` for one of them. They glide from one to the other, or change with a hard cut. Or let ClipRune do it, for a screen with a camera and for two people who talk.
 - **Face framing** keeps people in the picture and turns to whoever talks, or gives each view of a split screen to one of them, for one clip or for all. Or move the crop yourself with focus points.
 - **Text and emoji** at any moment and place: press `T`, write, then drag, size and turn it right on the picture. Titles, notes, labels and "Follow for more", in six looks or your own, for one clip or for all.
 - Color looks, slow push and punch-in movement, a progress bar, your handle and a logo.

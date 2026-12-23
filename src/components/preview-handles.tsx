@@ -42,6 +42,7 @@ import {
 } from "@/lib/types";
 import { followPointer } from "./follow-pointer";
 import type { TextPlacement } from "./preview";
+import type { Pointed } from "./use-scenes";
 import { useWheel, wheelZoom } from "./use-wheel";
 import styles from "./preview-handles.module.css";
 
@@ -85,6 +86,12 @@ export type WrittenTexts = {
 };
 
 type Point = { x: number; y: number };
+type Pointer = { clientX: number; clientY: number };
+/** Where that is on something, as shares of it. */
+function pointIn(element: Element, { clientX, clientY }: Pointer): Point {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { x: (clientX - left) / width, y: (clientY - top) / height };
+}
 /** Turned by hand, a text is easily almost straight. */
 const STRAIGHT = 3;
 function steady(angle: number) {
@@ -113,6 +120,7 @@ export function PreviewHandles({
   onProblem,
   onText,
   onClick,
+  onDoubleClick,
 }: {
   /** The project and clip as they are shown, including a drag in progress. */
   project: Project;
@@ -129,7 +137,10 @@ export function PreviewHandles({
   onCutaways: (broll: Project["broll"]) => void;
   onProblem: (message: string) => void;
   onText: (text: TextId) => void;
-  onClick: () => void;
+  /** Tells the first click of two from the second one. */
+  onClick: (first: boolean) => void;
+  /** Somebody points at something in the video. */
+  onDoubleClick: (at: Omit<Pointed, "time">) => void;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   /** Releasing a drag also counts as a click for the browser. */
@@ -167,24 +178,16 @@ export function PreviewHandles({
   useWheel(layer, (event) => {
     if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
-    if (project.demo || project.frameMode === "fit") return;
-    if (cutaway && !half) return;
-    onStyle(zoomPicture(project, wheelZoom(event), panelUnder(event), time));
+    if (project.demo || (cutaway && !half)) return;
+    const panel = panelUnder(event);
+    // As usual, all of the video is seen in this layout, however big that is.
+    if (project.frameMode === "fit" && !ownSceneAt(project, { time, panel }))
+      return;
+    onStyle(zoomPicture(project, wheelZoom(event), panel, time));
   });
   /** The view that is pointed at. */
-  function panelUnder({
-    clientX,
-    clientY,
-  }: {
-    clientX: number;
-    clientY: number;
-  }) {
-    const box = layer.current!.getBoundingClientRect();
-    const point = {
-      x: (clientX - box.left) / box.width,
-      y: (clientY - box.top) / box.height,
-    };
-    return panelAt(project, point, time);
+  function panelUnder(pointer: Pointer) {
+    return panelAt(project, pointIn(layer.current!, pointer), time);
   }
 
   function drag(
@@ -391,7 +394,13 @@ export function PreviewHandles({
       aria-hidden="true"
       className={`${styles.layer} ${movable || aimable || card ? styles.movable : ""} ${grabbed ? styles.dragging : ""}`}
       onPointerDown={grabPicture}
-      onClick={(event) => click(event, onClick)}
+      onClick={(event) => click(event, () => onClick(event.detail < 2))}
+      onDoubleClick={(event) => {
+        // Texts that lie on the picture have something else to open.
+        if (event.target !== event.currentTarget || cutaway) return;
+        const point = pointIn(event.currentTarget, event);
+        onDoubleClick({ point, panel: panelAt(project, point, time) });
+      }}
     >
       {vertical && (safeZones || movingText) && (
         <div className={styles.zones}>

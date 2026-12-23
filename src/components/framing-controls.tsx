@@ -55,7 +55,7 @@ export function FramingControls({
   };
   /** For the two views of a split screen. */
   onSwapViews: () => void;
-  /** When both of them are seen. Absent if the selected clip has only one. */
+  /** What is seen when. Absent without a clip, or for the sample. */
   scenes?: {
     /** With the clip's own settings applied. */
     project: Project;
@@ -87,16 +87,47 @@ export function FramingControls({
   const cropped = !showsAll(project) || (project.cropZoom ?? 100) > 100;
   const background = <Background project={project} update={update} />;
   const room = <SplitRoomControls project={project} update={update} />;
-  const views = (
-    <SplitControls
-      {...focus}
-      time={time}
-      onSwap={onSwapViews}
-      zoom={zoomSlider}
-    >
-      {children}
-    </SplitControls>
-  );
+  /** What is seen as long as nothing else was chosen for some time. */
+  const usual = {
+    fill: (
+      <>
+        {zoomSlider}
+        {!recording && (
+          <>
+            {children}
+            <div className="divider" />
+          </>
+        )}
+        {focusPoints}
+      </>
+    ),
+    fit: (
+      <>
+        {background}
+        <p className="hint">
+          Keep every edge of the source visible. Captions are placed over the
+          finished frame.
+        </p>
+      </>
+    ),
+    card: (
+      <>
+        {zoomSlider}
+        {!recording && children}
+        {cropped && focusPoints}
+      </>
+    ),
+    split: (
+      <SplitControls
+        {...focus}
+        time={time}
+        onSwap={onSwapViews}
+        zoom={zoomSlider}
+      >
+        {children}
+      </SplitControls>
+    ),
+  }[mode];
   return (
     <>
       <div className="control-heading">
@@ -143,51 +174,28 @@ export function FramingControls({
             recording={recording}
             onChange={(frameMode) => update({ frameMode })}
           />
-          {mode === "fill" ? (
-            <>
-              {zoomSlider}
-              {!recording && (
-                <>
-                  {children}
-                  <div className="divider" />
-                </>
-              )}
-              {focusPoints}
-            </>
-          ) : mode === "split" ? (
-            scenes ? (
-              <SceneControls
-                {...scenes}
-                time={time}
-                updateFocus={focus.update}
-                updateStyle={update}
-                background={background}
-                follow={children}
-                room={room}
-              >
-                {views}
-              </SceneControls>
-            ) : (
-              <>
-                {room}
-                {views}
-              </>
-            )
-          ) : mode === "card" ? (
+          {mode === "card" && (
             <>
               <CardControls project={project} update={update} />
               <div className="divider" />
-              {zoomSlider}
-              {!recording && children}
-              {cropped && focusPoints}
             </>
+          )}
+          {scenes ? (
+            <SceneControls
+              {...scenes}
+              time={time}
+              updateFocus={focus.update}
+              updateStyle={update}
+              background={background}
+              follow={!recording && mode !== "fit" && children}
+              room={room}
+            >
+              {usual}
+            </SceneControls>
           ) : (
             <>
-              {background}
-              <p className="hint">
-                Keep every edge of the source visible. Captions are placed over
-                the finished frame.
-              </p>
+              {mode === "split" && room}
+              {usual}
             </>
           )}
         </>

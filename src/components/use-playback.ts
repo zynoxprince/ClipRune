@@ -58,6 +58,8 @@ export function usePlayback({
   const withinClip = useRef(true);
   /** Where this run ends, if somebody only wanted to hear so much. */
   const until = useRef(Infinity);
+  /** The video was told to play, and has not begun yet. */
+  const beginning = useRef<Promise<void>>(undefined);
 
   /** A clip can play faster or slower than the video that it is from. */
   const rate = useCallback(() => {
@@ -93,6 +95,7 @@ export function usePlayback({
   }, [videoRef]);
   const stop = useCallback(() => {
     until.current = Infinity;
+    beginning.current = undefined;
     videoRef.current?.pause();
     setPlaying(false);
   }, [videoRef]);
@@ -122,12 +125,20 @@ export function usePlayback({
         video ?? undefined,
         withinClip.current ? clipTime(clip, time) : undefined,
       );
-    if (video)
-      video
-        .play()
-        .then(() => setPlaying(true))
-        .catch(onBlocked);
-    else if (project?.demo) setPlaying(true);
+    if (video) {
+      const begun = video.play();
+      beginning.current = begun;
+      // Somebody can stop it, or start it again, before that is decided.
+      const settle = (next: () => void) => () => {
+        if (beginning.current !== begun) return;
+        beginning.current = undefined;
+        next();
+      };
+      begun.then(
+        settle(() => setPlaying(true)),
+        settle(onBlocked),
+      );
+    } else if (project?.demo) setPlaying(true);
   }, [videoRef, sound, onBlocked, project?.demo, adjustRate]);
   const play = useCallback(() => {
     const { clip, duration, time } = live.current;
@@ -137,7 +148,7 @@ export function usePlayback({
     start();
   }, [seek, start]);
   const toggle = useCallback(() => {
-    if (live.current.playing) pause();
+    if (live.current.playing || beginning.current) pause();
     else play();
   }, [pause, play]);
 

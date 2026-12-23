@@ -7,7 +7,7 @@ import {
   GLIDE_SECONDS,
   type Drawing,
 } from "../src/lib/scene-motion";
-import { createProject, type Project, type SplitScene } from "../src/lib/types";
+import { createProject, type Project, type Scene } from "../src/lib/types";
 import { recorded, SHAPES } from "./helpers/two-pictures";
 
 const SCREEN = 0;
@@ -28,7 +28,7 @@ const draw = (
 ) => drawingAt(project, project, time, frameSize(project), clip, closer);
 
 /** Everything one can see a split screen like, and where the frame is full. */
-const SCENES: Record<string, Omit<SplitScene, "time">> = {
+const SCENES: Record<string, Omit<Scene, "time">> = {
   both: {},
   first: { only: 0 },
   second: { only: 1 },
@@ -180,6 +180,97 @@ describe("the way from one scene to the next", () => {
   });
 });
 
+describe("the way to a closer look where there is one view", () => {
+  /** What can be seen there, and whether all of its room is covered. */
+  const LOOKS: Record<string, Omit<Scene, "time">> = {
+    usual: {},
+    closer: { only: 0, zoom: 240, points: [{ time: 0, x: 70, y: 30 }] },
+    filled: { only: 0, zoom: 100 },
+    whole: { only: 0, zoom: 10 },
+  };
+  const ways = Object.keys(LOOKS).flatMap((from) =>
+    Object.keys(LOOKS).flatMap((to) => (from === to ? [] : [{ from, to }])),
+  );
+  const cases = (["fill", "fit", "card"] as const).flatMap((frameMode) =>
+    SHAPES.map((aspect) => ({ frameMode, aspect })),
+  );
+  const looking = (settings: Partial<Project>, from: string, to: string) =>
+    talk({
+      ...{ cropX: 30, cropZoom: 110, ...settings },
+      cropScenes: [
+        { time: 10, ...LOOKS[from] },
+        { time: AT, ...LOOKS[to] },
+      ],
+    });
+
+  it.each(cases)(
+    "is one move from one to the other: $frameMode in $aspect",
+    (settings) => {
+      for (const { from, to } of ways) {
+        const way = `from ${from} to ${to}`;
+        const project = looking(settings, from, to);
+        const at = (after: number) => draw(project, AT + after).views;
+        const [before, then] = [at(-1e-6)[0], at(GLIDE_SECONDS)[0]];
+        const steps = Array.from({ length: 11 }, (_, step) => {
+          const views = at(Math.min(step / 10, 0.999999) * GLIDE_SECONDS);
+          // It is the same view all the time, so nothing fades.
+          expect(
+            views.map(({ opacity }) => opacity),
+            way,
+          ).toEqual([1]);
+          return views[0];
+        });
+        for (const [is, should] of [
+          [steps[0], before],
+          [steps[10], then],
+        ]) {
+          expect(near(is.place.width, should.place.width), way).toBe(true);
+          expect(near(is.place.y, should.place.y), way).toBe(true);
+          expect(near(is.crop.sx, should.crop.sx), way).toBe(true);
+          expect(near(is.crop.sw, should.crop.sw), way).toBe(true);
+        }
+        const scales = steps.map(({ place, crop }) => place.width / crop.sw);
+        const grows = scales[10] >= scales[0];
+        for (const [index, { place, crop }] of steps.entries()) {
+          const { sx, sy, sw, sh } = crop;
+          expect(sw / sh / (place.width / place.height), way).toBeCloseTo(1, 1);
+          expect(sx, way).toBeGreaterThan(-0.01);
+          expect(sy, way).toBeGreaterThan(-0.01);
+          expect(sx + sw, way).toBeLessThan(1920.01);
+          expect(sy + sh, way).toBeLessThan(1080.01);
+          if (settings.frameMode === "card")
+            expect(place, way).toEqual(before.place);
+          if (!index) continue;
+          // Closer all the time, or farther away.
+          const by = scales[index] - scales[index - 1];
+          expect(grows ? by : -by, way).toBeGreaterThan(-1e-3);
+        }
+      }
+    },
+  );
+
+  it("is over at once if nobody wants it to move", () => {
+    const project = looking({ frameMode: "fill" }, "usual", "closer");
+    expect(draw(project, AT + 0.1).moving).toBe(true);
+    const cut = draw({ ...project, splitChange: "cut" }, AT + 0.1);
+    expect(cut.moving).toBe(false);
+    expect(cut.views).toEqual(draw(project, AT + 1).views);
+  });
+
+  it("has something behind it while the frame is not full", () => {
+    const behind = (from: string, to: string, frameMode: "fill" | "fit") =>
+      draw(looking({ frameMode }, from, to), AT + 0.25).behind;
+    expect(behind("usual", "closer", "fill")).toEqual([]);
+    const [soft] = behind("usual", "whole", "fill");
+    expect(soft).toMatchObject({ opacity: 1 });
+    // It is the middle of the picture, and does not move with the view.
+    const { sx, sw } = soft.crop;
+    expect(sx + sw / 2).toBeCloseTo(960, 0);
+    expect(behind("whole", "usual", "fill")).toEqual([soft]);
+    expect(behind("usual", "closer", "fit")).toEqual([soft]);
+  });
+});
+
 /** Whether a scene leaves something of the frame empty. */
 function isBare(project: Project, scene: string) {
   const { views, behind } = draw(
@@ -251,7 +342,7 @@ describe("what lies on what", () => {
   });
 
   it("comes closer to one point, which stays where it is", () => {
-    const looks = (x: number, zoom: number, time: number): SplitScene => ({
+    const looks = (x: number, zoom: number, time: number): Scene => ({
       ...{ time, only: 0, zoom },
       points: [{ time, x, y: 40 }],
     });
@@ -298,7 +389,7 @@ describe("what lies on what", () => {
       AT + 0.25,
     );
     expect(behind.map(({ opacity }) => opacity)).toEqual([1, 0.5]);
-    expect(behind[0].x).toBeLessThan(behind[1].x);
+    expect(behind[0].crop.sx).toBeLessThan(behind[1].crop.sx);
     const same = draw(
       {
         ...talk(),

@@ -11,6 +11,8 @@ type Shown = Pick<
 >;
 
 export const CARD_SHAPE = "source";
+/** How round the corners of a card are, in shares of its short side. */
+export const CARD_CORNERS = 0.055;
 /** As wide as it can be, in percent of the frame's width. */
 const WIDEST = 88;
 /** Where cards usually are: a title fits above them, and captions below. */
@@ -189,7 +191,4 @@ export const frameBackground = ({
   frameMode,
   frameBackground,
 }: Pick<Project, "audioOnly" | "frameMode" | "frameBackground">) =>
-  frameBackground ??
-  (audioOnly || frameMode === "card" || frameMode === "split"
-    ? "blur"
-    : "solid");
+  frameBackground ?? (frameMode === "fit" && !audioOnly ? "solid" : "blur");

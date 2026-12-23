@@ -2,6 +2,7 @@
 import {
   useCallback,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -20,10 +21,14 @@ import {
   Smartphone,
   Volume2,
   VolumeX,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { outputDuration, outputTimeAt } from "@/lib/cuts";
-import { sceneAt, type View } from "@/lib/scenes";
+import { comparedWithUsual } from "@/lib/reframe";
+import { sceneAt, scenesOf } from "@/lib/scenes";
 import { LARGE_STEP } from "@/lib/shortcuts";
+import { isOwn } from "@/lib/split-view";
 import { formatTime } from "@/lib/transcript";
 import {
   ASPECTS,
@@ -44,6 +49,7 @@ import {
 import { viewChoices } from "./scene-controls";
 import { useShortcutHint } from "./shortcut-keys";
 import { PLAYBACK_SPEEDS, type Playback } from "./use-playback";
+import type { SceneTools } from "./use-scenes";
 import styles from "./preview-panel.module.css";
 
 const SHAPES: { value: Aspect; label: string }[] = [
@@ -70,7 +76,7 @@ export function PreviewPanel({
   onStyle,
   onCutaways,
   onText,
-  onShow,
+  scenes,
   onProblem,
   onFullScreen,
 }: {
@@ -91,15 +97,20 @@ export function PreviewPanel({
   onCutaways: (broll: Project["broll"]) => void;
   /** Somebody clicked the captions or the title to change how they look. */
   onText: (text: TextId) => void;
-  /** Shows both views of a split screen from now on, or only one of them. */
-  onShow: (only?: View) => void;
+  /** What is seen from now on. */
+  scenes: Pick<SceneTools, "show" | "zoom" | "zoomAt">;
   onProblem: (message: string) => void;
   onFullScreen: () => void;
 }) {
   const { time, playing, speed } = playback;
   const [safeZones, setSafeZones] = useState(false);
   const hint = useShortcutHint();
-  const split = !!clip && !project.demo && project.frameMode === "split";
+  const filmed = !!clip && !project.demo;
+  const split = filmed && project.frameMode === "split";
+  const scene = filmed ? sceneAt(scenesOf(project), time) : undefined;
+  const closer = isOwn(scene) && comparedWithUsual(project, scene) === "closer";
+  /** What the first one of two clicks was about. */
+  const clicked = useRef({ time: 0, playing: false });
   // Dragging on the picture only touches the project once it is finished.
   const [draft, setDraft] = useState<PictureDraft | null>(null);
   const shown = useMemo(() => {
@@ -144,27 +155,48 @@ export function PreviewPanel({
             <span>Safe zones</span>
           </button>
         )}
-        {split && (
-          <div
-            className={styles.views}
-            role="group"
-            aria-label="Views from the playhead on"
-          >
-            {viewChoices(project).map(({ value, label, only }, index) => (
-              <button
-                key={value}
-                aria-pressed={sceneAt(project.splitScenes, time)?.only === only}
-                title={hint(
-                  only === undefined
-                    ? "Show both views from here on"
-                    : `Show only this view from here on`,
-                  VIEW_KEYS[index],
-                )}
-                onClick={() => onShow(only)}
+        {filmed && (
+          <div className={styles.now}>
+            {split && (
+              <div
+                className={styles.views}
+                role="group"
+                aria-label="Views from the playhead on"
               >
-                {label}
-              </button>
-            ))}
+                {viewChoices(project).map(({ value, label, only }, index) => (
+                  <button
+                    key={value}
+                    aria-pressed={scene?.only === only}
+                    title={hint(
+                      only === undefined
+                        ? "Show both views from here on"
+                        : `Show only this view from here on`,
+                      VIEW_KEYS[index],
+                    )}
+                    onClick={() => scenes.show(only)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              className={styles.toggle}
+              aria-label="Closer from the playhead on"
+              aria-pressed={closer}
+              title={hint(
+                closer ? "Zoom out from here on" : "Zoom in from here on",
+                "show-closer",
+              )}
+              onClick={scenes.zoom}
+            >
+              {closer ? (
+                <ZoomOut size={15} aria-hidden="true" />
+              ) : (
+                <ZoomIn size={15} aria-hidden="true" />
+              )}
+              {!split && <span>Closer</span>}
+            </button>
           </div>
         )}
       </div>
@@ -203,7 +235,17 @@ export function PreviewPanel({
                 onCutaways={onCutaways}
                 onProblem={onProblem}
                 onText={onText}
-                onClick={playback.toggle}
+                onClick={(first) => {
+                  if (first)
+                    clicked.current = { time: playback.now(), playing };
+                  playback.toggle();
+                }}
+                onDoubleClick={(at) => {
+                  const { time, playing } = clicked.current;
+                  // Two clicks play and pause again. Nobody wanted that here.
+                  if (!playing) playback.seek(time);
+                  scenes.zoomAt({ ...at, time });
+                }}
               />
             )}
           </div>

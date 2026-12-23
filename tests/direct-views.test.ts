@@ -17,7 +17,7 @@ import {
   createProject,
   type Clip,
   type Project,
-  type SplitScene,
+  type Scene,
 } from "../src/lib/types";
 import {
   looksAt as looksAtPeople,
@@ -57,7 +57,7 @@ const screenWith = (
     }),
 });
 /** "both 0", "only 1 from 8.2", … */
-const inShort = (scenes: readonly SplitScene[] | undefined) =>
+const inShort = (scenes: readonly Scene[] | undefined) =>
   scenes?.map(
     ({ time, only, closer }) =>
       `${only !== undefined ? `only ${only}` : closer !== undefined ? `closer ${closer}` : "both"} from ${time}`,
@@ -273,7 +273,7 @@ describe("a recording of a screen and a camera", () => {
     const leaving = peopleWho((time) =>
       time < 10 ? [{ x: 2_100, y: 380, size: 260 }] : [],
     );
-    const alone = (scenes: readonly SplitScene[]) =>
+    const alone = (scenes: readonly Scene[]) =>
       scenes.flatMap(({ time, only }, index) =>
         only === 1 ? [[time, scenes[index + 1]?.time ?? 60]] : [],
       );

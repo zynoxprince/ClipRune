@@ -9,12 +9,12 @@ import {
   stretchesOf,
   withoutScene,
 } from "../src/lib/scenes";
-import { MAX_SCENES, splitScenesError } from "../src/lib/split-view";
-import { createProject, type SplitScene } from "../src/lib/types";
+import { MAX_SCENES, scenesError } from "../src/lib/split-view";
+import { createProject, type Scene } from "../src/lib/types";
 
 const clip = { start: 10, end: 30 };
 /** The camera at 14, both at 18, and the screen at 22. */
-const scenes: SplitScene[] = [
+const scenes: Scene[] = [
   { time: 14, only: 1 },
   { time: 18 },
   { time: 22, only: 0 },
@@ -95,13 +95,13 @@ describe("what is seen of a split screen", () => {
   });
 
   it("keeps two looks at the same view apart", () => {
-    const close: SplitScene = {
+    const close: Scene = {
       time: 16,
       only: 1,
       zoom: 200,
       points: [{ time: 16, x: 20, y: 20 }],
     };
-    const both = [{ time: 14, only: 1 } as SplitScene, close];
+    const both = [{ time: 14, only: 1 } as Scene, close];
     expect(withoutScene([...both, { time: 20 }], 2)).toEqual(both);
     // One after a close look goes back to the usual one.
     expect(
@@ -161,7 +161,7 @@ describe("changing when views are switched", () => {
   });
 
   it("does not move where there is no room", () => {
-    const tight: SplitScene[] = [
+    const tight: Scene[] = [
       { time: 14, only: 1 },
       { time: 14.1 },
       { time: 14.2, only: 0 },
@@ -198,7 +198,7 @@ describe("stored scenes", () => {
     ...project,
     clips: [{ ...project.clips[0], appearance: { splitScenes } }],
   });
-  const aimed: SplitScene[] = [
+  const aimed: Scene[] = [
     { time: 11, only: 1, zoom: 10 },
     { time: 12, only: 0, zoom: 250, points: [{ time: 12, x: 3, y: 4 }] },
     { time: 13, only: 1, points: [{ time: 13, x: 80, y: 4 }], follows: true },
@@ -247,7 +247,7 @@ describe("stored scenes", () => {
   });
 
   it("have to be within the video, and not too many", () => {
-    const errorWith = (splitScenes: SplitScene[]) =>
+    const errorWith = (splitScenes: Scene[]) =>
       projectLimitError(
         withScenes(splitScenes) as Parameters<typeof projectLimitError>[0],
       );
@@ -259,7 +259,7 @@ describe("stored scenes", () => {
     const many = Array.from({ length: MAX_SCENES + 1 }, (_, index) => ({
       time: index / 10,
     }));
-    expect(splitScenesError(many.slice(1), 60)).toBeUndefined();
+    expect(scenesError(many.slice(1), 60)).toBeUndefined();
     expect(errorWith(many)).toMatch(/up to 500 times/);
   });
 });

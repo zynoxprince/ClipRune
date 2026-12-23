@@ -1,19 +1,20 @@
 import { pointBefore } from "./crop-motion";
 import { speedOf, type ClipRange } from "./cuts";
-import { zoomFrameRect } from "./framing";
-import { cropRect, pictureSpan, type Pictures } from "./pictures";
-import { BOTH_VIEWS, sceneAt, type View } from "./scenes";
+import { zoomFrameRect, type FrameRect } from "./framing";
+import type { Size } from "./own-view";
+import { cropRect, moveWithin, pictureSpan } from "./pictures";
+import { BOTH_VIEWS, sceneAt, scenesOf, type View } from "./scenes";
 import type { Panel } from "./split-panels";
-import { isLone, splitPlaces, type PlacedView } from "./split-view";
-import type { SplitScene, VisualSettings } from "./types";
+import { isLone } from "./split-view";
+import type { Project, Scene } from "./types";
+import { viewsAt, type Room, type SeenView } from "./views";
 
 /** Seconds of the finished clip in which views get to their new places. */
 export const GLIDE_SECONDS = 0.5;
 /** What changes this soon after a jump, in seconds, changes with it. */
 const AT_A_JUMP = 0.05;
 
-type Size = { width: number; height: number };
-type Crop = { sx: number; sy: number; sw: number; sh: number };
+type Crop = Pick<FrameRect, "sx" | "sy" | "sw" | "sh">;
 /** A view with the part of the video that it shows. */
 export type DrawnView = {
   place: Panel;
@@ -21,8 +22,8 @@ export type DrawnView = {
   /** Less than 1 while it comes or goes. */
   opacity: number;
 };
-/** Where the video is blurred for whatever its views leave empty. */
-export type Behind = { x: number; y: number; opacity: number };
+/** What is blurred of the video for whatever its views leave empty. */
+export type Behind = { crop: FrameRect; opacity: number };
 export type Drawing = {
   /** The first one is behind all others. */
   views: DrawnView[];
@@ -31,18 +32,21 @@ export type Drawing = {
   /** Views are on their way right now. */
   moving: boolean;
 };
-type Settings = Parameters<typeof splitPlaces>[0] &
-  Pick<VisualSettings, "splitChange">;
 
 /**
  * The scene that is just ending, as long as views are still on their way to the
  * next one, and how much of that way is behind them.
  */
 export function glideAt(
-  { splitScenes: scenes = [], splitChange = "glide" }: Settings,
+  project: Pick<
+    Project,
+    "frameMode" | "splitScenes" | "cropScenes" | "splitChange"
+  >,
   time: number,
   range: ClipRange,
-): { before: SplitScene; share: number } | undefined {
+): { before: Scene; share: number } | undefined {
+  const { splitChange = "glide" } = project;
+  const scenes = scenesOf(project) ?? [];
   const index = pointBefore(scenes, time);
   if (index < 0 || splitChange === "cut") return;
   const since = scenes[index].time;
@@ -59,35 +63,49 @@ const eased = (share: number) =>
 export const mix = (from: number, to: number, share: number) =>
   from + (to - from) * share;
 
-type Shown = PlacedView & { crop: Crop; bare: boolean };
+type Shown = SeenView & {
+  crop: Crop;
+  /** Where the video is blurred, if this view leaves some of the frame empty. */
+  behind?: { x: number; y: number };
+};
 /** What is seen in a scene, by which view it is. */
 type State = Partial<Record<View, Shown>>;
 
-/** Everything that is drawn of a split screen at some moment. */
+/** Everything that is drawn of a video at some moment, in any layout. */
 export function drawingAt(
-  settings: Settings,
+  project: Project,
   video: Size,
   time: number,
-  frame: Size,
+  room: Room,
   range: ClipRange,
   /** How much closer all of it is, and what of that is also for a whole picture. */
   { motion = 1, whole = 1 }: { motion?: number; whole?: number } = {},
 ): Drawing {
-  const stateIn = (scene: SplitScene | undefined, other?: SplitScene) => {
-    const places = splitPlaces(
-      settings,
-      time,
-      frame.width,
-      frame.height,
-      scene ?? BOTH_VIEWS,
-    ).map((view): Shown => {
-      const { place, focus, zoom } = view;
-      const bare = !place.radius && !fills(place, frame) && isLone(scene);
-      const crop = cropRect(settings, video, place, focus, zoom);
+  const split = project.frameMode === "split";
+  /**
+   * Whether something behind a view can be seen. That is always there behind a
+   * video that is seen as a whole, because transitions can uncover it.
+   */
+  const isBare = ({ place }: SeenView, scene: Scene) =>
+    split
+      ? isLone(scene) && !fills(place, room)
+      : project.frameMode === "fit" || !fills(place, room);
+  const stateIn = (scene: Scene = BOTH_VIEWS, other?: Scene) => {
+    const views = viewsAt(project, time, room, { scene, video });
+    const places = views.map((view): Shown => {
+      const { place, focus, zoom, pictures } = view;
+      const bare = isBare(view, scene);
+      const crop = cropRect(pictures, video, place, focus, zoom);
       return {
         ...view,
-        bare,
-        crop: zoomFrameRect(crop, bare ? whole : motion),
+        // A card is cut off by its edges, like the frame does it elsewhere.
+        crop: zoomFrameRect(crop, bare && !place.radius ? whole : motion),
+        ...(bare && {
+          // Nothing moves behind the only view that a layout has.
+          behind: split
+            ? focus
+            : { x: moveWithin(pictures, focus.x, () => 50), y: 50 },
+        }),
       };
     });
     // Somebody who is there alone can be seen in either view.
@@ -96,8 +114,8 @@ export function drawingAt(
       places.length === 1 ? { [only]: places[0] } : { ...places }
     ) as State;
   };
-  const scene = sceneAt(settings.splitScenes, time);
-  const glide = glideAt(settings, time, range);
+  const scene = sceneAt(scenesOf(project), time);
+  const glide = glideAt(project, time, range);
   const to = stateIn(scene, glide?.before);
   if (!glide) {
     const views = all(to);
@@ -106,29 +124,36 @@ export function drawingAt(
       views: views
         .map(({ place, crop }) => ({ place, crop, opacity: 1 }))
         .sort((a, b) => Number(!!a.place.radius) - Number(!!b.place.radius)),
-      behind: behindThem(to),
+      behind: behindThem(video, room, to),
       moving: false,
     };
   }
   const from = stateIn(glide.before, scene);
   return {
-    views: between(settings, video, from, to, glide.share),
-    behind: behindThem(to, from, glide.share),
+    views: between(video, from, to, glide.share),
+    behind: behindThem(video, room, to, from, glide.share),
     moving: true,
   };
 }
 const all = (state: State) => [state[0], state[1]].filter((view) => !!view);
 /** One background turns into the other while views are on their way. */
-function behindThem(to: State, from: State = {}, share = 1): Behind[] {
-  const [was, is] = [from, to].map(
-    (state) => all(state).find(({ bare }) => bare)?.focus,
+function behindThem(
+  video: Size,
+  frame: Size,
+  to: State,
+  from: State = {},
+  share = 1,
+): Behind[] {
+  const [was, is] = [from, to].map((state) =>
+    all(state).flatMap(({ behind, pictures }) =>
+      behind ? [cropRect(pictures, video, frame, behind)] : [],
+    ),
   );
-  const same = was && is && was.x === is.x && was.y === is.y;
-  const [first, second] = was && !same ? [was, is] : [is];
-  return [
-    ...(first ? [{ x: first.x, y: first.y, opacity: 1 }] : []),
-    ...(second ? [{ x: second.x, y: second.y, opacity: share }] : []),
-  ];
+  const same = was[0]?.sx === is[0]?.sx && was[0]?.sy === is[0]?.sy;
+  return [...(same ? [] : was), ...is].map((crop, index) => ({
+    crop,
+    opacity: index ? share : 1,
+  }));
 }
 const fills = (place: Panel, { width, height }: Size) =>
   covers(place, { x: 0, y: 0, width, height });
@@ -140,7 +165,6 @@ const covers = (a: Panel, b: Panel) =>
 
 /** The way from one scene to another, from 0 to 1. */
 function between(
-  pictures: Pictures,
   video: Size,
   from: State,
   to: State,
@@ -155,7 +179,7 @@ function between(
   for (const view of [0, 1] as const) {
     const [was, is] = [from[view], to[view]];
     if (was && is) {
-      const view = moved(pictures, video, was, is, share);
+      const view = moved(video, was, is, share);
       // A view in a corner stays on top of the one that moves behind it.
       (was.place.radius && is.place.radius ? onTop : front).push(view);
     } else if (was?.place.radius) onTop.push(shrunk(was, 1 - share));
@@ -191,13 +215,7 @@ function shrunk({ place, crop }: Shown, share: number): DrawnView {
 }
 
 /** A view on its way to another place, which it always fills. */
-function moved(
-  pictures: Pictures,
-  video: Size,
-  from: Shown,
-  to: Shown,
-  share: number,
-): DrawnView {
+function moved(video: Size, from: Shown, to: Shown, share: number): DrawnView {
   const [a, b] = [from.place, to.place];
   const place = {
     x: mix(a.x, b.x, share),
@@ -210,7 +228,7 @@ function moved(
   // each step is by the same factor.
   const [near, far] = [from.crop.sw / a.width, to.crop.sw / b.width];
   const usual = near ** (1 - share) * far ** share;
-  const span = pictureSpan(pictures, video.width, to.focus.x);
+  const span = pictureSpan(to.pictures, video.width, to.focus.x);
   const pixels = Math.min(
     usual,
     span.width / place.width,

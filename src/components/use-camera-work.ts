@@ -12,6 +12,7 @@ import { cannotDirect, directClips } from "@/lib/direct-views";
 import { cannotFollow, followFaces, type ClipSearch } from "@/lib/follow-faces";
 import type { People } from "@/lib/people";
 import { isPlanned } from "@/lib/planned-tracks";
+import { scenesOf } from "@/lib/scenes";
 import type { Screen } from "@/lib/screen";
 import type { Clip, Project } from "@/lib/types";
 
@@ -69,11 +70,11 @@ export function useCameraWork({
       wanted.get(clip.id)?.[kind];
     const views = project.clips.filter((clip) => {
       const wish = wishFor("views", clip);
-      const { splitScenes } = projectForClip(project, clip);
+      const scenes = scenesOf(projectForClip(project, clip));
       return (
         wish &&
         !cannotDirect(project, clip, true) &&
-        (wish.again || !splitScenes?.length)
+        (wish.again || !scenes?.length)
       );
     });
     const faces = project.clips.filter((clip) => {
@@ -261,8 +262,8 @@ export function useCameraWork({
       );
       // Among many clips, those that somebody has worked on stay as they are.
       const free = able.filter((clip) => {
-        const { splitScenes } = projectForClip(project, clip);
-        return !splitScenes?.length || isPlanned(splitScenes);
+        const scenes = scenesOf(projectForClip(project, clip));
+        return !scenes?.length || isPlanned(scenes);
       });
       if (free.length)
         start(

@@ -68,16 +68,26 @@
   color: var(--tint-ink);
 }
 
-/* Phones have no keyboard. */
+/* Phones have no keyboard, and nothing to click with. */
 @media (hover: none) {
   .keys {
     display: none;
   }
 }
 
-/* Belongs to the choice right above it. */
+@media not (hover: none) {
+  .touch {
+    display: none;
+  }
+}
+
+/* The second one belongs to the choice right above it. */
 .zoom {
-  margin: -6px 0 16px;
+  margin-bottom: 14px;
+}
+
+.below {
+  margin-top: -6px;
 }
 
 /* Two sizes that everybody wants, right below the slider for all of them. */

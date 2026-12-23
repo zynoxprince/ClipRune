@@ -29,7 +29,7 @@ import {
   type Cue,
   type PostCopy,
   type SpeakerInfo,
-  type SplitScene,
+  type Scene,
   type TextOverlay,
   type Transition,
   type VisualSettings,
@@ -138,6 +138,7 @@ import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
 import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
+import { scenesOf, withScenes } from "@/lib/scenes";
 import type { Style } from "@/lib/style-templates";
 import { startingStyle, startWith } from "@/lib/starting-style";
 import { workTitle } from "@/lib/tab-title";
@@ -333,14 +334,14 @@ export function Studio() {
     () => project && (movedBroll ? { ...project, broll: movedBroll } : project),
     [project, movedBroll],
   );
-  // The same for when both views of a split screen are seen.
-  const [movedScenes, setMovedScenes] = useState<SplitScene[] | null>(null);
+  // The same for when something else is seen, like a closer look.
+  const [movedScenes, setMovedScenes] = useState<Scene[] | null>(null);
   const styledProject = shownProject
     ? projectForClip(shownProject, selected)
     : null;
   const visualProject =
     styledProject && movedScenes
-      ? { ...styledProject, splitScenes: movedScenes }
+      ? { ...styledProject, ...withScenes(styledProject, movedScenes) }
       : styledProject;
   // The same for a text.
   const [movedTexts, setMovedTexts] = useState<TextOverlay[] | null>(null);
@@ -1352,22 +1353,25 @@ export function Studio() {
     const current = projectRef.current;
     if (!current) return;
     if (aimedAlone(current)) return updateAppearance(changes, selected?.id);
-    const { cropKeyframes, splitKeyframes, splitScenes, ...others } = changes;
+    const { cropKeyframes, splitKeyframes, ...rest } = changes;
+    const { splitScenes, cropScenes, ...others } = rest;
     const next = {
       ...applyAppearance(current, others),
       ...(cropKeyframes && { cropKeyframes }),
       ...(splitKeyframes && { splitKeyframes }),
     };
-    update(splitScenes ? withScenes(next, splitScenes) : next);
+    const scenes = splitScenes ?? cropScenes;
+    update(scenes ? withSeen(next, scenes) : next);
   }
   /** What is seen when belongs to one clip, like everything that has a time. */
-  function withScenes(current: Project, splitScenes: SplitScene[]) {
-    const next = applyAppearance(current, { splitScenes }, selected?.id);
+  function withSeen(current: Project, scenes: Scene[]) {
+    const changes = withScenes(projectForClip(current, selected), scenes);
+    const next = applyAppearance(current, changes, selected?.id);
     return planAgain(current, next, seen);
   }
-  function updateScenes(splitScenes: SplitScene[]) {
+  function updateScenes(scenes: Scene[]) {
     const current = projectRef.current;
-    return !!current && updateAlone(withScenes(current, splitScenes));
+    return !!current && updateAlone(withSeen(current, scenes));
   }
   function swapBothViews() {
     const current = projectRef.current;
@@ -1452,7 +1456,7 @@ export function Studio() {
     const isOpen = ({ id }: { id: string }) => id === opened;
     const change =
       inspector === "frame"
-        ? scenes.openedAt(clip.appearance?.splitScenes, time)
+        ? scenes.openedAt(scenesOf(projectForClip(project!, clip)), time)
         : undefined;
     if (inspector === "text" && clip.texts?.some(isOpen)) texts.remove(opened!);
     else if (change !== undefined) scenes.remove(change);
@@ -2419,7 +2423,7 @@ export function Studio() {
                   if (text === "headline") texts.open(TITLE);
                   showTool(TOOL_OF[text]);
                 }}
-                onShow={scenes.show}
+                scenes={scenes}
                 onProblem={notify}
                 onFullScreen={toggleFullScreen}
               />
@@ -2454,12 +2458,12 @@ export function Studio() {
                 }}
                 texts={{ ...written, onDraft: setMovedTexts }}
                 views={
-                  visualProject?.frameMode === "split"
+                  visualProject && !visualProject.demo
                     ? {
                         project: visualProject,
                         opened:
                           inspector === "frame"
-                            ? scenes.openedAt(visualProject.splitScenes, time)
+                            ? scenes.openedAt(scenesOf(visualProject), time)
                             : undefined,
                         onDraft: setMovedScenes,
                         onOpen: (stretch) => {

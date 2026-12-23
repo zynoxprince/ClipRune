@@ -20,7 +20,13 @@ import {
   type Pictures,
 } from "./pictures";
 import { isPlanned, markPlanned, movedAlong } from "./planned-tracks";
-import { BOTH_VIEWS, stretchesOf, type View } from "./scenes";
+import {
+  BOTH_VIEWS,
+  scenesOf,
+  stretchesOf,
+  withScenes,
+  type View,
+} from "./scenes";
 import type { Sight } from "./shots";
 import { speechIn, type Speech } from "./speaker-framing";
 import { shapedOne, splitPanels } from "./split-panels";
@@ -34,14 +40,16 @@ import {
   viewIn,
   withoutAim,
 } from "./split-view";
-import type {
-  Clip,
-  Project,
-  SplitKeyframe,
-  SplitPart,
-  SplitScene,
-  VisualSettings,
+import {
+  ASPECTS,
+  type Clip,
+  type Project,
+  type Scene,
+  type SplitKeyframe,
+  type SplitPart,
+  type VisualSettings,
 } from "./types";
+import { viewsAt } from "./views";
 
 /** Why the crop of a clip cannot follow anybody, or nothing if it can. */
 export function cannotFollow(
@@ -67,25 +75,26 @@ export function nothingToFollow(project: Project): string | undefined {
     return "Choose Fill frame for this clip to suggest a moving crop, or Split screen for two people.";
   // Half of a frame always leaves something out.
   if (frameMode === "split") return;
-  if (cropZoom <= 100 && showsAll(project))
+  const closer = scenesOf(project)?.some(({ zoom = 100 }) => zoom > 100);
+  if (cropZoom <= 100 && showsAll(project) && !closer)
     return frameMode === "card"
       ? "This card shows the whole video. Choose another shape for it to crop it."
       : "This clip already shows the full source. Choose a different aspect ratio to crop it.";
 }
 
 /** Which view somebody wants to see when, and what they aimed by hand. */
-const choicesIn = ({ frameMode, splitScenes = [] }: Project) =>
-  frameMode === "split"
-    ? JSON.stringify(
-        splitScenes.map(({ time, only, closer, zoom, points, follows }) => [
-          time,
-          only,
-          closer,
-          zoom,
-          !!points?.length && !follows,
-        ]),
-      )
-    : "";
+const choicesIn = (project: Project) =>
+  JSON.stringify(
+    (scenesOf(project) ?? []).map(
+      ({ time, only, closer, zoom, points, follows }) => [
+        time,
+        only,
+        closer,
+        zoom,
+        !!points?.length && !follows,
+      ],
+    ),
+  );
 /** How the two views of a split screen divide the frame. */
 const roomIn = ({ splitShape = 0, splitShape2 = 0 }: Project) => [
   splitShape,
@@ -103,7 +112,7 @@ export function framedAlike(a: Framed, b: Framed): boolean {
       [clip.id, momentsOf(clip)],
       [pictureRatio(styled), frameMode, cropZoom, cropX, cropY],
       [styled[movementIn(styled)] ?? [], standingView(styled)],
-      frameMode === "split" ? [roomIn(styled), styled.splitScenes ?? []] : [],
+      [frameMode === "split" ? roomIn(styled) : [], scenesOf(styled) ?? []],
     ]);
   };
   return framing(a) === framing(b);
@@ -186,7 +195,7 @@ export function framingFor(
         seenBy,
         position: camera.position,
       });
-      return { splitKeyframes: points, ...(scenes && { splitScenes: scenes }) };
+      return { splitKeyframes: points, ...scenes };
     };
     const [first, second] = splitPanels(ratio * 1000, 1000, styled).map(
       ({ width, height }) => width / height,
@@ -237,7 +246,14 @@ export function framingFor(
     x: camera.position(point.x),
   }));
   markPlanned(points);
-  return { ...plan, points, changes: { cropKeyframes: points } };
+  const followed = { ...styled, cropKeyframes: points };
+  const scenes = followedScenes(followed, clip, {
+    crop,
+    speech,
+    seenBy: () => seen,
+    position: camera.position,
+  });
+  return { ...plan, points, changes: { cropKeyframes: points, ...scenes } };
 }
 
 type Range = { start: number; end: number };
@@ -264,15 +280,16 @@ function followedScenes(
     /** From a position in the part of the video where people are. */
     position: (x: number) => number;
   },
-): SplitScene[] | undefined {
-  const { splitScenes: scenes, splitKeyframes = [] } = styled;
-  if (!scenes?.length) return;
-  const frame = { width: crop.ratio * 1000, height: 1000 };
+): Partial<VisualSettings> {
+  const scenes = scenesOf(styled);
+  if (!scenes?.length) return {};
+  const { splitKeyframes = [] } = styled;
+  const frame = { width: ASPECTS[styled.aspect] * 1000, height: 1000 };
   const stretches = new Map(
     stretchesOf(scenes, clip).map((stretch) => [stretch.index, stretch]),
   );
   const moments = momentsOf(clip);
-  const aimed = (scene: SplitScene, index: number): SplitScene => {
+  const aimed = (scene: Scene, index: number): Scene => {
     const stretch = stretches.get(index);
     if (!stretch || !isOwn(scene)) return scene;
     if (scene.points?.length && !scene.follows) return scene;
@@ -287,9 +304,10 @@ function followedScenes(
             isShared(styled, time),
         );
     if (at === undefined) return plain;
-    const views = splitPlaces(styled, at, frame.width, frame.height, plain);
-    const { place, focus, zoom } = views[isLone(plain) ? 0 : plain.closer]!;
-    const { sw, sh } = cropRect(styled, styled, place, focus, zoom);
+    const views = viewsAt(styled, at, frame, { scene: plain });
+    const view = views[isLone(plain) ? 0 : plain.closer]!;
+    const { place, focus, zoom, pictures } = view;
+    const { sw, sh } = cropRect(pictures, styled, place, focus, zoom);
     // Nobody can leave a picture that is seen as a whole.
     if (sw > crop.sourceWidth * WHOLE && sh > crop.sourceHeight * WHOLE)
       return plain;
@@ -299,7 +317,7 @@ function followedScenes(
         end: Math.min(end, stretch.end),
       }))
       .filter(({ start, end }) => end > start);
-    const rest = { x: within(styled, focus.x), y: focus.y };
+    const rest = { x: within(pictures, focus.x), y: focus.y };
     const plan = planFraming(
       seenBy(viewIn(scene), styled)(ranges),
       { ...crop, ratio: place.width / place.height, zoom, rest },
@@ -312,7 +330,10 @@ function followedScenes(
     }));
     return { ...plain, points, follows: true };
   };
-  return movedAlong(scenes, (scenes) => scenes.map(aimed));
+  return withScenes(
+    styled,
+    movedAlong(scenes, (scenes) => scenes.map(aimed)),
+  );
 }
 
 /** Of everybody who is there, only whom one view of a split screen shows. */

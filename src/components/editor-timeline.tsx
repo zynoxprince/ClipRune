@@ -18,12 +18,14 @@ import {
   Plus,
   Scissors,
 } from "lucide-react";
+import { projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { dragCutaway } from "@/lib/cutaways";
 import {
   moveScene,
   moveStretch,
+  scenesOf,
   stretchesOf,
   type Stretch,
 } from "@/lib/scenes";
@@ -59,7 +61,7 @@ import {
   type Broll,
   type Clip,
   type Project,
-  type SplitScene,
+  type Scene,
   type TextOverlay,
 } from "@/lib/types";
 import { Thumb } from "./broll-panel";
@@ -109,15 +111,15 @@ export type CutawayTools = Draft<Broll> & {
   /** Called once per finished drag. */
   onChange: (items: Broll[]) => void;
 };
-/** The same for the changes between the views of a split screen. */
-export type ViewTools = Draft<SplitScene> & {
+/** The same for the changes of what is seen, like a closer look. */
+export type ViewTools = Draft<Scene> & {
   /** With the clip's own settings applied, and with a drag in progress. */
   project: Project;
   /** The change that is marked. */
   opened?: number;
   onOpen: (stretch: Stretch) => void;
   /** Called once per finished drag, with the change that was moved. */
-  onChange: (scenes: SplitScene[], index: number) => void;
+  onChange: (scenes: Scene[], index: number) => void;
 };
 
 export function EditorTimeline({
@@ -163,7 +165,7 @@ export function EditorTimeline({
   onSplit: () => void;
   cutaways: CutawayTools;
   texts: WrittenTexts & Draft<TextOverlay>;
-  /** Absent unless the selected clip has a split screen. */
+  /** Absent without a clip, and for the sample. */
   views?: ViewTools;
   listening: Listening;
   blocked?: boolean;
@@ -413,8 +415,9 @@ export function EditorTimeline({
     stretch: Stretch,
     part: Edge | "whole",
     clip: Clip,
-    { project: { splitScenes: scenes = [] }, ...tools }: ViewTools,
+    { project, ...tools }: ViewTools,
   ) {
+    const scenes = scenesOf(project) ?? [];
     const next = (stretch.index ?? -1) + 1;
     const index = part === "end" ? next : stretch.index!;
     const change = part === "whole" ? moveStretch : moveScene;
@@ -518,11 +521,9 @@ export function EditorTimeline({
     const most = Math.max(0, ...[...clips.values()].map(({ count }) => count));
     return { clips, count: Math.min(most, MAX_TEXT_ROWS) };
   }, [project.clips]);
-  // The same for switched views, which have one row.
+  // The same for what is seen when, which has one row.
   const hasViews = project.clips.some(
-    ({ appearance }) =>
-      appearance?.splitScenes?.length &&
-      (appearance.frameMode ?? project.frameMode) === "split",
+    (clip) => scenesOf(projectForClip(project, clip))?.length,
   );
   const shown = selected && {
     ...selected,
@@ -759,7 +760,7 @@ export function EditorTimeline({
           <div className={styles.texts} aria-hidden="true">
             {hasViews &&
               views &&
-              stretchesOf(views.project.splitScenes, shown)
+              stretchesOf(scenesOf(views.project), shown)
                 .filter(inView)
                 .map((stretch) => (
                   <ViewBlock

@@ -286,7 +286,7 @@ export function Inspector({
             }}
             onSwapViews={onSwapViews}
             scenes={
-              clip && styled.frameMode === "split"
+              clip && !styled.demo
                 ? { project: styled, clip, tools: scenes, director }
                 : undefined
             }

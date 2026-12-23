@@ -12,8 +12,14 @@ import {
 } from "./cuts";
 import { suggestClips } from "./local-suggestions";
 import { PROJECT_LIMITS } from "./project-limits";
-import { aimAgain } from "./reframe";
-import { sceneAt, tidyScenes } from "./scenes";
+import { aimAgain, scenesAgain } from "./reframe";
+import {
+  SCENE_KEYS,
+  sceneAt,
+  scenesOf,
+  tidyScenes,
+  withScenes,
+} from "./scenes";
 import {
   MAX_SCENES,
   PART_ZOOM,
@@ -28,7 +34,7 @@ import type {
   Cut,
   Project,
   SplitKeyframe,
-  SplitScene,
+  Scene,
   TextOverlay,
   Transition,
   VisualSettings,
@@ -236,8 +242,8 @@ function sharedLook(
   );
   const elsewhere: readonly string[] = [
     ...FRAMING,
+    ...SCENE_KEYS,
     "splitKeyframes",
-    "splitScenes",
     "transition",
   ];
   const keys = Object.keys(parts[0].clip.appearance ?? {}).filter(
@@ -266,7 +272,7 @@ function framingOf(
   const split = canShare(styled);
   const alike = (than: Project, keys: readonly (keyof VisualSettings)[]) =>
     styled.every((clip) => keys.every((key) => same(clip[key], than[key])));
-  /** What each clip shows at some moment that is in the reel. */
+  /** The clip that shows some moment of the reel, with its settings. */
   const settingsAt = (time: number, of: readonly Project[]) => {
     const index = parts.findIndex(({ clip }) =>
       heardIn(clip)({ start: time, end: time + 1e-6 }),
@@ -277,28 +283,28 @@ function framingOf(
     ({ start, end }) => ({ start, end, middle: (start + end) / 2 }),
   );
   const scenesIn = (of: readonly Project[]) => {
-    const scenes = moments.flatMap(({ start, end, middle }) =>
-      scenesBetween(settingsAt(middle, of), start, end),
+    const scenes = tidyScenes(
+      moments.flatMap(({ start, end, middle }) =>
+        scenesBetween(settingsAt(middle, of), start, end),
+      ),
     );
-    const splitScenes = tidyScenes(scenes);
     // Better none than only the first ones, which would never end.
-    const some = splitScenes.length && splitScenes.length <= MAX_SCENES;
-    return some ? { splitScenes } : undefined;
+    const some = scenes.length && scenes.length <= MAX_SCENES;
+    const layout = split ? ({ frameMode: "split" } as const) : reel;
+    return some ? withScenes(layout, scenes) : undefined;
   };
   const aims = SPLIT_KEYS.filter((key) => key !== "splitScenes");
-  if (
-    split
-      ? alike(reel, ["frameMode", "cropZoom", ...aims, ...ROOM_KEYS])
-      : alike(project, FRAMING)
-  )
-    return split ? scenesIn(styled) : undefined;
+  if (split && alike(reel, ["frameMode", "cropZoom", ...aims, ...ROOM_KEYS]))
+    return scenesIn(styled);
   const room = split ? roomOfFirst(styled) : {};
   const framed = styled.map((clip) => {
+    if (!split) return onlyViewIn(reel, clip);
     const placed = { ...clip, ...room };
     return clip.frameMode === "split"
       ? { ...placed, ...aimAgain(clip, placed) }
       : clip;
   });
+  if (!split && alike(project, FRAMING)) return scenesIn(framed);
   const stops: { time: number; at: number; settings: Project }[] = [];
   const add = (at: number, settings: Project) => {
     const previous = stops[stops.length - 1]?.time ?? -1;
@@ -329,17 +335,23 @@ function framingOf(
       time,
       ...cropFocusAtTime(settings, at),
     })),
+    ...scenesIn(framed),
   };
 }
 
-/** Which views a clip shows from one moment to another. */
-function scenesBetween(
-  { frameMode, splitScenes: scenes = [] }: Project,
-  start: number,
-  end: number,
-): SplitScene[] {
-  // Without a split screen there is only one view, whatever was chosen before.
-  if (frameMode !== "split") return [{ time: start }];
+/** A clip whose closer looks are as close in the layout of a reel. */
+function onlyViewIn(reel: Project, clip: Project): Project {
+  const { cropX, cropY, cropKeyframes, cropScenes } = clip;
+  const placed = { ...reel, cropX, cropY, cropKeyframes, cropScenes };
+  // Two views cannot be told from one, whatever was chosen for that before.
+  if ([reel, clip].some(({ frameMode }) => frameMode === "split"))
+    return { ...placed, cropScenes: [], splitScenes: [] };
+  return { ...placed, ...scenesAgain(clip, placed) };
+}
+
+/** What is seen of a clip from one moment to another. */
+function scenesBetween(settings: Project, start: number, end: number): Scene[] {
+  const scenes = scenesOf(settings) ?? [];
   return [
     { ...sceneAt(scenes, start), time: start },
     ...scenes.filter(({ time }) => time > start && time < end),

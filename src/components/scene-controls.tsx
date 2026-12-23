@@ -7,8 +7,9 @@ import { moveWithin, within } from "@/lib/pictures";
 import {
   aimAt,
   aimOf,
-  isCloser,
+  comparedWithUsual,
   lookCloserAt,
+  picturesOf,
   resetScene,
   sceneZoom,
   waysToMove,
@@ -17,8 +18,10 @@ import {
 import {
   LEAST_SCENE,
   sceneAt,
+  scenesOf,
   stretchesOf,
   tidyScenes,
+  withScenes,
   type Stretch,
   type View,
 } from "@/lib/scenes";
@@ -54,14 +57,27 @@ export const viewChoices = (project: Project) =>
   ] as const;
 /** What is seen for a while, in a few words. */
 export function stretchName(project: Project, { index, only }: Stretch) {
-  const name = only === undefined ? "Both" : viewNames(project)[only].name;
-  const scene = index === undefined ? undefined : project.splitScenes?.[index];
-  return isOwn(scene) && isCloser(project, scene) ? `${name}, closer` : name;
+  const { frameMode } = project;
+  const scene = index === undefined ? undefined : scenesOf(project)?.[index];
+  const size = isOwn(scene) ? comparedWithUsual(project, scene) : "same";
+  if (frameMode === "split") {
+    const name = only === undefined ? "Both" : viewNames(project)[only].name;
+    return size === "closer" ? `${name}, closer` : name;
+  }
+  if (size === "closer") return "Closer";
+  if (frameMode === "fit" || (isOwn(scene) && showsAllOfIt(project, scene)))
+    return "All of it";
+  if (size === "wider") return "Wider";
+  return isOwn(scene) && scene.points?.length ? "Another part" : "As usual";
 }
+const showsAllOfIt = (project: Project, scene: OwnScene) => {
+  const { zoom, least } = sceneZoom(project, scene);
+  return least < 100 && zoom <= least;
+};
 
 /**
- * When both views of a split screen are seen and when only one of them, with
- * the settings for whatever is seen at the playhead.
+ * What is seen when, like a closer look or only one view of a split screen,
+ * with the settings for whatever is seen at the playhead.
  */
 export function SceneControls({
   project,
@@ -91,31 +107,41 @@ export function SceneControls({
   background: ReactNode;
   /** A way to aim views without doing it by hand. */
   follow: ReactNode;
-  /** How both views divide the frame. */
+  /** How both views of a split screen divide the frame. */
   room: ReactNode;
-  /** Settings for both views. */
+  /** Settings for what is seen as usual. */
   children: ReactNode;
 }) {
   const hint = useShortcutHint();
-  const scene = sceneAt(project.splitScenes, time);
-  const stretches = stretchesOf(project.splitScenes, clip);
+  const split = project.frameMode === "split";
+  const scenes = scenesOf(project);
+  const scene = sceneAt(scenes, time);
+  const stretches = stretchesOf(scenes, clip);
   const changes = stretches.some(({ index }) => index !== undefined);
-  const choices = viewChoices(project);
-  const closer = isOwn(scene) && isCloser(project, scene);
+  const closer = isOwn(scene) && comparedWithUsual(project, scene) === "closer";
   const own = isOwn(scene) && (isLone(scene) || isShared(project, time));
+  const choices = split ? viewChoices(project) : [];
+  // Nobody has to be followed on a screen.
+  const follows =
+    !split ||
+    (isLone(scene) && viewNames(project)[scene.only].name !== "Screen");
   return (
     <>
-      <span className="field-label">Show from here on</span>
-      <Choice
-        label="Show from here on"
-        value={choices.find(({ only }) => only === scene?.only)!.value}
-        options={[...choices]}
-        onChange={(value) =>
-          tools.show(choices.find((choice) => choice.value === value)!.only)
-        }
-      />
+      {split && (
+        <>
+          <span className="field-label">Show from here on</span>
+          <Choice
+            label="Show from here on"
+            value={choices.find(({ only }) => only === scene?.only)!.value}
+            options={[...choices]}
+            onChange={(value) =>
+              tools.show(choices.find((choice) => choice.value === value)!.only)
+            }
+          />
+        </>
+      )}
       <button
-        className={`button secondary full ${styles.zoom}`}
+        className={`button secondary full ${styles.zoom} ${split ? styles.below : ""}`}
         title={hint(
           closer ? "Look as usual again" : "Look closer from the playhead on",
           "show-closer",
@@ -129,14 +155,27 @@ export function SceneControls({
         )}
         {closer ? "Zoom out from here on" : "Zoom in from here on"}
       </button>
-      {!changes && (
-        <p className="hint">
-          It stays that way until the next change. You can switch while the clip
-          plays, too: here or above the preview
-          <span className={styles.keys}>, or with the keys 1 to 4</span>.
-        </p>
+      {!changes &&
+        (split ? (
+          <p className="hint">
+            It stays that way until the next change. You can switch while the
+            clip plays, too: here or above the preview
+            <span className={styles.keys}>, or with the keys 1 to 4</span>.
+          </p>
+        ) : (
+          <p className="hint">
+            It stays closer until you zoom out again. You can also{" "}
+            <span className={styles.keys}>press 4, or double-click</span>
+            <span className={styles.touch}>tap twice on</span> something in the
+            preview to zoom in right there.
+          </p>
+        ))}
+      {split && (
+        <ViewDirector
+          {...director}
+          hasScreen={project.cameraAt !== undefined}
+        />
       )}
-      <ViewDirector {...director} hasScreen={project.cameraAt !== undefined} />
       {changes && (
         <>
           <Scenes {...{ project, clip, time, tools, stretches }} />
@@ -159,18 +198,17 @@ export function SceneControls({
             {...{ project, clip, time, tools, scene, background }}
             update={updateFocus}
           />
-          {/* Nobody has to be followed on a screen. */}
-          {isLone(scene) &&
-            viewNames(project)[scene.only].name !== "Screen" &&
-            follow}
-          <details className={inspector.details}>
-            <summary>Room for both views</summary>
-            {room}
-          </details>
+          {follows && follow}
+          {split && (
+            <details className={inspector.details}>
+              <summary>Room for both views</summary>
+              {room}
+            </details>
+          )}
         </>
       ) : (
         <>
-          {room}
+          {split && room}
           {children}
         </>
       )}
@@ -239,7 +277,7 @@ function Scenes({
   );
 }
 
-/** How one of the views looks for as long as this scene lasts. */
+/** How a view looks for as long as this scene lasts. */
 function OwnView({
   project,
   clip,
@@ -257,34 +295,23 @@ function OwnView({
   background: ReactNode;
   update: Update;
 }) {
-  const names = viewNames(project);
+  const split = project.frameMode === "split";
   const panel = viewIn(scene);
-  const { phrase } = names[panel];
   const { zoom, least } = sceneZoom(project, scene);
   const moment = { time, clip, panel };
   const { x, y } = aimOf(project, moment);
+  const pictures = picturesOf(project, moment);
   const ways = waysToMove(project, moment);
   const aimed = !!scene.points?.length && !scene.follows;
-  const all = least < 100 && zoom <= least;
+  const all = showsAllOfIt(project, scene);
   return (
     <>
-      {isLone(scene) ? (
-        <h4>Only {phrase}</h4>
+      {!split ? (
+        <h4>From {formatTime(outputTimeAt(clip, scene.time), true)} on</h4>
+      ) : isLone(scene) ? (
+        <h4>Only {viewNames(project)[panel].phrase}</h4>
       ) : (
-        <>
-          <span className="field-label">A closer look at</span>
-          <Choice
-            label="A closer look at"
-            value={panel ? "second" : "first"}
-            options={[
-              { value: "first", label: names[0].name },
-              { value: "second", label: names[1].name },
-            ]}
-            onChange={(view) =>
-              update(lookCloserAt(project, scene, view === "first" ? 0 : 1))
-            }
-          />
-        </>
+        <CloserLookAt {...{ project, scene, update }} />
       )}
       <p className="hint">
         {scene.follows
@@ -319,13 +346,13 @@ function OwnView({
       {ways.x && !scene.follows && (
         <Slider
           label="Left–right"
-          value={within(project, x)}
+          value={within(pictures, x)}
           min={0}
           max={100}
           onChange={(value) =>
             update(
               aimAt(project, moment, {
-                x: moveWithin(project, x, () => value),
+                x: moveWithin(pictures, x, () => value),
                 y,
               }),
             )
@@ -346,11 +373,14 @@ function OwnView({
           <button
             className="text-link"
             onClick={() =>
-              update({
-                splitScenes: tidyScenes(
-                  resetScene(project, scene).splitScenes!,
+              update(
+                withScenes(
+                  project,
+                  tidyScenes(
+                    scenesOf({ ...project, ...resetScene(project, scene) })!,
+                  ),
                 ),
-              })
+              )
             }
           >
             <RotateCcw size={12} /> Back to its usual view
@@ -359,13 +389,41 @@ function OwnView({
         {time - scene.time >= LEAST_SCENE && (
           <button
             className="text-link"
-            onClick={() => tools.beginHere(project.splitScenes!.indexOf(scene))}
+            onClick={() => tools.beginHere(scenesOf(project)!.indexOf(scene))}
           >
             <ArrowRightToLine size={12} /> Begin at the playhead
           </button>
         )}
       </div>
       {zoom < 100 && background}
+    </>
+  );
+}
+/** Which one of both views is closer. */
+function CloserLookAt({
+  project,
+  scene,
+  update,
+}: {
+  project: Project;
+  scene: OwnScene;
+  update: Update;
+}) {
+  const [first, second] = viewNames(project);
+  return (
+    <>
+      <span className="field-label">A closer look at</span>
+      <Choice
+        label="A closer look at"
+        value={viewIn(scene) ? "second" : "first"}
+        options={[
+          { value: "first", label: first.name },
+          { value: "second", label: second.name },
+        ]}
+        onChange={(view) =>
+          update(lookCloserAt(project, scene, view === "first" ? 0 : 1))
+        }
+      />
     </>
   );
 }

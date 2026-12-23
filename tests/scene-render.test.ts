@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearPicture, setPicture } from "@/lib/picture-registry";
 import { drawFrame } from "@/lib/render";
-import type { Broll, Project, SplitPart, SplitScene } from "@/lib/types";
+import type { Broll, Clip, Project, SplitPart, Scene } from "@/lib/types";
 import { recorded } from "./helpers/two-pictures";
 
 const [SCREEN, CAMERA] = [0, 1] as const;
@@ -24,15 +24,28 @@ function paint(
   time: number,
   {
     onWord,
+    onTint,
     pictureTime,
-  }: { onWord?: (y: number) => void; pictureTime?: number } = {},
+    cuts,
+  }: {
+    onWord?: (y: number) => void;
+    onTint?: (area: number[]) => void;
+    pictureTime?: number;
+    cuts?: Clip["cuts"];
+  } = {},
 ) {
   const drawn: Drawn[] = [];
-  const saved: { filter: string; globalAlpha: number }[] = [];
+  type State = {
+    filter: string;
+    globalAlpha: number;
+    globalCompositeOperation: string;
+  };
+  const saved: State[] = [];
   const context = {
     canvas: { width: WIDTH, height: HEIGHT },
     filter: "none",
     globalAlpha: 1,
+    globalCompositeOperation: "source-over",
     fillStyle: "",
     font: "",
     measureText: (text: string) => ({ width: text.length * 12 }),
@@ -45,9 +58,12 @@ function paint(
         opacity: context.globalAlpha,
       }),
     fillText: (_: string, _x: number, y: number) => onWord?.(y),
+    fillRect: (...area: number[]) => {
+      if (context.globalCompositeOperation === "soft-light") onTint?.(area);
+    },
     save: () => {
-      const { filter, globalAlpha } = context;
-      saved.push({ filter, globalAlpha });
+      const { filter, globalAlpha, globalCompositeOperation } = context;
+      saved.push({ filter, globalAlpha, globalCompositeOperation });
     },
     restore: () => Object.assign(context, saved.pop()),
   };
@@ -62,14 +78,14 @@ function paint(
     time,
     WIDTH,
     HEIGHT,
-    { id: "a", title: "", start: 0, end: 60 },
+    { id: "a", title: "", start: 0, end: 60, cuts },
     pictureTime,
   );
   return drawn;
 }
-const project = (splitScenes: SplitScene[], changes: Partial<Project> = {}) =>
+const project = (splitScenes: Scene[], changes: Partial<Project> = {}) =>
   recorded({ captionStyle: "clean", splitScenes, ...changes });
-const lone = (only: 0 | 1, zoom?: number): SplitScene => ({
+const lone = (only: 0 | 1, zoom?: number): Scene => ({
   time: 0,
   only,
   ...(zoom && { zoom }),
@@ -140,7 +156,7 @@ describe("the only view in the picture", () => {
 });
 
 describe("one scene that turns into the next", () => {
-  const scenes: SplitScene[] = [{ time: 10, only: CAMERA }, { time: 20 }];
+  const scenes: Scene[] = [{ time: 10, only: CAMERA }, { time: 20 }];
 
   it("moves the camera over the screen", () => {
     const drawn = paint(project(scenes), 10.25);
@@ -182,7 +198,7 @@ describe("a browser without canvas filters", () => {
   /** Soft copies are made on a canvas that is kept. */
   const regions = { frame: [] as number[][], soft: [] as number[][] };
   /** Which parts of the frame get their colors, and of soft copies. */
-  const colored = (time: number) => {
+  const colored = (project: Project, time: number, cuts?: Clip["cuts"]) => {
     regions.frame = [];
     regions.soft = [];
     const canvas = (kind: keyof typeof regions) => {
@@ -205,33 +221,218 @@ describe("a browser without canvas filters", () => {
     vi.stubGlobal("document", {
       createElement: () => ({ getContext: () => canvas("soft") }),
     });
-    const scenes: SplitScene[] = [
-      { time: 5, only: SCREEN },
-      { time: 10, only: CAMERA },
-    ];
     drawFrame(
       canvas("frame"),
       film,
-      project(scenes, { look: "vivid" }),
+      { ...project, look: "vivid" },
       time,
       WIDTH,
       HEIGHT,
-      { id: "a", title: "", start: 0, end: 60 },
+      { id: "a", title: "", start: 0, end: 60, cuts },
     );
     return { ...regions };
   };
 
   it("colors every part of the picture once", () => {
-    const { frame, soft } = colored(8);
+    const switched = project([
+      { time: 5, only: SCREEN },
+      { time: 10, only: CAMERA },
+    ]);
+    const { frame, soft } = colored(switched, 8);
     expect(frame).toEqual([[0, expect.any(Number), WIDTH, expect.any(Number)]]);
     expect(frame[0][3]).toBeLessThan(HEIGHT / 2);
     expect(soft).toHaveLength(1);
     // Views on their way are not everywhere yet, so all of it is done at once.
-    expect(colored(10.25)).toEqual({
-      frame: [[0, 0, WIDTH, HEIGHT]],
-      soft: [],
+    const all = { frame: [[0, 0, WIDTH, HEIGHT]], soft: [] };
+    expect(colored(switched, 10.25)).toEqual(all);
+    expect(colored(switched, 12)).toEqual(all);
+    // Pictures leave sideways when something has been cut out.
+    const cuts: Clip["cuts"] = [{ kind: "manual", start: 10.3, end: 13 }];
+    const leaving = { ...switched, transition: "slide" } as const;
+    expect(colored(leaving, 10.25, cuts)).toEqual(all);
+    const plain = { ...leaving, frameBackground: "solid" } as const;
+    const [[left, top, width, height]] = colored(plain, 10.25, cuts).frame;
+    expect([left, top, height]).toEqual([0, 0, HEIGHT]);
+    expect(width).toBeLessThan(WIDTH - 100);
+  });
+
+  it("colors a card without what its corners show, or half of a frame", () => {
+    const card = recorded({
+      ...{ captionStyle: "none", aspect: "9:16", cardShape: "1:1" },
+      ...{ frameMode: "card", cropX: 80 },
+      cropScenes: [{ time: 10, only: 0, zoom: 200 }],
     });
-    expect(colored(12)).toEqual({ frame: [[0, 0, WIDTH, HEIGHT]], soft: [] });
+    for (const time of [5, 10.25, 15]) {
+      const { frame, soft } = colored(card, time);
+      expect(frame).toEqual([]);
+      // The one around the card, and the card itself.
+      expect(soft).toHaveLength(2);
+      const [, [x, y, width, height]] = soft;
+      expect([x, y]).toEqual([0, 0]);
+      expect(width).toBe(height);
+      expect(width).toBeGreaterThan(300);
+    }
+    // Beside a picture there is no card.
+    const photo = { width: 1000, height: 1000, close: () => undefined };
+    setPicture("photo", photo as unknown as ImageBitmap);
+    const cutaway: Broll = {
+      ...{ id: "photo", start: 0, end: 30, prompt: "A photo", own: true },
+      fit: "half",
+    };
+    const { frame } = colored({ ...card, broll: [cutaway] }, 15);
+    clearPicture("photo");
+    const areas = frame.map(([, , width, height]) => width * height);
+    expect(areas.reduce((sum, area) => sum + area)).toBe(WIDTH * HEIGHT);
+  });
+});
+
+describe("closer looks in the layouts with one view", () => {
+  const only = (cropScenes: Scene[], changes: Partial<Project>) =>
+    recorded({
+      ...{ captionStyle: "none", aspect: "9:16" },
+      // The whole recording is one picture then.
+      ...{ cameraAt: undefined, cropScenes },
+      ...changes,
+    });
+  const near: Scene = { time: 10, only: 0, zoom: 200 };
+  /** Where in the film a picture begins, and how much of it there is. */
+  const across = ({ from: [left, , width] }: Drawn) => [left, width];
+
+  it("shows less of the picture in the same frame", () => {
+    const filled = only([near], { frameMode: "fill", cropX: 30 });
+    const [usual, closer] = [5, 15].map((time) => paint(filled, time));
+    for (const drawn of [usual, closer]) {
+      expect(drawn).toHaveLength(1);
+      expect(drawn[0].to).toEqual([0, 0, WIDTH, HEIGHT]);
+      expect(drawn[0].filter).toBe("none");
+    }
+    const [[before], [now]] = [usual, closer];
+    expect(now.from[2]).toBeCloseTo(before.from[2] / 2);
+    expect(now.from[0] + now.from[2] / 2).toBeCloseTo(
+      before.from[0] + before.from[2] / 2,
+      0,
+    );
+  });
+
+  it("has a soft copy around all of a picture that filled the frame", () => {
+    const wide = [{ time: 10, only: 0, zoom: 10 }] as const;
+    const filled = only([...wide], { frameMode: "fill", cropX: 20 });
+    expect(paint(filled, 5)).toHaveLength(1);
+    const [behind, all, ...others] = paint(filled, 15);
+    expect(others).toEqual([]);
+    expect(behind.filter).toMatch(/^blur\(/);
+    expect(all.filter).toBe("none");
+    expect(all.from[2]).toBeGreaterThan(2_490);
+    expect(all.to[3]).toBeCloseTo((WIDTH * 900) / 2500, -1);
+    const plain = { ...filled, frameBackground: "solid" } as const;
+    expect(paint(plain, 15).map(({ filter }) => filter)).toEqual(["none"]);
+  });
+
+  it("covers more of the frame than all of the picture does", () => {
+    const fitted = only([near], { frameMode: "fit", cropX: 80 });
+    const [usual, closer, again] = [5, 15, 25].map((time) =>
+      paint(
+        { ...fitted, cropScenes: [{ ...near, zoom: 60 }, { time: 20 }] },
+        time,
+      ),
+    );
+    const last = (drawn: Drawn[]) => drawn.at(-1)!;
+    expect(across(last(usual))).toEqual([0, 2500]);
+    expect(last(closer).to[3]).toBeCloseTo(HEIGHT * 0.6, -1);
+    expect(last(closer).to[2]).toBe(WIDTH);
+    // Nobody has aimed it, and what is in a crop counts for nothing here.
+    const [left, width] = across(last(closer));
+    expect(left + width / 2).toBeCloseTo(1250, 0);
+    expect(again).toEqual(usual);
+    // What is behind all of it does not move.
+    const soft = { ...fitted, frameBackground: "blur" } as const;
+    const behind = [5, 10.2, 15].map((time) => paint(soft, time)[0]);
+    expect(behind[1]).toEqual(behind[0]);
+    expect(behind[2]).toEqual(behind[0]);
+  });
+
+  it("stays in its card, and leaves what is around that alone", () => {
+    const card = only([near], { frameMode: "card", cardShape: "1:1" });
+    const [usual, closer] = [5, 15].map((time) => paint(card, time));
+    expect(usual).toHaveLength(2);
+    expect(closer[0]).toEqual(usual[0]);
+    expect(closer[1].to).toEqual(usual[1].to);
+    expect(closer[1].from[2]).toBeCloseTo(usual[1].from[2] / 2);
+  });
+
+  it("has the picture behind it that it is a part of", () => {
+    const camera = recorded({
+      ...{ captionStyle: "none", aspect: "9:16", frameMode: "card" },
+      ...{ cardShape: "1:1", cropX: 90, cropScenes: [near] },
+    });
+    for (const time of [5, 15]) {
+      const [left, width] = across(paint(camera, time)[0]);
+      expect(left).toBeGreaterThanOrEqual(BORDER);
+      const middle = left + width / 2 - (BORDER + 2500) / 2;
+      expect(Math.abs(middle)).toBeLessThan(2);
+    }
+  });
+
+  it("goes on getting closer where the movement does that", () => {
+    const push = { motion: "push" } as const;
+    const width = (changes: Partial<Project>, time: number) =>
+      paint(only([{ ...near, time: 0 }], { ...push, ...changes }), time).at(-1)!
+        .from[2];
+    for (const frameMode of ["fill", "card"] as const)
+      expect(width({ frameMode }, 50)).toBeLessThan(
+        width({ frameMode }, 1) * 0.98,
+      );
+    // Something that is seen as a whole does not move by itself.
+    expect(width({ frameMode: "fit" }, 50)).toBeCloseTo(
+      width({ frameMode: "fit" }, 1),
+    );
+  });
+
+  it("gets a look, and so does what is around it", () => {
+    const vivid = only([{ ...near, zoom: 60 }], {
+      ...{ frameMode: "fit", frameBackground: "blur", look: "vivid" },
+    });
+    const [behind, closer] = paint(vivid, 15);
+    expect(closer.filter).not.toBe("none");
+    expect(behind.filter.startsWith(`${closer.filter} blur`)).toBe(true);
+  });
+
+  it("gets the tint of a look where there is a picture, and only there", () => {
+    const cool = only([{ ...near, zoom: 60 }], {
+      ...{ frameMode: "fit", look: "cool", transition: "slide" },
+    });
+    const tinted = (changes: Partial<Project>, time: number) => {
+      const areas: number[][] = [];
+      const onTint = (area: number[]) => areas.push(area);
+      // Pictures leave sideways when something has been cut out.
+      const cuts: Clip["cuts"] = [{ kind: "manual", start: 10.3, end: 13 }];
+      const drawn = paint({ ...cool, ...changes }, time, { onTint, cuts });
+      return { areas, picture: drawn.at(-1)!.to };
+    };
+    // Around it is a plain color that somebody has chosen.
+    for (const time of [5, 10.2, 15]) {
+      const { areas, picture } = tinted({}, time);
+      expect(areas).toEqual([picture]);
+      expect(picture[0] < 0).toBe(time === 10.2);
+      expect(picture[3]).toBeLessThan(HEIGHT);
+    }
+    const all = [[0, 0, WIDTH, HEIGHT]];
+    for (const time of [5, 10.2, 15])
+      expect(tinted({ frameBackground: "blur" }, time).areas).toEqual(all);
+  });
+
+  it("shows a part of cover art, too", () => {
+    const art = { width: 1000, height: 1000, close: () => undefined };
+    setPicture("data:art", art as unknown as ImageBitmap);
+    const audio = only([near], {
+      ...{ audioOnly: true, artwork: "data:art", frameMode: "fill" },
+      ...{ width: 1000, height: 1000, cropY: undefined },
+    });
+    const [usual, closer] = [5, 15].map((time) => paint(audio, time).at(-1)!);
+    clearPicture("data:art");
+    expect(closer.what).toBe(art);
+    expect(closer.from[2]).toBeCloseTo(usual.from[2] / 2);
+    expect(closer.from[1] + closer.from[3] / 2).toBeCloseTo(500, 0);
   });
 });
 
@@ -272,7 +473,7 @@ describe("a picture that has the other half", () => {
 
   it("leaves the rest to the only view, right away", () => {
     setPicture("photo", photo as unknown as ImageBitmap);
-    const scenes: SplitScene[] = [{ time: 10, only: CAMERA }, { time: 20 }];
+    const scenes: Scene[] = [{ time: 10, only: CAMERA }, { time: 20 }];
     const pictured = project(scenes, { broll: [cutaway] });
     for (const time of [10.1, 15]) {
       const drawn = paint(pictured, time);

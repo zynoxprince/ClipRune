@@ -4,7 +4,7 @@ import { projectSchema } from "../src/lib/project-schema";
 import {
   frameSize,
   isAim,
-  isCloser,
+  comparedWithUsual,
   keepAims,
   lookCloserAt,
   movePicture,
@@ -24,7 +24,7 @@ import {
   createProject,
   type Project,
   type SplitKeyframe,
-  type SplitScene,
+  type Scene,
 } from "../src/lib/types";
 import { recorded, SHAPES } from "./helpers/two-pictures";
 
@@ -68,7 +68,7 @@ describe("a closer look at one of both views", () => {
     expect(closer.crop.sw).toBeCloseTo(screen.crop.sw / 2, 0);
     expect(closer.x).toBeCloseTo(screen.x, 0);
     expect(closer.y).toBeCloseTo(screen.y, 0);
-    expect(isCloser(next, own(next, 20))).toBe(true);
+    expect(comparedWithUsual(next, own(next, 20))).toBe("closer");
   });
 
   it("is for the screen, wherever that is, or for the first view", () => {
@@ -200,7 +200,7 @@ describe("a closer look at one of both views", () => {
 });
 
 describe("changing a closer look", () => {
-  const scenes: SplitScene[] = [
+  const scenes: Scene[] = [
     { time: 10, closer: SCREEN, zoom: 200 },
     { time: 20 },
   ];

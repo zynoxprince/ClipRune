@@ -51,6 +51,7 @@ export function projectLimitError(
     | "analyses"
     | "duration"
     | "cropKeyframes"
+    | "cropScenes"
     | "splitKeyframes"
     | "splitScenes"
   >,

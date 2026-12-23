@@ -64,16 +64,19 @@ export type SplitKeyframe = {
   time: number;
   parts: [SplitPart] | [SplitPart, SplitPart];
 };
-/** What somebody wants to see of a split screen from some moment on. */
-export type SplitScene = {
+/** What somebody wants to see from some moment on, until the next one. */
+export type Scene = {
   time: number;
-  /** The only view that is seen. Without it, both share the frame. */
+  /**
+   * The only view of a split screen that is seen. Without it, both share the
+   * frame. Where there is only one view, 0 gives it a look of its own.
+   */
   only?: 0 | 1;
   /** The one of both that looks closer, or at something else, meanwhile. */
   closer?: 0 | 1;
   /** How close it is, in percent of what fills its part of the frame. */
   zoom?: number;
-  /** Where it is aimed, if not at the same as beside the other view. */
+  /** Where it is aimed, if not at the same as usual. */
   points?: CropKeyframe[];
   /** These points follow somebody, and were not set by hand. */
   follows?: boolean;
@@ -277,14 +280,16 @@ export type VisualSettings = SoundSettings & {
   /** Panels that follow people. An empty clip track explicitly disables it. */
   splitKeyframes?: SplitKeyframe[];
   /** When only one of them is seen, and when both are again. */
-  splitScenes?: SplitScene[];
-  /** Whether they move to their new places then, or are there at once. */
+  splitScenes?: Scene[];
+  /** When the only view of other layouts looks closer, or at all of it. */
+  cropScenes?: Scene[];
+  /** Whether views move to their new places then, or are there at once. */
   splitChange?: "glide" | "cut";
   /** undefined inherits defaults; an empty clip track explicitly disables motion. */
   cropKeyframes?: CropKeyframe[];
   /** A card is the picture with round corners, on a calm background. */
   frameMode?: "fill" | "fit" | "split" | "card";
-  /** Absent means solid around a whole video, and blurred everywhere else. */
+  /** Absent means solid in the "fit" layout, and blurred everywhere else. */
   frameBackground?: "blur" | "solid";
   backgroundColor?: string;
   cardShape?: CardShape;

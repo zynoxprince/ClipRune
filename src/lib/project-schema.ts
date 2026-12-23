@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LANGUAGES } from "./translation";
+import type { Scene } from "./types";
 import { CLIP_SPEED } from "./cuts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { MAX_LOUDNESS_WINDOWS, SILENT } from "./loudness";
@@ -8,7 +9,7 @@ import {
   PART_ZOOM,
   SCENE_ZOOM,
   splitKeyframesError,
-  splitScenesError,
+  scenesError,
 } from "./split-view";
 import { MAX_QUIET_RANGES } from "./quiet";
 import { LEVELS_PER_SECOND } from "./sound-levels";
@@ -94,22 +95,32 @@ const splitKeyframes = z
     (track) => !splitKeyframesError(track, Infinity),
     "The changes of a split screen must be in their order",
   );
-const splitScenes = z
-  .array(
-    z.object({
-      time: seconds,
-      only: z.literal(0).or(z.literal(1)).optional(),
-      closer: z.literal(0).or(z.literal(1)).optional(),
-      zoom: z.number().min(SCENE_ZOOM.min).max(SCENE_ZOOM.max).optional(),
-      points: cropKeyframes.optional(),
-      follows: z.boolean().optional(),
-    }),
-  )
-  .max(PROJECT_LIMITS.scenesPerClip)
-  .refine(
-    (scenes) => !splitScenesError(scenes, Number.MAX_VALUE),
-    "The moments that switch views must be in their order",
-  );
+/** How the view looks that a scene is about. */
+const ownLook = {
+  zoom: z.number().min(SCENE_ZOOM.min).max(SCENE_ZOOM.max).optional(),
+  points: cropKeyframes.optional(),
+  follows: z.boolean().optional(),
+};
+const scenes = <T extends z.ZodType<Scene>>(scene: T) =>
+  z
+    .array(scene)
+    .max(PROJECT_LIMITS.scenesPerClip)
+    .refine(
+      (scenes) => !scenesError(scenes, Number.MAX_VALUE),
+      "The moments at which something else is seen must be in their order",
+    );
+const view = z.literal(0).or(z.literal(1));
+const splitScenes = scenes(
+  z.object({
+    time: seconds,
+    only: view.optional(),
+    closer: view.optional(),
+    ...ownLook,
+  }),
+);
+const cropScenes = scenes(
+  z.object({ time: seconds, only: z.literal(0).optional(), ...ownLook }),
+);
 const panelShape = z.number().min(0).max(10).or(z.literal("frame"));
 const auto = z.literal("auto");
 const corner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
@@ -176,6 +187,7 @@ const visualSchema = z.object({
   splitScenes: splitScenes.optional(),
   splitChange: z.enum(["glide", "cut"]).optional(),
   cropKeyframes: cropKeyframes.optional(),
+  cropScenes: cropScenes.optional(),
   frameMode: z.enum(["fill", "fit", "split", "card"]).optional(),
   frameBackground: z.enum(["blur", "solid"]).optional(),
   backgroundColor: hexColor.optional(),

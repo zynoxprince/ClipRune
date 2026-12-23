@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Clip, Project, SplitScene } from "../src/lib/types";
+import type { Clip, Project, Scene } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import {
   asked,
@@ -171,7 +171,7 @@ test("a screen and a camera take turns by themselves", async ({
 test("the views of many clips change, except where somebody chose them", async ({
   page,
 }, testInfo) => {
-  const own: SplitScene[] = [{ time: 12, only: SCREEN }];
+  const own: Scene[] = [{ time: 12, only: SCREEN }];
   const clips: Clip[] = [
     { id: "one", title: "Everything", start: 0, end: SECONDS },
     { id: "two", title: "Only the writing", start: 4, end: 22 },

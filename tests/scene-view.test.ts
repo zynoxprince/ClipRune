@@ -4,7 +4,6 @@ import { frameSize } from "../src/lib/reframe";
 import {
   followedAt,
   isShared,
-  ownZoom,
   movingPoints,
   panelsAt,
   splitPlaces,
@@ -15,8 +14,9 @@ import {
   createProject,
   type Aspect,
   type Project,
-  type SplitScene,
+  type Scene,
 } from "../src/lib/types";
+import { ownZoom } from "../src/lib/views";
 import { recorded, SHAPES } from "./helpers/two-pictures";
 
 const [SCREEN, CAMERA] = [0, 1] as const;
@@ -26,7 +26,7 @@ const talk = (changes: Partial<Project> = {}): Project => ({
   ...changes,
 });
 /** Each view with its place and the pixels of the source it shows. */
-function views(project: Project, time = 5, scene?: SplitScene) {
+function views(project: Project, time = 5, scene?: Scene) {
   const { width, height } = frameSize(project);
   return splitPlaces(project, time, width, height, scene).map((view) => {
     const { sx, sy, sw, sh } = cropRect(
@@ -45,7 +45,7 @@ function views(project: Project, time = 5, scene?: SplitScene) {
     };
   });
 }
-const both: SplitScene = { time: 0 };
+const both: Scene = { time: 0 };
 const lone = (project: Project, scene: LoneScene, time = 5) =>
   views(project, time, scene)[0];
 
@@ -273,7 +273,7 @@ it("knows the moments at which something moves, as far as it is seen", () => {
     (time) => ({ time, parts: [at(time), at(time)] }),
   );
   const cropKeyframes = [at(7)];
-  const moments = (splitScenes?: SplitScene[]) =>
+  const moments = (splitScenes?: Scene[]) =>
     movingPoints(talk({ splitKeyframes, cropKeyframes, splitScenes })).map(
       ({ time }) => time,
     );

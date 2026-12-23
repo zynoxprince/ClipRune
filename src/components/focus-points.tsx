@@ -12,7 +12,7 @@ import {
 import { formatTime } from "@/lib/transcript";
 import { croppedPictures, showsAll } from "@/lib/picture-area";
 import { moveWithin, pictureAt, within, type Pictures } from "@/lib/pictures";
-import { waysToMove } from "@/lib/reframe";
+import { stopFollowing, waysToMove } from "@/lib/reframe";
 import type { CropKeyframe, Project, VisualSettings } from "@/lib/types";
 import { PictureChoice } from "./picture-choice";
 import styles from "./focus-points.module.css";
@@ -46,8 +46,14 @@ export function FocusPoints({
   const focus = cropFocusAtTime(project, sourceTime);
   const pictures = croppedPictures(project);
   const hasTwo = pictures.cameraAt !== undefined;
-  /** Directions the crop can move; zooming in frees the second one. */
-  const ways = waysToMove(project, { time: sourceTime });
+  /**
+   * Directions the usual crop can move; zooming in frees the second one. A
+   * closer look at this moment has its own.
+   */
+  const ways = waysToMove(
+    { ...project, cropScenes: undefined },
+    { time: sourceTime },
+  );
   const axes = zoomed
     ? (["horizontal", "vertical"] as const)
     : ([ways.x ? "horizontal" : "vertical"] as const);
@@ -87,7 +93,7 @@ export function FocusPoints({
 
   function clear() {
     setError("");
-    update({ cropX: focus.x, cropY: focus.y, cropKeyframes: [] });
+    update(stopFollowing(project, sourceTime));
   }
 
   return (

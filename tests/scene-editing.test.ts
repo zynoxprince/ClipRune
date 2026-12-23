@@ -7,7 +7,7 @@ import {
   aimOf,
   frameSize,
   isAim,
-  isCloser,
+  comparedWithUsual,
   isReshaped,
   keepAims,
   ownSceneAt,
@@ -29,7 +29,7 @@ import {
   createProject,
   type CropKeyframe,
   type Project,
-  type SplitScene,
+  type Scene,
 } from "../src/lib/types";
 import { recorded, SHAPES } from "./helpers/two-pictures";
 
@@ -56,7 +56,7 @@ const sceneAt = (project: Project, time: number) =>
   ownSceneAt(project, { time })!;
 
 describe("dragging the only view", () => {
-  const scenes: SplitScene[] = [
+  const scenes: Scene[] = [
     { time: 10, only: CAMERA },
     { time: 20, only: SCREEN, zoom: 200 },
     { time: 30 },
@@ -181,8 +181,8 @@ describe("looking closer from some moment on", () => {
     expect(before.sw / closer.sw).toBeCloseTo(2, 1);
     expect(closer.x).toBeCloseTo(before.x, 0);
     expect(closer.y).toBeCloseTo(before.y, 0);
-    expect(isCloser(next, sceneAt(next, 19))).toBe(false);
-    expect(isCloser(next, sceneAt(next, 21))).toBe(true);
+    expect(comparedWithUsual(next, sceneAt(next, 19))).toBe("same");
+    expect(comparedWithUsual(next, sceneAt(next, 21))).toBe("closer");
     // Closer and closer, but not without an end.
     let deep = next;
     for (let time = 22; time < 40; time += 2)
@@ -239,7 +239,7 @@ describe("looking closer from some moment on", () => {
     const project = recorded({
       splitScenes: [{ time: 10, only: SCREEN, zoom: 10 }],
     });
-    expect(isCloser(project, sceneAt(project, 12))).toBe(false);
+    expect(comparedWithUsual(project, sceneAt(project, 12))).not.toBe("closer");
   });
 });
 
@@ -317,7 +317,7 @@ describe("zooming the only view", () => {
   });
 
   it("can be taken back, with every aim", () => {
-    const scenes: SplitScene[] = [
+    const scenes: Scene[] = [
       { time: 5, only: 0, zoom: 120 },
       {
         time: 10,
@@ -386,7 +386,7 @@ describe("scenes with everything else that changes", () => {
   });
 
   it("stop following with both views, except where somebody aimed", () => {
-    const follows: SplitScene = {
+    const follows: Scene = {
       time: 20,
       only: 1,
       zoom: 150,
@@ -471,7 +471,7 @@ describe("scenes with everything else that changes", () => {
 
 describe("undoing changes to one scene", () => {
   const clip = { id: "a", title: "A", start: 0, end: 30 };
-  const scenes: SplitScene[] = [
+  const scenes: Scene[] = [
     { time: 5, only: CAMERA },
     { time: 15, only: SCREEN, zoom: 200 },
     { time: 20 },

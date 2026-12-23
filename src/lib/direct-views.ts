@@ -15,7 +15,7 @@ import type { Screen } from "./screen";
 import { speechIn, whoTalks } from "./speaker-framing";
 import { splitPanels } from "./split-panels";
 import { closeness, isShared, standingView } from "./split-view";
-import type { Clip, Project, SplitScene } from "./types";
+import type { Clip, Project, Scene } from "./types";
 
 type Range = { start: number; end: number };
 /** What is known about a video. */
@@ -138,12 +138,12 @@ const AIMS = [
 ] as const;
 
 /** What was seen when. The points of faces that are followed are no choice. */
-const choicesOf = (scenes: readonly SplitScene[]) =>
+const choicesOf = (scenes: readonly Scene[]) =>
   scenes.map(({ time, only, closer, zoom, points, follows }) => [
     ...[time, only, closer, zoom],
     follows ? undefined : points,
   ]);
-const isLike = (a: readonly SplitScene[], b: readonly SplitScene[]) =>
+const isLike = (a: readonly Scene[], b: readonly Scene[]) =>
   JSON.stringify(choicesOf(a)) === JSON.stringify(choicesOf(b));
 
 /**
@@ -154,7 +154,7 @@ export function directViews(
   project: Project,
   clip: Clip,
   seen: Seen,
-): SplitScene[] | undefined {
+): Scene[] | undefined {
   const styled = { ...projectForClip(project, clip), splitScenes: [] };
   const direct =
     styled.cameraAt === undefined
@@ -169,7 +169,7 @@ export function directViews(
     calm *= Math.max(1.6, scenes.length / most);
   }
 }
-type Direct = (calm: number) => SplitScene[];
+type Direct = (calm: number) => Scene[];
 
 /** Which view shows the screen, and which one the camera, if both are seen. */
 function viewsOf(styled: Project) {
@@ -206,7 +206,7 @@ function tutorial(
   const starts = speechIn(styled, clip).starts.map(clock);
   const source = inSource(clip);
   return (calm) =>
-    directScreen(moments, stage, starts, calm).map((view): SplitScene => {
+    directScreen(moments, stage, starts, calm).map((view): Scene => {
       const time = source(view.time);
       if (view.show === "both") return { time };
       if (view.show === "camera") return { time, only: views.camera };

@@ -136,6 +136,19 @@ A clip can have up to 100 texts.
 - **Face framing** sets such points for you, see [its own document](FACE-FRAMING.md).
 - **Safe zones** on the preview show roughly what vertical video apps cover.
 
+### Closer looks
+
+Zoom in when something matters, and out again when it is over:
+
+- **Double-click something in the preview**, or tap it twice, and the picture glides closer to it from the playhead on. Do the same again to zoom out.
+- `4`, or the button with the magnifier above the preview, zooms in without pointing at anything. It works while the clip plays, too, so playing it once is often enough.
+- A video that fills its frame gets a little closer, and one that is seen as a whole twice as close. **Layout** has every zoom from **All of it** to four times as close. Dragging the picture there, or `Ctrl` or `⌘` with the wheel, only changes what is seen then. What is before and after it stays.
+- **Every layout has them.** With **Fit whole video**, the picture grows until it fills the frame. A **card** stays where it is, and what is in it gets closer. In a split screen, one of both views gets closer, or the only one.
+- Where the crop follows somebody, closer looks at them do as well.
+- The picture **glides** within half a second, or changes with a **hard cut**.
+- The timeline shows what is seen when. Drag an edge to change the moment, drag a block to move both of its edges, or click it for its settings. `Delete` removes the change that you clicked. **Layout** lists the same, for everybody who prefers buttons.
+- These changes belong to one clip and use the time of the source, like focus points. Trimming, splitting or copying a clip keeps them, and a highlight reel takes them along. Another shape or layout is as many times closer as this one, and so is every shape of a batch.
+
 ### Split screens
 
 - **Room for each view:** two halves, or a wide view above or below that shows all of a screen or a game, with a face in the rest of the frame. **In a corner** lets one view fill the frame, with the other one small on top of it: choose its corner, its size, and whether it is a square or a circle.
@@ -148,13 +161,10 @@ A clip can have up to 100 texts.
 
 A split screen does not have to stay one. Introduce yourself alone, show both views while you explain something, and only the screen when details matter:
 
-- Press `2` or `3` to show only one of both views from the playhead on, and `1` for both again. The buttons above the preview do the same. It works while the clip plays, so playing it once is often enough.
-- `4`, or **Zoom in from here on**, looks closer from the playhead on: twice as close at a screen, a little closer at a person. Press it again to see it as before. Drag the picture to choose what is seen, or zoom with `Ctrl` or `⌘` and the wheel.
-- While both views are seen, it is the screen that comes closer, and the camera stays where it is. Without a screen it is the first view. **A closer look at** chooses the other one.
+- Press `2` or `3` to show only one of both views from the playhead on, and `1` for both again. The buttons above the preview do the same, also while the clip plays.
 - A screen alone is seen as a whole, on a blurred copy of itself where it leaves room. A camera alone fills the frame. **Layout** has **All of it**, **Fill the frame** and any zoom in between for each of them.
-- Views **glide** from one to the other within half a second, or change with a **hard cut**.
-- The timeline shows what is seen when. Drag an edge to change the moment, drag a block to move both of its edges, or click it for its settings. `Delete` removes the change that you clicked. **Layout** lists the same, for everybody who prefers buttons.
-- These changes belong to one clip and use the time of the source, like focus points. Trimming, splitting or copying a clip keeps them, a highlight reel takes them along, and every shape of a batch has them.
+- A [closer look](#closer-looks) at both views is one at the screen, twice as close, while the camera stays where it is. Without a screen it is the first view, unless you double-click the other one. **A closer look at** changes that.
+- They glide or cut, and are moved on the timeline, like closer looks.
 
 ### Views that switch by themselves
 
@@ -220,9 +230,9 @@ An export uses the state from the moment it started, whatever you go on editing.
 
 ## Timeline and keyboard
 
-The timeline has pictures from the video, the waveform, captions, your texts and pictures, the views of a split screen, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
+The timeline has pictures from the video, the waveform, captions, your texts and pictures, what is seen when, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
 
-`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `[` and `]` change the clip, and `E` exports. In a split screen, `1` to `4` choose what is seen from the playhead on. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
+`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
 
 ## Long videos and links
 

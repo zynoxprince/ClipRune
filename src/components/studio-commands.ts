@@ -26,7 +26,7 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
   "show-both": "switch split screen side by side together",
   "show-first": "switch split screen alone full",
   "show-second": "switch split screen alone full",
-  "show-closer": "zoom in out magnify punch detail",
+  "show-closer": "closer look magnify punch detail crop from here on",
 };
 const TAB_WORDS: Record<InspectorTab, string> = {
   templates: "style preset look brand",
@@ -76,7 +76,6 @@ const viewCommands = ([first, second]: readonly ViewName[]): Partial<
   "show-both": `Show ${first.phrase} and ${second.phrase} from here on`,
   "show-first": `Show only ${first.phrase} from here on`,
   "show-second": `Show only ${second.phrase} from here on`,
-  "show-closer": "Zoom in from here on, or out again",
 });
 const NEED_VIEWS = Object.keys(viewCommands([{}, {}] as ViewName[]));
 

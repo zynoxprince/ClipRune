@@ -3,16 +3,20 @@ import { applyAppearance, projectForClip } from "@/lib/appearance";
 import { cropFocusAtTime, cropKeyframesError } from "@/lib/crop-motion";
 import { keptRanges, momentsOf, outputDuration } from "@/lib/cuts";
 import { frameRect } from "@/lib/framing";
+import { cropRect } from "@/lib/pictures";
 import { isReel, makeReel, planReel, reelSeconds } from "@/lib/highlight-reel";
 import { projectSchema } from "@/lib/project-schema";
+import { frameSize } from "@/lib/reframe";
 import { splitKeyframesError, splitPlaces } from "@/lib/split-view";
 import {
   createProject,
   type Clip,
   type Cue,
   type Project,
+  type Scene,
   type TextOverlay,
 } from "@/lib/types";
+import { viewsAt } from "@/lib/views";
 
 const LINES = [
   "Here is the biggest mistake people make with money.",
@@ -294,6 +298,120 @@ describe("the look of a reel", () => {
     );
     // Without differences, the project's own framing does.
     expect(make(talk()).appearance?.cropKeyframes).toBeUndefined();
+  });
+
+  describe("with closer looks", () => {
+    const styled = (own: Record<string, Partial<Project>>, all = {}) =>
+      Object.entries(own).reduce(
+        (project, [id, changes]) => applyAppearance(project, changes, id),
+        { ...talk(), cropX: 40, ...all },
+      );
+    /** What is seen, how much of it, and where in the frame. */
+    const look = (project: Project, clip: Clip, time: number) => {
+      const settings = projectForClip(project, clip);
+      const [view, ...others] = viewsAt(settings, time, frameSize(settings));
+      expect(others).toEqual([]);
+      const { place, focus, zoom, pictures } = view;
+      const { sx, sw } = cropRect(pictures, settings, place, focus, zoom);
+      return { place, sx: Math.round(sx), scale: place.width / sw };
+    };
+    const clipOf = (project: Project, id: string) =>
+      project.clips.find((clip) => clip.id === id)!;
+    const TIMES = {
+      early: [60, 69, 70, 80, 90],
+      middle: [1200, 1230],
+      late: [3000, 3010, 3011, 3030],
+    };
+
+    it("is as close as every clip, and no longer than that", () => {
+      const points = [
+        { time: 70, x: 10, y: 20 },
+        { time: 85, x: 60, y: 40 },
+      ];
+      const closer: Scene = { time: 70, only: 0, zoom: 240, points };
+      // One of them shows all of the video from before it begins.
+      const wide: Scene = { time: 5, only: 0, zoom: 10 };
+      const project = styled({
+        early: { cropX: 20, cropScenes: [closer] },
+        late: { cropScenes: [wide, { time: 3011 }] },
+      });
+      const reel = make(project);
+      expect(reel.appearance?.cropScenes).toEqual([
+        closer,
+        { time: 1200 },
+        { ...wide, time: 3000 },
+        { time: 3011 },
+      ]);
+      expect(projectSchema.safeParse(project).success).toBe(true);
+      for (const [id, times] of Object.entries(TIMES))
+        for (const time of times)
+          expect(look(project, reel, time), `${time}`).toEqual(
+            look(project, clipOf(project, id), time),
+          );
+    });
+
+    it("says nothing about them if they are all that clips differ in", () => {
+      const cropScenes: Scene[] = [{ time: 65, only: 0, zoom: 150 }];
+      const project = styled({ early: { cropScenes } });
+      expect(make(project).appearance).toEqual({
+        transition: "fade",
+        // It looks as usual as soon as another clip begins.
+        cropScenes: [...cropScenes, { time: 1200 }],
+      });
+      // What happens at other times is not in the reel.
+      const elsewhere = [{ time: 5, only: 0 as const, zoom: 150 }, { time: 9 }];
+      const before = styled({ early: { cropScenes: elsewhere } });
+      expect(make(before).appearance).toEqual({ transition: "fade" });
+    });
+
+    it("is as many times closer in the layout that it has", () => {
+      const cropScenes: Scene[] = [{ time: 70, only: 0, zoom: 64 }];
+      const project = styled({ early: { frameMode: "fit", cropScenes } });
+      const early = clipOf(project, "early");
+      const closeness = (clip: Clip) =>
+        look(project, clip, 80).scale / look(project, clip, 65).scale;
+      expect(closeness(early)).toBeCloseTo(2, 0);
+      const reel = make(project);
+      expect(projectForClip(project, reel).frameMode).toBeUndefined();
+      expect(closeness(reel)).toBeCloseTo(closeness(early), 1);
+      // All of them agree here, so that the reel looks the same.
+      const own = { frameMode: "card", cardShape: "4:5", cropScenes } as const;
+      const card = styled({ early: own, middle: own, late: own });
+      const looks = (clip: Clip) => [61, 75].map((at) => look(card, clip, at));
+      expect(looks(make(card))).toEqual(looks(clipOf(card, "early")));
+    });
+
+    it("keeps them in one view of a split screen, but not the other way", () => {
+      const split = { frameMode: "split" } as const;
+      const cropScenes: Scene[] = [{ time: 70, only: 0, zoom: 200 }];
+      const splitScenes: Scene[] = [{ time: 1210, only: 1 }];
+      const project = styled({
+        early: { cropX: 70, cropScenes, splitScenes },
+        middle: { ...split, splitScenes, cropScenes },
+      });
+      const reel = make(project);
+      expect(reel.appearance?.cropScenes).toBeUndefined();
+      expect(reel.appearance?.splitScenes).toEqual([
+        cropScenes[0],
+        { time: 1200 },
+        splitScenes[0],
+        { time: 3000 },
+      ]);
+      for (const time of [65, 75])
+        expect(look(project, reel, time)).toEqual(
+          look(project, clipOf(project, "early"), time),
+        );
+      // The layout of the others cannot be divided, so nothing is.
+      const fitted = styled({
+        early: { frameMode: "fit", cropScenes },
+        middle: { ...split, splitScenes, cropScenes },
+      });
+      const { appearance } = make(fitted);
+      expect(appearance?.splitScenes).toBeUndefined();
+      expect(appearance?.cropScenes?.map(({ time }) => time)).toEqual([
+        70, 1200,
+      ]);
+    });
   });
 
   describe("with a split screen", () => {
