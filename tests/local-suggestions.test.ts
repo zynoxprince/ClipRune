@@ -4,7 +4,6 @@ import {
   shorten,
   suggestClips,
   takenMoments,
-  tidySentence,
   titleFrom,
 } from "@/lib/local-suggestions";
 import { spokenSentences } from "@/lib/sentences";
@@ -314,19 +313,23 @@ describe("spoken sentences", () => {
     ]);
   });
 
-  it("drops hesitations and throat-clearing before the point", () => {
-    expect(tidySentence("So, um, honestly, I walked into forty shops.")).toBe(
-      "I walked into forty shops.",
-    );
-    expect(tidySentence("um")).toBe("");
-    expect(tidySentence("So.")).not.toBe("undefined");
-  });
-
   it("shortens at the end of a clause or a word", () => {
     expect(shorten("Short enough", 40)).toBe("Short enough");
     expect(
       shorten("Raise your price early, because cheap customers leave", 40),
     ).toBe("Raise your price early");
+    // Nothing loose is left at the end, and what just fits is not cut twice.
+    for (const [text, limit, rest] of [
+      ["We went there again — nobody knows why", 25, "We went there again"],
+      [
+        "It came from buffers (which are plain text)",
+        32,
+        "It came from buffers",
+      ],
+      ["The best part of it is that it works", 20, "The best part of it"],
+      ["They call it 'cold', and it is", 22, "They call it 'cold'"],
+    ] as const)
+      expect(shorten(text, limit)).toBe(rest);
     const cut = shorten("Extraordinarily complicated explanations", 30);
     expect(cut).toBe("Extraordinarily complicated…");
     expect(Array.from(shorten("🎉".repeat(50), 10)).length).toBe(10);

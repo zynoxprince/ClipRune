@@ -11,6 +11,7 @@ import {
   removedSeconds,
   speedOf,
 } from "./cuts";
+import { idiomOf } from "./idiom";
 import { suggestClips } from "./local-suggestions";
 import { PROJECT_LIMITS } from "./project-limits";
 import { aimAgain, scenesAgain } from "./reframe";
@@ -107,7 +108,13 @@ function strongestPart(
   const find = (minDuration: number) =>
     suggestClips(
       { cues, duration: clip.end, parts },
-      { minDuration, maxDuration: seconds, count: 1 },
+      {
+        minDuration,
+        maxDuration: seconds,
+        count: 1,
+        // A single clip may be too short to tell which language that is.
+        idiom: idiomOf(project.cues),
+      },
     ).at(0);
   // A single sentence rarely explains itself, so a second one may join it.
   const best = find(seconds / 2) ?? find(Math.min(3, seconds / 2));

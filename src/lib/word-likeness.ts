@@ -1,3 +1,5 @@
+import { datesIn } from "./calendar";
+
 /**
  * Tells whether two words may have been the same one, before somebody said it
  * and a speech model wrote it down. That is about sound rather than spelling,
@@ -169,18 +171,7 @@ const CALENDARS =
 let dates: Set<string> | undefined;
 /** Whether it is a day of the week or a month. */
 function isDate(letters: string): boolean {
-  dates ??= new Set(
-    CALENDARS.split(" ").flatMap((language) => {
-      const days = new Intl.DateTimeFormat(language, { weekday: "long" });
-      const months = new Intl.DateTimeFormat(language, { month: "long" });
-      return Array.from({ length: 12 }, (_, at) => [
-        days.format(new Date(2026, 0, at + 1)),
-        months.format(new Date(2026, at, 1)),
-      ])
-        .flat()
-        .map(lettersOf);
-    }),
-  );
+  dates ??= new Set(CALENDARS.split(" ").flatMap(datesIn).map(lettersOf));
   return dates.has(letters);
 }
 

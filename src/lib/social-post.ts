@@ -4,16 +4,16 @@ import { leavesOut, shownText } from "./bleeps";
 import { graphemes } from "./caption-layout";
 import { clipCues, type Subtitled } from "./clip-subtitles";
 import { normalizeToken } from "./emphasis";
-import {
-  openingAppeal,
-  shorten,
-  TAKEAWAY,
-  tidySentence,
-  titleFrom,
-} from "./local-suggestions";
+import { idiomOf } from "./idiom";
+import { openingAppeal, shorten, titleFrom } from "./local-suggestions";
 import { askForJson } from "./openrouter";
 import { PROJECT_LIMITS } from "./project-limits";
-import { joinSentences, spokenSentences, wordsOf } from "./sentences";
+import {
+  countWords,
+  joinSentences,
+  spokenSentences,
+  wordsOf,
+} from "./sentences";
 import { topicTags } from "./topic-tags";
 import type { Clip, PostCopy } from "./types";
 
@@ -50,6 +50,7 @@ const plain = (text: string) =>
  * nothing is claimed that is not said in the video.
  */
 export function draftPost(project: Subtitled, clip: Clip): PostCopy {
+  const idiom = idiomOf(project.cues);
   const sentences = clipSentences(project, clip);
   // Nobody gets to read what nobody gets to hear.
   const shown = (text: string) =>
@@ -58,29 +59,30 @@ export function draftPost(project: Subtitled, clip: Clip): PostCopy {
   const title = shorten(
     given && !isUntitled(clip)
       ? given
-      : titleFrom(sentences.slice(0, 4)) || given,
+      : titleFrom(sentences.slice(0, 4), idiom) || given,
     TITLE_LENGTH,
+    idiom,
   );
   const said = new Set([plain(title)]);
   const pick = (candidates: readonly string[]) => {
     for (const candidate of candidates) {
-      const line = shorten(tidySentence(candidate), LINE_LENGTH);
+      const line = shorten(idiom.tidy(candidate), LINE_LENGTH, idiom);
       const words = plain(line);
       const known = [...said].some(
         (other) => other && (words.includes(other) || other.includes(words)),
       );
-      if (wordsOf(words).length < 4 || known) continue;
+      if (countWords(words) < 4 || known) continue;
       said.add(words);
       return line;
     }
   };
   const opening = pick([
-    ...(clip.hook ? [shown(clip.hook)] : []),
+    ...(clip.hook && !idiom.isSmallTalk(clip.hook) ? [shown(clip.hook)] : []),
     ...sentences
       .slice(0, 5)
       .map((text, index) => ({
         text,
-        value: openingAppeal(text).value - index * 0.35,
+        value: openingAppeal(text, idiom).value - index * 0.35,
       }))
       .sort((a, b) => b.value - a.value)
       .map(({ text }) => text),
@@ -90,8 +92,8 @@ export function draftPost(project: Subtitled, clip: Clip): PostCopy {
     .reverse()
     .filter((text) => !/[?？؟]["'”’»)\]]*\s*$/u.test(text));
   const ending = pick([
-    ...endings.filter((text) => TAKEAWAY.test(text)),
-    ...endings.filter((text) => openingAppeal(text).value > -0.5),
+    ...endings.filter(idiom.isTakeaway),
+    ...endings.filter((text) => openingAppeal(text, idiom).value > -0.5),
   ]);
   return {
     title,

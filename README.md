@@ -30,6 +30,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Find the good parts**
 
 - Suggests clips on the device from openings, complete thoughts and pace, or asks an AI model, with a length, a number of clips and a topic of your choice.
+- **Not only in English.** Finding clips, titles, hashtags, key words and emoji also work on the device in Dutch, French, German, Hindi, Italian, Portuguese and Spanish.
 - **Polish** adds what a clip still lacks: cuts for pauses and filler words, highlighted key words, even loudness, less noise, a title, a drafted post, a crop that follows faces, and views that switch by themselves.
 - **Highlight reel** joins the best clips, or only their strongest lines, with flash, fade, zoom or slide transitions.
 - Make clips by hand from the timeline, from two captions in the transcript, or from the whole video.

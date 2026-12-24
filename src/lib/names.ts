@@ -1,5 +1,5 @@
-import { isFiller } from "./cuts";
-import { isStopWord } from "./emphasis";
+import { idiomFor, type Idiom } from "./idiom";
+import { languagesOf } from "./spoken-language";
 import {
   readWords,
   textOf,
@@ -101,6 +101,8 @@ type Token = Heard & {
   sound: string;
   /** An everyday word that says little on its own. */
   isSmall: boolean;
+  /** Only the sound of somebody who is thinking. */
+  isFiller: boolean;
 };
 /** Something that was heard, and the name that it is or may be. */
 export type FoundName = Reading & {
@@ -174,13 +176,17 @@ function formsOf(names: readonly string[]): Form[] {
 const ENDING = /(?:['’]s|(?<=.{3})(?:['’]\p{L}{1,4}|(?<![s'’])s))$/u;
 const BEGINNING = /^\p{L}{1,5}['’](?=\p{L}{3})/u;
 /** Adds how words sound. Most words are said many times. */
-function createListener() {
-  const known = new Map<string, Pick<Token, "sound" | "isSmall">>();
+function createListener({ isSmall, isFiller }: Idiom) {
+  const known = new Map<string, Omit<Token, keyof Heard>>();
   const listen = (heard: Heard): Token => {
     const { word, letters } = heard;
     let about = known.get(word);
     if (!about) {
-      about = { sound: soundOf(letters), isSmall: isStopWord(word) };
+      about = {
+        sound: soundOf(letters),
+        isSmall: isSmall(word),
+        isFiller: isFiller(word),
+      };
       known.set(word, about);
     }
     return { ...heard, ...about };
@@ -238,7 +244,7 @@ function windowOf(tokens: readonly Token[], areTelling: boolean): Window {
     !hasPause &&
     !hasNumber(letters) &&
     !isEveryday &&
-    !tokens.some(({ word }) => isFiller({ text: word }));
+    !tokens.some(({ isFiller }) => isFiller);
   return {
     tokens,
     said: textOf(tokens),
@@ -364,8 +370,10 @@ export function findNames(
     ]);
   const matches: Match[] = [];
   const refused: Match[] = [];
-  const { listen, withoutEnding, withoutBeginning } = createListener();
-  const tokens = readWords(texts).map(listen);
+  const words = readWords(texts);
+  const idiom = idiomFor(languagesOf(words.map(({ word }) => word)));
+  const { listen, withoutEnding, withoutBeginning } = createListener(idiom);
+  const tokens = words.map(listen);
   const areTelling = areCapitalsTelling(tokens);
   const look = (from: number, tokens: readonly Token[]) => {
     const window = windowOf(tokens, areTelling);

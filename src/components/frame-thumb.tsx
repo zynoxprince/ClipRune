@@ -9,6 +9,7 @@ import {
 } from "react";
 import { loadFonts, neededFonts, type NeededFont } from "@/lib/caption-fonts";
 import { heuristicEmphasis } from "@/lib/emphasis";
+import { idiomOf } from "@/lib/idiom";
 import { getPicture, onPictureChange } from "@/lib/picture-registry";
 import { drawFrame, outputSize } from "@/lib/render";
 import { activeCue } from "@/lib/transcript";
@@ -50,7 +51,7 @@ export function sampleMoment(
       end: 1,
     };
   const around = { start: Math.max(0, time - 1), end: time + 1 };
-  const picked = heuristicEmphasis([cue]).get(cue.id);
+  const picked = heuristicEmphasis([cue], idiomOf(project.cues)).get(cue.id);
   return {
     project: {
       ...project,

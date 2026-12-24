@@ -5,7 +5,6 @@ import {
   detectCuts,
   findCuts,
   heardIn,
-  isFiller,
   knowsFillers,
   knowsPauses,
   JUMP_SECONDS,
@@ -25,25 +24,16 @@ import {
   tightenedCuts,
   withSpeed,
 } from "@/lib/cuts";
+import { ENGLISH } from "@/lib/idiom";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import type { QuietRange } from "@/lib/quiet";
 import type { Clip, Word } from "@/lib/types";
 
 const dialogue = words as Word[];
 const range = { start: 0, end: 42 };
+const isFiller = ({ text }: Word) => ENGLISH.isFiller(text);
 
 describe("filler and pause detection", () => {
-  it("recognizes hesitations but not real words", () => {
-    expect(
-      ["um,", "Uh.", "Hmm", "ERM"].every((t) => isFiller({ text: t })),
-    ).toBe(true);
-    expect(
-      ["like", "you", "know", "umbrella", "human"].some((t) =>
-        isFiller({ text: t }),
-      ),
-    ).toBe(false);
-  });
-
   it("removes each real um/uh in the Scribe conversation", () => {
     const cuts = detectCuts(dialogue, range, { fillers: true, pauses: false });
     expect(cuts).toHaveLength(7);
@@ -491,7 +481,7 @@ describe("pauses that were heard instead of read", () => {
 
   it("stays quick for hours of talking", () => {
     const words = Array.from({ length: 100_000 }, (_, index) => ({
-      text: index % 20 ? "word" : "um",
+      text: index % 20 ? "the" : "um",
       start: index * 0.4,
       end: index * 0.4 + 0.3,
     }));

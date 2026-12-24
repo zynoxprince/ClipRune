@@ -24,8 +24,8 @@ Good places to start in `src/lib`:
 - **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly; `artwork.ts` is for the cover of a recording.
 - **Several videos:** `parts.ts` knows where each of them begins, `join-sources.ts` makes one file of them, and `join-plan.ts` decides what has to be encoded for that. When they change places, `moves.ts` says where every moment is now, and `rearrange.ts` takes a project there. `excerpts.ts` is for listening to only some of them, and `said.ts` for what is known about each.
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `text-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape. `text-overlays.ts` and `cutaways.ts` move texts and pictures in time. `views.ts` says what is seen of a video at any moment, in every layout: `scenes.ts` knows when that changes, `own-view.ts` what a closer look shows, `scene-motion.ts` how views glide, and `reframe.ts` what dragging and zooming do to them. For split screens, `split-panels.ts` divides the frame and `split-view.ts` fills it.
-- **Sound:** see [how sound works](INCREMENTAL-AUDIO.md); `clip-sounds.ts` decides which effects a clip has, `sound-edits.ts` moves them, and `synthesizer.ts` makes them. `bleeps.ts` knows which words nobody should hear or read, with the lists in `swear-words.ts`; `bleep-times.ts` knows when they are said. **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md); `speakers.ts` knows who says what, and what they are called; `follow-script.ts` finds out where a script was read, `names.ts` where a name was misheard, and `correct-captions.ts` writes what they have found into captions; `noticed-correction.ts` learns from what somebody corrects by hand. **Languages:** `spoken-language.ts` tells which one is spoken, `hinglish.ts` writes Hindi with Latin letters by rules and by the list in `hindi-spellings.ts`, `latin-captions.ts` does that to a project, and `hindi.ts` knows which spellings are the same word.
-- **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
+- **Sound:** see [how sound works](INCREMENTAL-AUDIO.md); `clip-sounds.ts` decides which effects a clip has, `sound-edits.ts` moves them, and `synthesizer.ts` makes them. `bleeps.ts` knows which words nobody should hear or read, with the lists in `swear-words.ts`; `bleep-times.ts` knows when they are said. **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md); `speakers.ts` knows who says what, and what they are called; `follow-script.ts` finds out where a script was read, `names.ts` where a name was misheard, and `correct-captions.ts` writes what they have found into captions; `noticed-correction.ts` learns from what somebody corrects by hand. **Languages:** `spoken-language.ts` tells which one is spoken, `hesitations.ts` which sounds are no words in it, `idiom.ts` what its words are good for (with a list for each language in `idioms/`), and `calendar.ts` how its days and months are called; `hinglish.ts` writes Hindi with Latin letters by rules and by the list in `hindi-spellings.ts`, `latin-captions.ts` does that to a project, and `hindi.ts` knows which spellings are the same word.
+- **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `topic-tags.ts` for hashtags, `emphasis.ts` for key words and emoji, `social-post.ts` for drafts, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
 - **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `record-clip.ts` records in real time, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
 - **Working offline:** `offline-store.ts` (what is kept), `offline-copy.ts` (how it gets there), `offline-answers.ts` (what the service worker does with it), `shared-file.ts`, `install-app.ts`.
 - **Storage:** `storage.ts` (projects and videos), `broll-store.ts`, `music-store.ts`, `cover-store.ts`, `project-session.ts`, `project-backup.ts`.
@@ -84,6 +84,8 @@ Good places to start in `src/lib`:
 
 **Exports are deterministic.** Direct export computes the source time of each output frame and draws the last picture at or before it, like a player does. No playback is involved. Unsupported combinations are recognized before encoding starts and fall back to recording; errors after that are shown rather than hidden behind a slow second attempt.
 
+**Words are judged in their own language.** "Um" is a pause in English and a word in German, "mai" is "in" in Hindi and "May" in French. So nothing asks for a word alone, but for a word where certain languages are spoken. Which ones these are follows from the words around it. If a few of them tell nothing, English is only a guess, and nothing is cut out because of a guess. A language without a list gets less, but nothing wrong: no pattern of another one is tried on it.
+
 **Files are not kept in memory.** Encoders write pieces of 16 MiB into Blobs, which browsers move to the disk. Archives refer to finished videos instead of copying them. A video is encoded once and written once.
 
 **Work goes on in hidden tabs.** Browsers paint nothing there, delay timers by up to a minute and may freeze the page. So direct export uses no timers and no animation frames, a recording rests until somebody is back, and a [watchdog](../src/lib/watchdog.ts) forgives a pause before it calls anything stuck.
@@ -114,6 +116,24 @@ The service worker only answers:
 - If another app answers at the address of the studio, which happens on `localhost`, the worker removes itself and the store. The development server does the same with one that a build has left behind.
 
 Big files of single tools (converter, faces, speech engine) are kept from their first use, or fetched ahead in the dialog. The weights of speech models are in the cache of Transformers.js.
+
+## Languages
+
+Finding clips, titles, hashtags, key words and emoji on the device need to know how people talk. To teach that to ClipRune in one more language:
+
+1. Add its most common small words to `COMMON` in `spoken-language.ts`, so that it is recognized. Leave out what is just as common in another one.
+2. Write `src/lib/idioms/<code>.ts` and name it in `PHRASES` in `idiom.ts`, where each list is explained. Copy the file of a related language and go through it line by line.
+3. Say in `hesitations.ts` which sounds somebody makes who is thinking, and which of the sounds of other languages are words in this one.
+4. Add a short talk to `tests/fixtures/talks.ts`, and what should come of it to `tests/talks.test.ts`. `tests/idioms.test.ts` finds the new file by itself: it checks that every entry can be found and that nothing is listed twice.
+
+What has turned out to matter:
+
+- **A star catches more than you think.** "vier\*" was meant for people who celebrate in Dutch, and put a 🎉 on "vierhonderd", which is four hundred. Write forms out unless every word that begins like that means the same.
+- **No emoji is better than a wrong one**, and no hashtag better than one that says nothing. Leave ambiguous words out.
+- **A single word makes a whole sentence small talk.** So it has to be unmistakable. "Subscribe to my channel" is a goodbye, "a subscription" can be the topic.
+- Lists are written by hand. Lists of frequent words are good for finding out what is missing, but check their license before you copy from them.
+
+Words have to have spaces in between. Languages that write without them, such as Japanese, need another way to tell words apart first.
 
 ## Interface
 

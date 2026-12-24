@@ -38,6 +38,21 @@ export function wordsOf(text: string): string[] {
   return words;
 }
 
+const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
+/** A word without the signs around it. */
+export const bareWord = (word: string) => word.replace(AROUND, "");
+
+/** Letters of languages that put no spaces between words. */
+const UNSPACED =
+  /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])|[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/gu;
+/** How many words a text has. Without spaces between them, that is a guess. */
+export function countWords(text: string): number {
+  const words = wordsOf(text);
+  let letters = 0;
+  for (const [, sign] of text.matchAll(UNSPACED)) letters += sign ? 0.5 : 0.2;
+  return Math.max(words.length, Math.round(letters));
+}
+
 /** Automatic captions often come without any punctuation to go by. */
 export const isPunctuated = (cues: readonly Cue[]) =>
   cues.filter((cue) => ENDS_SENTENCE.test(cue.text)).length > cues.length * 0.1;

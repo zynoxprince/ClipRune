@@ -94,6 +94,7 @@ import { correctClips } from "@/lib/correct-clips";
 import type { Captions } from "@/lib/correct-captions";
 import { readNames } from "@/lib/known-names";
 import { hasHindiLetters, keepLatinHindi, wantsLatinHindi } from "@/lib/hindi";
+import { idiomOf } from "@/lib/idiom";
 import { withNames } from "@/lib/name-captions";
 import {
   heardIn,
@@ -1965,7 +1966,7 @@ export function Studio() {
           model: settings.model,
           signal: new AbortController().signal,
         });
-      } else picked = heuristicEmphasis(scoped);
+      } else picked = heuristicEmphasis(scoped, idiomOf(current.cues));
       const latest = projectRef.current;
       if (!latest || latest.id !== current.id) return;
       const cues = applyEmphasis(latest.cues, picked, emphasisScope);
@@ -3006,7 +3007,7 @@ export function Studio() {
                   suggest,
                   onTranscript: () => setModal("transcript"),
                   onListen: media ? () => setModal("listen") : undefined,
-                  onFindClips: media ? () => setModal("analyze") : undefined,
+                  onFindClips: canFind ? () => setModal("analyze") : undefined,
                   onTranslate: () => setModal("translate"),
                   onLatin: () => void writeLatin(),
                   onCorrect: () => setModal("correct"),

@@ -1,6 +1,7 @@
 import { shownCaption, type Captioned } from "./bleeps";
-import { isFiller } from "./cuts";
+import { hesitationsIn } from "./hesitations";
 import { wordsOf } from "./sentences";
+import { languagesIn } from "./spoken-language";
 import type { Cue, Cut } from "./types";
 import { estimatedWordTimes, spokenWords } from "./word-times";
 
@@ -37,13 +38,19 @@ export function captionWords(
   if (!touching?.length)
     return { tokens, said, timings: exact, trimmed: false };
   const times = exact ?? estimatedWordTimes(cue, said.length);
+  // Captions can be a translation of what is heard.
+  const written = hesitationsIn(languagesIn(project.cues ?? [cue]));
+  const heard = hesitationsIn(languagesIn(project.words ?? []));
   const removed = (index: number) => {
     const middle = (times[index][0] + times[index][1]) / 2;
     const cut = touching.find((c) => middle >= c.start && middle < c.end);
     if (cut?.kind === "manual") return true;
-    const filler = isFiller({ text: said[index] });
+    const filler = written(said[index], said[index - 1]);
     // A corrected caption can hold a real word where a hesitation was heard.
-    if (spoken) return !!cut && (filler || !isFiller(spoken[index]));
+    if (spoken)
+      return (
+        !!cut && (filler || !heard(spoken[index].text, spoken[index - 1]?.text))
+      );
     // Without exact timing an automatic pause cut may land on a real word by
     // estimate alone, so only hesitations are hidden.
     return filler && touching.some((c) => c.kind === "filler");

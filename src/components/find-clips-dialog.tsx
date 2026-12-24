@@ -14,6 +14,7 @@ import { hasTwoViews, nothingToDirect } from "@/lib/direct-views";
 import { excerptOf, uncaptioned } from "@/lib/excerpts";
 import { nothingToFollow } from "@/lib/follow-faces";
 import type { FinishOptions } from "@/lib/finish-clips";
+import { idiomOf, knownLanguages } from "@/lib/idiom";
 import type { Range } from "@/lib/moves";
 import { nameStretches } from "@/lib/project-videos";
 import { hasScreen } from "@/lib/screen-recordings";
@@ -114,6 +115,8 @@ export function FindClipsDialog({
       return "This speech model needs your OpenRouter key. Add it in AI settings, or choose Whisper.";
   })();
   const lengths = lengthProblem(options, project.duration);
+  /** Whether the words of this video tell ClipRune more than their number. */
+  const understands = silent || idiomOf(project.cues).isKnown;
   // Pauses can be heard in the video itself; fillers need every word's timing.
   const canTighten = mediaBytes !== undefined || knowsPauses(project);
   const fillers =
@@ -190,7 +193,11 @@ export function FindClipsDialog({
       />
       <p className="hint">
         {place === "device" ? (
-          "Free, private and instant. Goes by strong openings, complete thoughts and pace, and understands English best."
+          understands ? (
+            `Free, private and instant. Goes by strong openings, complete thoughts and pace, in ${knownLanguages()}.`
+          ) : (
+            "Free, private and instant. ClipRune does not know this language, so it goes by questions, numbers and pauses. AI understands it better."
+          )
         ) : (
           <>
             {aiModel} reads for meaning and finds subtler moments. Your

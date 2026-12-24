@@ -1,5 +1,5 @@
-import { isFiller } from "./cuts";
 import { latinHindiSound } from "./hindi";
+import { idiomFor, type Idiom } from "./idiom";
 import { ENDS_SENTENCE, wordsOf } from "./sentences";
 import { languagesOf } from "./spoken-language";
 import { changesMeaning, likeness, lettersOf, soundOf } from "./word-likeness";
@@ -331,7 +331,6 @@ function sameness(
     ? 0
     : (found - limit + 0.01) * Math.max(said.length, written.length);
 }
-const isFill = ({ word }: Heard) => isFiller({ text: word });
 /** How many words may have been heard as how many others. */
 const GROUPS = [
   [1, 1],
@@ -394,11 +393,15 @@ function pairBetween(
   return found;
 }
 /** Words in place of others: said in another way than they are written. */
-function reworded(heard: readonly Heard[], gap: Gap): Pair[] {
+function reworded(
+  heard: readonly Heard[],
+  gap: Gap,
+  { isFiller }: Idiom,
+): Pair[] {
   let { from, to } = gap;
   const { first, end } = gap;
-  while (from < to && isFill(heard[from])) from++;
-  while (from < to && isFill(heard[to - 1])) to--;
+  while (from < to && isFiller(heard[from].word)) from++;
+  while (from < to && isFiller(heard[to - 1].word)) to--;
   const [said, written] = [to - from, end - first];
   if (!said || !written || said > WORDING || written > WORDING) return [];
   if (said !== written) return [{ from, to, first, end, same: false }];
@@ -458,8 +461,10 @@ function withoutStrays(steps: readonly Step[]): readonly Step[] {
 function findReadings(
   heard: readonly Heard[],
   script: readonly Written[],
-  compare: Compare,
+  idiom: Idiom,
 ): Pair[][] {
+  const isHindi = idiom.languages.includes("hi");
+  const compare = isHindi ? latinHindi : likeness;
   const stretches: Step[][] = [];
   for (const step of findWay(heard, script))
     if (step.goesOn) stretches[stretches.length - 1].push(step);
@@ -515,7 +520,7 @@ function findReadings(
     for (let next; (next = before());) words.unshift(next);
     for (let next; (next = after());) words.push(next);
     used = words[words.length - 1].to;
-    return fill(words, (gap) => reworded(heard, gap)).filter(
+    return fill(words, (gap) => reworded(heard, gap, idiom)).filter(
       ({ from, to }) => to > from,
     );
   });
@@ -610,9 +615,8 @@ export function readAlong(words: readonly string[], script: string): Reading[] {
   const written = readScript(script);
   const heard = readWords(words);
   const names = namesIn(heard);
-  const isHindi = languagesOf(words).includes("hi");
-  const compare = isHindi ? latinHindi : likeness;
-  return findReadings(heard, written.words, compare).flatMap((pairs) =>
+  const idiom = idiomFor(languagesOf(words));
+  return findReadings(heard, written.words, idiom).flatMap((pairs) =>
     write(heard, written.words, pairs, written.habits, names),
   );
 }

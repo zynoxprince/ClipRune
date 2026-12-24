@@ -8,6 +8,7 @@ import {
   retighten,
 } from "./cuts";
 import { fillEmphasis, showsEmphasis } from "./emphasis";
+import { idiomOf } from "./idiom";
 import { shorten } from "./local-suggestions";
 import { DISTURBING, noiseBelowVoice } from "./noise-level";
 import { draftPost, isUntitled } from "./social-post";
@@ -83,7 +84,11 @@ export function finishClips(
     if (title && isUntitled(clip))
       finished.title = draftPost(project, clip).title;
     if (title && !clip.headline && !isUntitled(finished))
-      finished.headline = shorten(finished.title, HEADLINE_LENGTH);
+      finished.headline = shorten(
+        finished.title,
+        HEADLINE_LENGTH,
+        idiomOf(project.cues),
+      );
     if (tighten && knowsPauses(project, clip)) {
       finished.tighten = {
         fillers: knowsFillers(project, clip),

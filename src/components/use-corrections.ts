@@ -2,6 +2,7 @@
 import type { RefObject } from "react";
 import type { Captions, Difference } from "@/lib/correct-captions";
 import { correctClips } from "@/lib/correct-clips";
+import { idiomOf } from "@/lib/idiom";
 import { learnName, readNames } from "@/lib/known-names";
 import { findNames } from "@/lib/names";
 import {
@@ -87,9 +88,10 @@ export function useCorrections({
   return {
     /** What to suggest after a text was changed, if there is anything. */
     suggest(before: string, after: string): Suggestion | undefined {
-      const correction = noticeCorrection(before, after);
       const project = projectRef.current;
-      if (!correction || !project) return;
+      const correction =
+        project && noticeCorrection(before, after, idiomOf(project.cues));
+      if (!correction) return;
       const { said, name } = correction;
       const canLearn = correction.isTerm && !isRemembered(correction);
       const { count, clips, varies } = findRest(project, correction);

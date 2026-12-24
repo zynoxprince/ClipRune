@@ -1,125 +1,10 @@
 import { z } from "zod";
+import { idiomOf, type Idiom } from "./idiom";
 import { askForJson } from "./openrouter";
-import { wordsOf } from "./sentences";
+import { countWords, wordsOf } from "./sentences";
 import type { Cue, Project, VisualSettings } from "./types";
 
 export type Emphasis = { keywords: string[]; emoji?: string };
-
-const STOP = new Set(
-  `a about above after again all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its just like me more most my no nor not now of off on once only or other our out over own really same she should so some such than that the their them then there these they this those through to too under until up very was we were what when where which while who why will with would you your yours yeah okay right know going gonna got get one thing things way lot much many even still actually basically literally let can't won't ain't`.split(
-    /\s+/,
-  ),
-);
-/** Words that tend to carry the punch of a short-form sentence. */
-const POWER = new Set(
-  `never always secret secrets free money best worst biggest fastest easiest mistake mistakes truth lie lies hack hacks stop start win fail failure failing love hate crazy insane huge massive powerful simple easy hard impossible instantly nobody everyone everything nothing real fake proven guaranteed dangerous warning why how new now today first last only`.split(
-    /\s+/,
-  ),
-);
-/** "I'm", "you'll" and "don't" are as common as the words in them. */
-const CONTRACTION = /(?:n't|'(?:m|re|ve|ll|d))$/u;
-/** Everyday words that say little on their own. */
-export function isStopWord(word: string): boolean {
-  const plain = normalizeToken(word).replace(/’/g, "'");
-  return STOP.has(plain) || STOP.has(plain.replace(CONTRACTION, ""));
-}
-/** Words that carry weight in a spoken sentence. */
-export const isPowerWord = (word: string) => POWER.has(normalizeToken(word));
-/** Prefix keys match plurals and -ing/-ed forms ("mistakes", "winning"). */
-export const EMOJI_MAP: Record<string, string> = {
-  money: "💰",
-  cash: "💵",
-  dollar: "💵",
-  rich: "🤑",
-  free: "🎁",
-  love: "❤️",
-  heart: "❤️",
-  fire: "🔥",
-  hot: "🔥",
-  idea: "💡",
-  think: "🤔",
-  brain: "🧠",
-  smart: "🧠",
-  learn: "📚",
-  study: "📚",
-  book: "📖",
-  time: "⏰",
-  clock: "⏰",
-  fast: "⚡",
-  quick: "⚡",
-  speed: "⚡",
-  warning: "⚠️",
-  mistake: "⚠️",
-  danger: "⚠️",
-  secret: "🤫",
-  quiet: "🤫",
-  win: "🏆",
-  winner: "🏆",
-  best: "🏆",
-  goal: "🎯",
-  target: "🎯",
-  focus: "🎯",
-  grow: "📈",
-  growth: "📈",
-  increase: "📈",
-  rocket: "🚀",
-  launch: "🚀",
-  start: "🚀",
-  laugh: "😂",
-  funny: "😂",
-  happy: "😊",
-  smile: "😊",
-  sad: "😢",
-  cry: "😢",
-  crazy: "🤯",
-  insane: "🤯",
-  mind: "🤯",
-  wow: "😮",
-  shock: "😱",
-  scary: "😱",
-  strong: "💪",
-  power: "💪",
-  work: "💼",
-  business: "💼",
-  job: "💼",
-  home: "🏠",
-  house: "🏠",
-  food: "🍕",
-  eat: "🍽️",
-  coffee: "☕",
-  sleep: "😴",
-  tired: "😴",
-  health: "🩺",
-  doctor: "🩺",
-  phone: "📱",
-  video: "🎬",
-  camera: "🎥",
-  music: "🎵",
-  song: "🎵",
-  world: "🌍",
-  earth: "🌍",
-  star: "⭐",
-  magic: "✨",
-  amazing: "✨",
-  beautiful: "✨",
-  question: "❓",
-  answer: "✅",
-  right: "✅",
-  correct: "✅",
-  wrong: "❌",
-  fail: "❌",
-  stop: "🛑",
-  eye: "👀",
-  look: "👀",
-  watch: "👀",
-  listen: "👂",
-  plant: "🌱",
-  water: "💧",
-  student: "🎓",
-  teach: "🍎",
-  practice: "🔁",
-  repeat: "🔁",
-};
 
 /** From the first letter or digit to the last one, with the marks on it. */
 const WORD = /[\p{L}\p{N}$%](?:.*[\p{L}\p{N}$%])?\p{M}*/su;
@@ -140,39 +25,39 @@ export function isKeyword(
 }
 const withoutMarks = (word: string) => word.replace(/\p{M}+$/u, "");
 
-function emojiFor(tokens: string[]): string | undefined {
-  for (const token of tokens) {
-    const word = normalizeToken(token);
-    if (!word) continue;
-    if (EMOJI_MAP[word]) return EMOJI_MAP[word];
-    for (const stem of [
-      word.replace(/(ing|ed|es|s)$/u, ""),
-      word.replace(/(ing|ed)$/u, "e"),
-    ])
-      if (stem.length > 2 && EMOJI_MAP[stem]) return EMOJI_MAP[stem];
-  }
-}
-
-function score(token: string, position: number, total: number): number {
+/** Without spaces between words, a whole caption would be one "word". */
+const isUnspaced = (token: string) => countWords(token) > 2;
+function score(
+  token: string,
+  position: number,
+  total: number,
+  { isSmall, saysNothing, isStrong, hasNumber }: Idiom,
+): number {
   const word = normalizeToken(token);
-  if (!word || isStopWord(token)) return 0;
+  if (!word || isSmall(token) || isUnspaced(token)) return 0;
   let value = 0;
-  if (/\d/.test(token)) value += 5;
-  if (POWER.has(word)) value += 4;
+  if (/\p{Nd}/u.test(token)) value += 5;
+  else if (hasNumber(token)) value += 2;
+  const strong = isStrong(token);
+  if (strong) value += 4;
   // Most alphabets have no capitals, so nothing can be told from them there.
-  if (
-    token.length > 1 &&
-    token === token.toUpperCase() &&
-    /\p{Lu}/u.test(token)
-  )
-    value += 3;
-  if (word.length >= 7) value += 1.5 + Math.min(2, (word.length - 7) * 0.2);
+  const isCapital = /^\P{L}*\p{Lu}/u.test(token);
+  const isLoud =
+    token.length > 1 && token === token.toUpperCase() && /\p{Lu}/u.test(token);
+  if (isLoud) value += 3;
+  const isName = isCapital && !isLoud && position > 0;
+  // A long word tends to say more, if it says anything.
+  if (word.length >= 7 && (strong || !saysNothing(token, isName)))
+    value += 1.5 + Math.min(2, (word.length - 7) * 0.2);
   if (position === total - 1) value += 0.3;
   return value;
 }
 
 /** Offline picker: no network, no cost. Tasteful: ~1 keyword per caption. */
-export function heuristicEmphasis(cues: readonly Cue[]): Map<string, Emphasis> {
+export function heuristicEmphasis(
+  cues: readonly Cue[],
+  idiom = idiomOf(cues),
+): Map<string, Emphasis> {
   const result = new Map<string, Emphasis>();
   let sinceEmoji = 3;
   for (const cue of cues) {
@@ -180,7 +65,7 @@ export function heuristicEmphasis(cues: readonly Cue[]): Map<string, Emphasis> {
     const ranked = tokens
       .map((token, index) => ({
         word: normalizeToken(token),
-        value: score(token, index, tokens.length),
+        value: score(token, index, tokens.length, idiom),
       }))
       .filter((entry) => entry.value >= 1.5)
       .sort((a, b) => b.value - a.value);
@@ -192,7 +77,9 @@ export function heuristicEmphasis(cues: readonly Cue[]): Map<string, Emphasis> {
     }
     // Spread emoji out so captions do not turn into confetti.
     const emoji =
-      sinceEmoji >= 2 && keywords.length ? emojiFor(tokens) : undefined;
+      sinceEmoji >= 2 && keywords.length
+        ? tokens.map(idiom.emojiOf).find(Boolean)
+        : undefined;
     sinceEmoji = emoji ? 0 : sinceEmoji + 1;
     if (keywords.length || emoji)
       result.set(cue.id, { keywords, ...(emoji ? { emoji } : {}) });
@@ -318,7 +205,7 @@ export function fillEmphasis(
     (cue) => !cue.keywords?.length && !cue.emoji && inScope(cue),
   );
   const ids = new Set(plain.map((cue) => cue.id));
-  return applyEmphasis(cues, heuristicEmphasis(plain), (cue) =>
+  return applyEmphasis(cues, heuristicEmphasis(plain, idiomOf(cues)), (cue) =>
     ids.has(cue.id),
   );
 }

@@ -65,6 +65,7 @@ const EVERYDAY = `
   लंड-lund लण्ड-lund गाण्ड-gaand गान्ड-gaand भड़वा-bhadwa भड़वे-bhadwe भड़वों-bhadwon कमीना-kameena
   कमीने-kameene कमीनी-kameeni कमीनो-kameeno कमीनों-kameenon
   पुते-putey
+  पनीर-paneer
 `;
 const PLACES = `
   इंडिया-India इंडियन-Indian पाकिस्तान-Pakistan बांग्लादेश-Bangladesh नेपाल-Nepal श्रीलंका-Sri_Lanka
@@ -92,6 +93,8 @@ const PLACES = `
   सितंबर-September अक्टूबर-October नवंबर-November दिसंबर-December
   संडे-Sunday मंडे-Monday ट्यूजडे-Tuesday वेडनेसडे-Wednesday थर्सडे-Thursday फ्राइडे-Friday
   सैटरडे-Saturday क्रिसमस-Christmas
+  एडसेंस-AdSense पायथन-Python अमेजॉन-Amazon लिंक्डइन-LinkedIn ट्विच-Twitch ब्लेंडर-Blender
+  कैनवा-Canva कोविड-Covid कोरोना-Corona एसी-AC
 `;
 const ENGLISH = `
   वीडियो-video विडियो-video चैनल-channel चेनल-channel सब्सक्राइब-subscribe सब्सक्राइबर-subscriber
@@ -304,6 +307,64 @@ const ENGLISH = `
   होल्ड-hold होस्ट-host ह्यूमन-human ह्यूमैनिटी-humanity
   वन-one टू-two थ्री-three फोर-four फाइव-five सिक्स-six सेवन-seven एट-eight नाइन-nine टेन-ten थाउजेंड-thousand
   फैक्ट्री-factory फैक्टरी-factory फार्म-farm प्लांट-plant वेल्डिंग-welding स्टील-steel मशीनरी-machinery
+  एंटीना-antenna कोटिंग-coating ग्रेवी-gravy क्रीम-cream बटर-butter टर्नओवर-turnover टेस्टी-tasty
+  ओवन-oven माइक्रोवेव-microwave कुकर-cooker मिक्सर-mixer ग्राइंडर-grinder बिस्किट-biscuit
+  ब्रेड-bread सैंडविच-sandwich नूडल्स-noodles सूप-soup ट्रेनर-trainer स्टेमिना-stamina
+  इन्फेक्शन-infection एंग्जायटी-anxiety सेविंग-saving प्रॉपर्टी-property ब्रोकर-broker
+  एडवर्टाइजमेंट-advertisement कूपन-coupon प्रोग्रामिंग-programming गेस्ट-guest कोचिंग-coaching
+  सिलेबस-syllabus रिज्यूमे-resume डेडलाइन-deadline सीरियल-serial वर्ल्डकप-World_Cup बुकिंग-booking
+  स्कूटर-scooter जज-judge केमिकल-chemical सैटेलाइट-satellite इलेक्ट्रिसिटी-electricity करंट-current
+  वोल्टेज-voltage बैक्टीरिया-bacteria ज्वेलरी-jewellery डिवोर्स-divorce अंकल-uncle आंटी-aunty
+  पर्सनैलिटी-personality डिसिप्लिन-discipline कॉम्पिटिशन-competition एडवेंचर-adventure पेंट-paint
+  पाइप-pipe वायर-wire बेकरी-bakery बेकिंग-baking टोस्ट-toast ऑमलेट-omelette सॉस-sauce केचप-ketchup
+  मेयोनीज-mayonnaise मटन-mutton एग-egg राइस-rice लेमन-lemon मैंगो-mango पैकिंग-packing टिफिन-tiffin
+  कैफे-cafe मेन्यू-menu वेटर-waiter शेफ-chef क्लच-clutch गियर-gear सर्विसिंग-servicing टोल-toll
+  रिजर्वेशन-reservation लगेज-luggage एयरलाइन-airline पायलट-pilot कैंप-camp कैंपिंग-camping
+  ट्रेकिंग-trekking रबर-rubber बोर्ड-board जियोग्राफी-geography इकोनॉमिक्स-economics
+  अकाउंटेंसी-accountancy ट्यूशन-tuition स्कॉलरशिप-scholarship इंटर्नशिप-internship
+  ग्रेजुएशन-graduation पासिंग-passing एंट्रेंस-entrance पार्टनरशिप-partnership एम्प्लॉई-employee
+  एम्प्लॉयी-employee एक्सपोर्ट-export मैन्युफैक्चरिंग-manufacturing सप्लायर-supplier सप्लाई-supply
+  कॉस्ट-cost रेवेन्यू-revenue एसेट-asset लायबिलिटी-liability म्यूचुअल-mutual इन्फ्लेशन-inflation
+  रुपीज-rupees स्कैनर-scanner फ्रॉड-fraud प्लगइन-plugin एक्सटेंशन-extension ब्लॉगिंग-blogging
+  कीवर्ड-keyword रैंकिंग-ranking एनालिटिक्स-analytics मोनेटाइजेशन-monetization स्ट्राइक-strike
+  ऑटोमेशन-automation क्लाउड-cloud डेटाबेस-database अल्गोरिथम-algorithm स्क्रीनशॉट-screenshot
+  सॉकेट-socket केबल-cable एडॉप्टर-adapter पेनड्राइव-pendrive प्रिंटर-printer ट्राइपॉड-tripod
+  लाइटिंग-lighting रेजोल्यूशन-resolution रेंडर-render ट्रांजिशन-transition सबटाइटल-subtitle
+  कैप्शन-caption टेम्पलेट-template नॉइज-noise बीट-beat बेस-bass रीमिक्स-remix मेडिटेशन-meditation
+  इमोशन-emotion इमोशनल-emotional लोनली-lonely पोस्चर-posture स्ट्रेचिंग-stretching कार्डियो-cardio
+  पुशअप्स-pushups स्क्वाट्स-squats बेली-belly एब्स-abs बाइसेप्स-biceps सप्लीमेंट-supplement
+  क्रिएटिन-creatine व्हे-whey सिरप-syrup एलर्जी-allergy फीवर-fever थेरेपिस्ट-therapist
+  क्लिनिक-clinic पेशेंट-patient एम्बुलेंस-ambulance नेवी-navy सोल्जर-soldier कमांडो-commando बम-bomb
+  बॉर्डर-border टेररिस्ट-terrorist लीडरशिप-leadership अनलकी-unlucky किडनैप-kidnap
+  किडनैपिंग-kidnapping एविडेंस-evidence इन्वेस्टिगेशन-investigation सस्पेंस-suspense हॉन्टेड-haunted
+  टाइटेनियम-titanium एल्युमिनियम-aluminium कॉपर-copper नाइट्रोजन-nitrogen एटम-atom ग्रेविटी-gravity
+  वैक्यूम-vacuum फ्रिक्शन-friction एस्ट्रोनॉट-astronaut टेलीस्कोप-telescope पैनल-panel पंप-pump
+  जनरेटर-generator ऑयल-oil वेल्ड-weld वेल्डर-welder मैकेनिक-mechanic क्लाइमेट-climate
+  एनवायरनमेंट-environment पॉल्यूशन-pollution ओजोन-ozone वेदर-weather साइक्लोन-cyclone
+  अर्थक्वेक-earthquake फ्लड-flood एलिफेंट-elephant फार्मर-farmer एड्रेस-address कॉर्नर-corner
+  एक्साइटमेंट-excitement कन्फ्यूज्ड-confused ग्रो-grow टीच-teach कम्फर्ट-comfort ऑनेस्टली-honestly
+  डेफिनेटली-definitely ऑब्वियसली-obviously प्रॉपर-proper प्रॉपरली-properly एग्जैक्टली-exactly
+  वाओ-wow एस्टेरॉयड-asteroid मीटियोर-meteor कॉमेट-comet वॉल्केनो-volcano सुनामी-tsunami
+  रेडिएशन-radiation एक्सप्लोजन-explosion कोर-core एटमॉस्फेयर-atmosphere मैग्नेटिक-magnetic
+  फील्ड-field ग्लेशियर-glacier ओशन-ocean व्हेल-whale मॉन्स्टर-monster एलियंस-aliens
+  ट्रैवलिंग-travelling डाइमेंशन-dimension पैरेलल-parallel क्वांटम-quantum मॉलिक्यूल-molecule
+  क्लोन-clone इवोल्यूशन-evolution स्केलेटन-skeleton बोन-bone लिवर-liver इम्यूनिटी-immunity
+  एंटीबायोटिक-antibiotic वेव-wave लेजर-laser बीम-beam सिमुलेशन-simulation हैशटैग-hashtag ट्वीट-tweet
+  प्रीमियर-premiere मॉडलिंग-modeling टेक्सचर-texture बैनर-banner मर्चेंडाइज-merchandise
+  ब्लूप्रिंट-blueprint लेसंस-lessons वेबिनार-webinar वर्कशॉप-workshop मास्टरक्लास-masterclass
+  मेंबरशिप-membership फ्रीलांसर-freelancer फ्रीलांसिंग-freelancing फ्रेंचाइजी-franchise
+  होलसेल-wholesale रिटेल-retail कमीशन-commission लीड-lead लीड्स-leads कन्वर्जन-conversion
+  ट्रैकिंग-tracking इनवॉइस-invoice पैनकार्ड-pancard एक्सपायर-expire कैजुअल-casual क्लासिक-classic
+  डुप्लीकेट-duplicate मिथ-myth मिथ्स-myths सोल-soul स्पिरिचुअल-spiritual रिलीजन-religion
+  टेंपल-temple पैशन-passion विजुअल-visual ऑपर्च्युनिटी-opportunity पेशेंस-patience ट्रस्ट-trust
+  ब्रेव-brave करेज-courage फियर-fear रिग्रेट-regret एटीट्यूड-attitude ईगो-ego एनिवर्सरी-anniversary
+  वेडिंग-wedding इवेंट-event फंक्शन-function क्रश-crush प्रपोज-propose हेयरकट-haircut सैलून-salon
+  शैम्पू-shampoo सनस्क्रीन-sunscreen फेसवॉश-facewash लिपस्टिक-lipstick परफ्यूम-perfume
+  क्लीनिंग-cleaning डस्ट-dust क्लीनर-cleaner वॉशिंग-washing रिपेयर-repair प्लंबर-plumber
+  इलेक्ट्रीशियन-electrician कारपेंटर-carpenter कंस्ट्रक्शन-construction बिल्डर-builder ब्रिक-brick
+  टाइल-tile टाइल्स-tiles इंटीरियर-interior कर्टन-curtain लॉकडाउन-lockdown पैंडेमिक-pandemic
+  क्वारंटाइन-quarantine जर्नलिस्ट-journalist स्कैंडल-scandal कॉन्ट्रोवर्सी-controversy रूमर-rumour
+  एंटीवायरस-antivirus
 `;
 
 /** Different ways to write the same, which speech models do not agree on. */

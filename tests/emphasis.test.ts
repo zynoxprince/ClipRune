@@ -4,7 +4,6 @@ import {
   applyEmphasis,
   heuristicEmphasis,
   isKeyword,
-  isStopWord,
   normalizeToken,
   parseEmphasisResponse,
 } from "@/lib/emphasis";
@@ -38,21 +37,6 @@ describe("heuristic emphasis", () => {
       heuristicEmphasis([cue("own", text)]).get("own")?.keywords;
     expect(own("Because we couldn’t")).toBeUndefined();
     expect(own("Because of the weather")).toEqual(["weather"]);
-  });
-
-  it("knows everyday words, also where two of them are one", () => {
-    for (const word of [
-      "The",
-      "you.",
-      "I'm",
-      "you’ll",
-      "don't",
-      "Can’t",
-      "it's",
-    ])
-      expect(isStopWord(word)).toBe(true);
-    for (const word of ["Anna's", "Anna'll", "shan", "clips", ""])
-      expect(isStopWord(word)).toBe(false);
   });
 
   it("adds matching emoji but spaces them out", () => {

@@ -89,7 +89,7 @@ export function TranscriptPanel({
   onTranscript: () => void;
   /** Transcribe what has no captions yet; needs the video. */
   onListen?: () => void;
-  /** Transcribe the video and pick clips in one go; needs the video. */
+  /** Looks for clips in the captions, or gets those from the video first. */
   onFindClips?: () => void;
   onTranslate: () => void;
   /** Writes Hindi with Latin letters. */
@@ -348,16 +348,30 @@ export function TranscriptPanel({
               </button>
             </div>
           )}
-          <p role="status">
-            {range
-              ? `${formatTime(range.start, true)} – ${formatTime(range.end, true)} · ${range.cues.length} ${range.cues.length === 1 ? "caption" : "captions"}`
-              : startCue
-                ? `Start set at ${formatTime(startCue.start, true)}. Choose an End caption.`
-                : endCue
-                  ? `End set at ${formatTime(endCue.end, true)}. Choose a Start caption.`
-                  : selection.startId || selection.endId
-                    ? "The selected captions were removed. Choose Start and End again."
-                    : "Choose Start and End on any captions to make a clip."}
+          <p>
+            <span role="status">
+              {range
+                ? `${formatTime(range.start, true)} – ${formatTime(range.end, true)} · ${range.cues.length} ${range.cues.length === 1 ? "caption" : "captions"}`
+                : startCue
+                  ? `Start set at ${formatTime(startCue.start, true)}. Choose an End caption.`
+                  : endCue
+                    ? `End set at ${formatTime(endCue.end, true)}. Choose a Start caption.`
+                    : selection.startId || selection.endId
+                      ? "The selected captions were removed. Choose Start and End again."
+                      : "Choose Start and End on any captions to make a clip."}
+            </span>
+            {/* Whoever has some knows where they come from. */}
+            {!project.clips.length &&
+              !selection.startId &&
+              !selection.endId &&
+              onFindClips && (
+                <>
+                  {" "}
+                  <button className="text-link" onClick={onFindClips}>
+                    Find clips for me
+                  </button>
+                </>
+              )}
           </p>
           {range && (
             <>

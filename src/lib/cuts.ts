@@ -1,22 +1,10 @@
+import { hesitationsIn } from "./hesitations";
 import { PROJECT_LIMITS } from "./project-limits";
 import type { QuietRange } from "./quiet";
 import { isSilent, shared, wordedParts } from "./said";
+import { languagesIn } from "./spoken-language";
 import type { Clip, Cut, Project, Word } from "./types";
 
-/** Hesitation sounds only; real words such as "like" or "you know" are left alone. */
-export const FILLER_WORDS: ReadonlySet<string> = new Set([
-  "um",
-  "umm",
-  "uhm",
-  "uh",
-  "uhh",
-  "er",
-  "erm",
-  "hm",
-  "hmm",
-  "mm",
-  "mmm",
-]);
 export const MIN_CUT_SECONDS = 0.08;
 export const MIN_KEPT_SECONDS = 0.2;
 const FILLER_PAD = 0.03;
@@ -61,15 +49,6 @@ const unheardParts = (sound: Sound) =>
     ? []
     : wordedParts(sound).filter(({ hasWords }) => !hasWords);
 
-export function isFiller(word: Pick<Word, "text">): boolean {
-  return FILLER_WORDS.has(
-    word.text
-      .toLowerCase()
-      .replace(/[^\p{L}]/gu, "")
-      .trim(),
-  );
-}
-
 /** Sort, clamp to the range, merge overlaps, and drop slivers and tiny islands. */
 export function normalizeCuts(cuts: readonly Cut[], range: Range): Cut[] {
   const sorted = cuts
@@ -102,7 +81,8 @@ export function normalizeCuts(cuts: readonly Cut[], range: Range): Cut[] {
 
 /**
  * Find hesitations and dead air from word timestamps. Ranges are conservative:
- * they sit inside gaps between words, so no spoken word is ever clipped.
+ * they sit inside gaps between words, so no spoken word is ever clipped. Only
+ * sounds count as hesitations; words such as "like" are left alone.
  */
 export function detectCuts(
   words: readonly Word[],
@@ -117,12 +97,18 @@ export function detectCuts(
         word.end > word.start,
     )
     .sort((a, b) => a.start - b.start);
-  const speech = inside.filter((word) => !(fillers && isFiller(word)));
+  const hesitates = hesitationsIn(languagesIn(words));
+  const hesitations = new Set(
+    fillers
+      ? inside.filter(({ text }, at) => hesitates(text, inside[at - 1]?.text))
+      : [],
+  );
+  const speech = inside.filter((word) => !hesitations.has(word));
   const cuts: Cut[] = [];
-  if (fillers) {
+  if (hesitations.size) {
     let next = 0;
     for (const word of inside) {
-      if (!isFiller(word)) {
+      if (!hesitations.has(word)) {
         next++;
         continue;
       }

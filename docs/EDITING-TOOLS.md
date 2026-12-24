@@ -55,7 +55,7 @@ Files with captions can be for one video. `Beach 2.srt` or `Beach 2.en.vtt` find
 
 **Find clips** needs captions. Without any, it offers to transcribe the video first, or those of the videos that have none.
 
-- **On this device** judges whole sentences: a strong opening, a finished thought, a good pace, something to take away. It is quick, free and works offline.
+- **On this device** judges whole sentences: a strong opening, a finished thought, a good pace, something to take away. It is quick, free and works offline. It knows how people talk in Dutch, English, French, German, Hindi, Italian, Portuguese and Spanish: which words greet, stall or say goodbye, and which ones make somebody listen. In other languages it goes by questions, numbers and pauses.
 - **With AI** sends the transcript to the model you chose in **AI settings**. It understands wishes such as "surprising takes" better.
 
 Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template or a style of yours, a title on the picture, highlighted key words, tight cuts, even loudness, less noise, a drafted post, a crop that follows faces, and views that switch by themselves in a split screen. New clips are added to the ones you have.
@@ -80,7 +80,7 @@ Files that don't say where each moment is, such as most MP3 files, are written a
 
 - **Edit by text** shows what is said. Press a word to cut it from the video, press it again to bring it back. Drag, hold Shift or use the arrow keys for longer passages. Without the timing of single words (on-device transcripts and imported captions), it cuts by sentence.
 - **Shorten long pauses** needs no captions. ClipRune listens to the video once and finds silence by comparing it with the voice and the noise of the room. Pauses keep a short natural breath.
-- **Remove filler words** cuts "um", "uh", "er" and the like. Words that can mean something, such as "like", are never touched. This needs the timing of words from a cloud transcription.
+- **Remove filler words** cuts "um", "uh", "er" and the like, and also "euh", "ähm", "ehm", "えーと" or "음". Words that can mean something, such as "like", are never touched. Neither is what only sounds like one: "um" is a word in German and Portuguese, and "er" in Dutch and Danish, so they stay where those are spoken. This needs the timing of words from a cloud transcription.
 - **Clip speed** plays a clip at 0.5× to 2×. A little faster, such as 1.1×, makes a slow talk livelier without anybody noticing. Voices stay as high as they are, captions, pictures and subtitle files follow, and music, titles and transitions keep their own tempo. The speed next to the play button is another one: it is only for you, while you watch.
 
 Every cut is listed, can be listened to and restored. Cuts are kept in the time of the source, so captions, crop and pictures stay where they belong. At each joint the sound crossfades for 10 ms, so it neither clicks nor drops.
@@ -89,7 +89,7 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 
 - **Transcribe audio** runs on the device or in the cloud, see [speech models](SPEECH-MODELS.md). **Import transcript** takes SRT, WebVTT or plain text. Captions can be edited, split, added, searched and replaced, and exported as SRT, WebVTT or text.
 - **Styles**, 9 fonts, letter case, entrances, outline, colors and the number of words on screen. **Vertical position** can also be dragged on the picture, where it snaps to the middle and the safe area.
-- **Highlight key words** colors the most important word of a caption, and **Add emoji** places a fitting one now and then. **Quick pick** decides on the device; **Pick with AI** asks your model, and only words that really occur are accepted.
+- **Highlight key words** colors the most important word of a caption, and **Add emoji** places a fitting one now and then. **Quick pick** decides on the device, in the same languages as [the search for clips](#find-clips); **Pick with AI** asks your model, and only words that really occur are accepted.
 - Word by word styles follow the real timing of each word where a cloud model has measured it, and an even split otherwise.
 - **Translate captions** into 13 languages or into Hinglish, one batch at a time, so that a failure loses nothing. The originals are kept.
 - Captions in Hindi can have [Latin letters](#hindi-in-latin-letters).
@@ -320,7 +320,7 @@ All pictures stay in this browser and are not in backups. A project that was res
 
 ## Post
 
-The title, caption and hashtags to publish a clip with. **Draft it** uses the words of the clip and stays on the device; **Write with AI** sends its captions to your model, for one clip or for all that have none yet. ClipRune says where the text fits: YouTube, Instagram, TikTok, LinkedIn and X.
+The title, caption and hashtags to publish a clip with. **Draft it** uses the words of the clip and stays on the device; **Write with AI** sends its captions to your model, for one clip or for all that have none yet. A draft begins with the point, not with "So, um, honestly", and its hashtags name what the clip is about. That works best in [the languages that ClipRune knows](#find-clips). ClipRune says where the text fits: YouTube, Instagram, TikTok, LinkedIn and X.
 
 **Save cover** makes a full HD picture of the moment at the playhead, with the title and captions if you like.
 

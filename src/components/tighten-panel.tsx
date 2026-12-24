@@ -13,7 +13,9 @@ import {
   type CutOptions,
   type Sound,
 } from "@/lib/cuts";
+import { exampleSounds } from "@/lib/hesitations";
 import { shorten } from "@/lib/local-suggestions";
+import { languagesIn } from "@/lib/spoken-language";
 import { clipText, wordsInCut } from "@/lib/text-cuts";
 import { formatTime } from "@/lib/transcript";
 import { sourceWord, type Clip, type Cut, type Project } from "@/lib/types";
@@ -165,12 +167,12 @@ function AutomaticCuts({
   onTranscribe,
 }: {
   clip: Clip;
-  sound: Sound & Pick<Project, "audioOnly">;
+  sound: Sound & Pick<Project, "audioOnly" | "cues">;
   listening: ListeningControls;
   onChange: (changes: Partial<Clip>) => void;
   onTranscribe: () => void;
 }) {
-  const { words, waveform, parts, unwritten } = sound;
+  const { cues, words, waveform, parts, unwritten } = sound;
   const { start, end } = clip;
   const options = clip.tighten ?? {
     fillers: false,
@@ -205,6 +207,7 @@ function AutomaticCuts({
   }
   const fillers = knowsFillers(sound, clip);
   const pauses = knowsPauses(sound, clip);
+  const sounds = exampleSounds(languagesIn(words?.length ? words : cues));
   /** Somebody waits for what it hears. */
   const waits = listening.busy && !listening.canWait;
   return (
@@ -264,7 +267,7 @@ function AutomaticCuts({
           onChange={(event) => apply({ fillers: event.target.checked })}
         />
         <span>
-          Remove filler words (um, uh)
+          Remove filler words ({sounds})
           <small>
             {!fillers
               ? "Needs the word timing of a cloud transcription"

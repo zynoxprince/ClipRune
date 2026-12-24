@@ -1,5 +1,5 @@
 import { wordsOf } from "./sentences";
-import { languagesOf, type Language } from "./spoken-language";
+import { languagesIn, type Said } from "./spoken-language";
 import {
   inOrder,
   placesIn,
@@ -18,25 +18,11 @@ export type Bleeping = Pick<
   "bleep" | "bleepList" | "bleepShown"
 > &
   Pick<Project, "bleeps">;
-type Said = readonly { text: string }[];
 type Moment = { start: number; end: number };
 
 /** Whether any word is left out at all, which is rare. */
 export const leavesOut = ({ bleep, bleepList, bleeps }: Bleeping): boolean =>
   (!!bleep && bleep !== "keep") || !!bleepList?.length || !!bleeps?.length;
-
-const spoken = new WeakMap<Said, Language[]>();
-/** A part of a long transcript tells its languages as well as all of it. */
-function spokenLanguages(said: Said): Language[] {
-  let languages = spoken.get(said);
-  if (!languages) {
-    const step = Math.ceil(said.length / 1500);
-    const some = said.filter((_, index) => index % step === 0);
-    languages = languagesOf(some.flatMap(({ text }) => text.split(/\s+/)));
-    spoken.set(said, languages);
-  }
-  return languages;
-}
 
 /** Words and names that somebody has typed, with commas between them. */
 export function readWords(text: string): string[] {
@@ -57,7 +43,7 @@ export function rulesFor(
 ): Rules | undefined {
   const swearing = bleep === "keep" ? undefined : bleep;
   if (!swearing && !own.length) return;
-  return { swearing, own, languages: swearing ? spokenLanguages(said) : [] };
+  return { swearing, own, languages: swearing ? languagesIn(said) : [] };
 }
 
 /** What somebody has decided about a word that is said at some time. */
@@ -219,7 +205,7 @@ function decided(project: Captioned, cue: Cue, places: Place[]): Place[] {
       const decision = decide(moment);
       if (!decision || decision.off) return [];
       // Everybody may still know which swear word it was.
-      const languages = spokenLanguages(cues);
+      const languages = languagesIn(cues);
       const swears = { swearing: "all", own: [], languages } as const;
       const kind = placesIn(moment.text, swears).length ? "swear" : "own";
       return [{ from, to, kind }];

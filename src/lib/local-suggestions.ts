@@ -1,7 +1,9 @@
-import { isFiller, keptSeconds, momentsOf } from "./cuts";
-import { isPowerWord, isStopWord, normalizeToken } from "./emphasis";
+import { keptSeconds, momentsOf } from "./cuts";
+import { normalizeToken } from "./emphasis";
+import { ENGLISH, idiomOf, type Idiom } from "./idiom";
 import { partRanges, rangeAt } from "./parts";
 import {
+  countWords,
   ENDS_SENTENCE,
   isPunctuated,
   joinSentences,
@@ -9,7 +11,6 @@ import {
   spokenSentences,
   wordsOf,
 } from "./sentences";
-import { stem } from "./topic-tags";
 import type { Clip, Cue, Project } from "./types";
 
 type Range = { start: number; end: number };
@@ -21,89 +22,85 @@ export type SuggestionOptions = {
   focus?: string;
   /** Moments that are clips already and need not be suggested again. */
   taken?: readonly Range[];
+  /** How people talk there. Unset, the captions tell. */
+  idiom?: Idiom;
 };
 export type Suggestion = Required<
   Pick<Clip, "start" | "end" | "title" | "score" | "reason" | "hook">
 >;
 
 const ASKS = /[?？؟]["'”’»)\]]*\s*$/u;
-/** Words people say before they get to the point. */
-const LEAD_IN =
-  /^(?:(?:um+|uh+m?|er+m?|hm+|mm+|so|and|but|okay|ok)\b[\s,.…]*|(?:right|look|listen|now|like|well|actually|honestly|basically|yes|yeah|no|exactly|you know|i mean)\s*[,.…!?]+\s*)+/iu;
-const STRONG_OPENING =
-  /^(?:here'?s|here is|this is (?:how|why|what|the)|the (?:best|worst|biggest|one|only|real|first|secret|reason|problem|truth|thing|fastest|easiest|hardest|mistake)|if you|stop|never|don'?t|do not|nobody|no one|everyone|everybody|most people|imagine|what if|how to|why|let me tell|let me show|i (?:was|used to|spent|made|lost|quit|learned|thought|almost)|you (?:need|don'?t|do not|can|should|have to))\b/iu;
-/** Openings that point at something said before the clip begins. */
-const DANGLING =
-  /^(?:he|she|they|it|its|it'?s|that|that'?s|those|these|which|him|her|them|also|then|or|because|as i said|like i said)\b/iu;
-/** Words that announce what a story was good for. */
-export const TAKEAWAY =
-  /\b(?:that'?s (?:why|how|it|what)|the (?:point|lesson|takeaway|key|answer|trick) is|remember|in the end|at the end of the day|which is why|so (?:if|start|go|stop|just)|the moral)\b/iu;
 const TITLE_LENGTH = 80;
-/** Pleasantries and housekeeping that no stranger scrolls back for. */
-const SMALL_TALK =
-  /\b(?:how are you|how have you been|nice to (?:meet|see)|good to (?:see|have)|great to (?:see|have)|thank(?:s| you)(?: so much| again)? for (?:having|coming|joining|watching|listening|being)|welcome (?:back|to)|coming on|links? (?:below|in the)|in the (?:description|show notes)|subscribe|follow us|sponsor|where can (?:people|we|they) find you|see you (?:next|soon)|let'?s get (?:into it|started))\b/iu;
-const NUMBER =
-  /\d|\b(?:hundred|thousand|million|billion|percent|twice|half|double)\b/iu;
 
-/** A sentence without hesitations and throat-clearing, ready to be read. */
-export function tidySentence(text: string): string {
-  const spoken = wordsOf(text)
-    .filter((word) => !isFiller({ text: word }))
-    .join(" ");
-  const point = spoken.replace(LEAD_IN, "") || spoken;
-  return point.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
-}
-
-/** Places where a long sentence can stop and still read as a whole. */
-const CLAUSE =
-  /[,;:–—]\s|\s(?:is|was|are|were) that\s|\s(?:because|which|when|while|so that|and then|but)\s/giu;
-/** Shorten to a length at the end of a clause where possible, or of a word. */
-export function shorten(text: string, limit: number): string {
+/** Signs in a sentence at which a part of it is finished. */
+const CLAUSE = /[,;:–—،؛](?=\s)|[、，]/gu;
+/** What is of no use anymore at the end of what is left. */
+const LOOSE = /(?:[\s,;:–—،؛、，([{«“„]|(?<=\s)["'])+$/u;
+/**
+ * Shorten to a length at the end of a clause where possible, or else after a
+ * word that says something: "harder than you…" becomes "harder…".
+ */
+export function shorten(
+  text: string,
+  limit: number,
+  { clausesOf, isSmall }: Pick<Idiom, "clausesOf" | "isSmall"> = ENGLISH,
+): string {
   const characters = Array.from(text);
   if (characters.length <= limit) return text;
   const cut = characters.slice(0, limit - 1).join("");
-  const clause = [...text.matchAll(CLAUSE)]
-    .map((match) => match.index)
-    .filter((index) => index < limit && index > limit * 0.4)
-    .pop();
-  if (clause) return text.slice(0, clause);
-  const space = cut.lastIndexOf(" ");
-  return `${cut.slice(0, space > limit * 0.5 ? space : undefined).trimEnd()}…`;
+  const [clause] = [
+    ...[...text.matchAll(CLAUSE)].map(({ index }) => index),
+    ...clausesOf(text),
+  ]
+    .map((index) => text.slice(0, index).replace(LOOSE, ""))
+    .filter(({ length }) => length < limit && length > limit * 0.4)
+    .sort((a, b) => b.length - a.length);
+  if (clause) return clause;
+  let end: number | undefined;
+  for (
+    let space = cut.lastIndexOf(" ");
+    space > limit * 0.5;
+    space = cut.lastIndexOf(" ", space - 1)
+  ) {
+    end ??= space;
+    if (isSmall(cut.slice(space + 1, end))) end = space;
+    else if (space < end) break;
+  }
+  return `${cut.slice(0, end).replace(LOOSE, "")}…`;
 }
 
 /** Words that say something; "How are you doing?" has none. */
-const hasContent = (words: readonly string[]) =>
-  words.some((word) => {
-    const plain = normalizeToken(word);
-    return plain.length > 2 && !isStopWord(plain);
-  });
+const hasContent = (words: readonly string[], { isSmall }: Idiom) =>
+  words.some((word) => normalizeToken(word).length > 2 && !isSmall(word));
 
 type Appeal = { value: number; reasons: string[] };
 /** How well some spoken words would work as the first thing a viewer hears. */
-export function openingAppeal(text: string): Appeal {
-  const point = tidySentence(text);
+export function openingAppeal(text: string, idiom = ENGLISH): Appeal {
+  const point = idiom.tidy(text);
   const words = wordsOf(point);
+  const count = countWords(point);
+  const isStrong = idiom.opensStrongly(point);
   const reasons: string[] = [];
   let value = 0;
-  if (SMALL_TALK.test(point) || !hasContent(words)) value -= 1;
-  else if (ASKS.test(point) && words.length > 2) {
+  if (idiom.isSmallTalk(point) || !hasContent(words, idiom)) value -= 1;
+  else if (ASKS.test(point) && count > 2) {
     value += 1.1;
     reasons.push("opens with a question");
   }
-  if (STRONG_OPENING.test(point)) {
+  if (isStrong) {
     value += 1.1;
     if (!reasons.length) reasons.push("opens with a clear claim");
   }
-  if (NUMBER.test(point)) {
+  if (idiom.hasNumber(point)) {
     value += 0.7;
     reasons.push("mentions a number");
   }
-  value += Math.min(0.9, words.filter(isPowerWord).length * 0.45);
-  if (/\byou(?:r|'re|’re)?\b/iu.test(point)) value += 0.4;
-  if (DANGLING.test(point) && !STRONG_OPENING.test(point)) value -= 0.9;
-  if (words.length < 3) value -= 0.8;
-  else if (words.length <= 14) value += 0.3;
-  else if (words.length > 30) value -= 0.3;
+  value += Math.min(0.9, words.filter(idiom.isStrong).length * 0.45);
+  if (idiom.addresses(point)) value += 0.4;
+  if (idiom.pointsBack(point) && !isStrong) value -= 0.9;
+  if (count < 3) value -= 0.8;
+  else if (count <= 14) value += 0.3;
+  else if (count > 30) value -= 0.3;
   return { value, reasons };
 }
 
@@ -126,16 +123,21 @@ type Line = Cue & {
   focus: number;
 };
 
-function focusTerms(focus: string | undefined) {
+/** What is the same in every form of a word that somebody looks for. */
+const termOf = (word: string, { stem }: Idiom) => stem(normalizeToken(word));
+function focusTerms(focus: string | undefined, idiom: Idiom) {
   const terms = wordsOf(focus ?? "")
-    .map(normalizeToken)
-    .filter((word) => word.length > 2 && !isStopWord(word))
-    .map(stem);
+    .filter((word) => hasContent([word], idiom))
+    .map((word) => termOf(word, idiom));
   // A bit mask holds 30 terms, which is more than anybody types here.
   return [...new Set(terms)].slice(0, 30);
 }
 
-function readLines(cues: readonly Cue[], terms: readonly string[]): Line[] {
+function readLines(
+  cues: readonly Cue[],
+  terms: readonly string[],
+  idiom: Idiom,
+): Line[] {
   const spoken = cues
     .filter((cue) => cue.text.trim() && cue.end > cue.start)
     .sort((a, b) => a.start - b.start);
@@ -155,26 +157,27 @@ function readLines(cues: readonly Cue[], terms: readonly string[]): Line[] {
       let next = index + 1;
       punctuated &&
       next < Math.min(ordered.length, index + 4) &&
-      (closes[next - 1] < 0.5 || wordsOf(tidySentence(said)).length < 4);
+      (closes[next - 1] < 0.5 || countWords(idiom.tidy(said)) < 4);
       next++
     )
       said += ` ${ordered[next].text}`;
-    const thought = firstThought(said);
-    const tokens = wordsOf(cue.text).map(normalizeToken);
-    const stems = tokens.map(stem);
+    const thought = firstThought(said, idiom);
+    const tokens = wordsOf(cue.text);
+    const words = countWords(cue.text);
+    const stems = terms.length ? tokens.map((word) => termOf(word, idiom)) : [];
     return {
       ...cue,
       opens: index ? closes[index - 1] : 1,
       closes: closes[index],
       thought,
-      appeal: openingAppeal(thought),
-      words: tokens.length,
-      strong: tokens.filter((word) => /\d/.test(word) || isPowerWord(word))
+      appeal: openingAppeal(thought, idiom),
+      words,
+      strong: tokens.filter((word) => /\d/.test(word) || idiom.isStrong(word))
         .length,
       asks: ASKS.test(cue.text),
-      takeaway: TAKEAWAY.test(cue.text),
-      smallTalk: SMALL_TALK.test(cue.text),
-      reaction: tokens.length < 4 || !hasContent(tokens),
+      takeaway: idiom.isTakeaway(cue.text),
+      smallTalk: idiom.isSmallTalk(cue.text),
+      reaction: words < 4 || !hasContent(tokens, idiom),
       focus: terms.reduce(
         (mask, term, bit) =>
           stems.some((word) => word === term || word.startsWith(term))
@@ -187,12 +190,12 @@ function readLines(cues: readonly Cue[], terms: readonly string[]): Line[] {
 }
 
 /** The first sentence that says something, not just "Honestly?". */
-function firstThought(text: string): string {
+function firstThought(text: string, { tidy }: Idiom): string {
   const parts = spokenSentences(text);
   let thought = "";
   for (const part of parts) {
     thought = thought ? `${thought} ${part}` : part;
-    if (wordsOf(tidySentence(thought)).length >= 4) break;
+    if (countWords(tidy(thought)) >= 4) break;
   }
   return thought || text;
 }
@@ -232,13 +235,17 @@ const answered = (lines: readonly Line[], first: number, last: number) =>
 function linesOf(
   { cues, ...source }: Pick<Project, "cues" | "duration" | "parts">,
   terms: readonly string[],
+  idiom: Idiom,
 ): (Line & { part: Range })[] {
   const parts = partRanges(source);
   const said = new Map(parts.map((part) => [part, [] as Cue[]]));
   for (const cue of cues)
     said.get(rangeAt(parts, (cue.start + cue.end) / 2))!.push(cue);
   return parts.flatMap((part) =>
-    readLines(said.get(part)!, terms).map((line) => ({ ...line, part })),
+    readLines(said.get(part)!, terms, idiom).map((line) => ({
+      ...line,
+      part,
+    })),
   );
 }
 
@@ -268,10 +275,12 @@ const asScore = (value: number) =>
  */
 export function suggestClips(
   source: Pick<Project, "cues" | "duration" | "parts">,
-  { minDuration, maxDuration, count, focus, taken = [] }: SuggestionOptions,
+  options: SuggestionOptions,
 ): Suggestion[] {
-  const terms = focusTerms(focus);
-  const lines = linesOf(source, terms);
+  const { minDuration, maxDuration, count, focus, taken = [] } = options;
+  const { idiom = idiomOf(source.cues) } = options;
+  const terms = focusTerms(focus, idiom);
+  const lines = linesOf(source, terms, idiom);
   const known = union(taken);
   const ideal = minDuration + (maxDuration - minDuration) * 0.45;
   const spread = Math.max(1, maxDuration - minDuration);
@@ -372,23 +381,27 @@ export function suggestClips(
     title:
       titleFrom(
         lines.slice(first, Math.min(last, first + 3) + 1).map((l) => l.thought),
+        idiom,
       ) || "Untitled moment",
-    hook: shorten(tidySentence(lines[first].thought), 200),
+    hook: shorten(idiom.tidy(lines[first].thought), 200, idiom),
     reason: explain(lines, first, last, terms),
   }));
 }
 
 /** The strongest of a few spoken thoughts, tidied up to work as a title. */
-export function titleFrom(thoughts: readonly string[]): string {
+export function titleFrom(
+  thoughts: readonly string[],
+  idiom = ENGLISH,
+): string {
   const best = thoughts
     .map((thought, index) => ({
       thought,
-      value: openingAppeal(thought).value - index * 0.35,
+      value: openingAppeal(thought, idiom).value - index * 0.35,
     }))
-    .filter(({ thought }) => wordsOf(tidySentence(thought)).length > 2)
+    .filter(({ thought }) => countWords(idiom.tidy(thought)) > 2)
     .sort((a, b) => b.value - a.value)[0];
-  const title = tidySentence(best?.thought ?? thoughts[0] ?? "");
-  return shorten(title.replace(/[.,;:…。।۔]+$/u, ""), TITLE_LENGTH);
+  const title = idiom.tidy(best?.thought ?? thoughts[0] ?? "");
+  return shorten(title.replace(/[.,;:…。।۔]+$/u, ""), TITLE_LENGTH, idiom);
 }
 
 function explain(

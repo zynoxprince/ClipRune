@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import type { Cue, Word } from "../src/lib/types";
+import { openTalk } from "./helpers/talk";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -202,4 +204,114 @@ test("AI suggestions get the same finishing touches, which can be undone", async
   await expect(page.getByLabel("On-screen title")).toHaveValue("A new AI clip");
   await button(page, "Undo").click();
   await expect(page.getByLabel("On-screen title")).toHaveValue("");
+});
+
+/** Somebody talks alone, 0.4 seconds for each word. */
+async function openSpeech(page: Page, testInfo: TestInfo, text: string) {
+  const words: Word[] = [];
+  const cues: Cue[] = [];
+  let time = 0;
+  for (const sentence of text.split(/(?<=[.?!])\s+/u)) {
+    const said = sentence.split(/\s+/u).map((text) => {
+      const start = time;
+      time = Math.round((time + 0.4) * 10) / 10;
+      return { text, start, end: time };
+    });
+    words.push(...said);
+    for (let at = 0; at < said.length; at += 6) {
+      const some = said.slice(at, at + 6);
+      cues.push({
+        id: `caption ${cues.length}`,
+        start: some[0].start,
+        end: some.at(-1)!.end,
+        text: some.map(({ text }) => text).join(" "),
+      });
+    }
+    time = Math.round((time + 0.3) * 10) / 10;
+  }
+  const film = { width: 320, height: 180, seconds: Math.ceil(time) };
+  await openTalk(page, testInfo, { cues, words }, film);
+}
+
+test("a video in German gets clips by what is said in German", async ({
+  page,
+}, testInfo) => {
+  await openSpeech(
+    page,
+    testInfo,
+    `Hallo zusammen und herzlich willkommen auf meinem Kanal. Ähm, fast alle
+    machen beim Brot denselben Fehler. Du brauchst nur Mehl, Wasser und Salz.
+    Um acht Uhr abends stelle ich den Teig in den Kühlschrank, und da bleibt er
+    bis zum Morgen. Warum kneten so viele Leute ihren Teig zehn Minuten lang?
+    Das ist gar nicht nötig. Die Zeit macht die Arbeit, nicht deine Hände. Und
+    nach zwanzig Minuten ist die Kruste richtig knusprig. Vergesst nicht, den
+    Kanal zu abonnieren. Bis zum nächsten Mal, tschüss.`,
+  );
+  // The transcript says what comes next, for as long as there is no clip.
+  await button(page, "Find clips for me").click();
+  await expect(dialog(page)).toContainText("in Dutch, English, French, German");
+  await button(page, "10–30 s").click();
+  await page.getByLabel("Cut filler words and long pauses").check();
+  await page.getByLabel("Draft a post").check();
+  await button(page, "Find my clips").click();
+  await expect(button(page, "Clips 2")).toBeVisible();
+  await button(page, "Transcript").click();
+  await expect(page.getByText("Choose Start and End")).toBeVisible();
+  await expect(button(page, "Find clips for me")).toHaveCount(0);
+  await button(page, "Clips 2").click();
+
+  // Nobody is greeted by a clip.
+  const [question, claim] = [
+    "Warum kneten so viele Leute ihren Teig zehn Minuten lang?",
+    "Fast alle machen beim Brot denselben Fehler",
+  ];
+  const tool = (name: string) =>
+    page
+      .getByRole("group", { name: "Clip tools" })
+      .getByRole("button", { name });
+  await tool("Post").click();
+  await expect(page.getByLabel("Post title")).toHaveValue(question);
+  await expect(page.getByLabel("Hashtags")).toHaveValue(/#Teig/);
+  await expect(page.getByLabel("Hashtags")).not.toHaveValue(/Leute|Minuten/);
+
+  await page.getByRole("button", { name: claim }).first().click();
+  await expect(page.getByLabel("Post title")).toHaveValue(claim);
+  await tool("Tighten").click();
+  await expect(
+    page.getByRole("checkbox", { name: /^Remove filler words \(äh, ähm\)/ }),
+  ).toBeChecked();
+  await expect(page.getByText("1 found in this clip")).toBeVisible();
+  // "Um acht Uhr" is no "um".
+  const words = page.getByRole("group", { name: "Words in this clip" });
+  await expect(words.getByRole("button", { pressed: true })).toHaveText([
+    "Ähm,",
+  ]);
+  await expect(
+    words.getByRole("button", { name: "Um", exact: true }),
+  ).toBeVisible();
+});
+
+test("the finder says when it does not know a language", async ({
+  page,
+}, testInfo) => {
+  await openSpeech(
+    page,
+    testInfo,
+    `Привет всем, это мой новый канал. Почему так много людей делают одну и ту
+    же ошибку? Я не знаю, но это было очень дорого. Нам нужно только десять
+    минут, и всё будет хорошо. Что вы об этом думаете?`,
+  );
+  await button(page, "Clips 0").click();
+  await button(page, "Find clips").click();
+  await expect(dialog(page)).toContainText(
+    "ClipRune does not know this language, so it goes by questions, numbers and pauses.",
+  );
+  await button(page, "With AI").click();
+  await expect(dialog(page)).not.toContainText("does not know this language");
+  await button(page, "On this device").click();
+  await button(page, "10–30 s").click();
+  await button(page, "Find my clips").click();
+  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
+    "Почему так много людей делают одну и ту же ошибку?",
+  );
 });

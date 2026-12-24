@@ -1,6 +1,6 @@
 import type { Captions, Comparison } from "./correct-captions";
-import { isStopWord } from "./emphasis";
 import { readWords, textOf, withCapital, type Heard } from "./follow-script";
+import { ENGLISH } from "./idiom";
 import { compareWithNames } from "./name-captions";
 import { withSpellings, type FoundName, type Spelling } from "./names";
 import { wordsOf } from "./sentences";
@@ -27,8 +27,6 @@ const isNameLike = (words: readonly Heard[], heard: readonly Heard[]) =>
       /[\p{Lu}\p{N}]|\p{L}[.\-]\p{L}/u.test(word.word.slice(1)) ||
       (isCapital(word) && !(word.begins && isCapital(heard[0]))),
   );
-const isSmall = (words: readonly Heard[]) =>
-  words.every(({ word }) => isStopWord(word));
 
 export type Noticed = Pick<Spelling, "said" | "name"> & {
   /** A name that can be misheard in other videos as well. */
@@ -38,6 +36,7 @@ export type Noticed = Pick<Spelling, "said" | "name"> & {
 export function noticeCorrection(
   before: string,
   after: string,
+  { isSmall } = ENGLISH,
 ): Noticed | undefined {
   const [old, now] = [before, after].map((text) => readWords(wordsOf(text)));
   const same = (one?: Heard, other?: Heard) => one?.word === other?.word;
@@ -51,7 +50,12 @@ export function noticeCorrection(
     words.slice(first, words.length - last),
   );
   for (const words of [heard, written])
-    if (!words.length || words.length > MOST || isSmall(words)) return;
+    if (
+      !words.length ||
+      words.length > MOST ||
+      words.every(({ word }) => isSmall(word))
+    )
+      return;
   const [letters, others] = [heard, written].map((words) =>
     words.map(({ letters }) => letters).join(""),
   );
