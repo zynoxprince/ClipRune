@@ -421,7 +421,8 @@ export function speechChunksToCues(
     if (!group) group = { start, end, words: [], speaker: chunk.speaker };
     group.end = end;
     group.words.push(...words);
-    if (/[.!?。！？]$/.test(text) || group.words.length >= maxWords) flush();
+    if (/[.!?。！？؟۔।॥]$/.test(text) || group.words.length >= maxWords)
+      flush();
   }
   flush();
   return output;

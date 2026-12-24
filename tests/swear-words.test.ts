@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  folded,
-  languagesOf,
-  placesIn,
-  starred,
-  type Rules,
-} from "@/lib/swear-words";
+import { inLatinLetters } from "@/lib/hinglish";
+import { languagesOf } from "@/lib/spoken-language";
+import { placesIn, starred, type Rules } from "@/lib/swear-words";
 
 const rules = (changes: Partial<Rules> = {}): Rules => ({
   swearing: "all",
@@ -109,6 +105,41 @@ describe("swear words", () => {
       found("Dick Cheney met Randi in Lund", { languages: ["en", "hi"] }),
     ).toEqual([]);
     expect(found("Don't be a dick. DICK!")).toEqual(["dick", "DICK"]);
+    // In Hindi, a capital letter says nothing where a sentence begins.
+    const hindi = { languages: ["hi" as const] };
+    expect(found("Lund. “Randi” kya, Lund", hindi)).toEqual(["Lund", "Randi"]);
+    expect(found("Kya randi hai Randi Berg", hindi)).toEqual(["randi"]);
+    expect(found("Dick hai", { languages: ["en", "hi"] })).toEqual([]);
+  });
+
+  it("are the same ones in Hindi and in Latin letters", () => {
+    const words = {
+      strong: `चूत चूतिया चुतिया चुतिये चूतियापा चूतियों चूतड़ मादरचोद मादरचोदों बहनचोद
+        भेनचोद भैनचोद भैंचोद भैंचो भोसड़ा भोसड़ी भोसडी भोसड़ीके गांडू गाँडू गांड गाँड गांड़ गाण्ड
+        गांडुओं लंड लण्ड लौड़ा लौड़े लौडे लवड़े लोडे रंडी रण्डी रंडियां रंडीबाज चोदना चोदने
+        चोदू चोद चोदा चोदी चोदो चुदाई झांट झाँट झांटू भड़वा भड़वे भड़वों`,
+      all: `हरामी हरामियों हरामजादा हरामज़ादे हरामजादी हरामखोर कमीना कमीने कमीनी कमीनो
+        कमीनों कुतिया`,
+    };
+    // Every one of these reads like another one of them, or nearly.
+    const others = `चुड़ैल चुटिया चोटी चोटियों चोटियां कुटिया चूजे छोड़ छोड़ो छोड़ना छोड़ने लंदन लौटा
+      लौटे लोड लोडेड गंदा गंदी गाड़ी गाड़ियों रानी रंग रंगीन भड़क बहनों भैंस भाई हराना हराम
+      कमी कमीज कामिनी झंडा चूना चूड़ी चुनाव बोसा मदर बहन अंडा ठंडा ठंड`;
+    const hindi = { languages: ["hi" as const] };
+    for (const swearing of ["strong", "all"] as const)
+      for (const word of words[swearing].split(/\s+/)) {
+        const latin = inLatinLetters(word);
+        expect(found(word, { ...hindi, swearing }), word).toEqual([word]);
+        expect(found(latin, { ...hindi, swearing }), latin).toEqual([latin]);
+        // A letter and the dot below it can also be a single sign.
+        const composed = word
+          .replaceAll("ड\u093c", "\u095c")
+          .replaceAll("ज\u093c", "\u095b");
+        expect(found(composed, { ...hindi, swearing })).toEqual([composed]);
+      }
+    for (const word of others.split(/\s+/))
+      for (const text of [word, inLatinLetters(word)])
+        expect(found(text, hindi), text).toEqual([]);
   });
 
   it("are found where a transcript puts spaces that nobody writes", () => {
@@ -206,46 +237,12 @@ describe("stars", () => {
     );
   });
 
+  it("are found after letters that are longer when they are small", () => {
+    expect(found("İİİ 😀 fuck")).toEqual(["fuck"]);
+  });
   it("count letters the way people do", () => {
     expect(hidden("씨발")).toBe("씨*");
     expect(hidden("चूतिया है", { languages: ["hi"] })).toBe("चू** है");
     expect(hidden("このクソゲー")).toBe("このク*ゲー");
-  });
-});
-
-describe("a text to compare", () => {
-  it("has every letter in its place", () => {
-    const text = "İstanbul ÉTÉ Straße Ёлка ﬁn 😀 𝐀 “O’Brien” Ñandú Ångström";
-    expect(folded(text)).toHaveLength(text.length);
-    expect(folded(text)).toContain("ete straße елка");
-    expect(folded("Coño, Möse, café")).toBe("coño, möse, cafe");
-    // Places after such letters still fit.
-    expect(found("İİİ 😀 fuck")).toEqual(["fuck"]);
-  });
-});
-
-describe("the language of a transcript", () => {
-  const of = (text: string) => languagesOf(text.split(" "));
-  it("shows in its most common words", () => {
-    expect(of("this is the first time that you have it")).toEqual(["en"]);
-    expect(of("das ist nicht so einfach und ich weiß es")).toEqual(["de"]);
-    expect(of("mais c'est pas grave, on est dans la rue")).toEqual(["fr"]);
-    expect(of("eso es lo que hay, pero muy bien")).toEqual(["es"]);
-    expect(of("non sono qui, ma questo è per te")).toEqual(["it"]);
-    expect(of("ik heb het niet, maar dat is goed")).toEqual(["nl"]);
-    expect(of("nie wiem, co to jest i jak")).toEqual(["pl"]);
-    expect(of("मुझे नहीं पता")).toEqual(["en"]);
-    expect(languagesOf([])).toEqual(["en"]);
-  });
-  it("can be two of them", () => {
-    const text =
-      "this is what you get when they know it das ist nicht so einfach und ich weiß es";
-    expect(of(text)).toEqual(["en", "de"]);
-  });
-  it("needs only some of a long one", () => {
-    const text = Array.from({ length: 20_000 }, (_, at) =>
-      at % 4 ? "word" : "und",
-    );
-    expect(languagesOf(text)).toEqual(["de"]);
   });
 });

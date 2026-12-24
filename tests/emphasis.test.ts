@@ -76,6 +76,31 @@ describe("heuristic emphasis", () => {
     expect(normalizeToken("“Don’t,”")).toBe("don’t");
     expect(normalizeToken("$100.")).toBe("$100");
   });
+
+  it("knows where a word ends in letters with vowels above or below", () => {
+    // These are different words, though their first letter is the same.
+    const small = ["का", "की", "को", "के"];
+    expect(small.map((word) => normalizeToken(`“${word}”।`))).toEqual(small);
+    expect(normalizeToken("(सब्ज़ी)...")).toBe("सब्ज़ी");
+    expect(normalizeToken("كِتَابٌ،")).toBe("كِتَابٌ");
+    // The sign that makes an emoji colorful is a mark as well.
+    expect(normalizeToken("Love❤\ufe0f")).toBe("love");
+    expect(normalizeToken("❤\ufe0f")).toBe("");
+    const cue = { keywords: ["गलती"] };
+    expect(isKeyword(cue, "गलती,")).toBe(true);
+    expect(isKeyword(cue, "गलत")).toBe(false);
+    expect(isKeyword({ keywords: ["को"] }, "की")).toBe(false);
+    // The way it was stored before.
+    expect(isKeyword({ keywords: ["गलत"] }, "गलती")).toBe(true);
+  });
+
+  it("takes no word for shouting where there are no capitals", () => {
+    const own = (text: string) =>
+      heuristicEmphasis([cue("own", text)]).get("own")?.keywords;
+    expect(own("NASA को ये बात पता है")).toEqual(["nasa"]);
+    expect(own("ये बात सब को पता है")).toBeUndefined();
+    expect(own("هذا كل ما في الأمر")).toBeUndefined();
+  });
 });
 
 describe("AI emphasis", () => {

@@ -44,10 +44,12 @@ export function TranscriptDialog({
   onClose,
   onImport,
   onTranscribe,
-  language,
-  onLanguageChange,
   model,
   onModelChange,
+  language,
+  onLanguageChange,
+  latin,
+  onLatinChange,
   hasKey,
   problem,
   onKeepBegun,
@@ -407,6 +409,8 @@ export function TranscriptDialog({
             onModelChange={onModelChange}
             language={language}
             onLanguageChange={onLanguageChange}
+            latin={latin}
+            onLatinChange={onLatinChange}
             disabled={busy}
           />
           <details className={styles.more}>
@@ -461,36 +465,39 @@ export function TranscriptDialog({
               : "Works for up to 4 hours. That takes a while, so keep this tab open. You can go on editing, and if you stop early you can keep the captions made so far."}
           </p>
           {!busy && (
-            <button
-              className="button primary full"
-              disabled={!hasMedia || !!tooLarge || (cloud && !hasKey)}
-              onClick={() => {
-                readVersion.current++;
-                onTranscribe(script, only);
-              }}
-            >
-              <Mic size={16} />{" "}
-              {cloudModel
-                ? `Transcribe with ${cloudModel.name}`
-                : "Download model & transcribe"}
-            </button>
-          )}
-          {cloudModel && !hasKey && (
-            <p className="error-text">
-              Add your OpenRouter API key in AI settings to use{" "}
-              {cloudModel.name}, or choose on-device Whisper.
-            </p>
-          )}
-          {tooLarge && (
-            <p className="error-text">
-              {tooLarge} You can still import a transcript.
-            </p>
-          )}
-          {!hasMedia && (
-            <p className="hint">
-              Import a video to use local transcription. The sample already has
-              a transcript.
-            </p>
+            <div className="dialog-footer">
+              {!hasMedia ? (
+                <p className="hint">
+                  Import a video to use local transcription. The sample already
+                  has a transcript.
+                </p>
+              ) : tooLarge ? (
+                <p className="error-text">
+                  {tooLarge} You can still import a transcript.
+                </p>
+              ) : (
+                cloudModel &&
+                !hasKey && (
+                  <p className="error-text">
+                    Add your OpenRouter API key in AI settings to use{" "}
+                    {cloudModel.name}, or choose on-device Whisper.
+                  </p>
+                )
+              )}
+              <button
+                className="button primary full"
+                disabled={!hasMedia || !!tooLarge || (cloud && !hasKey)}
+                onClick={() => {
+                  readVersion.current++;
+                  onTranscribe(script, only);
+                }}
+              >
+                <Mic size={16} />{" "}
+                {cloudModel
+                  ? `Transcribe with ${cloudModel.name}`
+                  : "Download model & transcribe"}
+              </button>
+            </div>
           )}
         </>
       )}

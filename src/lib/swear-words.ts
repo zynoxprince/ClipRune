@@ -1,4 +1,5 @@
 import { graphemes } from "./caption-layout";
+import { DOT, folded, listed, type Language } from "./spoken-language";
 import { hasUnspacedWords, WITHOUT_SPACES } from "./word-likeness";
 
 /**
@@ -102,16 +103,19 @@ const WORDS = {
     },
   },
   hi: {
-    strong: `चूत* चुतिय* मादरचो* बहनचो* बहन_चो* भेनचो* भोसड* गांडू* गाँडू* गांड गाँड
-      लंड लौड[ाे़]* रंडी* रण्डी* चोद(?:ना|ने|ू|ो|ा|ी)? चुदाई* झांट* झाँट* भड़व*
-      ch[uo]+ti(?:ya|ye|yo|yapa|yapanti|yon)s? ma+da?r_?chod*
-      bh?[ea]h?[ae]?n_?chod* bhosad* bhosd* gaa+nd gaa+ndu bsdk chudai*
-      jhaa?nt* bhadw[ae]*`,
-    mild: "हरामी* हरामज* हरामखोर* कमीन(?:ा|े|ी|ो|ों) कुतिया haram(?:zad|khor)*",
+    strong: `चूत* चुत चुतिय* मादरचो* बहनचो* बहन_चो* भेनचो* भैनचो* भैंचो* भोसड*
+      गा(?:[ंँ]|[णन]्)ड गा(?:[ंँ]|[णन]्)ड[ूु]* ल(?:[ंँ]|[णन]्)ड लौड[ाे]* लवड[ाे] लोडे
+      र(?:[ंँ]|[णन]्)डी* र(?:[ंँ]|[णन]्)डिय* चोद(?:न[ाेी]|[ाीूेो])? चुदाई* चुदाइय*
+      झा[ंँ]ट* भडव*
+      ch(?:u+|oo+)ti(?:ya|ye|yo|yapa|yape|yapanti|yon)s? ma+da?r_?chod*
+      bh?[ea]h?[aei]?n_?chod* bh[ea]h?[aei]?ncho bhosad* bhosd* gaa+nd(?:u|uon)? bsdk
+      chudai(?:yan|yon)? jhaa?nt* bhad[vw][aeo]*`,
+    mild: `हरामी* हरामिय* हरामज* हरामखोर* कमीन(?:ा|े|ी|ो|ों) कुतिया
+      haramiy* haram(?:zad|jad|khor)*`,
     only: {
-      strong:
-        "gandu? chod chodu chodna choot chut lund lauda laude lavd[ae] lode",
-      mild: "harami kamin[ae]y?",
+      strong: `gandu? ganduon chod(?:n[aei]|[aeiou])? choot chut chutad* lund
+        lauda laude la[vw]d[ae] lode randi randiy* randiba*`,
+      mild: "harami kamin[ae]y? kame+n(?:a|e|i|o|on) kutiya",
     },
   },
   ru: {
@@ -152,69 +156,25 @@ const WORDS = {
     mild: "gown[oaiy]* cholern*",
     only: { strong: "cip[aęy] huj", mild: "dup[aęy]" },
   },
-} as const satisfies Record<string, Words>;
-export type Language = keyof typeof WORDS;
-
-/**
- * Words that nobody can do without, to tell which language is spoken. Of any
- * text in one of these languages they are a sixth or more, and of a text in
- * another one at most a twentieth.
- */
-const COMMON: Partial<Record<Language, string>> = {
-  en: `the and of that it you for this have with are but not they my what just
-    like your he she his her how would them there one out when then who get got
-    know going from about im its dont`,
-  es: `el los las y es una con del pero muy yo lo eso esto cuando hay ya su fue
-    tiene porque asi donde soy estoy esta al`,
-  fr: `les des et est pas elle vous nous qui dans pour sur mais du au une avec
-    etre ai sont fait bien cette comme plus tout on mon je c'est j'ai ça`,
-  de: `der das und ist nicht ich ein eine zu mit den auf wir sie er auch dass war
-    aber wie im von für hat sich noch du mir mich ja dem es`,
-  pt: `o os e um uma nao do em eu ele ela voce com mais mas isso foi muito vai
-    aqui gente da na ao sao pra`,
-  it: `il gli che di per non sono ho questo quello anche piu perche della nel
-    cosa tutto bene del hai ma dei`,
-  nl: `het een van ik dat niet ze op zijn voor met maar wat ook hij aan heb
-    hebben dan nog wel naar te bij`,
-  hi: `hai ka ki ko mein nahi nahin kya yeh ye woh aur toh bhi tha thi hain kar
-    raha rahe mujhe tum hum ek yaar bhai ho gaya`,
-  pl: `i w nie na sie z jest ze jak co tak ale ty juz po czy tylko mnie jestem`,
-};
-const SPOKEN_SHARE = 0.1;
-/** Short texts have words that also exist elsewhere, but not as many. */
-const SECOND_LANGUAGE = 0.4;
-/** So many words tell it as well as all of them. */
-const SAMPLE = 1500;
+} as const satisfies Record<Language, Words>;
 
 /** Japanese and Chinese do not say where a word begins or ends. */
 const UNSPACED: readonly Language[] = ["ja", "zh"];
 const LETTER = "[\\p{L}\\p{M}\\p{N}]";
 /** Words that are also names, which begin with a capital letter. */
 const NAMES = new Set(["dick", "randi", "lund", "lauda"]);
-
-/** Letters and signs that are written in more than one way. */
-const SAME: Readonly<Record<string, string>> = {
-  ...{ ё: "е", й: "и", أ: "ا", إ: "ا", آ: "ا", ة: "ه", ى: "ي" },
-  ...{ "’": "'", "‘": "'" },
-};
-/** Accents, but not the dots that make another letter of a German one. */
-const ACCENTED = /^\p{L}[\u0300-\u0303\u0327]$/u;
-/** A text to compare, with every letter still in its place. */
-export const folded = (text: string): string =>
-  text.replace(/[^ -~]|[A-Z]/gu, (letter) => {
-    const small = letter.toLowerCase();
-    // Some letters are longer when they are small.
-    if (small.length !== letter.length) return letter;
-    const parts = small.normalize("NFD");
-    if (small !== "ñ" && ACCENTED.test(parts)) return parts[0];
-    return SAME[small] ?? small;
-  });
+/** Where Hindi is spoken they are hardly ever names, unless they look so. */
+const RARE_NAMES = new Set(["randi", "lund", "lauda"]);
+/** What is before the first word of a sentence. */
+const BEFORE_SENTENCE = /(?:^|[.!?…।]["'”’»)\]]*\s)[^\p{L}\p{N}]*$/u;
 
 /** Turns words of a list into a pattern for a text that is `folded`. */
 function patternOf(words: readonly string[], isUnspaced = false) {
   const source = words
     .map(folded)
     .join("|")
+    .replaceAll(DOT, "")
+    .replace(/[कखगजडढफय]/g, `$&${DOT}?`)
     .replaceAll("*", "[\\p{L}\\p{M}]*")
     .replaceAll("_", "(?:[^\\p{L}\\p{N}]{1,3})");
   const [before, after] = isUnspaced
@@ -223,7 +183,6 @@ function patternOf(words: readonly string[], isUnspaced = false) {
   return new RegExp(`${before}(?:${source})${after}`, "gu");
 }
 
-const listed = (words = "") => words.split(/\s+/).filter(Boolean);
 /** Every list that counts where some languages are spoken. */
 const swearPatterns = remembered((key) => {
   const [languages, mild] = key.split(":");
@@ -351,11 +310,16 @@ export function placesIn(
   if (swearing) {
     const key = `${languages.join()}:${swearing === "all" ? "mild" : ""}`;
     places.push(
-      ...find(swearPatterns(key), "swear").filter(
-        ({ from, to }) =>
-          !NAMES.has(folded(text.slice(from, to))) ||
-          !/^\p{Lu}\p{Ll}/u.test(text.slice(from, to)),
-      ),
+      ...find(swearPatterns(key), "swear").filter(({ from, to }) => {
+        const word = text.slice(from, to);
+        const isName = NAMES.has(folded(word)) && /^\p{Lu}\p{Ll}/u.test(word);
+        return (
+          !isName ||
+          // The first word of a sentence has a capital letter anyway.
+          (RARE_NAMES.has(folded(word)) &&
+            BEFORE_SENTENCE.test(text.slice(0, from)))
+        );
+      }),
       ...find([UNSAID], "unsaid"),
     );
   }
@@ -373,37 +337,6 @@ export const inOrder = (places: readonly Place[]): Place[] =>
       } else all.push({ ...place });
       return all;
     }, []);
-
-let spokenIn: Map<string, Language[]> | undefined;
-/** Which languages some words are from, as far as that is known here. */
-export function languagesOf(words: readonly string[]): Language[] {
-  if (!spokenIn) {
-    spokenIn = new Map();
-    for (const [language, common] of Object.entries(COMMON))
-      for (const word of listed(folded(common)))
-        spokenIn.set(word, [
-          ...(spokenIn.get(word) ?? []),
-          language as Language,
-        ]);
-  }
-  const step = Math.max(1, Math.floor(words.length / SAMPLE));
-  const counts = new Map<Language, number>();
-  let all = 0;
-  for (let at = 0; at < words.length; at += step) {
-    const [word] = folded(words[at]).match(/\p{L}[\p{L}\p{M}']*/u) ?? [];
-    if (!word) continue;
-    all++;
-    for (const language of spokenIn.get(word) ?? [])
-      counts.set(language, (counts.get(language) ?? 0) + 1);
-  }
-  const least = Math.max(
-    all * SPOKEN_SHARE,
-    Math.max(0, ...counts.values()) * SECOND_LANGUAGE,
-  );
-  const spoken = [...counts].filter(([, count]) => count >= least);
-  // Whoever says nothing else swears in English.
-  return spoken.length ? spoken.map(([language]) => language) : ["en"];
-}
 
 /** A text with stars for these places. */
 export function starred(text: string, places: readonly Place[]): string {

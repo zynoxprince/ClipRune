@@ -180,6 +180,7 @@ export function editorCommands({
   onSpeed,
   onClip,
   onTranscriptTab,
+  onLatin,
   onSpeakers,
   onBackup,
   onHome,
@@ -223,6 +224,8 @@ export function editorCommands({
   onSpeed?: (speed: number) => void;
   onClip: (clip: Clip) => void;
   onTranscriptTab: () => void;
+  /** Absent for captions without any Hindi letters. */
+  onLatin?: () => void;
   onSpeakers: () => void;
   onBackup: () => void;
   onHome: () => void;
@@ -334,6 +337,18 @@ export function editorCommands({
             "language",
             "Project",
           ),
+          ...(onLatin
+            ? [
+                {
+                  id: "latin-letters",
+                  label: "Write captions in Latin letters (Hinglish)",
+                  group: "Project",
+                  keywords:
+                    "hindi roman romanize romanise transliterate transliteration devanagari alphabet script",
+                  run: onLatin,
+                },
+              ]
+            : []),
           dialogCommand(
             open,
             "correct",

@@ -6,6 +6,7 @@ export const LANGUAGES = [
   "French",
   "German",
   "Hindi",
+  "Hinglish",
   "Portuguese",
   "Italian",
   "Japanese",
@@ -15,6 +16,13 @@ export const LANGUAGES = [
   "Korean",
   "Dutch",
 ] as const;
+export type Language = (typeof LANGUAGES)[number];
+/** What people call Hinglish is written in more than one way. */
+const HINGLISH =
+  "Hinglish: everyday spoken Hindi in Latin letters, spelled the way people write it in chats (such as “kya aap jante hain”), with common English words kept in English, and without any Devanagari letters";
+/** A language as a model has to be asked for it. */
+export const inWords = (language: Language) =>
+  language === "Hinglish" ? HINGLISH : language;
 const lineSchema = z.object({
   id: z.string().min(1).max(150),
   text: z.string().trim().min(1).max(4000),

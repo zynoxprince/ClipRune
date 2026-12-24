@@ -79,8 +79,6 @@
 /* From the beginning of the clip to its end. */
 .player {
   grid-area: player;
-  /* The buttons at the end are in front of everything else. */
-  scroll-margin: 16px 0 140px;
 }
 
 .strip {

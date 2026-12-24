@@ -40,7 +40,8 @@ There is a sample to explore first, which needs neither a video nor a key.
 - **Who is talking**: give the people in an interview a name and a color. Captions can show both, and names go into WebVTT and text files. Cloud models know the same person through a whole recording; for all other captions, a menu next to them says who talks from there on.
 - **Names and terms that are always right.** List your product, your guests and your jargon once, and every new transcript gets them right, also where a speech model has never heard of them. Correct one by hand, and ClipRune offers to do the same everywhere else.
 - **Correct misheard words** by comparing them with the text that was read. Names, terms and punctuation become right; what was said in other words is up to you.
-- Imports SRT, WebVTT and plain text, finds and replaces words, and translates captions into 13 languages.
+- **Hindi the way people type it.** One click writes captions in Hindi letters with Latin ones, “kya aapko pata hai” instead of “क्या आपको पता है”, along with titles and posts. With a script, they get its spelling.
+- Imports SRT, WebVTT and plain text, finds and replaces words, and translates captions into 13 languages and Hinglish.
 - 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. **Save your own style**, with your handle and logo, and let new projects start with it.
 
 **Cut and arrange**

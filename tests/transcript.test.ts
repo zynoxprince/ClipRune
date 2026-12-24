@@ -630,6 +630,25 @@ describe("speech caption segmentation", () => {
     });
     expect(cues[1].text).toBe("Here is another useful thought.");
   });
+  it("ends captions where sentences end in other languages, too", async () => {
+    const { speechChunksToCues } = await import("../src/lib/transcript");
+    for (const [first, second] of [
+      ["यह सही है।", "और यह भी"],
+      ["राम राम॥", "फिर मिलते हैं"],
+      ["ما هذا؟", "هذا جيد"],
+      ["یہ ٹھیک ہے۔", "اور یہ بھی"],
+      ["これは何？", "いいね"],
+    ])
+      expect(
+        speechChunksToCues(
+          `${first} ${second}`.split(" ").map((text, at) => ({
+            text,
+            timestamp: [at * 0.3, (at + 1) * 0.3],
+          })),
+          10,
+        ).map(({ text }) => text),
+      ).toEqual([first, second]);
+  });
   it("keeps pauses, clamps missing end times, and rejects invalid chunks", async () => {
     const { speechChunksToCues } = await import("../src/lib/transcript");
     const cues = speechChunksToCues(

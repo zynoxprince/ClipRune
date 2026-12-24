@@ -59,7 +59,7 @@ Twenty names take 0.4 seconds for an hour of speech. The names stay in the brows
 
 ## Selection and recovery
 
-The editor keeps language and model choices in the current tab. Starting transcription captures both once. Closing and reopening the transcript dialog shows the active choices; controls are disabled while that job runs. Compatibility audio preparation retains the same selection.
+The browser remembers the choices of language and model. Starting transcription captures both once. Closing and reopening the transcript dialog shows the active choices; controls are disabled while that job runs. Compatibility audio preparation retains the same selection.
 
 Progress and cancellation remain available on both transcript tabs and in the editor after closing the dialog, with the time that is left for long videos. Stopping early keeps what is there: captions that reach at least a minute can be used as they are. A failure remains visible until dismissed, retried, resolved by importing captions, or cleared by a source/editor change. A delayed error from an old worker cannot replace the current job's state. If captions change while recognition runs, completed speech is downloaded as SRT instead of overwriting the newer edits.
 

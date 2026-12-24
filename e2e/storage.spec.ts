@@ -69,6 +69,62 @@ test("storage management backs up edits, removes only video, and reattaches sour
   ).toBeVisible();
 });
 
+test("whoever leaves device storage early does so when all is done", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  /** Presses two buttons before anything can happen in between. */
+  const pressBoth = async (first: string, second: string) => {
+    const [one, two] = await Promise.all(
+      [first, second].map((name) => button(name).elementHandle()),
+    );
+    await page.evaluate(
+      ([one, two]) => {
+        (one as HTMLElement).click();
+        (two as HTMLElement).click();
+      },
+      [one, two],
+    );
+  };
+  await page.goto("/");
+  await button("Import a video").click();
+  await page.getByLabel("Upload video").setInputFiles(fixture);
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await button("Device storage").click();
+  await button("Remove video copy").click();
+
+  // What failed has to be seen, even if somebody was about to go.
+  await page.evaluate(() => {
+    const remove = IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete = function (...key) {
+      IDBObjectStore.prototype.delete = remove;
+      if (this.name === "media") throw new Error("The disk is not there.");
+      return remove.apply(this, key);
+    };
+  });
+  await pressBoth("Remove stored video", "Close dialog");
+  await expect(page.getByRole("dialog")).toContainText(
+    "The disk is not there.",
+  );
+  await expect(button("Remove stored video")).toBeEnabled();
+
+  // The browser takes its time to say how much room there is now.
+  await page.evaluate(() => {
+    const { storage } = navigator;
+    const estimate = storage.estimate.bind(storage);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    storage.estimate = () => promise.then(estimate);
+    Object.assign(window, { letGo: resolve });
+  });
+  await button("Remove stored video").click();
+  await expect(page.getByText(/Stored video removed/)).toBeVisible();
+  await button("Close dialog").click();
+  await page.evaluate(() => (window as unknown as { letGo(): void }).letGo());
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".missing-media")).toBeVisible();
+});
+
 test("browser persistence denial is reported accurately", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator.storage, "persisted", {

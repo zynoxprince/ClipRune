@@ -273,7 +273,9 @@ export function TranslationDialog({
             onChange={(e) => setLanguage(e.target.value)}
           >
             {LANGUAGES.map((l) => (
-              <option key={l}>{l}</option>
+              <option key={l} value={l}>
+                {l === "Hinglish" ? "Hinglish (Hindi in Latin letters)" : l}
+              </option>
             ))}
           </select>
         </div>

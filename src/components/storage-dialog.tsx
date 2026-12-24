@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
   Download,
   HardDrive,
@@ -41,6 +41,12 @@ export function StorageDialog({
   const [persistent, setPersistent] = useState<boolean>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  /** Nobody is kept here for longer than it takes to finish something. */
+  const [leaving, setLeaving] = useState(false);
+  const leave = useEffectEvent(onClose);
+  useEffect(() => {
+    if (leaving && !busy) leave();
+  }, [leaving, busy]);
   const [confirm, setConfirm] = useState<string>();
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -73,6 +79,11 @@ export function StorageDialog({
       alive = false;
     };
   }, []);
+  /** Says what went wrong, also to somebody who was about to leave. */
+  function fail(problem: string) {
+    setLeaving(false);
+    setError(problem);
+  }
   async function remove(id: string) {
     setBusy(true);
     setError("");
@@ -98,7 +109,7 @@ export function StorageDialog({
       setEstimate(await navigator.storage?.estimate?.().catch(() => undefined));
     } catch (cause) {
       onSaveError?.(cause, id);
-      setError(
+      fail(
         cause instanceof Error
           ? cause.message
           : "Could not remove the stored video. Try again.",
@@ -120,7 +131,7 @@ export function StorageDialog({
       if (!media) throw new Error("There is no copy to save anymore.");
       download(media, fileName);
     } catch (error) {
-      setError(
+      fail(
         error instanceof Error ? error.message : "Could not read this file.",
       );
     } finally {
@@ -146,7 +157,7 @@ export function StorageDialog({
           : "The browser did not grant persistent storage. Your projects remain available, but keep backups and original videos.",
       );
     } catch {
-      setError("The browser could not change its storage policy.");
+      fail("The browser could not change its storage policy.");
     } finally {
       setBusy(false);
     }
@@ -163,9 +174,7 @@ export function StorageDialog({
     <Dialog
       title="Storage on this device"
       wide
-      onClose={() => {
-        if (!busy) onClose();
-      }}
+      onClose={() => setLeaving(true)}
     >
       <p className="muted">
         Your projects and copies of their videos live in this browser. Back up

@@ -71,8 +71,6 @@
 
 .clip {
   flex-wrap: wrap;
-  /* What follows the batch must not stop behind the buttons. */
-  scroll-margin: 12px 0 150px;
 }
 
 .left {

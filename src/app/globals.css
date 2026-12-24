@@ -1324,6 +1324,10 @@ h1 span {
   gap: 10px;
   margin-top: 24px;
 }
+/* What comes into view must not end up behind the footer. */
+.dialog:has(.dialog-footer) {
+  scroll-padding: 16px 0 150px;
+}
 /* Always in reach, however long the dialog is. */
 .dialog-footer {
   position: sticky;

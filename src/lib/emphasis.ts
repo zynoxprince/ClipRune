@@ -121,18 +121,24 @@ export const EMOJI_MAP: Record<string, string> = {
   repeat: "🔁",
 };
 
+/** From the first letter or digit to the last one, with the marks on it. */
+const WORD = /[\p{L}\p{N}$%](?:.*[\p{L}\p{N}$%])?\p{M}*/su;
 export function normalizeToken(token: string): string {
-  return token
-    .toLowerCase()
-    .replace(/^[^\p{L}\p{N}$%]+|[^\p{L}\p{N}$%]+$/gu, "")
-    .replace(/['’]s$/u, "");
+  const [word = ""] = token.toLowerCase().match(WORD) ?? [];
+  return word.replace(/['’]s$/u, "");
 }
 /** True when this word of the cue is one of its emphasized keywords. */
-export function isKeyword(cue: Pick<Cue, "keywords">, token: string): boolean {
-  if (!cue.keywords?.length) return false;
-  const normalized = normalizeToken(token);
-  return !!normalized && cue.keywords.includes(normalized);
+export function isKeyword(
+  { keywords }: Pick<Cue, "keywords">,
+  token: string,
+): boolean {
+  if (!keywords?.length) return false;
+  const word = normalizeToken(token);
+  if (!word) return false;
+  // Projects from before have them without the last vowel of a Hindi word.
+  return keywords.includes(word) || keywords.includes(withoutMarks(word));
 }
+const withoutMarks = (word: string) => word.replace(/\p{M}+$/u, "");
 
 function emojiFor(tokens: string[]): string | undefined {
   for (const token of tokens) {
@@ -153,7 +159,12 @@ function score(token: string, position: number, total: number): number {
   let value = 0;
   if (/\d/.test(token)) value += 5;
   if (POWER.has(word)) value += 4;
-  if (token.length > 1 && token === token.toUpperCase() && /\p{L}/u.test(token))
+  // Most alphabets have no capitals, so nothing can be told from them there.
+  if (
+    token.length > 1 &&
+    token === token.toUpperCase() &&
+    /\p{Lu}/u.test(token)
+  )
     value += 3;
   if (word.length >= 7) value += 1.5 + Math.min(2, (word.length - 7) * 0.2);
   if (position === total - 1) value += 0.3;

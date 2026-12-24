@@ -91,7 +91,8 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 - **Styles**, 9 fonts, letter case, entrances, outline, colors and the number of words on screen. **Vertical position** can also be dragged on the picture, where it snaps to the middle and the safe area.
 - **Highlight key words** colors the most important word of a caption, and **Add emoji** places a fitting one now and then. **Quick pick** decides on the device; **Pick with AI** asks your model, and only words that really occur are accepted.
 - Word by word styles follow the real timing of each word where a cloud model has measured it, and an even split otherwise.
-- **Translate captions** into 13 languages, one batch at a time, so that a failure loses nothing. The originals are kept.
+- **Translate captions** into 13 languages or into Hinglish, one batch at a time, so that a failure loses nothing. The originals are kept.
+- Captions in Hindi can have [Latin letters](#hindi-in-latin-letters).
 - **Save this style for other videos** keeps all of it for the next ones, see [your styles](#templates-and-effects).
 
 Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed when they are imported, unknown tags stay as text, and what is exported can be imported again without a change.
@@ -120,6 +121,18 @@ Captions keep their times and nothing is added that nobody said. Titles, posts a
 A script also works while transcribing. **Follow a script** in **Transcribe audio** takes the text; recordings that were read from a script have it already. **Keep what was heard** then brings back the words of the speech model. And if you only have a text without any times, **Time it by the voice** in **Import transcript** listens when each word is said.
 
 Both comparisons happen on your device. The list of names stays in this browser, and a script is a part of its project. Languages that put no spaces between words, such as Chinese, Japanese and Thai, cannot be compared yet.
+
+### Hindi in Latin letters
+
+Speech models write Hindi with its own letters. Many people who watch short videos would rather read it the way they chat: "Kya aapko pata hai?" instead of "क्या आपको पता है?". ClipRune can write it like that, on your device and without a key.
+
+- **Write it in Latin letters (Hinglish)** is a choice below the spoken language when you transcribe, a link above captions with Hindi letters, and a command. After a transcription in Hindi, the message offers it as well. **Always do that** remembers it for new captions, also for files that you import.
+- Titles, titles on the picture, posts with their hashtags, highlighted words and the names of speakers change along with the captions. It is one step, and **Take it back** undoes it. Texts that you have put on the picture stay as they are.
+- Words are spelled the way most people do it ("nahi", "zyada", "accha"), English ones in English ("video", "subscribe"), and abbreviations in capitals (NASA, UPSC). The words themselves stay: "angrezi" does not become "English".
+- **Your own spelling comes from your script.** Not everybody writes "mein"; some write "me", others "main". If you follow a script in Latin letters, captions get them by themselves, and every word is spelled like in the script, even if that says "pta h" for "पता है".
+- **Bleep words** finds swear words in both letters, and words from your list stay hidden after the change.
+
+Translating into **Hinglish** is something else. An AI model says it in other words, and it works for captions in every language.
 
 ### Who is talking
 

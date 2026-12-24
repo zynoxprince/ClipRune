@@ -2,6 +2,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { SpellCheck } from "lucide-react";
 import type { Difference } from "@/lib/correct-captions";
+import { hasHindiLetters } from "@/lib/hindi";
 import { keepNames, readNames } from "@/lib/known-names";
 import { compareWithNames } from "@/lib/name-captions";
 import { namesOf, withSpellings } from "@/lib/names";
@@ -36,7 +37,7 @@ function useComparison<C>(
   { cues, words }: Captioned,
   text: string,
   /** Has to stay the same function. */
-  compare: (project: Captioned, text: string) => C,
+  compare: (project: Captioned, text: string) => C | Promise<C>,
 ) {
   const [found, setFound] = useState<{
     text: string;
@@ -47,12 +48,18 @@ function useComparison<C>(
   const isFirst = !found;
   useEffect(() => {
     if (isKnown || !text.trim()) return;
+    let isWanted = true;
     const timer = setTimeout(
-      () =>
-        setFound({ text, cues, comparison: compare({ cues, words }, text) }),
+      async () => {
+        const comparison = await compare({ cues, words }, text);
+        if (isWanted) setFound({ text, cues, comparison });
+      },
       isFirst ? 0 : PAUSE,
     );
-    return () => clearTimeout(timer);
+    return () => {
+      isWanted = false;
+      clearTimeout(timer);
+    };
   }, [text, cues, words, compare, isKnown, isFirst]);
   return text.trim() ? { comparison: found?.comparison, isKnown } : {};
 }
@@ -75,12 +82,28 @@ function useDecisions() {
 }
 const countOf = (items: readonly Difference[]) =>
   items.reduce((sum, { count }) => sum + count, 0);
+const areHindi = (texts: readonly { text: string }[]) =>
+  texts.some(({ text }) => hasHindiLetters(text));
 
 type Part = {
   project: Project;
   hearing: Hearing;
   onApply: (correction: Correction) => void;
+  /** Writes captions in Hindi with Latin letters. */
+  onLatin: () => void;
 };
+/** Nothing in Hindi letters is ever like something in Latin ones. */
+const ToLatin = ({
+  children,
+  onLatin,
+}: Pick<Part, "onLatin"> & { children: ReactNode }) => (
+  <p className="hint">
+    {children}{" "}
+    <button className="text-link" onClick={onLatin}>
+      Write your captions in Latin letters, too
+    </button>
+  </p>
+);
 export function CorrectDialog({
   first,
   onLeave,
@@ -128,6 +151,7 @@ function WithNames({
   project,
   hearing,
   onApply,
+  onLatin,
   onLeave,
 }: Part & { onLeave: () => void }) {
   const field = useId();
@@ -141,6 +165,12 @@ function WithNames({
     (item) => !item.isKnown || isChosen(item) !== item.same,
   );
   const lists = { isChosen, onChoose: choose, hearing };
+  const isLatin =
+    areHindi(project.cues) &&
+    namesOf(text).some((name) => !hasHindiLetters(name));
+  const reason =
+    isLatin &&
+    "Your captions have Hindi letters, so names in Latin ones are not found in them.";
   return (
     <>
       <p className="muted">
@@ -168,9 +198,13 @@ function WithNames({
             : !project.cues.length
               ? "They will be written right as soon as there are captions."
               : !differences.length
-                ? "Nothing else in your captions sounds like one of them."
+                ? reason ||
+                  "Nothing else in your captions sounds like one of them."
                 : "What you tick is remembered for all of your videos."}
       </p>
+      {isLatin && (
+        <ToLatin onLatin={onLatin}>{!!differences.length && reason}</ToLatin>
+      )}
       <Differences
         {...lists}
         title="Misheard names"
@@ -247,6 +281,14 @@ function describe(
     .filter(Boolean)
     .join(" ");
 }
+/** A script in Hindi can have other letters than captions of the same words. */
+async function compareScript(project: Captioned, text: string) {
+  const letters =
+    hasHindiLetters(text) &&
+    !areHindi(project.cues) &&
+    (await import("@/lib/latin-captions").catch(() => undefined));
+  return compareWithScript(project, letters ? letters.latinScript(text) : text);
+}
 /** Compares captions with something that was read. */
 function WithScript({
   project,
@@ -254,17 +296,19 @@ function WithScript({
   onChange,
   hearing,
   onApply,
+  onLatin,
 }: Part & { text: string; onChange: (text: string) => void }) {
   const field = useId();
-  const { comparison, isKnown } = useComparison(
-    project,
-    text,
-    compareWithScript,
-  );
+  const { comparison, isKnown } = useComparison(project, text, compareScript);
   const { decided, isChosen, choose } = useDecisions();
   const differences = comparison?.differences ?? [];
   const chosen = differences.filter(isChosen);
   const lists = { isChosen, onChoose: choose, hearing };
+  const isLatin =
+    !!text.trim() && areHindi(project.cues) && !hasHindiLetters(text);
+  const reason =
+    isLatin &&
+    "Your captions have Hindi letters, but this text has Latin ones.";
   return (
     <>
       <p className="muted">
@@ -288,9 +332,12 @@ function WithScript({
         {!text.trim()
           ? "It stays on this device."
           : comparison && isKnown
-            ? describe(comparison, text)
+            ? (!comparison.share && reason) || describe(comparison, text)
             : "Comparing…"}
       </p>
+      {isLatin && (
+        <ToLatin onLatin={onLatin}>{!!comparison?.share && reason}</ToLatin>
+      )}
       <Differences
         {...lists}
         title="Misheard words"

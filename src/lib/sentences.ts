@@ -1,7 +1,7 @@
 import type { Cue } from "./types";
 
-export const ENDS_SENTENCE = /[.!?…。！？؟۔।]["'”’»)\]]*\s*$/u;
-const SENTENCES = /[^.!?…。！？؟۔।]+(?:[.!?…。！？؟۔।]+["'”’»)\]]*|$)/gu;
+export const ENDS_SENTENCE = /[.!?…。！？؟۔।॥]["'”’»)\]]*\s*$/u;
+const SENTENCES = /[^.!?…。！？؟۔।॥]+(?:[.!?…。！？؟۔।॥]+["'”’»)\]]*|$)/gu;
 /** A silence this long separates thoughts, whatever the punctuation says. */
 export const PAUSE = 0.8;
 /** Even a breathless speaker gets a break after this many words. */
@@ -11,7 +11,7 @@ export const spokenSentences = (text: string) =>
   (text.match(SENTENCES) ?? []).map((part) => part.trim()).filter(Boolean);
 
 /** Signs that belong to the word before them, although a space is between. */
-const CLOSES = /^[-–—…!?:;.,»”’"')\]%‰€°]+$/u;
+const CLOSES = /^[-–—…!?:;.,»”’"')\]%‰€°।॥۔؟،؛]+$/u;
 /** Signs that belong to the word after them. */
 const OPENS = /^[«“„‚‹([¿¡]+$/u;
 const DASH = /^[-–—]+$/;

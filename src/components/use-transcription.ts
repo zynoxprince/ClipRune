@@ -10,6 +10,7 @@ import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
 import type { Captions } from "@/lib/correct-captions";
 import { excerptOf, inSource, saidWithin, type Excerpt } from "@/lib/excerpts";
+import { hasHindiLetters, wantsLatinHindi } from "@/lib/hindi";
 import { knownVoices } from "@/lib/known-voices";
 import type { Range } from "@/lib/moves";
 import { captionsOfParts } from "@/lib/part-captions";
@@ -32,6 +33,8 @@ const NOBODY_HEARD =
 
 /** Captions as they were heard, and how the script has them if it was read. */
 export type HeardCaptions = Captions & {
+  /** The same in Latin letters, if somebody wants to have Hindi that way. */
+  latin?: Captions;
   read?: Captions & { corrected: number };
   /** The stretches that they are for. Absent for all of the source. */
   only?: readonly Range[];
@@ -52,31 +55,52 @@ type Job = {
   /** What is listened to, unless that is all of the source. */
   excerpt?: Excerpt;
   only?: readonly Range[];
+  /** How to write Hindi with Latin letters, where that is spoken. */
+  latin?: typeof import("@/lib/latin-captions");
   chunks: SpeechChunk[];
   words: Word[];
 };
 
 function captionsOf(
   heard: { chunks: SpeechChunk[]; words?: Word[] },
-  { project, excerpt, only }: Pick<Job, "project" | "excerpt" | "only">,
+  { project, excerpt, only, latin }: Omit<Job, "chunks" | "words">,
 ): HeardCaptions {
   const { script } = project;
   const source = excerpt ?? project;
-  const read = script ? captionsFromScript(heard, script, source) : null;
-  const placed = <T extends Range>(said: T[]) =>
-    excerpt ? inSource(excerpt, said) : said;
-  const [cues, scriptCues] = [
-    captionsOfParts(heard.chunks, source),
-    read?.cues ?? [],
-  ].map((cues) => placed(cues).map((cue) => ({ ...cue, id: uid() })));
+  const isHindi =
+    !!latin && heard.chunks.some(({ text }) => hasHindiLetters(text));
+  // A script says in which letters somebody writes, and how.
+  const isLatin = isHindi && !!script && !hasHindiLetters(script);
+  const read = script
+    ? captionsFromScript(
+        isLatin ? latin.latinSpeech(heard) : heard,
+        script,
+        source,
+      )
+    : null;
+  const placed = ({ cues, words }: Captions): Captions => {
+    const inPlace = <T extends Range>(said: T[]) =>
+      excerpt ? inSource(excerpt, said) : said;
+    return {
+      cues: inPlace(cues).map((cue) => ({ ...cue, id: uid() })),
+      ...(words?.length && { words: inPlace(words) }),
+    };
+  };
+  const captions = placed({
+    cues: captionsOfParts(heard.chunks, source),
+    words: heard.words,
+  });
+  const wanted = (captions: Captions) =>
+    isHindi && wantsLatinHindi() ? latin.latinCaptions(captions) : undefined;
+  const written = read && placed(read);
   return {
-    cues,
-    ...(heard.words?.length && { words: placed(heard.words) }),
-    ...(read && {
+    ...captions,
+    latin: wanted(captions),
+    ...(written && {
       read: {
-        ...read,
-        cues: scriptCues,
-        ...(read.words && { words: placed(read.words) }),
+        ...(wanted(written) ?? written),
+        // Somebody who spells a word in another way has heard the same one.
+        corrected: isLatin ? 0 : read.corrected,
       },
     }),
     ...(only && { only }),
@@ -173,6 +197,10 @@ export function useTranscription({
     setInCloud(!!cloudModel);
     setStatus("Preparing audio…");
     try {
+      if (language === "hindi")
+        // Without it, captions have the letters that the model writes.
+        own.latin = await import("@/lib/latin-captions").catch(() => undefined);
+      if (!active()) return;
       const options = {
         source,
         duration: project.duration,

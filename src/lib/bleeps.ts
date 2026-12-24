@@ -1,10 +1,9 @@
 import { wordsOf } from "./sentences";
+import { languagesOf, type Language } from "./spoken-language";
 import {
   inOrder,
-  languagesOf,
   placesIn,
   starred,
-  type Language,
   type Place,
   type Rules,
 } from "./swear-words";

@@ -86,12 +86,14 @@ import {
   DEFAULT_TRANSCRIPTION_MODEL,
   getTranscriptionModel,
   isCloudSpeechModel,
+  SPOKEN_LANGUAGES,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
 import { correctClips } from "@/lib/correct-clips";
 import type { Captions } from "@/lib/correct-captions";
 import { readNames } from "@/lib/known-names";
+import { hasHindiLetters, keepLatinHindi, wantsLatinHindi } from "@/lib/hindi";
 import { withNames } from "@/lib/name-captions";
 import {
   heardIn,
@@ -341,6 +343,7 @@ export function Studio() {
   // Clips are looked for as soon as the captions are there.
   const [findsNext, setFindsNext] = useState(false),
     [speechLanguage, setSpeechLanguage] = useState("english"),
+    [latinHindi, setLatinHindi] = useState(false),
     [speechModel, setSpeechModel] = useState<TranscriptionModelId>(
       DEFAULT_TRANSCRIPTION_MODEL,
     ),
@@ -541,6 +544,10 @@ export function Studio() {
         try {
           const speech = localStorage.getItem("cliprune:speech-model");
           if (mounted && speech) setSpeechModel(getTranscriptionModel(speech));
+          const spoken = localStorage.getItem("cliprune:spoken-language");
+          if (mounted && spoken && SPOKEN_LANGUAGES.includes(spoken))
+            setSpeechLanguage(spoken);
+          if (mounted) setLatinHindi(wantsLatinHindi());
           if (mounted)
             setFinder(parseFinder(localStorage.getItem("cliprune:finder")));
           const downloader = localStorage.getItem("cliprune:downloader");
@@ -2256,7 +2263,7 @@ export function Studio() {
     // Transcription can finish after the user has made other edits.
     const current = projectRef.current;
     if (!current) return false;
-    const { read, only, complete, ...captions } = heard;
+    const { read, latin, only, complete, ...captions } = heard;
     const withCaptions = (found: Captions) => {
       const take = (cues: Cue[]) => {
         const captions = { ...found, cues, speakers };
@@ -2280,12 +2287,15 @@ export function Studio() {
       notify(error);
       return false;
     }
-    const named = withNames(read ?? captions, readNames());
-    const isCorrected = !!read || !!named.corrected;
-    const corrected = isCorrected && withCaptions(named.captions);
-    const next = corrected && !mutationError(corrected) ? corrected : original;
-    // What was heard is a step of its own, for those who like that better.
-    const steps = [current, ...(next === original ? [] : [original])];
+    const named = withNames(read ?? latin ?? captions, readNames());
+    const corrected = (read || named.corrected) && withCaptions(named.captions);
+    // What was heard is a step of its own, for those who like that better, and
+    // so are other letters for the very same words.
+    const versions = [original, latin && withCaptions(latin), corrected].filter(
+      (version) => !!version && !mutationError(version),
+    ) as Project[];
+    const next = versions.pop()!;
+    const steps = [current, ...versions];
     setHistory((previous) => [
       ...previous.slice(steps.length - 40),
       ...steps.map((project) => ({ project, selectedId })),
@@ -2299,12 +2309,14 @@ export function Studio() {
     setTab("transcript");
     const people = speakersIn(only ? captions.cues : next.cues).length;
     const { names, open, corrected: count } = named;
+    const isCorrected = next === corrected;
     const { length } = only ? named.captions.cues : next.cues;
     const added = [
       `Added ${length} caption ${length === 1 ? "segment" : "segments"}${only ? ` to ${nameStretches(current, only).names}` : ""}`,
     ];
     if (people > 1) added.push(`spoken by ${people} people`);
-    if (next !== original) {
+    if (latin && next !== original) added.push("written in Latin letters");
+    if (isCorrected) {
       if (read && !read.corrected) added.push("written like your script");
       const how = [
         ...(read?.corrected
@@ -2324,17 +2336,73 @@ export function Studio() {
       ? open === 1
         ? " One word may be a name from your list."
         : ` ${open} words may be names from your list.`
-      : next === original
-        ? " Review the timing before exporting."
-        : "";
+      : isCorrected
+        ? ""
+        : " Review the timing before exporting.";
     notify(
       `${added.join(", ")}.${advice}`,
-      next === original ? undefined : "Keep what was heard",
+      next === original
+        ? undefined
+        : isCorrected
+          ? "Keep what was heard"
+          : "Keep the Hindi letters",
       open
         ? { label: "Have a look", accept: () => setModal("names") }
-        : undefined,
+        : (latin ?? named.captions).cues.some(({ text }) =>
+              hasHindiLetters(text),
+            )
+          ? {
+              label: "Write them in Latin letters",
+              accept: () => void writeLatin(),
+            }
+          : undefined,
     );
     return true;
+  }
+  /** Captions of a file, also in the letters that somebody wants to have. */
+  async function inWantedLetters(captions: HeardCaptions) {
+    const isHindi = captions.cues.some(({ text }) => hasHindiLetters(text));
+    if (!isHindi || !wantsLatinHindi()) return captions;
+    const letters = await import("@/lib/latin-captions").catch(() => undefined);
+    return { ...captions, latin: letters?.latinCaptions(captions) };
+  }
+  function chooseLatin(wanted: boolean) {
+    setLatinHindi(wanted);
+    keepLatinHindi(wanted);
+  }
+  /** Writes Hindi with Latin letters, in captions and what is made of them. */
+  async function writeLatin() {
+    const epoch = editorEpoch.current;
+    const letters = await import("@/lib/latin-captions").catch(() => undefined);
+    const current = projectRef.current;
+    if (!current || epoch !== editorEpoch.current) return;
+    if (!letters)
+      return notify(
+        "Could not load what this needs. Check your connection, then try again.",
+      );
+    const changes = letters.inLatin(current);
+    // Names could not be told as long as they had other letters.
+    const { captions, names, corrected } = withNames(changes, readNames());
+    if (!updateAlone({ ...changes, ...captions })) return;
+    const written =
+      names.length > 1
+        ? `, with ${corrected} names written right`
+        : corrected
+          ? `, with “${names[0]}” written right`
+          : "";
+    notify(
+      `Your captions are written in Latin letters now${written}.`,
+      "Take it back",
+      wantsLatinHindi()
+        ? undefined
+        : {
+            label: "Always do that",
+            accept() {
+              chooseLatin(true);
+              notify("New captions in Hindi get Latin letters from now on.");
+            },
+          },
+    );
   }
   /** Nobody talks in these stretches. That is no edit, either. */
   function rememberSilence(only?: readonly Range[]) {
@@ -2425,7 +2493,16 @@ export function Studio() {
       }
     },
     language: speechLanguage,
-    onLanguageChange: setSpeechLanguage,
+    onLanguageChange: (next) => {
+      setSpeechLanguage(next);
+      try {
+        localStorage.setItem("cliprune:spoken-language", next);
+      } catch {
+        /* Preference is optional when storage is unavailable. */
+      }
+    },
+    latin: latinHindi,
+    onLatinChange: chooseLatin,
   };
   function changeFinder(changes: Partial<FinderOptions>) {
     const next = { ...finder, ...changes };
@@ -2931,6 +3008,7 @@ export function Studio() {
                   onListen: media ? () => setModal("listen") : undefined,
                   onFindClips: media ? () => setModal("analyze") : undefined,
                   onTranslate: () => setModal("translate"),
+                  onLatin: () => void writeLatin(),
                   onCorrect: () => setModal("correct"),
                   onCreateClip: clipFromTranscript,
                   onCaptions: () => {
@@ -3288,7 +3366,8 @@ export function Studio() {
             setDroppedCaptions(undefined);
             setModal(null);
           }}
-          onImport={(cues, speakers, only) => {
+          onImport={async (cues, speakers, only) => {
+            const captions = await inWantedLetters({ cues, only });
             const current = projectRef.current;
             if (
               current?.id !== project.id ||
@@ -3300,7 +3379,7 @@ export function Studio() {
               );
               return;
             }
-            importCues({ cues, only }, speakers);
+            importCues(captions, speakers);
           }}
           onTranscribe={(script, only) => {
             if (keepScript(script))
@@ -3327,6 +3406,7 @@ export function Studio() {
             onStop: () => seek(time),
           }}
           onApply={correctCaptions}
+          onLatin={() => void writeLatin()}
           onLeave={() => {
             stopPlayback();
             setModal(null);
@@ -3537,6 +3617,11 @@ export function Studio() {
                     }),
                   onClip: selectClip,
                   onTranscriptTab: showTranscript,
+                  onLatin: project.cues.some(({ text }) =>
+                    hasHindiLetters(text),
+                  )
+                    ? () => void writeLatin()
+                    : undefined,
                   onSpeakers: showSpeakers,
                   onBackup: backupProject,
                   onHome: goHome,

@@ -377,6 +377,10 @@
   font-size: 13px;
   cursor: pointer;
 }
+/* A choice that only goes with what is chosen above it. */
+select + .check-row {
+  margin: 14px 0 18px;
+}
 .check-row input[type="checkbox"] {
   flex: none;
   width: 16px;

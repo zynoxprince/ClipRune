@@ -1,5 +1,7 @@
 import { isFiller } from "./cuts";
+import { latinHindiSound } from "./hindi";
 import { ENDS_SENTENCE, wordsOf } from "./sentences";
+import { languagesOf } from "./spoken-language";
 import { changesMeaning, likeness, lettersOf, soundOf } from "./word-likeness";
 
 /**
@@ -294,11 +296,19 @@ const join = (
     .slice(from, to)
     .map(({ letters }) => letters)
     .join("");
+/** Tells how much two words are alike, from 0 to 1. */
+type Compare = typeof likeness;
+/** Everybody writes Hindi with Latin letters in another way. */
+const latinHindi: Compare = (said, written) =>
+  latinHindiSound(said) === latinHindiSound(written)
+    ? 1
+    : likeness(said, written);
 /** How much speaks for some words being the same ones, or 0. */
 function sameness(
   heard: readonly Heard[],
   script: readonly Written[],
   { from, to, first, end }: Omit<Pair, "same">,
+  compare: Compare,
   limits = ALIKE,
 ): number {
   const words = script.slice(first, end);
@@ -312,12 +322,11 @@ function sameness(
   const limit = limits.word + (forNames - limits.word) * share;
   const isOther =
     to - from === end - first &&
-    heard
-      .slice(from, to)
-      .some((word, at) =>
-        changesMeaning(word.letters, script[first + at].letters),
-      );
-  const found = isOther ? 0 : likeness(said, written);
+    heard.slice(from, to).some(({ letters }, at) => {
+      const other = script[first + at].letters;
+      return changesMeaning(letters, other) && compare(letters, other) < 1;
+    });
+  const found = isOther ? 0 : compare(said, written);
   return found < limit
     ? 0
     : (found - limit + 0.01) * Math.max(said.length, written.length);
@@ -343,6 +352,7 @@ function pairBetween(
   heard: readonly Heard[],
   script: readonly Written[],
   { from, to, first, end }: Gap,
+  compare: Compare,
 ): Pair[] {
   const [wide, high] = [to - from, end - first];
   const gains = Array.from(
@@ -362,7 +372,7 @@ function pairBetween(
           end: first + j + written,
           same: true,
         };
-        const more = sameness(heard, script, pair);
+        const more = sameness(heard, script, pair, compare);
         const all = more + gains[i + said][j + written];
         // Two words that are right on their own are no group.
         if (!more || all < gain + 0.001) continue;
@@ -408,6 +418,7 @@ function nextTo(
   direction: -1 | 1,
   /** How far words can be used. */
   limit: number,
+  compare: Compare,
 ): Pair | undefined {
   let [best, most]: [Pair | undefined, number] = [undefined, 0];
   for (const [said, written] of GROUPS) {
@@ -429,7 +440,7 @@ function nextTo(
           };
     if (pair.first < 0 || pair.end > script.length) continue;
     if (direction < 0 ? pair.from < limit : pair.to > limit) continue;
-    const found = sameness(heard, script, pair, ALIKE_AT_THE_EDGE);
+    const found = sameness(heard, script, pair, compare, ALIKE_AT_THE_EDGE);
     if (found > most) [best, most] = [pair, found];
   }
   return best;
@@ -447,6 +458,7 @@ function withoutStrays(steps: readonly Step[]): readonly Step[] {
 function findReadings(
   heard: readonly Heard[],
   script: readonly Written[],
+  compare: Compare,
 ): Pair[][] {
   const stretches: Step[][] = [];
   for (const step of findWay(heard, script))
@@ -493,13 +505,15 @@ function findReadings(
       script.length - last.end <= EDGE
     )
       known.push(edge(heard.length, script.length));
-    const words = fill(known, (gap) => pairBetween(heard, script, gap));
+    const words = fill(known, (gap) =>
+      pairBetween(heard, script, gap, compare),
+    );
     // The first and the last words may have been misunderstood, too.
     const most = read[index + 1]?.[0].heard ?? heard.length;
-    for (let next; (next = nextTo(heard, script, words[0], -1, used));)
-      words.unshift(next);
-    for (let next; (next = nextTo(heard, script, words.at(-1)!, 1, most));)
-      words.push(next);
+    const before = () => nextTo(heard, script, words[0], -1, used, compare);
+    const after = () => nextTo(heard, script, words.at(-1)!, 1, most, compare);
+    for (let next; (next = before());) words.unshift(next);
+    for (let next; (next = after());) words.push(next);
     used = words[words.length - 1].to;
     return fill(words, (gap) => reworded(heard, gap)).filter(
       ({ from, to }) => to > from,
@@ -596,7 +610,9 @@ export function readAlong(words: readonly string[], script: string): Reading[] {
   const written = readScript(script);
   const heard = readWords(words);
   const names = namesIn(heard);
-  return findReadings(heard, written.words).flatMap((pairs) =>
+  const isHindi = languagesOf(words).includes("hi");
+  const compare = isHindi ? latinHindi : likeness;
+  return findReadings(heard, written.words, compare).flatMap((pairs) =>
     write(heard, written.words, pairs, written.habits, names),
   );
 }

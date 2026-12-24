@@ -13,6 +13,9 @@ export type SpeechChoice = {
   onModelChange: (model: TranscriptionModelId) => void;
   language: string;
   onLanguageChange: (language: string) => void;
+  /** Whether captions in Hindi get Latin letters. */
+  latin: boolean;
+  onLatinChange: (latin: boolean) => void;
 };
 
 /** Which model listens to the video, and in what language. */
@@ -21,6 +24,8 @@ export function SpeechOptions({
   onModelChange,
   language,
   onLanguageChange,
+  latin,
+  onLatinChange,
   disabled,
 }: SpeechChoice & { disabled?: boolean }) {
   return (
@@ -70,6 +75,23 @@ export function SpeechOptions({
           </option>
         ))}
       </select>
+      {language === "hindi" && (
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={latin}
+            onChange={(event) => onLatinChange(event.target.checked)}
+            disabled={disabled}
+          />
+          <span>
+            Write it in Latin letters (Hinglish)
+            <small>
+              “नमस्ते दोस्तों” becomes “namaste doston”, as in chats. That
+              happens on this device.
+            </small>
+          </span>
+        </label>
+      )}
     </>
   );
 }

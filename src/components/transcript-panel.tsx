@@ -17,6 +17,7 @@ import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { download, safeName } from "@/lib/media";
 import { plainTranscript } from "@/lib/plain-transcript";
 import { uncaptioned } from "@/lib/excerpts";
+import { hasHindiLetters } from "@/lib/hindi";
 import { nameStretches } from "@/lib/project-videos";
 import { countMatches, replaceInCues } from "@/lib/replace-text";
 import { wordsOf } from "@/lib/sentences";
@@ -64,6 +65,7 @@ export function TranscriptPanel({
   onListen,
   onFindClips,
   onTranslate,
+  onLatin,
   onCorrect,
   onCreateClip,
   onCaptions,
@@ -90,6 +92,8 @@ export function TranscriptPanel({
   /** Transcribe the video and pick clips in one go; needs the video. */
   onFindClips?: () => void;
   onTranslate: () => void;
+  /** Writes Hindi with Latin letters. */
+  onLatin: () => void;
   /** Compares the captions with names, or with what was read. */
   onCorrect: () => void;
   onCreateClip: (start: number, end: number, title: string) => void | boolean;
@@ -192,6 +196,10 @@ export function TranscriptPanel({
 
   /** Videos that have come in after the others got their captions. */
   const waiting = useMemo(() => uncaptioned(project), [project]);
+  const isHindi = useMemo(
+    () => cues.some(({ text }) => hasHindiLetters(text)),
+    [cues],
+  );
   const speakerList = listsSpeakers && !!cues.length && (
     <SpeakerList
       project={project}
@@ -307,6 +315,11 @@ export function TranscriptPanel({
             Add them
           </button>
         </p>
+      )}
+      {isHindi && !brief && (
+        <button className={`text-link ${styles.reflow}`} onClick={onLatin}>
+          Write it in Latin letters (Hinglish)
+        </button>
       )}
       {cues.some((cue) => wordsOf(cue.text).length > 12) && (
         <button

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/translate/route";
 import {
+  LANGUAGES,
   nextTranslationBatch,
   parseTranslation,
   sameCaptionSource,
@@ -126,5 +127,21 @@ describe("caption translation", () => {
       Response.json({ choices: [{ message: { content: '{"cues":[]}' } }] }),
     );
     expect((await POST(request())).status).toBe(502);
+  });
+  it("tells a model what Hinglish is, and names all other languages", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({}));
+    vi.stubGlobal("fetch", fetch);
+    for (const language of LANGUAGES)
+      await POST(request({ ...body, language }));
+    const asked = fetch.mock.calls.map(
+      ([, { body }]) => JSON.parse(body).messages[0].content as string,
+    );
+    expect(asked).toHaveLength(LANGUAGES.length);
+    for (const [at, language] of LANGUAGES.entries())
+      expect(asked[at]).toContain(
+        language === "Hinglish"
+          ? "into Hinglish: everyday spoken Hindi in Latin letters"
+          : `into ${language}. `,
+      );
   });
 });
