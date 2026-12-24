@@ -27,10 +27,11 @@ async function collect(
   segments: Segment[],
   duration: number,
   chunkFrames = 317,
+  Resampler = Mono16kResampler,
 ) {
   const chunks: Float32Array[] = [];
   let length = 0;
-  const resampler = new Mono16kResampler(rate, {
+  const resampler = new Resampler(rate, {
     chunkFrames,
     onChunk: ({ samples, sampleRate, startFrame }) => {
       expect(sampleRate).toBe(16000);
@@ -222,7 +223,7 @@ describe("bounded mono 16 kHz resampling", () => {
   });
 
   it.each(rates)(
-    "keeps FIR, phase tables, and copied chunks bounded at %i Hz",
+    "keeps its buffer, phase tables, and copied chunks bounded at %i Hz",
     async (rate) => {
       const input = signal(Math.floor(rate / 8));
       const { stats } = await collect(
@@ -239,15 +240,39 @@ describe("bounded mono 16 kHz resampling", () => {
         Math.min(input.length, MAX_RESAMPLER_INPUT_FRAMES),
       );
       expect(stats.maxOutputChunk).toBe(23);
-      expect(stats.firRingBytes).toBeGreaterThan(0);
-      // Filters have to remember more of what comes in faster.
-      expect(stats.firRingBytes).toBeLessThanOrEqual(
-        rate > 96_000 ? 8192 : 4096,
-      );
+      // A chunk, and what a filter still needs of the ones before.
+      expect(stats.bufferBytes).toBeGreaterThan(16384);
+      expect(stats.bufferBytes).toBeLessThan(rate > 96_000 ? 24576 : 20480);
       expect(stats.phaseTableBytes).toBeLessThanOrEqual(1024 * 1024);
       expect(stats).not.toHaveProperty("silenceFrames");
     },
   );
+});
+
+it("does the same in browsers without quick programs", async () => {
+  const hear = (rate: number, Resampler?: typeof Mono16kResampler) =>
+    collect(rate, packets(signal(rate / 5)), 0.2, 1000, Resampler);
+  const quick = [await hear(44100), await hear(48000)];
+  const missing = vi
+    .spyOn(WebAssembly, "Module")
+    .mockImplementation(function () {
+      throw new WebAssembly.CompileError("Invalid opcode 0xfd");
+    });
+  vi.resetModules();
+  const slow = await import("../src/lib/audio-resampler");
+  for (const [index, rate] of [44100, 48000].entries()) {
+    const { output } = await hear(rate, slow.Mono16kResampler);
+    expect(output).toHaveLength(3200);
+    const differences = output.map((value, at) =>
+      Math.abs(value - quick[index].output[at]),
+    );
+    const most = Math.max(...differences);
+    // They add up in another order, so they cannot be quite the same.
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThan(1e-6);
+  }
+  expect(missing).toHaveBeenCalledOnce();
+  missing.mockRestore();
 });
 
 describe("resampler validation and lifecycle", () => {

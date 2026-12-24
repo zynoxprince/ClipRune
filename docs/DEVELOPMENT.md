@@ -179,7 +179,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | A 16-minute clip in 1080p with grain                             | 979 s, 1.1 GB, 28,650 frames, sound within 0.31 ms of the source |
 | A 5-minute clip in 1080p                                         | 255 s, memory of the page level throughout                       |
 | Two clips in four shapes each, 720p                              | 50 s                                                             |
-| Listening to one hour of video for pauses, waveform and loudness | 64 to 76 s                                                       |
+| Listening to one hour of video for pauses, waveform and loudness | 31 to 34 s                                                       |
 | A clip near the end of a long video                              | 8 s instead of 23 s, since reading starts near it                |
 | Even loudness                                                    | −14.1 LUFS for a target of −14                                   |
 | Changing the speed of sound                                      | 30 to 150 times as fast as it plays; at 1.5×, beeps within 11 ms |
@@ -193,7 +193,7 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Joining seven videos of different kinds to 25 s in 1080p         | 39 to 42 s                                                       |
 | Adding one more video of the same kind, or changing their order  | 0.4 s                                                            |
 | Adding a voice-over to a clip of an hour-long video              | 94 to 141 s, since all of the sound is written anew              |
-| An hour of video and a separate recording of 72 minutes          | found after 169 s, written after 162 s; within 2 ms all along    |
+| An hour of video and a separate recording of 72 minutes          | found after 69 s, written after 158 s; within 2 ms all along     |
 | 82 takes in 5 hours of video, all in a recording of 11 hours     | 42 s once both are heard; one is missing, none in a wrong place  |
 | Opening an MP3 file of three hours                               | 1.5 s, nothing of it is written anew                             |
 | Its sound as an MP3 file again                                   | 284 s in mono, 551 s in stereo                                   |

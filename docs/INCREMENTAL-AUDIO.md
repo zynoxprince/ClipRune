@@ -31,6 +31,8 @@ There are two readers with the same interface (`AudioReader` in `src/lib/audio-r
 - the pause detector (`quiet.ts`), which judges silence against the recording itself, so the noise of a room counts as silence and constant music does not,
 - the loudness meter (`loudness.ts`, following ITU-R BS.1770).
 
+The filter takes 22 billion multiplications for an hour at 48 kHz. `dot-product.ts` does them four at a time, in a WebAssembly program of about 200 bytes that it puts together itself. Browsers that cannot run it, such as Safari before 16.4, get the same sound from JavaScript in eight to ten times the time.
+
 A model that is slower than the decoder makes the decoder wait. Videos may be 4 hours and 8 GB large.
 
 Browsers without a streaming decoder (`AudioDecoder`) fall back to Web Audio, which decodes everything at once. There, the limit is 20 minutes and 100 MiB.

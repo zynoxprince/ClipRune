@@ -1,3 +1,5 @@
+import { AT_ONCE, createDotProduct, type DotProduct } from "./dot-product";
+
 export const OUTPUT_RATE = 16000;
 export const MAX_RESAMPLER_INPUT_FRAMES = 4096;
 /** Standard rates only, so that the number of filters stays bounded. */
@@ -19,7 +21,7 @@ export type ResamplerStats = {
   outputFrames: number;
   maxOutputChunk: number;
   inputFramesCopiedAtOnce: number;
-  firRingBytes: number;
+  bufferBytes: number;
   phaseTableBytes: number;
 };
 
@@ -71,8 +73,11 @@ function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
  * Continuous centered Kaiser-windowed sinc on an absolute source-frame clock.
  * The reviewed rates and 24-hour bound keep outputFrame * sourceRate safely
  * integral, so rational phases never accumulate floating-point timing drift.
- * A fixed ring spans packet boundaries; callbacks own their output arrays and
+ * A fixed buffer spans packet boundaries; callbacks own their output arrays and
  * must resolve only when downstream consumption permits more audio.
+ *
+ * An hour at 48 kHz takes 22 billion multiplications, which was more work than
+ * to decode it. So everything lies where that is quick, see `dot-product.ts`.
  */
 export class Mono16kResampler {
   private readonly rate: number;
@@ -81,11 +86,17 @@ export class Mono16kResampler {
   private readonly chunkFrames: number;
   private readonly radius: number;
   private readonly maxSourceFrames: number;
-  private readonly maxPhases: number;
-  /** A power of two long, so that a mask finds the place of any frame. */
-  private readonly ring: Float32Array;
-  private readonly phases = new Map<number, Float64Array>();
-  private readonly identity = new Float64Array([1]);
+  /** How long a filter is. */
+  private readonly taps: number;
+  /** There is one for every so many sixteen-thousandths of a frame. */
+  private readonly phaseStep: number;
+  /** Which filters are there already. */
+  private readonly phases: Uint8Array;
+  /** All of the filters, and behind them the latest frames. */
+  private readonly products: DotProduct;
+  /** Where these frames begin there, and which one is the first. */
+  private readonly buffer: number;
+  private bufferedFrom: number;
   private readonly beta = 8.6;
   private readonly bessel = besselI0(this.beta);
   private readonly metrics: ResamplerStats;
@@ -123,18 +134,22 @@ export class Mono16kResampler {
             (192 * sourceRate) / (3 * Math.min(sourceRate, OUTPUT_RATE)),
           );
     this.maxSourceFrames = sourceRate * MAX_DURATION_SECONDS;
-    this.maxPhases = OUTPUT_RATE / gcd(sourceRate, OUTPUT_RATE);
-    this.ring = new Float32Array(
-      2 ** Math.ceil(Math.log2(2 * this.radius + 8)),
-    );
+    this.taps = Math.ceil((2 * this.radius + 2) / AT_ONCE) * AT_ONCE;
+    this.phaseStep = gcd(sourceRate, OUTPUT_RATE);
+    this.phases = new Uint8Array(OUTPUT_RATE / this.phaseStep);
+    this.buffer = this.phases.length * this.taps;
+    // What a filter needs of them stays there when others come.
+    const bufferFrames = this.taps + MAX_RESAMPLER_INPUT_FRAMES + AT_ONCE;
+    this.products = createDotProduct(this.buffer + bufferFrames);
     this.inputFrame = -this.radius - 1;
+    this.bufferedFrom = this.inputFrame;
     this.output = new Float32Array(chunkFrames);
     this.metrics = {
       inputFrames: 0,
       outputFrames: 0,
       maxOutputChunk: 0,
       inputFramesCopiedAtOnce: 0,
-      firRingBytes: this.ring.byteLength,
+      bufferBytes: bufferFrames * Float32Array.BYTES_PER_ELEMENT,
       phaseTableBytes: 0,
     };
     this.interruption = new Promise<never>((_, reject) => {
@@ -187,12 +202,12 @@ export class Mono16kResampler {
     }
   }
 
-  private coefficients(remainder: number): Float64Array {
-    if (!this.radius) return this.identity;
-    const cached = this.phases.get(remainder);
-    if (cached) return cached;
-    if (this.phases.size >= this.maxPhases)
-      throw new Error("The resampler exceeded its rational phase bound.");
+  /** Where the filter is for a moment so far behind a frame. */
+  private filterFor(remainder: number): number {
+    const phase = remainder / this.phaseStep;
+    const at = phase * this.taps;
+    if (this.phases[phase]) return at;
+    this.phases[phase] = 1;
     const fraction = remainder / OUTPUT_RATE;
     const cutoff = (0.46875 * Math.min(this.rate, OUTPUT_RATE)) / this.rate;
     const values = new Float64Array(2 * this.radius + 2);
@@ -212,10 +227,12 @@ export class Mono16kResampler {
       values[k + this.radius] = value;
       sum += value;
     }
-    for (let i = 0; i < values.length; i++) values[i] /= sum;
-    this.phases.set(remainder, values);
-    this.metrics.phaseTableBytes += values.byteLength;
-    return values;
+    this.products.numbers.set(
+      values.map((value) => value / sum),
+      at,
+    );
+    this.metrics.phaseTableBytes += this.taps * Float32Array.BYTES_PER_ELEMENT;
+    return at;
   }
 
   private async emit() {
@@ -252,28 +269,70 @@ export class Mono16kResampler {
       inputEnd > this.maxSourceFrames + this.radius + 2
     )
       throw new Error("Audio exceeds the bounded source-frame timeline.");
-    const { ring } = this;
-    const mask = ring.length - 1;
-    for (let i = 0; i < frames; i++) {
-      if ((i & 4095) === 0) this.check();
-      const frame = this.inputFrame++;
-      ring[frame & mask] = data ? data[i] : 0;
-      while (this.outputFrame < outputLimit) {
-        const numerator = this.outputFrame * this.rate;
-        const center = Math.floor(numerator / OUTPUT_RATE);
-        const future = this.radius ? center + this.radius + 1 : center;
-        if (future > frame) break;
-        let value = 0;
-        const taps = this.coefficients(numerator % OUTPUT_RATE);
-        const first = (center - this.radius) & mask;
-        for (let k = 0; k < taps.length; k++)
-          value += taps[k] * ring[(first + k) & mask];
-        this.output[this.used++] = value;
-        this.outputFrame++;
-        this.metrics.outputFrames = this.outputFrame;
-        if (this.used === this.output.length) await this.emit();
-      }
+    for (let taken = 0, isFull = false; isFull || taken < frames;) {
+      this.check();
+      taken = this.run(data, taken, frames, outputLimit);
+      isFull = this.used === this.output.length;
+      if (isFull) await this.emit();
     }
+  }
+
+  /**
+   * Takes frames, or silence, until there are no more of them or a chunk is
+   * full. Returns how many of them it has taken by then.
+   */
+  private run(
+    data: Float32Array | null,
+    taken: number,
+    frames: number,
+    outputLimit: number,
+  ): number {
+    const { radius, taps, products, buffer, output } = this;
+    const { numbers } = products;
+    const ahead = radius ? radius + 1 : 0;
+    const numerator = this.outputFrame * this.rate;
+    let center = Math.floor(numerator / OUTPUT_RATE);
+    let remainder = numerator % OUTPUT_RATE;
+    const [step, rest] = [
+      Math.floor(this.rate / OUTPUT_RATE),
+      this.rate % OUTPUT_RATE,
+    ];
+    const first = this.used;
+    const until = Math.min(
+      output.length,
+      first + outputLimit - this.outputFrame,
+    );
+    let used = first;
+    let next = this.inputFrame;
+    for (;;) {
+      const origin = buffer - this.bufferedFrom;
+      for (; used < until && center + ahead < next; used++) {
+        const from = origin + center - radius;
+        output[used] = radius
+          ? products.of(this.filterFor(remainder), from, taps)
+          : numbers[from];
+        center += step;
+        remainder += rest;
+        if (remainder < OUTPUT_RATE) continue;
+        remainder -= OUTPUT_RATE;
+        center++;
+      }
+      if (taken === frames || used === output.length) break;
+      // The very first frame comes a moment before anybody needs one.
+      this.bufferedFrom = Math.min(next, center - radius);
+      numbers.copyWithin(buffer, origin + this.bufferedFrom, origin + next);
+      const more = Math.min(frames - taken, MAX_RESAMPLER_INPUT_FRAMES);
+      const at = buffer + next - this.bufferedFrom;
+      if (data) numbers.set(data.subarray(taken, taken + more), at);
+      else numbers.fill(0, at, at + more);
+      next += more;
+      taken += more;
+    }
+    this.used = used;
+    this.inputFrame = next;
+    this.outputFrame += used - first;
+    this.metrics.outputFrames = this.outputFrame;
+    return taken;
   }
 
   /** Keep the input unchanged until this call resolves; await each operation. */
@@ -301,8 +360,8 @@ export class Mono16kResampler {
         throw new Error(
           "Overlapping audio samples require an explicit mixing policy.",
         );
-      for (const value of mono)
-        if (!Number.isFinite(value))
+      for (let index = 0; index < mono.length; index++)
+        if (!Number.isFinite(mono[index]))
           throw new Error("Audio samples must be finite.");
       this.lastEnd = endFrame;
       if (startFrame > this.inputFrame)
