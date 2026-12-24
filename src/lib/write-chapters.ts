@@ -22,7 +22,7 @@ const chapter = z.object({
 const tidyTitle = (title: string, idiom: Idiom) =>
   shorten(
     title
-      .replace(/^[\s"“„«']*(?:\d+[.)]\s+)?/u, "")
+      .replace(/^[\s"“„«']*(?:\d+[.)]\s+)?["“„«']*/u, "")
       .replace(/[\s"”“»'.]+$/u, ""),
     LONGEST_TITLE,
     idiom,

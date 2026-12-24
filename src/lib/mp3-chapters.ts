@@ -5,6 +5,8 @@ import { ascii, joined, u16, u32, type Bytes } from "./mp4-boxes";
 const HEAD = 10;
 /** Covers are the largest things in there. */
 const MAX_TAG_BYTES = 64 * 1024 * 1024;
+/** Nobody gives a chapter a longer title. */
+const MAX_TITLE_BYTES = 4096;
 /** A table of contents counts its rows in one byte. */
 const MOST_ROWS = 255;
 /** Says that a chapter only goes by times, not by places in the file. */
@@ -112,8 +114,9 @@ function framesIn(bytes: Uint8Array, version: number): Frame[] {
   return frames;
 }
 const ENCODINGS = ["windows-1252", "utf-16", "utf-16be", "utf-8"];
-function textIn([encoding, ...bytes]: Uint8Array): string {
-  const text = new Uint8Array(bytes);
+function textIn(body: Uint8Array): string {
+  const [encoding] = body;
+  const text = body.subarray(1, MAX_TITLE_BYTES);
   const isLarge = encoding === 1 && text[0] === 0xfe && text[1] === 0xff;
   return new TextDecoder(isLarge ? "utf-16be" : ENCODINGS[encoding])
     .decode(text)

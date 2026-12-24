@@ -218,6 +218,7 @@ export function editorCommands({
   onUseEach,
   onChapters,
   onUseChapters,
+  onChapterTexts,
   onChapter,
   onOnlySound,
   onVideos,
@@ -260,6 +261,8 @@ export function editorCommands({
   onChapters: () => void;
   /** Makes a clip of each of them. */
   onUseChapters: () => void;
+  /** Absent without a selected clip that has several of them. */
+  onChapterTexts?: () => void;
   /** Goes to one of them. */
   onChapter: (time: number) => void;
   /** Exports the selected clip without its picture. */
@@ -363,6 +366,17 @@ export function editorCommands({
             group: "Project",
             keywords: "separate every single topic section create add",
             run: onUseChapters,
+          },
+        ]
+      : []),
+    ...(onChapterTexts
+      ? [
+          {
+            id: "chapter-texts",
+            label: "Write chapters on the picture",
+            group: "Project",
+            keywords: "add text titles topics labels overlay lower third",
+            run: onChapterTexts,
           },
         ]
       : []),

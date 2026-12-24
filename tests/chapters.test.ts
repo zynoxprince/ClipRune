@@ -4,6 +4,7 @@ import {
   beginningNear,
   chapterAt,
   chapterRows,
+  chapterStops,
   chaptersByCaption,
   chaptersIn,
   chaptersOf,
@@ -263,6 +264,26 @@ describe("the chapters of a finished clip", () => {
     ]);
   });
 
+  it("have short ones that are there as a whole", () => {
+    const quick = project({
+      chapters: [
+        ...[chapter(0, "Hello"), chapter(60, "A tip"), chapter(64, "Pricing")],
+        // Nobody could go there.
+        ...[chapter(200, "Slip"), chapter(200.6, "Hiring")],
+      ],
+    });
+    expect(short(chaptersIn(quick, clip(0, 600)))).toEqual([
+      "0 Hello",
+      "60 A tip",
+      "64 Pricing",
+      "200.6 Hiring",
+    ]);
+    expect(short(chaptersIn(quick, clip(62, 600)))).toEqual([
+      "0 Pricing",
+      "138.6 Hiring",
+    ]);
+  });
+
   it("count what is seen, without what was cut out", () => {
     const tight = clip(0, 600, { cuts: [cut(10, 30), cut(70, 100)] });
     expect(short(chaptersIn(project(), tight))).toEqual([
@@ -344,6 +365,44 @@ describe("the chapters of a finished clip", () => {
   });
 });
 
+describe("the gaps in a progress bar", () => {
+  it("are where another chapter begins, as a share of the clip", () => {
+    expect(chapterStops(project(), clip(0, 600))).toEqual([
+      0.1,
+      200 / 600,
+      500 / 600,
+    ]);
+    const tight = clip(0, 600, { speed: 2, cuts: [cut(0, 100)] });
+    expect(chapterStops(project(), tight)).toEqual([0.2, 0.8]);
+    // Behind what comes before the first chapter, too.
+    const late = project({ chapters: [chapter(150, "Pricing")] });
+    expect(chapterStops(late, clip(0, 600))).toEqual([0.25]);
+  });
+
+  it("are none where a clip has one chapter, or none at all", () => {
+    expect(chapterStops(project(), clip(70, 190))).toEqual([]);
+    expect(chapterStops(project({ chapters: [] }), clip(0, 600))).toEqual([]);
+    expect(
+      chapterStops(project({ chapters: undefined }), clip(0, 600)),
+    ).toEqual([]);
+  });
+
+  it("are only looked for again once something has changed", () => {
+    const talk = project();
+    const renamed: Project = { ...talk, name: "Another" };
+    const all = clip(0, 600);
+    const stops = chapterStops(talk, all);
+    expect(chapterStops(renamed, all)).toBe(stops);
+    const moved = moveChapter(talk, "Pricing", 120);
+    expect(chapterStops({ ...talk, chapters: moved }, all)[0]).toBe(0.2);
+    expect(chapterStops(talk, clip(0, 500))[0]).toBe(0.12);
+    // A source can lose its end, and the last chapter with it.
+    const shorter = { ...talk, duration: 500.5 };
+    expect(chapterStops(talk, all)).toEqual(stops);
+    expect(chapterStops(shorter, all)).toHaveLength(2);
+  });
+});
+
 describe("rows for a description", () => {
   const marks: Mark[] = [
     { time: 0, title: "Hello" },
@@ -372,6 +431,11 @@ describe("rows for a description", () => {
     );
     expect(chaptersProblem(marks, 734)).toMatch(/^“Hiring” is too short/);
     expect(chaptersProblem(marks, 735)).toBeUndefined();
+    // What counts are the whole seconds that the rows have.
+    const at = (...times: number[]) =>
+      times.map((time) => ({ time, title: `At ${time}` }));
+    expect(chaptersProblem(at(0, 10.9, 20.1), 60)).toBeUndefined();
+    expect(chaptersProblem(at(0, 10.1, 19.9), 60)).toMatch(/^“At 10.1” is/);
   });
 
   it("say what Spotify would not accept for something without a picture", () => {
@@ -487,6 +551,19 @@ describe("chapters when videos change places", () => {
     );
   });
 
+  it("leave no bit of one behind that nobody could go to", () => {
+    const early = {
+      ...source,
+      chapters: [
+        ...[chapter(0, "Bread"), chapter(199.5, "Bikes"), chapter(250, "Rent")],
+      ],
+    };
+    // Half a second of the bikes is at the end of the second video.
+    expect(short(movedChapters(early, movesFor(early, [2, 0, 1])))).toEqual([
+      ...["0 Bikes", "50 Rent", "100 Bread"],
+    ]);
+  });
+
   it("are gone with the videos that they were in", () => {
     expect(short(movedChapters(source, movesFor(source, [0])))).toEqual([
       "0 Bread",
@@ -555,6 +632,24 @@ describe("a list of chapters from somewhere else", () => {
       ...["0 ¿Qué hacer?", "66 🔥 Fire!", "138 #1 tip"],
       "219 10 ways to win",
     ]);
+  });
+
+  it("has no times that are a part of something else", () => {
+    const rows = [
+      "0:00 Intro",
+      "10:30am Breakfast",
+      "12:30:99 Nothing",
+      "20:18 Hiring",
+    ];
+    expect(read(rows.join("\n"))).toEqual(["0 Intro", "1218 Hiring"]);
+    const behind = [
+      "Intro 0:00",
+      "See https://example.com/a:12:34",
+      "Only 1.05:30",
+      "We met at 10:30 to talk",
+      "Hiring 20:18",
+    ];
+    expect(read(behind.join("\n"))).toEqual(["0 Intro", "1218 Hiring"]);
   });
 
   it("keeps titles in other scripts, and has times without any", () => {

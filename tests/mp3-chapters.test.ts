@@ -5,6 +5,8 @@ import { ascii, joined, u16, u32 } from "../src/lib/mp4-boxes";
 
 const marks = [
   { time: 0, title: "Intro" },
+  // A thousand times that is a little less than 1001 for a computer.
+  { time: 1.001, title: "Café" },
   { time: 25.38, title: "¿Qué hacer? “So” 🔥" },
   { time: 66.541, title: "さようなら" },
 ];
@@ -68,13 +70,21 @@ describe("chapters of an MP3", () => {
     const file = await withMp3Chapters(new Blob([titled]), marks, 90);
     const bytes = Buffer.from(await file.arrayBuffer());
     const toc = bytes.indexOf("CTOC");
-    const content = bytes.subarray(toc + 10, toc + 10 + 18);
-    expect(content.toString("latin1")).toBe("toc\0\x03\x03ch0\0ch1\0ch2\0");
+    const content = bytes.subarray(toc + 10, toc + 10 + 22);
+    expect(content.toString("latin1")).toBe(
+      "toc\0\x03\x04ch0\0ch1\0ch2\0ch3\0",
+    );
     const ends = marks.map((_, index) => {
       const at = bytes.indexOf(`ch${index}\0`, bytes.indexOf("CHAP"));
       return bytes.readUInt32BE(at + 8);
     });
-    expect(ends).toEqual([25_380, 66_541, 90_000]);
+    expect(ends).toEqual([1001, 25_380, 66_541, 90_000]);
+    // Plain letters for old programs, and Unicode for everything else.
+    const kinds = ["ch0", "ch1"].map((name) => {
+      const at = bytes.indexOf(name, bytes.indexOf("CHAP"));
+      return bytes[bytes.indexOf("TIT2", at) + 10];
+    });
+    expect(kinds).toEqual([0, 1]);
   });
 
   it("come in front of a sound that has nothing there", async () => {
@@ -138,11 +148,12 @@ describe("chapters of an MP3", () => {
         ...u32(seconds * 1000, 0, 0xffffffff, 0xffffffff),
       ];
       const long = "a".repeat(200);
+      const longer = "b".repeat(400);
       const title = (text: string) => newer("TIT2", 0, [3], ascii(text));
       // Bytes that look like sound are kept apart by a zero behind them.
       const apart = (bytes: Uint8Array) =>
         [...bytes].flatMap((byte) => (byte === 0xff ? [byte, 0] : [byte]));
-      const content = joined(at(20), title("Apart"));
+      const content = joined(at(20), title("Apart"), [0, 0xff, 0, 0, 9]);
       const found = await read(
         tag(
           [
@@ -151,16 +162,17 @@ describe("chapters of an MP3", () => {
             newer("CHAP", 3, safe(content.length), apart(content)),
             newer("CHAP", 8, at(5), title("Compressed")),
             // Some programs write sizes as in the version before.
-            frame("CHAP", at(30), title(long)),
+            frame("CHAP", at(30), frame("TIT2", [3], ascii(longer))),
           ],
-          { version: 4, flags: 0x40, head: [...safe(6), 1, 0] },
+          // It says that all of them are, which each says for itself.
+          { version: 4, flags: 0xc0, head: [...safe(6), 1, 0] },
         ),
       );
       expect(found).toEqual([
         { time: 0, title: long },
         { time: 20, title: "Apart" },
         { time: 20, title: "Apart" },
-        { time: 30, title: long },
+        { time: 30, title: longer },
       ]);
     });
 
@@ -183,10 +195,15 @@ describe("chapters of an MP3", () => {
         [...ascii("x"), 0],
         u32(0xffffffff, 0, 10, 20),
       );
-      const cut = frame("CHAP", ascii("no end"));
-      expect(await read(tag([compressed, nowhere, cut, chapter(7)]))).toEqual([
+      const nameless = frame("CHAP", new Uint8Array(40).fill(1));
+      const cut = frame("CHAP", [...ascii("x"), 0, 0, 0]);
+      const broken = [compressed, nowhere, nameless, cut];
+      expect(await read(tag([...broken, chapter(7)]))).toEqual([
         { time: 7, title: "" },
       ]);
+      const endless = tag([chapter(7)]);
+      endless.set(safe(200_000_000), 6);
+      expect(await read(endless)).toEqual([]);
       expect(await read(tag([chapter(7)], { version: 2 }))).toEqual([]);
       expect(await read(heard)).toEqual([]);
       expect(await read(new Uint8Array(0))).toEqual([]);

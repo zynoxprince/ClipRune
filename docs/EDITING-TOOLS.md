@@ -66,6 +66,25 @@ Both take a length, a number of clips and what you are looking for. **Ready to p
 
 **Clips by hand:** press `N` at the playhead, or choose **Start** and **End** beside two captions of the transcript and then **Create clip**. **Or use all of it as one clip** takes the whole video. If that is too long for one, there is still its sound.
 
+## Chapters
+
+What a long video is about, and from when on. Chapters are a list next to the transcript, headings inside of it, and a row above the timeline. Click one to go there.
+
+- **Find chapters** looks for places where a talk turns to something else: other words are repeated than before, a question or a "let's talk about" introduces it, or another video begins. The title is what was announced, asked, or said most. It takes a second at most, on your device, and knows [the same languages](#find-clips) as finding clips. In others it goes by the words that are repeated.
+- **Find with AI** lets your model do it, which gives better titles. It gets your captions through OpenRouter.
+- **By hand:** press `C`, and a chapter begins with the words at the playhead. Change its title in the list, and drag its beginning on the timeline, or go somewhere and press **Begin here**.
+- **Or paste a list** that exists already, such as the one below a video. Files that come with chapters keep them: podcasts, and streams or recordings in which somebody has set marks. If one of several videos has some, every other one becomes a chapter as well.
+
+They go where people look for them:
+
+- **Copy chapters** is for the description of the whole video. YouTube wants at least three of them, each at least 10 seconds long, and Spotify 30 seconds. ClipRune says so if that is not the case.
+- **A clip has its own times**, because it begins later, leaves something out or plays faster. From three chapters on, **Post** adds them to its caption, and later brings them up to date there.
+- **On the picture:** **Text** can write the title of every chapter where it begins, as texts that you can change like all others. The progress bar (in **Effects**) has a gap wherever another chapter begins.
+- **MP3 and M4A files** have them inside, where podcast apps look for them. Batch exports add a text file with the times of every long clip.
+- **Make a clip of each** gives you the parts, to publish them one by one.
+
+If [bleep words](#bleep-words) are hidden in captions, they are hidden in chapters, too.
+
 ## Podcasts without video
 
 Import a sound file like a video: MP3, M4A, AAC, WAV, FLAC, OGG, Opus or WebM. ClipRune takes the title and the cover art from the file, and starts with a layout made for it. What is different from a video:
@@ -76,7 +95,7 @@ Import a sound file like a video: MP3, M4A, AAC, WAV, FLAC, OGG, Opus or WebM. C
 
 Files that don't say where each moment is, such as most MP3 files, get a table with these places when they are imported. The sound stays as it is, and even hours of it are ready within a second or two. Otherwise a long recording would play something else than its captions say.
 
-**An episode can stay a podcast.** **Or use all of it as one clip** takes everything, however long it is. **Shorten long pauses**, cut out what went wrong by pressing words, remove the noise, even out the voices, and put music under it. Then **Export clip** and **Only the sound** make an MP3 of it that has the title, your name or @handle, and the cover art. The same project has the clips that tell people about it.
+**An episode can stay a podcast.** **Or use all of it as one clip** takes everything, however long it is. **Shorten long pauses**, cut out what went wrong by pressing words, remove the noise, even out the voices, and put music under it. Then **Export clip** and **Only the sound** make an MP3 of it that has the title, your name or @handle, the cover art, and [chapters](#chapters) to jump to. The same project has the clips that tell people about it.
 
 ## Tighten
 
@@ -192,7 +211,7 @@ A clip can have up to 100 texts.
 
 **New projects start with** the style you choose there, whether you import a video or record one. A style of your own brings its shape along, so that a channel with square videos starts square. Captions that are added later get their key words and emoji if the style shows them. What was in a project before never changes by itself.
 
-**Effects** has color looks with brightness, contrast, saturation and dark edges, a slow push or punch-ins as movement, a progress bar, your handle, and a logo (PNG, JPG, WebP or SVG) with a corner, size and opacity. The logo is part of the project and its backups.
+**Effects** has color looks with brightness, contrast, saturation and dark edges, a slow push or punch-ins as movement, a progress bar that also shows [chapters](#chapters), your handle, and a logo (PNG, JPG, WebP or SVG) with a corner, size and opacity. The logo is part of the project and its backups.
 
 ## Layout
 
@@ -357,10 +376,10 @@ The title, caption and hashtags to publish a clip with. **Draft it** uses the wo
 ## Export
 
 - **One clip:** MP4 (H.264 and AAC) or WebM, in 720p or 1080p. Your post is ready to copy next to the result, and phones can hand the video to another app.
-- **Only the sound:** everything that is heard in the video, with its cuts, music and effects, as a file of its own. **MP3** plays everywhere, **M4A** is as clear at the same size, and **WAV** is for going on in another program. There is no limit but 2 GB for a file: a whole episode is fine, and the edited sound of a video can become a podcast. MP3 and M4A files carry the title of the clip, your name or @handle, and your cover art. Every browser needs the converter (31 MB, once) for MP3. Search for “mp3” in the command menu to get there directly.
+- **Only the sound:** everything that is heard in the video, with its cuts, music and effects, as a file of its own. **MP3** plays everywhere, **M4A** is as clear at the same size, and **WAV** is for going on in another program. There is no limit but 2 GB for a file: a whole episode is fine, and the edited sound of a video can become a podcast. MP3 and M4A files carry the title of the clip, your name or @handle, your cover art, and the [chapters](#chapters). Every browser needs the converter (31 MB, once) for MP3. Search for “mp3” in the command menu to get there directly.
 - **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more, and in every [language](#other-languages) of the project. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
 - **Save into a folder** writes each video to the disk as soon as it is ready. It needs Chrome or Edge on a computer. No file is ever replaced, and a batch that was cancelled goes on where it stopped.
-- **Download as ZIP** has the videos or sounds, captions, posts and a manifest, up to 2 GB.
+- **Download as ZIP** has the videos or sounds, captions, posts, the chapters of long clips and a manifest, up to 2 GB.
 - **Export method:** Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. It waits while its tab is hidden.
 - **Meanwhile, use other tabs.** The title of the tab shows how far the work is. Press **Notify me at the end** once, and a notification tells you when a video, captions or clips are ready. On a phone, stay in the browser.
 
@@ -368,9 +387,9 @@ An export uses the state from the moment it started, whatever you go on editing.
 
 ## Timeline and keyboard
 
-The timeline has pictures from the video, the waveform, captions, your texts and pictures, what is seen when, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
+The timeline has chapters, pictures from the video, the waveform, captions, your texts and pictures, what is seen when, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
 
-`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `T` adds a text, `V` records a voice-over, `B` bleeps a word, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
+`Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `C` begins a chapter, `T` adds a text, `V` records a voice-over, `B` bleeps a word, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
 
 ## Long videos and links
 

@@ -165,6 +165,9 @@ test("AI connection flow and controlled response updates the clips", async ({
   await expect(
     page.getByRole("button", { name: "Clips 4", exact: true }),
   ).toBeVisible();
+  await expect(page.locator(".toast")).toContainText(
+    "Results and usage saved to your AI notebook.",
+  );
   await page.reload();
   await page.getByRole("button", { name: "Analysis history" }).click();
   await expect(page.getByText("400 input tokens")).toBeVisible();

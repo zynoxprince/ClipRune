@@ -29,21 +29,24 @@ const listed = (first: string, ...rows: [seconds: number, title: string][]) =>
     ),
   ]);
 
+/** The same file behind as many bytes as somebody likes. */
+const behind = (size: number, file: Blob) =>
+  new Blob([makeBox("free", new Uint8Array(size - 8)), file]);
+
 describe("chapters that a file brings along", () => {
   it("are found by what is in it, not by its name", async () => {
     const tagged = await withChapters(plain, "mp3", marks, 90);
     expect(await chaptersInFile(tagged, 90)).toEqual(marks);
-    const rows = [
-      [0, "A"],
-      [20, "B"],
-    ] as const;
-    for (const first of ["ftyp", "wide", "free"])
-      expect(
-        await chaptersInFile(
-          listed(first, ...rows.map(([t, n]) => [t, n] as [number, string])),
-          90,
-        ),
-      ).toEqual([
+    const movie = (first: string) => listed(first, [0, "A"], [20, "B"]);
+    for (const file of [
+      movie("ftyp"),
+      movie("wide"),
+      movie("free"),
+      // Sizes that are line breaks if somebody reads them as letters.
+      behind(10, movie("ftyp")),
+      behind(13, movie("ftyp")),
+    ])
+      expect(await chaptersInFile(file, 90)).toEqual([
         { time: 0, title: "A" },
         { time: 20, title: "B" },
       ]);
@@ -88,7 +91,11 @@ describe("chapters that a file brings along", () => {
 describe("chapters in a new file", () => {
   it("are left out where there is only one, or a file has none", async () => {
     expect(await withChapters(plain, "mp3", marks.slice(0, 1), 90)).toBe(plain);
+    const read = vi.spyOn(plain, "slice");
     expect(await withChapters(plain, "wav", marks, 90)).toBe(plain);
+    // It can be huge.
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
   });
 
   it("are not worth the sound that somebody has waited for", async () => {

@@ -27,7 +27,8 @@ Good places to start in `src/lib`:
 - **B-roll:** `cutaways.ts` knows when something covers the video, and which moment of another video that is; `broll-store.ts` keeps the files, and what is needed of them in memory. `film-player.ts` lets videos play along, `exact-films.ts` reads them picture by picture, and `film-sound.ts` reads what is heard of them.
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md); `clip-sounds.ts` decides which effects a clip has, `sound-edits.ts` moves them, and `synthesizer.ts` makes them. `bleeps.ts` knows which words nobody should hear or read, with the lists in `swear-words.ts`; `bleep-times.ts` knows when they are said. **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md); `speakers.ts` knows who says what, and what they are called; `follow-script.ts` finds out where a script was read, `names.ts` where a name was misheard, and `correct-captions.ts` writes what they have found into captions; `noticed-correction.ts` learns from what somebody corrects by hand. **Languages:** `spoken-language.ts` tells which one is spoken, `hesitations.ts` which sounds are no words in it, `idiom.ts` what its words are good for (with a list for each language in `idioms/`), and `calendar.ts` how its days and months are called; `hinglish.ts` writes Hindi with Latin letters by rules and by the list in `hindi-spellings.ts`, `latin-captions.ts` does that to a project, and `hindi.ts` knows which spellings are the same word.
 - **Translations:** `caption-languages.ts` knows what a caption says in which language, and `languages.ts` which ones there are. `translate-captions.ts` puts captions together to whole sentences and `share-out.ts` divides what comes back; `device-translator.ts` asks the browser, `translation-run.ts` a model, and `pasted-translation.ts` reads what somebody pastes. `cut-translations.ts` decides what is left of a translation when words are cut. `clip-languages.ts` does the same for what is written on clips: `clipIn` is a clip in one of its languages, and `withWords` writes in it. `translate-clips.ts` makes lines of titles, texts and posts that any translator can take like captions, and puts back what comes.
-- **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `topic-tags.ts` for hashtags, `emphasis.ts` for key words and emoji, `social-post.ts` for drafts, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
+- **Finding clips:** `local-suggestions.ts` and `sentences.ts` on the device, `topic-tags.ts` for hashtags (with `vocabulary.ts`, which counts what is said how often), `emphasis.ts` for key words and emoji, `social-post.ts` for drafts, `analysis.ts` for AI, `finish-clips.ts` for what makes them ready, `highlight-reel.ts`.
+- **Chapters:** `chapters.ts` has everything that can be done with them, from pasted lists to the times in a clip. `topic-shifts.ts` divides a talk by its words, `chapter-titles.ts` says what a part of it is about, and `find-chapters.ts` puts both together with questions, announcements and hellos; `write-chapters.ts` asks a model. `chapter-texts.ts` writes them on the picture. `file-chapters.ts` reads and writes them in files, with `mp3-chapters.ts`, `mp4-chapters.ts` and `mp4-boxes.ts`.
 - **Export:** `export.ts` chooses a way, `export-webcodecs.ts` encodes, `record-clip.ts` records in real time, `export-sound.ts` and `sound-file.ts` make files with only the sound, `export-shapes.ts` and `export-bundle.ts` are for batches, `export-folder.ts` writes to the disk.
 - **Working offline:** `offline-store.ts` (what is kept), `offline-copy.ts` (how it gets there), `offline-answers.ts` (what the service worker does with it), `shared-file.ts`, `install-app.ts`.
 - **Storage:** `storage.ts` (projects and videos), `broll-store.ts`, `music-store.ts`, `cover-store.ts`, `project-session.ts`, `project-backup.ts`.
@@ -37,6 +38,10 @@ Good places to start in `src/lib`:
 **One renderer.** `drawFrame()` draws the preview, thumbnails, covers and every exported frame, and gets nothing but a project, a clip and a time. What people see is what they get, and a new effect only has to be written once.
 
 **Times belong to the source.** Captions, cuts, focus points and pictures are stored in the time of the original video. Trimming, tightening or copying a clip never has to move them. Only the last step, `outputClock()` and `splicedFrameTimes()`, turns source time into the time of the finished video. What is measured in seconds for a viewer (fades, entrances, transitions, breaks in the music) is multiplied or divided by the speed of the clip, so that it looks and sounds the same at any speed.
+
+**Chapters belong to the video, and clips only borrow them.** A project has one list, in the time of the source. What a clip shows of it (`chaptersIn()`) follows from its edges, cuts and speed each time it is needed, so no times can be out of date but those that somebody has copied. Whoever finds them has to put up with what is said: a talk turns to something else where other words are repeated than before, more than chance would have it. How a sentence begins only moves such a place, or makes it more likely. Titles are taken from what was said; apart from "Intro" and "Outro", ClipRune adds nothing.
+
+**A failure to write chapters never costs a file.** They are put into finished MP3 and M4A files, a few kilobytes in front of sound that nobody touches or copies into memory. M4A files get them twice, because programs look in two places: a track of text, and a list. If anything about a file is not as expected, it stays as it is.
 
 **Who talks belongs to the recording.** Captions and words carry the number of a person, and the project what that person is called (`speakers`). New captions for the same recording get their people from the old ones by time (`replaceCaptions()`), so nobody has to be named twice. A person who was told apart by mistake is joined with one step, and their voice never leaves the browser for it.
 
@@ -129,7 +134,7 @@ Big files of single tools (converter, faces, speech engine) are kept from their 
 
 ## Languages
 
-Finding clips, titles, hashtags, key words and emoji on the device need to know how people talk. To teach that to ClipRune in one more language:
+Finding clips and chapters, titles, hashtags, key words and emoji on the device need to know how people talk. To teach that to ClipRune in one more language:
 
 1. Add its most common small words to `COMMON` in `spoken-language.ts`, so that it is recognized. Leave out what is just as common in another one.
 2. Write `src/lib/idioms/<code>.ts` and name it in `PHRASES` in `idiom.ts`, where each list is explained. Copy the file of a related language and go through it line by line.
@@ -141,6 +146,7 @@ What has turned out to matter:
 - **A star catches more than you think.** "vier\*" was meant for people who celebrate in Dutch, and put a 🎉 on "vierhonderd", which is four hundred. Write forms out unless every word that begins like that means the same.
 - **No emoji is better than a wrong one**, and no hashtag better than one that says nothing. Leave ambiguous words out.
 - **A single word makes a whole sentence small talk.** So it has to be unmistakable. "Subscribe to my channel" is a goodbye, "a subscription" can be the topic.
+- **What announces a topic does not count arguments.** For chapters, `turns` are ways to turn to something else ("moving on"), `steps` count what is explained ("step two"), and `about` says where the topic is ("let's talk about \_"). "The second point" is in none of them: whoever says it is in the middle of something.
 - Lists are written by hand. Lists of frequent words are good for finding out what is missing, but check their license before you copy from them.
 
 Words have to have spaces in between. Languages that write without them, such as Japanese, need another way to tell words apart first. Browsers have dictionaries for that. `word-pieces.ts` uses them for the rows on the picture and for sharing a translation among captions, but not yet for judging what is said.
@@ -193,8 +199,13 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | The same, in the preview                                         | up to 0.05 s late as it begins, 0.01 s after half a second       |
 | The same, in a recorded export                                   | 0.03 s late, at most 0.14 s                                      |
 | The sound of a video over a clip, in a direct export             | within 1 ms of its picture                                       |
+| Finding the chapters of a debate of 104 minutes                  | 0.5 s                                                            |
+| Changes of topic with a chapter within 15 seconds                | 50% in telephone calls, 55 to 69% in speeches, 72% in texts      |
+| Chapters that begin where a topic changes                        | 58% in telephone calls, 60 to 77% in speeches, 77% in texts      |
 | Hindi in Latin letters                                           | 94% of the words in a spelling that people use                   |
 | The same, with a script that somebody has typed                  | 96% of the words spelled like there, instead of 74%              |
+
+Chapters were found in 336 recordings, 36 minutes long on average, put together from pieces about different things: real telephone calls (Switchboard), texts (Brown) and speeches in seven languages (Europarl). With the same number of chapters at even distances, 11% are near a change. How natural their beginnings and how good their titles are cannot be measured that way; that was looked at in interviews and debates. Nothing of these texts is part of ClipRune.
 
 Spellings were compared with those of people in the [Dakshina dataset](https://github.com/google-research-datasets/dakshina) (171,644 words of running text). They agree with each other in at most 83% of the words. Nothing of it is part of ClipRune: the rules and the list are its own.
 
@@ -202,6 +213,7 @@ Spellings were compared with those of people in the [Dakshina dataset](https://g
 
 - **Paid AI requests.** Routes, requests and answers are tested with controlled responses. No key was available for a live one.
 - **The same people through an hour of cloud transcription.** Voices were matched in excerpts of real meetings, with the labels that came with them, and in generated speech.
+- **Chapters on YouTube, on Spotify and in podcast apps.** The rows follow the published rules, and FFmpeg, MediaInfo and GPAC read those in files. No app of a listener was tried.
 - **The translator of the browser with real languages.** Chromium in the cloud has it, but no language packs. Its interface is replaced by a stand-in in tests, and how good its translations are was not looked at.
 - **The ends of rows in Japanese, Chinese, Thai, Lao, Khmer and Burmese,** by somebody who reads these languages. They come from the dictionary of the browser and from a few rules for particles.
 - **Following a script, and finding names, with what a real model hears.** The limits come from lists of typical mistakes and from how often words are used, not from recordings.
@@ -218,7 +230,7 @@ Spellings were compared with those of people in the [Dakshina dataset](https://g
 
 ## Ideas for next steps
 
-- Chapters.
+- Titles of chapters in other languages. Chapters of MKV and WebM files.
 - Smaller parts for `studio.tsx`.
 
 ## Concurrent editing

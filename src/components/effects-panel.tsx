@@ -1,6 +1,7 @@
 "use client";
 import { useMemo } from "react";
 import { RotateCcw } from "lucide-react";
+import { chapterStops } from "@/lib/chapters";
 import { LOGO_DEFAULTS } from "@/lib/logo";
 import { LOOKS } from "@/lib/looks";
 import { readLogo } from "@/lib/picture-file";
@@ -45,6 +46,10 @@ export function EffectsPanel({
       project: { ...plain, look: look.id },
     }));
   }, [project]);
+  const hasStops =
+    !!clip &&
+    (project.progressBar ?? "none") !== "none" &&
+    !!chapterStops(project, clip).length;
   const adjusted =
     (project.brightness ?? 100) !== 100 ||
     (project.contrast ?? 100) !== 100 ||
@@ -179,6 +184,9 @@ export function EffectsPanel({
         ]}
         onChange={(progressBar) => update({ progressBar })}
       />
+      {hasStops && (
+        <p className="hint">It has a gap wherever another chapter begins.</p>
+      )}
 
       <label className="field-label" htmlFor="handle">
         Your name or @handle

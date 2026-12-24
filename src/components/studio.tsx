@@ -93,7 +93,7 @@ import {
   SPOKEN_LANGUAGES,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
-import { clipOfEachChapter } from "@/lib/chapters";
+import { chapterStops, clipOfEachChapter } from "@/lib/chapters";
 import {
   duplicateClip,
   notThereYet,
@@ -3817,6 +3817,10 @@ export function Studio() {
                       chapters.find("device");
                   },
                   onUseChapters: clipOfEveryChapter,
+                  onChapterTexts:
+                    selected && chapterStops(project, selected).length
+                      ? texts.addChapters
+                      : undefined,
                   onChapter: seek,
                   onVideos: media ? () => openVideos() : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),

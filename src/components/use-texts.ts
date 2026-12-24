@@ -1,6 +1,7 @@
 "use client";
 import { useState, type RefObject } from "react";
 import { projectForClip } from "@/lib/appearance";
+import { chapterTexts } from "@/lib/chapter-texts";
 import {
   clipIn,
   shownLanguage,
@@ -112,6 +113,33 @@ export function useTexts({
     setWriting(!isSticker(item.text));
     onAdded(item, clip);
   }
+  /** Writes what each chapter is about on the picture, where it begins. */
+  function addChapters() {
+    const here = current();
+    if (!here) return;
+    const { project, clip, texts } = here;
+    const titles = chapterTexts(
+      projectForClip(project, clip),
+      clip,
+      uid,
+      example(project, texts),
+    );
+    if (!titles.length)
+      return notify("The titles of the chapters are on the picture already.");
+    if (texts.length + titles.length > PROJECT_LIMITS.textsPerClip)
+      return notify(
+        `A clip can hold up to ${PROJECT_LIMITS.textsPerClip} texts, and these would be too many.`,
+      );
+    if (!put([...texts, ...titles])) return;
+    open(titles[0].id);
+    onAdded(titles[0], clip);
+    notify(
+      titles.length === 1
+        ? "One chapter has its title on the picture now."
+        : `${titles.length} chapters have their titles on the picture now.`,
+      "Take them off",
+    );
+  }
   /** Everything about a text but its words, which is alike in all languages. */
   const alter = (id: string, changes: Partial<TextOverlay>) =>
     put(
@@ -159,6 +187,7 @@ export function useTexts({
     write,
     settle,
     add,
+    addChapters,
     put,
     change: alter,
     say,

@@ -88,6 +88,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 - MP4 or WebM in 720p or 1080p, up to 30 minutes long.
 - **Only the sound** of a clip or of a whole recording, as MP3, M4A or WAV, however long it is.
 - Up to 50 clips in one batch, each in up to four shapes and in all of its languages, as a ZIP or straight into a folder.
+- **Chapters** show people around a whole episode. ClipRune finds them on your device, in what is said, or an AI model writes them. They go into the description, on the picture and into MP3 and M4A files, and each of them can become a clip.
 - A title, caption and hashtags for each clip, drafted on the device or by an AI model, with a check of what fits on YouTube, Instagram, TikTok, LinkedIn and X.
 - Covers in full HD, captions as SRT and WebVTT, and the transcript as text.
 
@@ -101,15 +102,15 @@ More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face fram
 
 ## What leaves your device
 
-| What you do                                                                                              | Where it happens                                                                |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Recording, editing, previews, finding clips on the device, pauses, face framing, drafts, covers, exports | In your browser                                                                 |
-| Translating with **This device**                                                                         | In your browser, which may download a language pack the first time              |
-| Transcribing with Whisper                                                                                | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
-| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                     | The **sound** goes to OpenRouter and the model's provider                       |
-| Finding clips, writing posts, picking key words, planning B-roll and translating with AI                 | The **text** goes to OpenRouter and the model's provider                        |
-| Drawing pictures with AI                                                                                 | The **description** of the picture goes there                                   |
-| Importing a link                                                                                         | Your browser downloads the file from that address                               |
+| What you do                                                                                                           | Where it happens                                                                |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Recording, editing, previews, finding clips and chapters on the device, pauses, face framing, drafts, covers, exports | In your browser                                                                 |
+| Translating with **This device**                                                                                      | In your browser, which may download a language pack the first time              |
+| Transcribing with Whisper                                                                                             | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
+| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                                  | The **sound** goes to OpenRouter and the model's provider                       |
+| Finding clips and chapters, writing posts, picking key words, planning B-roll and translating with AI                 | The **text** goes to OpenRouter and the model's provider                        |
+| Drawing pictures with AI                                                                                              | The **description** of the picture goes there                                   |
+| Importing a link                                                                                                      | Your browser downloads the file from that address                               |
 
 The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips and translating with AI pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
 

@@ -1,6 +1,7 @@
 import { shownText } from "./bleeps";
 import { captionFontSpec } from "./caption-fonts";
 import { captionDirection, wrapCaption, wrapEvenly } from "./caption-layout";
+import { chapterStops } from "./chapters";
 import { outputDuration, outputTimeAt, type ClipRange } from "./cuts";
 import { CORNER_MARGIN } from "./framing";
 import { ASPECTS, type Clip, type Corner, type Project } from "./types";
@@ -271,9 +272,10 @@ export function clipProgress(clip: ClipRange, time: number): number {
   return Math.max(0, Math.min(1, outputTimeAt(clip, time) / total));
 }
 
+/** The bar has a gap in front of every chapter, if there is room for that. */
 export function drawProgressBar(
   ctx: CanvasRenderingContext2D,
-  project: Pick<Project, "progressBar" | "accent">,
+  project: Pick<Project, "progressBar" | "accent" | "chapters" | "duration">,
   clip: ClipRange,
   time: number,
   width: number,
@@ -282,10 +284,23 @@ export function drawProgressBar(
   if (!project.progressBar || project.progressBar === "none") return;
   const thickness = Math.max(2, Math.round(Math.min(width, height) * 0.0125));
   const y = project.progressBar === "top" ? 0 : height - thickness;
-  ctx.fillStyle = "#00000066";
-  ctx.fillRect(0, y, width, thickness);
-  ctx.fillStyle = project.accent;
-  ctx.fillRect(0, y, width * clipProgress(clip, time), thickness);
+  const gap = Math.max(2, Math.round(thickness / 3));
+  const begins = [0];
+  for (const stop of chapterStops(project, clip)) {
+    const x = Math.round(stop * width);
+    if (x - begins[begins.length - 1] > gap * 3 && width - x > gap * 2)
+      begins.push(x);
+  }
+  const played = width * clipProgress(clip, time);
+  for (const [index, x] of begins.entries()) {
+    const next = begins[index + 1];
+    const end = next === undefined ? width : next - gap;
+    ctx.fillStyle = "#00000066";
+    ctx.fillRect(x, y, end - x, thickness);
+    if (played <= x) continue;
+    ctx.fillStyle = project.accent;
+    ctx.fillRect(x, y, Math.min(played, end) - x, thickness);
+  }
 }
 
 export function drawVignette(

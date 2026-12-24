@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { Heading, Trash2, Type } from "lucide-react";
 import { untranslated } from "@/lib/caption-languages";
 import { graphemes } from "@/lib/caption-layout";
+import { chapterStops } from "@/lib/chapters";
 import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { outputTimeAt } from "@/lib/cuts";
 import { endAfter, longestStay, secondsOnScreen } from "@/lib/cutaways";
@@ -136,7 +137,12 @@ export function TextPanel({
       </div>
       <p className="hint">
         They start at the playhead. Drag them on the picture to place them, and
-        on the timeline to move them in time.
+        on the timeline to move them in time.{" "}
+        {!!chapterStops(project, clip).length && (
+          <button className="text-link" onClick={tools.addChapters}>
+            Add the titles of its chapters
+          </button>
+        )}
       </p>
       <ul className={list.list} aria-label="Text in this clip">
         <li className={opened ? "" : list.open}>

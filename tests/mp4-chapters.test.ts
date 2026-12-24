@@ -10,11 +10,22 @@ import {
   Output,
 } from "mediabunny";
 import { describe, expect, it } from "vitest";
-import { ascii, joined, makeBox, u16, u32 } from "../src/lib/mp4-boxes";
+import {
+  ascii,
+  boxAt,
+  boxesIn,
+  boxesOf,
+  joined,
+  makeBox,
+  u16,
+  u32,
+} from "../src/lib/mp4-boxes";
 import { mp4Chapters, withMp4Chapters } from "../src/lib/mp4-chapters";
 
 const marks = [
   { time: 0, title: "Intro" },
+  // A thousand times that is a little less than 1001 for a computer.
+  { time: 1.001, title: "Hello" },
   { time: 25.38, title: "¿Qué hacer? “So” 🔥" },
   { time: 66.541, title: "さようなら" },
 ];
@@ -99,6 +110,60 @@ describe("chapters of an MP4 or M4A", () => {
     expect(await mp4Chapters(neither)).toEqual([]);
   });
 
+  it("are in a track of their own that nobody sees", async () => {
+    const plain = await sound(30, "in-memory");
+    /** What the head of the movie and those of its tracks say. */
+    const heads = async (file: Blob) => {
+      const index = (await boxesOf(file)).find(({ type }) => type === "moov")!;
+      const view = new DataView(await file.arrayBuffer());
+      const head = boxAt(view, index, "mvhd")!;
+      return {
+        length: view.getUint32(head.body + 16),
+        next: view.getUint32(head.end - 4),
+        tracks: boxesIn(view, index)
+          .filter(({ type }) => type === "trak")
+          .map((track) => {
+            const { body } = boxAt(view, track, "tkhd")!;
+            const [flags, id, length] = [0, 12, 20].map((at) =>
+              view.getUint32(body + at),
+            );
+            return { flags, id, length };
+          }),
+      };
+    };
+    const before = await heads(plain);
+    const { length, next, tracks } = await heads(
+      await withMp4Chapters(plain, marks, 30),
+    );
+    expect(before).toMatchObject({ next: 2, tracks: [{ id: 1 }] });
+    expect(length).toBe(before.length);
+    expect(next).toBe(3);
+    // Players would show the titles like subtitles if it was switched on.
+    expect(tracks).toEqual([...before.tracks, { flags: 2, id: 2, length }]);
+  });
+
+  it("know how long a movie is that needs larger numbers for that", async () => {
+    const head = joined(
+      u32(0x01000000, 0, 0, 0, 0, 1000, 7, 5),
+      new Uint8Array(76),
+      u32(2),
+    );
+    const file = new Blob([
+      makeBox("moov", makeBox("mvhd", head), makeBox("trak")),
+      makeBox("mdat"),
+    ]);
+    const marked = await withMp4Chapters(file, marks, 30);
+    const view = new DataView(await marked.arrayBuffer());
+    const [index] = await boxesOf(marked);
+    const [, track] = boxesIn(view, index).filter(
+      ({ type }) => type === "trak",
+    );
+    const { body } = boxAt(view, track, "tkhd")!;
+    // A track with small numbers takes what fits.
+    expect(view.getUint32(body + 20)).toBe(5);
+    expect(await mp4Chapters(marked)).toEqual(marks);
+  });
+
   it("can be more than fit into the list, with longer titles", async () => {
     const many = Array.from({ length: 300 }, (_, index) => ({
       time: index / 10,
@@ -119,6 +184,15 @@ describe("chapters of an MP4 or M4A", () => {
     expect(await withMp4Chapters(atEnd, marks, 1)).toBe(atEnd);
     const twice = await withMp4Chapters(plain, marks, 1);
     expect(await withMp4Chapters(twice, marks, 1)).toBe(twice);
+    const linked = new Blob([
+      makeBox(
+        "moov",
+        makeBox("mvhd", new Uint8Array(100)),
+        makeBox("trak", makeBox("tref")),
+      ),
+      makeBox("mdat"),
+    ]);
+    expect(await withMp4Chapters(linked, marks, 1)).toBe(linked);
     const nothing = new Blob([makeBox("ftyp", ascii("isom"))]);
     expect(await withMp4Chapters(nothing, marks, 1)).toBe(nothing);
     expect(await mp4Chapters(nothing)).toEqual([]);
@@ -141,11 +215,16 @@ describe("chapters of an MP4 or M4A", () => {
       isLong = false,
       handler = "text",
       count = texts.length,
+      perChunk = 2,
+      list = [],
     }: {
       /** Whether numbers that can be large have 64 bits. */
       isLong?: boolean;
       handler?: string;
       count?: number;
+      perChunk?: number;
+      /** What the movie says about itself. */
+      list?: ArrayLike<number>;
     } = {}) => {
       const long = (value: number) => (isLong ? u32(0, value) : u32(value));
       const version = u32(isLong ? 0x01000000 : 0);
@@ -178,7 +257,7 @@ describe("chapters of an MP4 or M4A", () => {
               // Two that take 10 seconds, then others that take 5.
               makeBox("stts", u32(0, 2, 2, 6000, 3, 3000)),
               makeBox("stsz", u32(0, 40, count)),
-              makeBox("stsc", u32(0, 2, 1, 2, 1, 3, 1, 1)),
+              makeBox("stsc", u32(0, 2, 1, perChunk, 1, 3, 1, 1)),
               isLong
                 ? makeBox("co64", u32(0, 3), ...places.map(long))
                 : makeBox("stco", u32(0, 3, ...places)),
@@ -195,7 +274,7 @@ describe("chapters of an MP4 or M4A", () => {
       return new Blob([
         ftyp,
         mdat,
-        makeBox("moov", makeBox("mvhd", u32(0)), main, pictures, titles),
+        makeBox("moov", makeBox("mvhd", u32(0)), main, pictures, titles, list),
       ]);
     };
     const said = [
@@ -220,6 +299,47 @@ describe("chapters of an MP4 or M4A", () => {
       const found = await mp4Chapters(file({ count: 0xffffffff }));
       expect(found.slice(0, 5)).toEqual(said);
       expect(found.length).toBeLessThanOrEqual(5);
+      const many = file({ count: 0xffffffff, perChunk: 0xffffffff });
+      expect((await mp4Chapters(many)).length).toBeLessThanOrEqual(500);
+    });
+
+    it("are not worth reading more than any index has", async () => {
+      const list = makeBox("chpl", u32(0), [1], u32(0, 5e7), [1], ascii("A"));
+      const index = (size: number) =>
+        new Blob([
+          makeBox(
+            "moov",
+            makeBox("udta", list),
+            makeBox("free", new Uint8Array(size)),
+          ),
+        ]);
+      expect(await mp4Chapters(index(1000))).toHaveLength(1);
+      expect(await mp4Chapters(index(64 * 1024 * 1024))).toEqual([]);
+    });
+
+    it("are in the list if the track of titles is empty", async () => {
+      const list = makeBox(
+        "udta",
+        makeBox("chpl", u32(0), [1], u32(0, 5e7), [1], ascii("A")),
+      );
+      const empty = await mp4Chapters(file({ count: 0, list }));
+      expect(empty).toEqual([{ time: 5, title: "A" }]);
+      expect(await mp4Chapters(file({ list }))).toEqual(said);
+    });
+
+    it("are no longer than anybody writes them", async () => {
+      const long = "a".repeat(50_000);
+      const title = (
+        await mp4Chapters(
+          await withMp4Chapters(
+            await sound(3, "in-memory"),
+            [{ time: 0, title: long }],
+            3,
+          ),
+        )
+      )[0].title;
+      expect(title.length).toBeLessThan(5000);
+      expect(long.startsWith(title)).toBe(true);
     });
 
     it("are in a list without a track, in either version of it", async () => {
@@ -239,6 +359,13 @@ describe("chapters of an MP4 or M4A", () => {
       ];
       expect(await mp4Chapters(list(...u32(0x01000000, 0)))).toEqual(expected);
       expect(await mp4Chapters(list(...u32(0)))).toEqual(expected);
+      // Two rows are there, and it says that there are three.
+      const [udta] = [makeBox("chpl", u32(0), [3], ...rows)];
+      const broken = new Blob([
+        makeBox("moov", makeBox("udta", udta), makeBox("free", ascii("trash"))),
+        makeBox("free", new Uint8Array(500)),
+      ]);
+      await expect(mp4Chapters(broken)).rejects.toThrow("not whole");
     });
   });
 });

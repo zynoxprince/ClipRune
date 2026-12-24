@@ -63,6 +63,8 @@ describe("chapters from the answer of a model", () => {
       ["100 customers in a week", "100 customers in a week"],
       ["Is it worth it?", "Is it worth it?"],
       ["¿Vale la pena?", "¿Vale la pena?"],
+      ["3. “Ten customers.”", "Ten customers"],
+      ["10 ways to win", "10 ways to win"],
     ];
     for (const [title, tidy] of titles)
       expect(read([{ line: 1, title }])[0].title).toBe(tidy);

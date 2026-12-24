@@ -60,6 +60,23 @@ describe("batch export packaging", () => {
       "00:00 From 0\n01:00 From 60\n03:20 From 200\n",
     );
   });
+  it.each([
+    ["as long as they should be", {}, 1, 1],
+    ["too short in a faster clip", {}, 2.5, 0],
+    ["too short for podcasts", { audioOnly: true }, 1, 0],
+  ])("knows when chapters are %s", (_, changes, speed, count) => {
+    const chapters = [0, 60, 200, 580].map((time) => ({
+      ...{ id: `${time}`, time, title: `From ${time}` },
+    }));
+    const project = { ...demoProject(), duration: 600, chapters, ...changes };
+    const clip = { id: "All", title: "All", start: 0, end: 600, speed };
+    const { entries } = prepareExportBundle(project, [
+      { clip, extension: "mp3" },
+    ]);
+    expect(
+      entries.filter(({ name }) => name.includes("chapters")),
+    ).toHaveLength(count);
+  });
   it("describes how a clip looks without repeating its logo", async () => {
     const project = demoProject();
     const clip = {

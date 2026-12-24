@@ -123,6 +123,30 @@ describe("opening a file", () => {
     expect(source.chapters).toEqual(chapters);
     expect(source.media).not.toBe(file);
     expect(await readSourceFile(mp3())).not.toHaveProperty("chapters");
+    // Those of a longer version are about nothing that is in here.
+    const cut = [...chapters, { time: SECONDS + 4, title: "Goodbye" }];
+    const shorter = await withMp3Chapters(mp3(), cut, SECONDS + 9);
+    expect((await readSourceFile(shorter)).chapters).toEqual(chapters);
+  });
+
+  it("does without chapters where nothing can read them", async () => {
+    const chapters = [
+      { time: 0, title: "Hello" },
+      { time: 1.25, title: "Rent" },
+    ];
+    const file = await withMp3Chapters(mp3(), chapters, SECONDS);
+    vi.resetModules();
+    vi.doMock("../src/lib/file-chapters", () => {
+      throw new Error("There is no connection.");
+    });
+    try {
+      const { readSourceFile } = await import("../src/lib/source-file");
+      const source = await readSourceFile(file);
+      expect(source).toMatchObject({ duration: SECONDS, audioOnly: true });
+      expect(source).not.toHaveProperty("chapters");
+    } finally {
+      vi.doUnmock("../src/lib/file-chapters");
+    }
   });
 
   it("makes every moment of an MP3 exact, without touching its sound", async () => {

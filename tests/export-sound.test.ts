@@ -279,6 +279,12 @@ describe("only the sound of a clip", () => {
       { time: 0, title: "Rent" },
       { time: 13, title: "**** goodbye" },
     ]);
+    // What only one clip hides is hidden in its file, too.
+    const appearance = { bleepList: ["rent"] };
+    await run({ chapters, clip: { start: 0, end: 10, appearance } });
+    expect(written.options.chapters?.map(({ title }) => title)).toEqual([
+      ...["Hello", "****", "Damn goodbye"],
+    ]);
     await run();
     expect(written.options.chapters).toEqual([]);
   });

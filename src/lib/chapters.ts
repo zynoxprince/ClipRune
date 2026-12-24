@@ -1,6 +1,6 @@
 import { projectForClip } from "./appearance";
 import { shownText, type Bleeping } from "./bleeps";
-import { outputClock } from "./cuts";
+import { outputClock, outputDuration, type ClipRange } from "./cuts";
 import { fitsOneClip } from "./export-settings";
 import { movedRanges, type Moves } from "./moves";
 import { titleOf } from "./parts";
@@ -236,36 +236,68 @@ export function readChapterRows(text: string, duration: number): Mark[] {
 }
 
 /**
- * The chapters of a finished clip. What was cut out of it is not counted, and
- * the chapter in which it begins is the first one, unless hardly anything of
- * that is left.
+ * The chapters of a finished clip, called as in the project. What was cut out
+ * of it is not counted, and the chapter in which it begins is the first one,
+ * unless hardly anything of that is left.
  */
-export function chaptersIn(
-  project: Chaptered & Pick<Project, "cues"> & Bleeping,
-  clip: Clip,
-): Mark[] {
+export function chaptersLeft(
+  project: Chaptered,
+  clip: ClipRange,
+): (Mark & { index: number })[] {
   const chapters = chaptersOf(project);
   if (!chapters.length) return [];
   const clock = outputClock(clip);
-  const styled = projectForClip(project, clip);
-  const seen = chapters.flatMap(({ time, title }, index) => {
+  return chapters.flatMap(({ time, title }, index) => {
     const end = chapters[index + 1]?.time ?? project.duration;
-    if (end <= clip.start || time >= clip.end) return [];
     const from = clock(Math.max(time, clip.start));
     const to = clock(Math.min(end, clip.end));
     // A clip may begin or end with a bit of what is around it.
     const isWhole = time >= clip.start && end <= clip.end;
     return to - from >= (isWhole ? APART : SHORTEST_CHAPTER)
-      ? [{ time: from, title: shownText(styled, nameOfChapter(title, index)) }]
+      ? [{ time: from, title, index }]
       : [];
   });
-  return fromTheStart(seen);
+}
+/** The same for people to read, from the beginning on. */
+export function chaptersIn(
+  project: Chaptered & Pick<Project, "cues"> & Bleeping,
+  clip: Clip,
+): Mark[] {
+  const left = chaptersLeft(project, clip);
+  const styled = projectForClip(project, clip);
+  return fromTheStart(
+    left.map(({ time, title, index }) => ({
+      time,
+      title: shownText(styled, nameOfChapter(title, index)),
+    })),
+  );
 }
 /** The same for all of the source, as it is. */
 export const chaptersOfSource = (
   project: Chaptered & Pick<Project, "cues"> & Bleeping,
 ): Mark[] =>
   chaptersIn(project, { id: "", title: "", start: 0, end: project.duration });
+
+const NO_STOPS: readonly number[] = [];
+type Stops = Chaptered & { stops: readonly number[] };
+/** Drawing asks for the same clip every frame; clips update immutably. */
+const known = new WeakMap<ClipRange, Stops>();
+/** After which shares of a finished clip another chapter begins, 0 to 1. */
+export function chapterStops(
+  { chapters, duration }: Chaptered,
+  clip: ClipRange,
+): readonly number[] {
+  if (!chapters?.length) return NO_STOPS;
+  const before = known.get(clip);
+  if (before?.chapters === chapters && before.duration === duration)
+    return before.stops;
+  const total = outputDuration(clip);
+  const stops = fromTheStart(chaptersLeft({ chapters, duration }, clip))
+    .slice(1)
+    .map(({ time }) => time / total);
+  known.set(clip, { chapters, duration, stops });
+  return stops;
+}
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 /**

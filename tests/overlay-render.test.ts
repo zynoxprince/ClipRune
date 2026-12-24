@@ -3,10 +3,12 @@ import {
   clearOfMarks,
   clipProgress,
   contrastInk,
+  drawProgressBar,
   headlineAlpha,
   headlineSpan,
 } from "../src/lib/overlay-render";
 import { captionEntrance } from "../src/lib/caption-render";
+import type { Project } from "../src/lib/types";
 
 describe("text on colored backgrounds", () => {
   const luminance = (hex: string) =>
@@ -117,6 +119,78 @@ describe("progress", () => {
     expect(clipProgress(clip, 20)).toBe(1);
     expect(clipProgress(clip, 99)).toBe(1);
     expect(clipProgress(clip, 0)).toBe(0);
+  });
+
+  /** The parts of a bar that is 9 pixels high: "rail 0–720, played 0–360". */
+  const bar = (
+    time: number,
+    chapters?: number[],
+    progressBar: Project["progressBar"] = "bottom",
+    duration = 100,
+  ) => {
+    const drawn: string[] = [];
+    const context = {
+      fillStyle: "",
+      fillRect(x: number, y: number, width: number, height: number) {
+        expect([y, height]).toEqual([progressBar === "top" ? 0 : 1271, 9]);
+        const name = this.fillStyle === "#ff0000" ? "played" : "rail";
+        drawn.push(`${name} ${x}–${x + width}`);
+      },
+    };
+    drawProgressBar(
+      context as unknown as CanvasRenderingContext2D,
+      {
+        ...{ progressBar, accent: "#ff0000", duration },
+        chapters: chapters?.map((time) => ({
+          id: `${time}`,
+          time,
+          title: `At ${time}`,
+        })),
+      },
+      { start: 0, end: duration },
+      time,
+      720,
+      1280,
+    );
+    return drawn;
+  };
+
+  it("is one bar at the edge where somebody wants it", () => {
+    expect(bar(50)).toEqual(["rail 0–720", "played 0–360"]);
+    expect(bar(100, [], "top")).toEqual(["rail 0–720", "played 0–720"]);
+    expect(bar(0)).toEqual(["rail 0–720"]);
+    expect(bar(50, [], "none")).toEqual([]);
+    expect(bar(50, [], undefined)).toEqual(["rail 0–720", "played 0–360"]);
+  });
+
+  it("has a gap in front of every chapter", () => {
+    const chapters = [0, 25, 50];
+    expect(bar(10, chapters)).toEqual([
+      ...["rail 0–177", "played 0–72"],
+      ...["rail 180–357", "rail 360–720"],
+    ]);
+    expect(bar(24.9, chapters)[1]).toBe("played 0–177");
+    expect(bar(60, chapters)).toEqual([
+      ...["rail 0–177", "played 0–177"],
+      ...["rail 180–357", "played 180–357"],
+      ...["rail 360–720", "played 360–432"],
+    ]);
+  });
+
+  it("has no gaps where these would be all there is", () => {
+    // 1.2 seconds are 9 pixels, and the last chapter has 7 of them.
+    const chapters = [0, 50, 51.2, 53, 99];
+    expect(bar(0, chapters)).toEqual([
+      ...["rail 0–357", "rail 360–379", "rail 382–710", "rail 713–720"],
+    ]);
+    expect(bar(0, [0, 500, 995], "bottom", 1000)).toEqual([
+      ...["rail 0–357", "rail 360–720"],
+    ]);
+    const many = Array.from({ length: 99 }, (_, index) => index);
+    const parts = bar(100, many)
+      .filter((part) => part.startsWith("played"))
+      .map((part) => part.split(" ")[1].split("–").map(Number));
+    for (const [from, to] of parts) expect(to - from).toBeGreaterThan(6);
   });
 });
 
