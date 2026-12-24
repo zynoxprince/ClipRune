@@ -6,7 +6,9 @@ import {
   registerDecoder,
 } from "mediabunny";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NoAudioError } from "../src/lib/no-audio-error";
 import { readSound } from "../src/lib/read-sound";
+import { film } from "./helpers/films";
 import { wavOf } from "./helpers/wav";
 
 const toWav = vi.hoisted(() => vi.fn());
@@ -70,6 +72,8 @@ describe("what can be heard in a file", () => {
     const reason = new Error("No sound could be read from this file.");
     toWav.mockRejectedValue(reason);
     await expect(read(new Blob(["?"])).sound).rejects.toBe(reason);
+    // There is only something to see in this one.
+    await expect(read(await film()).sound).rejects.toThrow(NoAudioError);
     toWav.mockResolvedValue(new Blob(["?"]));
     await expect(read(new Blob(["?"])).sound).rejects.toThrow("cannot read");
   });
@@ -101,6 +105,14 @@ describe("what can be heard in a file", () => {
       return wavOf([half], RATE);
     });
     await expect(read(new Blob(["?"]), other).sound).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    const last = new AbortController();
+    toWav.mockImplementation(async () => {
+      last.abort();
+      throw new Error("Stopped");
+    });
+    await expect(read(await film(), last).sound).rejects.toMatchObject({
       name: "AbortError",
     });
   });

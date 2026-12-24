@@ -42,6 +42,8 @@ self.onmessage = async ({ data }: MessageEvent<MatchRequest>) => {
           post({ id, type: "progress", share });
         },
       });
+      // There are tracks for microphones that were never connected.
+      if (fine.isSilent()) throw new NoAudioError();
       known.set(id, traits.finish());
       const heard = {
         ...{ waveform: profile.finish(), fine: fine.finish() },

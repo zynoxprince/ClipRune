@@ -3,6 +3,8 @@ import { SOUND_RATE } from "./waveform";
 
 /** Peaks for every second of a sound, so that a clap can be seen in it. */
 export const PEAK_RATE = 100;
+/** Nothing is ever recorded that quietly, not even the noise of a cable. */
+const NOTHING = 0.0001;
 
 /** Hears a sound at `SOUND_RATE`, for somebody who looks at it from very near. */
 export function createFineWave(seconds: number) {
@@ -22,6 +24,8 @@ export function createFineWave(seconds: number) {
     },
     /** From 0 to 1, which is as loud as it gets. */
     finish: () => (loudest ? peaks.map((peak) => peak / loudest) : peaks),
+    /** Whether nobody could hear anything in it, however loud it gets. */
+    isSilent: () => loudest < NOTHING,
   };
 }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AudioReader } from "@/lib/audio-reader";
 import { foldToStereo, resampleAudio } from "@/lib/resample";
 
@@ -133,10 +133,12 @@ describe("another sample rate", () => {
   });
 
   it("ends with its source unless told otherwise", async () => {
-    const [samples] = await collect(
-      resampleAudio(reader(44100, 0.5, [tone(1000)]), 48000),
-    );
+    const { metadata, ...source } = reader(44100, 0.5, [tone(1000)]);
+    const decode = vi.fn(source.decode);
+    const [samples] = await collect(resampleAudio({ metadata, decode }, 48000));
     expect(samples).toHaveLength(24000);
+    // Not every reader knows a range without an end.
+    expect(decode.mock.calls[0][1]!.endTime).toBeUndefined();
   });
 
   it("leaves sound alone that has the right rate already", () => {
@@ -195,6 +197,17 @@ describe("sound by another clock", () => {
     expect(from).toBeLessThan(at(1));
     expect(to).toBeGreaterThan(at(1.5) - 0.0001);
     expect(to).toBeLessThan(at(1.5) + 0.001);
+  });
+  it("never reads beyond the end, not even by a rounding error", async () => {
+    // All of its frames take a tiny bit longer than this.
+    const duration = 0.10868749999999999;
+    const frames = Math.floor(duration * 48000);
+    expect(frames / 48000).toBeGreaterThan(duration);
+    const { metadata, ...source } = reader(48000, duration, [tone(100)]);
+    const decode = vi.fn(source.decode);
+    const clock = { from: 0, pace: 1, duration };
+    await collect(resampleAudio({ metadata, decode }, 48000, clock));
+    expect(decode.mock.calls[0][1]!.endTime).toBe(duration);
   });
   it("is silent before it has begun, and when it is over", async () => {
     const wave = tone(1000);

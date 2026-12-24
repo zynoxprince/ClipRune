@@ -22,7 +22,7 @@ export type MatchResponse = { id: number } & (
   | { type: "progress"; share: number }
   | { type: "heard"; heard: HeardFile }
   | { type: "found"; fits: Fit[] }
-  /** Silent files have no sound at all. */
+  /** Silent files have no sound at all, or nobody could hear it. */
   | { type: "failed"; message: string; isSilent: boolean }
 );
 

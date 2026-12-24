@@ -1,4 +1,5 @@
 import { hasIndex, openInput, withIndex } from "./indexed-file";
+import { NoAudioError } from "./no-audio-error";
 
 /** A sound in a file that this browser can decode, from any moment on. */
 export type SoundFile = {
@@ -23,11 +24,14 @@ export async function readSound(
   },
 ): Promise<SoundFile> {
   const bunny = await import("mediabunny");
+  /** It has something else in it, but no sound that anybody knows of. */
+  let isSilent = false;
   const decodable = async (media: Blob): Promise<SoundFile | undefined> => {
     const input = openInput(bunny, media);
     try {
-      const track =
-        (await input.canRead()) && (await input.getPrimaryAudioTrack());
+      if (!(await input.canRead())) return;
+      const track = await input.getPrimaryAudioTrack();
+      isSilent = !track;
       if (!track || !(await track.canDecode())) return;
       if (await hasIndex(input))
         return { media, duration: await track.computeDuration() };
@@ -42,7 +46,11 @@ export async function readSound(
   signal.throwIfAborted();
   if (found) return found;
   const { toWav } = await import("./transcode");
-  const converted = await decodable(await toWav(file, onProgress, signal));
+  const wav = await toWav(file, onProgress, signal).catch((error: unknown) => {
+    signal.throwIfAborted();
+    throw isSilent ? new NoAudioError() : error;
+  });
+  const converted = await decodable(wav);
   signal.throwIfAborted();
   if (!converted) throw new Error("This browser cannot read WAV files.");
   return converted;

@@ -25,6 +25,12 @@ describe("a wave to look at from very near", () => {
     const wave = createFineWave(0.055);
     wave.add(new Float32Array(300));
     expect([...wave.finish()]).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(wave.isSilent()).toBe(true);
+    // The least that a file with 16 bits can say, which nobody hears either
+    wave.add(new Float32Array(300).fill(-1 / 32768));
+    expect(wave.isSilent()).toBe(true);
+    wave.add(new Float32Array(20).fill(-0.0005));
+    expect(wave.isSilent()).toBe(false);
     // Files can go on for a moment longer than they say.
     const longer = createFineWave(0.01);
     longer.add(new Float32Array(500).fill(0.2));

@@ -150,7 +150,7 @@ export function resampleAudio(
         for (let left = frames; left > 0; left -= MAX_CHUNK_FRAMES)
           await add(null, Math.min(MAX_CHUNK_FRAMES, left));
       };
-      const read = (startTime: number, endTime: number) =>
+      const read = (startTime: number, endTime?: number) =>
         source.decode(
           ({ planes, numberOfFrames }) => add(planes, numberOfFrames),
           { startTime, endTime, onProgress },
@@ -161,10 +161,12 @@ export function resampleAudio(
         const end = Math.min(until, Math.floor(clock.duration * from));
         await silent(Math.min(-first, until - first));
         const start = first + filled;
-        if (end > start) await read(start / from, end / from);
+        if (end > start)
+          await read(start / from, Math.min(end / from, clock.duration));
       } else {
         await silent(reach);
-        await read(startTime, endTime);
+        // Readers know best where their own sound ends.
+        await read(startTime, endTime === Infinity ? undefined : endTime);
       }
       if (last === Infinity) last = Math.round(((first + filled) * to) / from);
       while (next < last) await silent(MAX_CHUNK_FRAMES);

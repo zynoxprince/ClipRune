@@ -88,6 +88,12 @@ describe("what listens to files", () => {
     expect(from - start * pace).toBeCloseTo(4, 1);
   });
 
+  it("tells files in which nothing is heard from broken ones", async () => {
+    const source = wavOf([new Float32Array(3 * SOUND_RATE)], SOUND_RATE);
+    const news = await ask({ id: 9, type: "listen", source, duration: 3 });
+    expect(news.at(-1)).toMatchObject({ type: "failed", isSilent: true });
+  });
+
   it("says why it could not listen", async () => {
     const broken = await ask({
       ...{ id: 7, type: "listen", source: new Blob(["?"]), duration: 1 },
