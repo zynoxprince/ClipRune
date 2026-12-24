@@ -145,6 +145,89 @@ describe("another sample rate", () => {
   });
 });
 
+describe("sound by another clock", () => {
+  /** The place in the sound for a moment of what it is heard with. */
+  const clock = { from: 0.4, pace: 1.0008, duration: 3 };
+  const at = (time: number) => clock.from + clock.pace * time;
+
+  it.each([44100, 48000, 96000])(
+    "goes by as fast as it should, from %i Hz",
+    async (rate) => {
+      const wave = tone(3000);
+      const reading = reader(rate, 3, [wave]);
+      const [samples] = await collect(resampleAudio(reading, 48000, clock));
+      // It ends when there is nothing left of it.
+      expect(samples).toHaveLength(Math.round(((3 - 0.4) / 1.0008) * 48000));
+      expect(errorOf(samples, 48000, (time) => wave(at(time)))).toBeLessThan(
+        -60,
+      );
+    },
+  );
+  it("begins and ends anywhere as if it was read as a whole", async () => {
+    const waves = [tone(3000), tone(500)];
+    const source = resampleAudio(reader(44100, 3, waves), 48000, clock);
+    const whole = await collect(source);
+    const starts: number[] = [];
+    const part: number[][] = [[], []];
+    await source.decode(
+      ({ startFrame, planes }) => {
+        starts.push(startFrame);
+        for (const [side, plane] of planes.entries()) part[side].push(...plane);
+      },
+      { startTime: 1, endTime: 1.5 },
+    );
+    expect(starts[0]).toBe(48000);
+    // Not even its first and its last sample differ.
+    expect(part).toEqual(whole.map((plane) => plane.slice(48000, 72000)));
+  });
+  it("only reads what it needs", async () => {
+    const source = reader(44100, 3, [tone(100)]);
+    const read: number[][] = [];
+    const decode: AudioReader["decode"] = (consume, options = {}) => {
+      read.push([options.startTime!, options.endTime!]);
+      return source.decode(consume, options);
+    };
+    const heard = resampleAudio({ ...source, decode }, 48000, clock);
+    const range = { startTime: 1, endTime: 1.5 };
+    await collect({ ...heard, decode: (to) => heard.decode(to, range) });
+    const [[from, to]] = read;
+    expect(from).toBeGreaterThan(at(1) - 0.001);
+    expect(from).toBeLessThan(at(1));
+    expect(to).toBeGreaterThan(at(1.5) - 0.0001);
+    expect(to).toBeLessThan(at(1.5) + 0.001);
+  });
+  it("is silent before it has begun, and when it is over", async () => {
+    const wave = tone(1000);
+    const source = resampleAudio(reader(44100, 1, [wave]), 48000, {
+      ...{ from: -0.5, pace: 1, duration: 1 },
+    });
+    const [samples] = await collect({
+      ...source,
+      decode: (consume) => source.decode(consume, { endTime: 2 }),
+    });
+    expect(samples).toHaveLength(96000);
+    const loudest = (from: number, to: number) =>
+      Math.max(...samples.slice(from * 48000, to * 48000).map(Math.abs));
+    expect(loudest(0, 0.499)).toBe(0);
+    expect(loudest(1.501, 2)).toBe(0);
+    const inside = samples.slice(0.51 * 48000, 1.49 * 48000);
+    expect(errorOf(inside, 48000, (time) => wave(time + 0.01))).toBeLessThan(
+      -60,
+    );
+    // Nothing is read where there is nothing.
+    const decode = () => Promise.reject(new Error("There is nothing."));
+    const { metadata } = source;
+    const missing = resampleAudio({ metadata, decode }, 48000, {
+      ...{ from: 5, pace: 1, duration: 1 },
+    });
+    const [none] = await collect({
+      metadata,
+      decode: (consume) => missing.decode(consume, { endTime: 0.5 }),
+    });
+    expect(none).toEqual(Array(24000).fill(0));
+  });
+});
+
 describe("surround sound on two speakers", () => {
   const constant = (value: number) => () => value;
   it("mixes the middle and the back into both sides", async () => {

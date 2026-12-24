@@ -24,10 +24,13 @@ function commonDivisor(a: number, b: number): number {
 }
 
 /** Filters that read a signal between its samples without adding new pitches. */
-function createFilters(from: number, to: number) {
+function createFilters(
+  from: number,
+  to: number,
+  phases = Math.min(MAX_PHASES, to / commonDivisor(from, to)),
+) {
   const reach = Math.ceil(REACH * Math.max(1, from / to));
   const width = Math.min(1, to / from);
-  const phases = Math.min(MAX_PHASES, to / commonDivisor(from, to));
   const cache = new Map<number, Float32Array>();
   const create = (fraction: number) => {
     const weights = new Float32Array(2 * reach);
@@ -55,24 +58,47 @@ function createFilters(from: number, to: number) {
   };
 }
 
-/** The same sound at another sample rate, streamed. Outside it is silence. */
-export function resampleAudio(source: AudioReader, to: number): AudioReader {
+/** How a sound goes by while something else does. */
+export type Clock = {
+  /**
+   * Where it is when the other one begins, in seconds. Less than zero means
+   * that it has not begun yet.
+   */
+  from: number;
+  /** How many seconds of it go by in one second of the other one. */
+  pace: number;
+  /** How long it is. */
+  duration: number;
+};
+
+/**
+ * The same sound at another sample rate, streamed. Outside it is silence. With
+ * a clock, all times are those of the other one.
+ */
+export function resampleAudio(
+  source: AudioReader,
+  to: number,
+  clock?: Clock,
+): AudioReader {
   const { sampleRate: from, numberOfChannels } = source.metadata;
-  if (from === to) return source;
-  const filters = createFilters(from, to);
+  if (from === to && !clock) return source;
+  const filters = createFilters(from, to, clock ? MAX_PHASES : undefined);
   const { reach } = filters;
+  const { from: begins, pace } = clock ?? { from: 0, pace: 1 };
+  const ends = clock ? (clock.duration - begins) / pace : Infinity;
+  /** Which place in the source belongs to a frame, in frames of that. */
+  const placeOf = (frame: number) => begins * from + (frame * from * pace) / to;
   return {
     metadata: { sampleRate: to, numberOfChannels },
-    async decode(
-      consume,
-      { startTime = 0, endTime = Infinity, onProgress } = {},
-    ) {
-      /** Sound that later samples still need; it starts at frame `first`. */
-      const held = silence(numberOfChannels, 2 * reach + 2 + MAX_CHUNK_FRAMES);
-      let first = Math.round(startTime * from) - reach;
-      let filled = reach;
+    async decode(consume, { startTime = 0, endTime = ends, onProgress } = {}) {
       let next = Math.round(startTime * to);
       let last = Math.round(endTime * to);
+      /** Sound that later samples still need; it starts at frame `first`. */
+      const held = silence(numberOfChannels, 2 * reach + 2 + MAX_CHUNK_FRAMES);
+      let first = clock
+        ? Math.floor(placeOf(next)) - reach + 1
+        : Math.round(startTime * from) - reach;
+      let filled = 0;
 
       const add = async (planes: Float32Array[] | null, frames: number) => {
         for (const [channel, plane] of held.entries())
@@ -87,11 +113,10 @@ export function resampleAudio(source: AudioReader, to: number): AudioReader {
           );
           let count = 0;
           for (; count < output[0].length; count++) {
-            const place = (next + count) * from;
-            const fraction = (place % to) / to;
-            const before = Math.floor(place / to);
+            const place = placeOf(next + count);
+            const before = Math.floor(place);
             if (before + reach >= known) break;
-            const weights = filters.at(fraction);
+            const weights = filters.at(place - before);
             const start = before - reach + 1 - first;
             for (let channel = 0; channel < numberOfChannels; channel++) {
               const plane = held[channel];
@@ -114,19 +139,35 @@ export function resampleAudio(source: AudioReader, to: number): AudioReader {
           });
           next += count;
         }
-        const unused = Math.floor((next * from) / to) - reach + 1 - first;
+        const unused = Math.floor(placeOf(next)) - reach + 1 - first;
         const done = Math.min(filled, Math.max(0, unused));
         for (const plane of held) plane.copyWithin(0, done, filled);
         first += done;
         filled -= done;
       };
 
-      await source.decode(
-        ({ planes, numberOfFrames }) => add(planes, numberOfFrames),
-        { startTime, endTime, onProgress },
-      );
+      const silent = async (frames: number) => {
+        for (let left = frames; left > 0; left -= MAX_CHUNK_FRAMES)
+          await add(null, Math.min(MAX_CHUNK_FRAMES, left));
+      };
+      const read = (startTime: number, endTime: number) =>
+        source.decode(
+          ({ planes, numberOfFrames }) => add(planes, numberOfFrames),
+          { startTime, endTime, onProgress },
+        );
+      if (clock) {
+        // What is around it shapes the first and the last sample as well.
+        const until = Math.floor(placeOf(last - 1)) + reach + 1;
+        const end = Math.min(until, Math.floor(clock.duration * from));
+        await silent(Math.min(-first, until - first));
+        const start = first + filled;
+        if (end > start) await read(start / from, end / from);
+      } else {
+        await silent(reach);
+        await read(startTime, endTime);
+      }
       if (last === Infinity) last = Math.round(((first + filled) * to) / from);
-      while (next < last) await add(null, Math.min(MAX_CHUNK_FRAMES, reach));
+      while (next < last) await silent(MAX_CHUNK_FRAMES);
     },
   };
 }

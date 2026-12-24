@@ -1,6 +1,6 @@
 import { MAX_CHUNK_FRAMES, readerOf, type AudioReader } from "./audio-reader";
 import { keptRanges, outputDuration, speedOf, type ClipRange } from "./cuts";
-import { createLimiter } from "./limiter";
+import { limitedNear } from "./limit-near";
 import { MIX_RATE } from "./mix-audio";
 import {
   gainAt,
@@ -175,8 +175,6 @@ const RETURNS_WITHIN = 0.05;
 const STAYS_FOR = 0.01;
 /** Up to so many seconds, a voice goes on in what is cut out. */
 const REACH = 0.01;
-/** So long before a voice begins, and after it, nothing is limited. */
-const NEAR_SECONDS = 1;
 /** How often the gain of the video is looked up, in frames. */
 const BLOCK = 48;
 
@@ -189,7 +187,6 @@ export function talkOver(
   source: AudioReader,
   { kept, voice, own, speed }: Overdub,
 ): AudioReader {
-  const { numberOfChannels } = source.metadata;
   const frame = (seconds: number) => Math.round(seconds * MIX_RATE);
   let seconds = 0;
   const parts = framesOf(kept, MIX_RATE).map((frames, index) => {
@@ -221,17 +218,9 @@ export function talkOver(
     return gain + (1 - gain) * Math.min(1, outside / RETURNS_WITHIN);
   };
 
-  return {
+  const mixed: AudioReader = {
     metadata: source.metadata,
-    async decode(consume, { onProgress } = {}) {
-      const limiter = createLimiter(numberOfChannels, MIX_RATE);
-      const { delay } = limiter;
-      /** The last frames, because what is limited comes later. */
-      let late = Array.from(
-        { length: numberOfChannels },
-        () => new Float32Array(delay),
-      );
-      let read = 0;
+    async decode(consume, options) {
       let near = 0;
       /** What remains of the video at a frame. None before it is asked for. */
       const left = (at: number) => {
@@ -243,10 +232,9 @@ export function talkOver(
         return gainNear(parts[near], at / MIX_RATE);
       };
 
-      /** The sound from here on, with the voice in it. */
-      const mixed = (planes: readonly Float32Array[]) => {
-        const start = read;
-        const end = start + planes[0].length;
+      await source.decode((chunk) => {
+        const { startFrame: start, numberOfFrames, planes } = chunk;
+        const end = start + numberOfFrames;
         const result = planes.map((plane) => plane.slice());
         for (let from = Math.max(start, first); from < Math.min(end, last);) {
           const to = Math.min(end, last, from + BLOCK);
@@ -270,64 +258,9 @@ export function talkOver(
             for (const plane of result) plane[at - start] += value;
           }
         }
-        return result;
-      };
-      /** The same, `delay` frames later, and never too loud for a file. */
-      const finished = (planes: readonly Float32Array[]) => {
-        const start = read;
-        const frames = planes[0].length;
-        const loud = mixed(planes);
-        const later = loud.map((plane, side) => {
-          const line = new Float32Array(delay + frames);
-          line.set(late[side]);
-          line.set(plane, delay);
-          return line;
-        });
-        late = later.map((line) => line.slice(frames));
-        const dry = later.map((line) => line.subarray(0, frames));
-        const margin = frame(NEAR_SECONDS);
-        if (start + frames < first - margin || start > last + margin)
-          return dry.map((plane) => plane.slice());
-        limiter.process(loud);
-        const fade = frame(RETURNS_WITHIN);
-        for (let index = 0; index < frames; index++) {
-          const at = start + index - delay;
-          const inside = Math.min(at - first, last - at) / fade + 1;
-          const share = Math.max(0, Math.min(1, inside));
-          for (const [side, plane] of loud.entries()) {
-            const before = dry[side][index];
-            // Where nothing was too loud, this is the very same.
-            plane[index] = before + share * (plane[index] - before);
-          }
-        }
-        return loud;
-      };
-
-      let written = 0;
-      const hand = async (planes: readonly Float32Array[]) => {
-        const ready = finished(planes);
-        const frames = planes[0].length;
-        const from = Math.min(frames, Math.max(0, delay - read));
-        read += frames;
-        if (from === frames) return;
-        await consume({
-          startFrame: written,
-          sampleRate: MIX_RATE,
-          numberOfChannels,
-          numberOfFrames: frames - from,
-          planes: ready.map((plane) => plane.slice(from)),
-        });
-        written += frames - from;
-      };
-      await source.decode(({ planes }) => hand(planes), { onProgress });
-      // What comes later has not come yet.
-      if (read)
-        await hand(
-          Array.from(
-            { length: numberOfChannels },
-            () => new Float32Array(delay),
-          ),
-        );
+        return consume({ ...chunk, planes: result });
+      }, options);
     },
   };
+  return limitedNear(mixed, [[first, last]]);
 }

@@ -1,0 +1,144 @@
+import { amplitude } from "./loudness";
+import { connected, type Range } from "./moves";
+import type { OwnSound } from "./overdub";
+import type { Fit } from "./sound-fit";
+import { loudnessIn, TARGET_LOUDNESS } from "./sound-mix";
+import type { Waveform } from "./waveform";
+
+/** What somebody wants to hear where there is a separate recording. */
+export type SoundWishes = {
+  /** What becomes of the video's own sound there. */
+  own: OwnSound;
+  /** What is left of it if it gets quieter, in percent. */
+  left: number;
+  /** How loud the recording is, compared to what fits, in percent. */
+  volume: number;
+  /** So many milliseconds later than where it was found. */
+  later: number;
+};
+export const SOUND_WISHES: SoundWishes = {
+  own: "off",
+  left: 20,
+  volume: 100,
+  later: 0,
+};
+/** What is left of a video's own sound, from 0 to 1. */
+export const leftOf = ({ own, left }: SoundWishes) =>
+  own === "off" ? 0 : own === "keep" ? 1 : left / 100;
+
+/** Recordings are heard this much later, or earlier. */
+export const heardLater = (fits: readonly Fit[], later: number): Fit[] =>
+  fits.map((fit) => ({ ...fit, from: fit.from - (later / 1000) * fit.pace }));
+
+/** A recording that begins at some moment of a video, maybe before it does. */
+export function placedAt(
+  begins: number,
+  { duration, seconds }: { duration: number; seconds: number },
+): Fit[] {
+  const start = Math.max(0, begins);
+  const end = Math.min(seconds, begins + duration);
+  return end > start ? [{ start, end, from: start - begins, pace: 1 }] : [];
+}
+
+/** Where a stretch ends in the recording. */
+const endOf = ({ start, end, from, pace }: Fit) => from + (end - start) * pace;
+
+/** Shorter gaps than this between two recordings are none. */
+const LONGEST_GAP = 1;
+/** Where a stretch ends is not known better than this. */
+const ROUGHLY = 0.1;
+/**
+ * Lets recordings that follow each other almost at once meet, as far as they
+ * reach. Recorders divide a long one into several files, and nobody can hear
+ * where exactly a silent one ends.
+ */
+export function withoutGaps(
+  recordings: readonly { fits: readonly Fit[]; duration: number }[],
+  /** How long the video is. */
+  seconds: number,
+): Fit[][] {
+  const changed = recordings.map(({ fits, duration }) =>
+    fits.map((fit) => {
+      // What other stretches have of a recording is only heard there.
+      const [first, last] = [fit.from, endOf(fit)];
+      const before = fits.map(endOf).filter((end) => end <= first + ROUGHLY);
+      const after = fits
+        .map(({ from }) => from)
+        .filter((from) => from >= last - ROUGHLY);
+      const unused = Math.max(0, first - Math.max(0, ...before));
+      const rest = Math.max(0, Math.min(duration, ...after) - last);
+      return {
+        fit: { ...fit },
+        earliest: fit.start - unused / fit.pace,
+        latest: fit.end + rest / fit.pace,
+      };
+    }),
+  );
+  const pieces = changed.flat().sort((a, b) => a.fit.start - b.fit.start);
+  /** The one that goes on for longest so far. */
+  let last: (typeof pieces)[number] | undefined;
+  for (const next of [...pieces, undefined]) {
+    const from = last?.fit.end ?? 0;
+    const to = next?.fit.start ?? seconds;
+    if (to > from && to - from <= LONGEST_GAP) {
+      const until = last ? Math.min(to, last.latest) : from;
+      const since = next ? Math.max(from, next.earliest) : to;
+      // They meet in the middle, or as near to it as they can.
+      const joint = Math.min(until, Math.max(since, (from + to) / 2));
+      if (last) last.fit.end = joint;
+      if (next) {
+        const start = Math.max(since, joint);
+        next.fit.from -= (next.fit.start - start) * next.fit.pace;
+        next.fit.start = start;
+      }
+    }
+    if (next && !(last && last.fit.end >= next.fit.end)) last = next;
+  }
+  return changed.map((fits) => fits.map(({ fit }) => fit));
+}
+
+/** As loud as either of both, but neither hard to hear nor too loud. */
+const QUIETEST = -23;
+/** What was recorded very quietly brings all its noise along. */
+const MAX_BOOST = 30;
+
+/**
+ * How much louder each recording gets, so that all of them are as loud as the
+ * loudest one, or as the video itself where they are heard.
+ */
+export function gainsFor(
+  recordings: readonly { fits: readonly Fit[]; waveform?: Waveform }[],
+  video: Waveform | undefined,
+): number[] {
+  const loudnessOf = (
+    waveform: Waveform | undefined,
+    ranges: readonly Range[],
+  ) => {
+    const heard = connected(ranges.toSorted((a, b) => a.start - b.start));
+    if (!waveform || !heard.length) return undefined;
+    return loudnessIn(
+      waveform,
+      heard.map(({ start, end }) => [start, end]),
+    );
+  };
+  const own = loudnessOf(
+    video,
+    recordings.flatMap(({ fits }) => fits),
+  );
+  const heard = recordings.map(({ fits, waveform }) =>
+    loudnessOf(
+      waveform,
+      fits.map((fit) => ({ start: fit.from, end: endOf(fit) })),
+    ),
+  );
+  const loudest = Math.max(
+    ...[own, ...heard].map((loudness = QUIETEST) => loudness),
+    QUIETEST,
+  );
+  const wanted = Math.min(TARGET_LOUDNESS, loudest);
+  return heard.map((loudness) =>
+    loudness === undefined
+      ? 1
+      : amplitude(Math.min(MAX_BOOST, wanted - loudness)),
+  );
+}

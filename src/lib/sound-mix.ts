@@ -175,7 +175,7 @@ export function soundMix(
 /** The same setting has to fit a loud recording and a quiet one. */
 function fitting({ evenLoudness, waveform }: Levels, kept: KeptParts) {
   if (evenLoudness || !waveform?.loudness) return 1;
-  const loudness = clipLoudness(waveform, kept) ?? TARGET_LOUDNESS;
+  const loudness = loudnessIn(waveform, kept) ?? TARGET_LOUDNESS;
   return amplitude(clamp(loudness - TARGET_LOUDNESS, MAX_REFERENCE));
 }
 type Levels = Pick<Project, "waveform"> & SoundSettings;
@@ -347,7 +347,8 @@ function windowsOf(
   return { size, first, levels, used };
 }
 
-function clipLoudness(waveform: Waveform, kept: KeptParts) {
+/** How loud these parts of a source are together, in LUFS. */
+export function loudnessIn(waveform: Waveform, kept: KeptParts) {
   const { levels, used } = windowsOf(waveform, kept);
   return overallLoudness(levels.filter((_, index) => used[index]));
 }
@@ -368,7 +369,7 @@ export function loudnessGain(
 ): number | undefined {
   const kept = keptRanges(clip);
   if (!waveform?.loudness || !kept.length) return undefined;
-  const loudness = clipLoudness(waveform, kept);
+  const loudness = loudnessIn(waveform, kept);
   return loudness === undefined ? undefined : TARGET_LOUDNESS - loudness;
 }
 

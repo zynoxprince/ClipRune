@@ -3,7 +3,7 @@ import { cleanAudio } from "./clean-audio";
 import { isFilmSound, soundKey } from "./effect-sounds";
 import { createLimiter } from "./limiter";
 import type { Noise } from "./noise-remover";
-import { foldToStereo, resampleAudio } from "./resample";
+import { foldToStereo, resampleAudio, type Clock } from "./resample";
 import {
   GAIN_STEP,
   NOISE_LEFT,
@@ -73,8 +73,9 @@ export function finishedSound(
     ? mixAudio(voice, mix, music, sounds)
     : voice;
 }
-export const atMixRate = (source: AudioReader) =>
-  resampleAudio(foldToStereo(source), MIX_RATE);
+/** As it is mixed, maybe by the time of something else. */
+export const atMixRate = (source: AudioReader, clock?: Clock) =>
+  resampleAudio(foldToStereo(source), MIX_RATE, clock);
 
 /** Where a track is after some frames of music, however often it repeats. */
 export const musicFrame = (
