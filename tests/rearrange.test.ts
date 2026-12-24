@@ -510,6 +510,26 @@ describe("some videos in another order", () => {
     expect(next.parts![1]).not.toHaveProperty("speechless");
   });
 
+  it("has its chapters where these are now, and one for each new video", () => {
+    const chapters = [
+      { id: "hello", time: 0, title: "Hello" },
+      { id: "rent", time: 5, title: "The rent" },
+    ];
+    const added = { ...fresh("Bike tour.mp4", 8), title: "Our bikes" };
+    const order = [added, 1, 0, fresh("IMG_2041.MOV")];
+    const next = made(order, "nothing", { ...project, chapters });
+    expect(next.chapters?.map(({ time, title }) => [time, title])).toEqual([
+      [0, "Our bikes"],
+      [8, "The rent"],
+      [18, "Hello"],
+      [23, "The rent"],
+      [28, ""],
+    ]);
+    expect(projectSchema.safeParse(next).success).toBe(true);
+    // Nobody has asked for chapters there.
+    expect(made(order)).not.toHaveProperty("chapters");
+  });
+
   it("still knows which voices nobody has written down yet", () => {
     const before: Project = {
       ...project,

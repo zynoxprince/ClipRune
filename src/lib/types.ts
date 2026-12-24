@@ -418,6 +418,8 @@ export type Part = {
   /** Nobody talks in it, as far as anybody has heard. */
   speechless?: true;
 };
+/** Where something else begins in a source. It goes on until the next one. */
+export type Chapter = { id: string; time: number; title: string };
 export type Project = VisualSettings & {
   id: string;
   name: string;
@@ -444,6 +446,8 @@ export type Project = VisualSettings & {
   speakers?: SpeakerInfo[];
   /** What somebody read in it, which is how its captions are written. */
   script?: string;
+  /** What the source is about from when on, for whoever wants to find that. */
+  chapters?: Chapter[];
   /** Cutaways by source time; the pictures live in browser storage. */
   broll?: Broll[];
   /** What somebody has decided about single words, besides the lists. */

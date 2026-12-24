@@ -7,7 +7,7 @@ import { asClipSays, clipCues, type Subtitled } from "./clip-subtitles";
 import { normalizeToken } from "./emphasis";
 import { idiomOf } from "./idiom";
 import { openingAppeal, shorten, titleFrom } from "./local-suggestions";
-import { askForJson } from "./openrouter";
+import { ABOUT_STARS, askForJson } from "./openrouter";
 import {
   captionText,
   cleanHashtag,
@@ -216,8 +216,6 @@ const instructionsIn = (language: CaptionLanguage) =>
       ? "the language of the transcript unless the author asks for another"
       : `${inWords(language)}, also where the transcript is in another language`,
   );
-const HIDDEN =
-  " Stars stand for words that nobody gets to hear in the clip. Never write these words, or what they may be.";
 /** Small enough for every model, and little is lost when one answer fails. */
 const CLIPS_PER_REQUEST = 6;
 const TRANSCRIPT_LENGTH = 6_000;
@@ -261,7 +259,8 @@ export async function writePosts({
       await askForJson({
         ...request,
         instructions:
-          instructionsIn(language) + (styled.some(leavesOut) ? HIDDEN : ""),
+          instructionsIn(language) +
+          (styled.some(leavesOut) ? ABOUT_STARS : ""),
         material: material.join("\n\n"),
         temperature: 0.6,
         failure: "Writing posts failed",

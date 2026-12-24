@@ -1,4 +1,5 @@
 import { projectForClip } from "./appearance";
+import { movedChapters } from "./chapters";
 import { withoutLostWords } from "./clip-languages";
 import { sortSounds } from "./clip-sounds";
 import { SHORTEST_CUTAWAY, sortCutaways } from "./cutaways";
@@ -289,7 +290,8 @@ export function rearranged(
     }
   // A list in another order was sorted by something else, such as by a score.
   if (isSorted(project.clips)) clips.sort(byStart);
-  const { cues, words, bleeps, broll, screenOnly, unwritten } = project;
+  const { cues, words, bleeps, broll, chapters, screenOnly, unwritten } =
+    project;
   const { media } = source;
   const only = names.length === 1 ? names[0] : undefined;
   const fileName = only ?? joinedFileName(nameTogether(names), media);
@@ -300,6 +302,19 @@ export function rearranged(
     ...(words && { words: movedSaid(words, moves) }),
     ...(unwritten && { unwritten: movedVoices(unwritten, moves) }),
     ...(bleeps && { bleeps: movedBleeps(bleeps, moves) }),
+    ...(chapters?.length && {
+      chapters: movedChapters(
+        project,
+        moves,
+        files.map(({ name, title, place }) => ({
+          time: place.start,
+          title: (title ?? titleOf(name) ?? "").slice(
+            0,
+            PROJECT_LIMITS.chapterTitleCharacters,
+          ),
+        })),
+      ),
+    }),
     ...(broll && {
       broll: sortCutaways(
         broll.flatMap((item) => {

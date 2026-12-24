@@ -201,6 +201,18 @@ describe("what was made from captions", () => {
     expect(inLatin(project())).not.toHaveProperty("speakers");
   });
 
+  it("includes the titles of chapters", () => {
+    const chapters = [
+      { id: "a", time: 0, title: "घर की चाय" },
+      { id: "b", time: 9, title: "Pricing" },
+    ];
+    expect(inLatin(project({ chapters })).chapters).toEqual([
+      { id: "a", time: 0, title: "Ghar ki chai" },
+      chapters[1],
+    ]);
+    expect(inLatin(project())).not.toHaveProperty("chapters");
+  });
+
   it("still fits into a project", () => {
     // Four letters each.
     const long = "छ".repeat(20);

@@ -193,6 +193,24 @@ export const es: Phrases = {
     dónde (te|les|os|lo|la) podemos, hola, buenos días, buenas (tardes|noches),
     buenas a todos, nuevo (episodio|capítulo|vídeo), un (saludo|abrazo|beso),
     qué bueno (que|tenerte|verte), adiós, chao, me alegr* (de|que)`,
+  turns: `(siguiente|próxima|otra|última|nueva|primera|segunda|tercera) pregunta,
+    (siguiente|próximo|otro|último|nuevo|primer|segundo|tercer) tema,
+    (cambiando|cambiemos|cambiamos|cambio) de tema, (pasemos|pasamos|vamos) (a lo|al|con el|con
+    la|a la) (siguiente|próximo|próxima), (quiero|quería|quisiera|me gustaría)
+    (preguntar*|hablar*|saber), una (última |)(pregunta|cosa más), por último, para
+    (terminar|acabar|cerrar|empezar), y ahora`,
+  steps: `(siguiente|próxima|última|primera|segunda|tercera|cuarta|quinta)
+    (parte|razón|regla|cosa|lección),
+    (siguiente|próximo|último|primer|segundo|tercer|cuarto|quinto)
+    (paso|consejo|error|motivo|truco), (paso|número|consejo|error|regla|parte|capítulo|truco)
+    (uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez),
+    (paso|número|consejo|error|regla|parte|capítulo|truco) (1|2|3|4|5|6|7|8|9|10)`,
+  about: `(hablar|hablarte|hablaros|hablarles|hablemos|hablamos|hablaremos|charlar|charlemos)
+    (|hoy |ahora |un poco ) (de|del|sobre|acerca de|del tema de|del tema del) _,
+    (cuéntame|cuéntanos|cuénteme|cuéntenos|háblame|háblanos|hábleme|háblenos) (|un
+    poco |más |algo )(de|del|sobre) _, (pregunta|preguntas|preguntarte|preguntarle|preguntar)
+    (|es )(sobre|por) _, el tema (|de hoy )es _, (pasemos|pasamos|vayamos|volvamos|volvemos)
+    (|ahora )(a|al) _, qué (pasa|hay) con _, hablando de _, a propósito de _`,
   numbers: `diez, once, doce, trece, catorce, quince, dieci*, veinte, veinti*,
     treinta, cuarenta, cincuenta, sesenta, setenta, ochenta, noventa, cien,
     ciento*, doscient*, trescient*, cuatrocient*, quinient*, seiscient*,

@@ -384,6 +384,16 @@ export const projectSchema = z
       .max(PROJECT_LIMITS.speakers)
       .optional(),
     script: z.string().max(PROJECT_LIMITS.scriptCharacters).optional(),
+    chapters: z
+      .array(
+        z.object({
+          id: z.string(),
+          time: seconds,
+          title: z.string().max(PROJECT_LIMITS.chapterTitleCharacters),
+        }),
+      )
+      .max(PROJECT_LIMITS.chapters)
+      .optional(),
     broll: z.array(broll).max(PROJECT_LIMITS.broll).optional(),
     bleeps: z.array(bleep).max(PROJECT_LIMITS.bleeps).optional(),
     clips: z.array(clip).max(PROJECT_LIMITS.clips),
@@ -496,6 +506,7 @@ export const projectSchema = z
     (p) =>
       p.cues.every((c) => c.end <= p.duration + 0.1) &&
       p.clips.every((c) => c.end <= p.duration + 0.1) &&
+      (p.chapters ?? []).every(({ time }) => time <= p.duration + 0.1) &&
       (p.analyses ?? []).every((run) =>
         run.clips.every((c) => c.end <= p.duration + 0.1),
       ) &&

@@ -220,6 +220,22 @@ export const hi: Phrases = {
     (neeche|upar) link, link (neeche|description), sponsor, (hamare|mere|is|apne) channel, video
     (acchi|accha|pasand|ko), maza aa gaya, jai hind, alvida, shubh (prabhat|ratri), toh chaliye
     shuru, toh chalo shuru, chaliye shuru karte, chalo shuru karte`,
+  turns: `(अगला|अगली|अगले|दूसरा|दूसरी|दूसरे|तीसरा|पहला|पहली|आखिरी|नया|नई) (सवाल|प्रश्न|टॉपिक), (आगे|अब)
+    (बढ़ते|चलते|देखते) हैं, एक (और|आखिरी) (सवाल|बात|चीज), मेरा (|अगला )सवाल, (पूछना|जानना)
+    (चाहता|चाहती|चाहूंगा|चाहूंगी), (agla|agli|agle|doosra|doosri|teesra|pehla|pehli|aakhiri|naya)
+    (sawaal|topic), (aage|ab) (badhte|chalte|dekhte) hain, ek (aur|aakhiri) (sawaal|baat|cheez),
+    mera (|agla )sawaal, (poochhna|jaanna) (chahta|chahti|chahunga|chahungi)`,
+  steps: `(अगला|अगली|अगले|दूसरा|दूसरी|दूसरे|तीसरा|तीसरी|चौथा|चौथी|पहला|पहली|आखिरी)
+    (स्टेप|पॉइंट|तरीका|कारण|गलती|टिप), (स्टेप|नंबर|टिप|पॉइंट)
+    (एक|दो|तीन|चार|पांच|छह|सात|वन|टू|थ्री|फोर|फाइव), (स्टेप|नंबर|टिप|पॉइंट)
+    (1|2|3|4|5|6|7|8|9|10),
+    (agla|agli|agle|doosra|doosri|teesra|teesri|chautha|pehla|pehli|aakhiri)
+    (step|point|tareeka|kaaran|galti|tip), (step|number|tip|point)
+    (ek|do|teen|chaar|paanch|chhah|saat|one|two|three|four|five), (step|number|tip|point)
+    (1|2|3|4|5|6|7|8|9|10)`,
+  about: `_ के बारे में, _ (पर|के ऊपर) (|हम )(बात|चर्चा) (करते|करेंगे|करने|करूंगा|करूंगी|करें), _ की बात
+    (करते|करेंगे|करें), _ ke baare mein, _ (par|ke upar) (|hum )(baat|charcha)
+    (karte|karenge|karne|karunga|karein), _ ki baat (karte|karenge|karein)`,
   numbers: `सौ, हजार, हजारों, लाख, लाखों, करोड़, करोड़ों, अरब, अरबों, खरब, प्रतिशत, परसेंट, फीसदी,
     दोगुना, दोगुनी, दोगुने, दुगना, दुगनी, तिगुना, आधा, आधी, आधे, मिलियन, बिलियन, डबल, सैकड़ों,
     (ek|do|teen|chaar|paanch|chhah|saat|aath|nau) sau, hazaar, hazaron, lakh, lakhon, crore,

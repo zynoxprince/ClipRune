@@ -30,6 +30,8 @@ export const PROJECT_LIMITS = {
   textsPerClip: 100,
   textCharacters: 300,
   soundsPerClip: 200,
+  chapters: 500,
+  chapterTitleCharacters: 200,
   bleeps: 2_000,
   unwritten: 2_000,
   bleepWords: 200,
@@ -70,6 +72,7 @@ export function projectLimitError(
     | "clips"
     | "analyses"
     | "bleeps"
+    | "chapters"
     | "duration"
     | "cropKeyframes"
     | "cropScenes"
@@ -85,6 +88,8 @@ export function projectLimitError(
     return `A project can retain up to ${PROJECT_LIMITS.analysisRuns.toLocaleString("en-US")} AI analyses. Start a new project before running another analysis.`;
   if ((project.bleeps?.length ?? 0) > PROJECT_LIMITS.bleeps)
     return `A project can hold up to ${PROJECT_LIMITS.bleeps.toLocaleString("en-US")} words that you have bleeped one by one. Add the ones that come often to the list in Sound instead.`;
+  if ((project.chapters?.length ?? 0) > PROJECT_LIMITS.chapters)
+    return `A project can have up to ${PROJECT_LIMITS.chapters} chapters. Remove some before you add more.`;
   const motionError = movementError(project, project.duration);
   if (motionError) return `Project focus: ${motionError}`;
   for (const [index, clip] of project.clips.entries()) {

@@ -25,6 +25,7 @@ import {
   createProject,
   type AnalysisRun,
   type Bleep,
+  type Chapter,
   type Clip,
   type ClipSound,
   type Cue,
@@ -381,6 +382,19 @@ describe("undo grouping", () => {
     expect(
       editSignature(before, applyAppearance(before, { soundFor: ["texts"] })),
     ).toBeNull();
+  });
+  it("keeps typing the title of a chapter together", () => {
+    const [a, b] = [0, 5].map((time) => ({ id: `${time}`, time, title: "A" }));
+    const before: Project = { ...project, chapters: [a, b] };
+    const after = (...chapters: Chapter[]) =>
+      editSignature(before, { ...before, chapters });
+    expect(after(a, { ...b, title: "Ab" })).toBe("chapter:5:title");
+    // Everything else is a step for itself.
+    expect(after(a, { ...b, time: 6 })).toBeNull();
+    expect(after(a, { ...b, time: 6, title: "Ab" })).toBeNull();
+    expect(after({ ...a, title: "" }, { ...b, title: "Ab" })).toBeNull();
+    expect(after(a)).toBeNull();
+    expect(editSignature(project, before)).toBeNull();
   });
   it("keeps moving the edge of what is hidden together", () => {
     const [a, b] = [1, 5].map((start) => ({ id: `${start}`, start, end: 6 }));

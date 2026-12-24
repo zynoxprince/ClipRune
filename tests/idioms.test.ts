@@ -41,8 +41,17 @@ describe.each(languages)("what is known about %s", (language, phrases) => {
     ["smallTalk", idiom.isSmallTalk],
     ["numbers", idiom.hasNumber],
     ["you", idiom.addresses],
+    ["turns", idiom.changesTopic],
+    ["steps", idiom.stepIn],
   ] as const)("finds each of the %s", (list, finds) => {
     const missed = phrasesIn(phrases[list]).filter((one) => !finds(said(one)));
+    expect(missed).toEqual([]);
+  });
+
+  it("knows what somebody is about to talk about", () => {
+    const missed = phrasesIn(phrases.about).filter(
+      (one) => idiom.topicOf(said(one).replace("_", "xyzzy")) !== "xyzzy",
+    );
     expect(missed).toEqual([]);
   });
 

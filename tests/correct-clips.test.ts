@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { correctClips, correctTranslations } from "@/lib/correct-clips";
+import {
+  correctChapters,
+  correctClips,
+  correctTranslations,
+} from "@/lib/correct-clips";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { replaceWords } from "@/lib/replace-text";
 import type { Clip, Cue } from "@/lib/types";
@@ -138,6 +142,33 @@ describe("texts of clips after their captions were corrected", () => {
   });
 });
 
+describe("chapters after captions were corrected", () => {
+  const chapter = (title: string) => ({ id: title, time: 0, title });
+
+  it("get the right names in their titles", () => {
+    const chapters = [chapter("Why clip rune?"), chapter("Pricing")];
+    const found = correctChapters(chapters, cues("ClipRune is free"), [NAME]);
+    expect(found.map(({ title }) => title)).toEqual([
+      "Why ClipRune?",
+      "Pricing",
+    ]);
+    expect(found[1]).toBe(chapters[1]);
+  });
+
+  it("stay the same list if there is nothing to correct", () => {
+    const chapters = [chapter("Pricing"), chapter("Their first clip rune")];
+    // Somebody still says it like that.
+    const said = cues("ClipRune is free", "The clip rune of a warrior");
+    expect(correctChapters(chapters, said, [NAME])).toBe(chapters);
+    expect(correctChapters(undefined, said, [NAME])).toBeUndefined();
+  });
+
+  it("never get too long", () => {
+    const long = [chapter(`${"x".repeat(198)} ab`.slice(-200))];
+    const longer = { said: "ab", written: "Abraham" };
+    expect(correctChapters(long, cues("Abraham"), [longer])).toBe(long);
+  });
+});
 describe("translations after their captions were corrected", () => {
   it("get the right names, too", () => {
     const [one, two] = cues("ClipRune is free", "Nothing here");

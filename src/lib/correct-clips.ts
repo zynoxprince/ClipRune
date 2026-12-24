@@ -2,7 +2,7 @@ import { mapTranslations } from "./caption-languages";
 import { rewriteClip } from "./clip-languages";
 import { PROJECT_LIMITS } from "./project-limits";
 import { countMatches, replaceWords } from "./replace-text";
-import type { Clip, Cue } from "./types";
+import type { Chapter, Clip, Cue } from "./types";
 import { lettersOf } from "./word-likeness";
 
 type Corrected = readonly { said: string; written: string }[];
@@ -54,6 +54,21 @@ export function correctClips(
     };
     return JSON.stringify(next) === JSON.stringify(clip) ? clip : next;
   });
+}
+/** So are those of chapters. */
+export function correctChapters<T extends Chapter[] | undefined>(
+  chapters: T,
+  cues: readonly Cue[],
+  corrected: Corrected,
+): T {
+  const { right } = correctorFor(cues, corrected);
+  const next = chapters?.map((chapter) => {
+    const title = right(chapter.title, PROJECT_LIMITS.chapterTitleCharacters);
+    return title === chapter.title ? chapter : { ...chapter, title };
+  });
+  return next?.some((chapter, at) => chapter !== chapters![at])
+    ? (next as T)
+    : chapters;
 }
 /** Names are the same in other languages, and were misheard there, too. */
 export function correctTranslations(cues: Cue[], corrected: Corrected): Cue[] {

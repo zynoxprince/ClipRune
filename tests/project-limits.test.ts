@@ -90,6 +90,21 @@ describe("editor and backup limits", () => {
     );
   });
 
+  it("says when there is no room for more chapters", () => {
+    const project = demoProject();
+    const chapters = Array.from({ length: 501 }, (_, index) => ({
+      id: `${index}`,
+      time: index / 20,
+      title: "",
+    }));
+    expect(projectLimitError({ ...project, chapters })).toBe(
+      "A project can have up to 500 chapters. Remove some before you add more.",
+    );
+    const most = { ...project, chapters: chapters.slice(1) };
+    expect(projectLimitError(most)).toBeUndefined();
+    expect(projectSchema.safeParse(most).success).toBe(true);
+  });
+
   it("says where many words to bleep belong", () => {
     const project = demoProject();
     const bleeps = Array.from(

@@ -11,7 +11,11 @@ export const en: Phrases = {
     you your yours yeah okay right know going gonna got get one thing things way
     lot much many even still actually basically literally let
     don't doesn't didn't isn't aren't wasn't weren't haven't hasn't hadn't
-    wouldn't shouldn't couldn't can't won't ain't`,
+    wouldn't shouldn't couldn't can't won't ain't
+    well against without within might must however therefore although though whether either
+    neither another among amongst along across toward towards upon onto beyond despite except per
+    via till ago myself yourself himself herself itself ourselves yourselves themselves cannot
+    ought whose whom hence thus`,
   vague: `able add added almost already always anyone anything around ask asked away awful back bad
     beautiful become begin believe better big biggest bit bring call called came care certain
     change cheap clear come comes coming common couple corner course crazy cut dangerous day days
@@ -37,7 +41,12 @@ export const en: Phrases = {
     walk walked wanna want wanted wants watch weak week weeks welcome went whatever whole win wish
     won wonder word words work worked working works world worry worse worst worth write writes
     wrong wrote year years yes yesterday yet young answer answers lesson lessons mistake mistakes
-    secret secrets trick tricks tip tips subscribe subscribers weekend afternoon evening`,
+    secret secrets trick tricks tip tips subscribe subscribers weekend afternoon evening
+    according anymore anyway anywhere apart aside barely became becomes beside besides case cases
+    cause especially everywhere examples facts getting gets goes hardly hey include includes
+    including inside issue issues late lately meanwhile moreover nearly nevertheless nowhere
+    numbers otherwise outside perhaps points problems questions rather reasons several situation
+    situations somehow sorry staying topics underneath various whichever whoever wherever whenever`,
   strong: `never always secret secrets free money best worst biggest fastest
     easiest mistake mistakes truth lie lies hack hacks stop start win fail failure
     failing love hate crazy insane huge massive powerful simple easy hard
@@ -81,6 +90,24 @@ export const en: Phrases = {
     in the description, in the show notes, subscribe, follow us, sponsor,
     where can (people|we|they) find you, see you (next|soon),
     (let's|lets) get (into it|started)`,
+  turns: `(new|next|last|final|another|other|first|second|third) (question|topic|subject), one
+    (last|more|final) (question|thing|topic), next up, moving on, on to the (next|last), let me
+    ask, that brings (us|me) to, (switch|switching|change|changing|shift|shifting)
+    (|the )(gears|subject|subjects|topic|topics), (i want|i wanted|i'd like|i would like|i'd
+    love|i would love) to (ask|talk), before we (go|wrap up|finish|start|continue|get), to (wrap
+    up|sum up|finish up), now (let's|lets|for the)`,
+  steps: `(next|last|final|first|second|third|fourth|fifth)
+    (step|tip|reason|mistake|rule|lesson|thing|part|way), (first|next|last) thing
+    (|i |we |you )(want|wanted|need|do|should),
+    (step|tip|rule|reason|mistake|lesson|part|chapter|number)
+    (one|two|three|four|five|six|seven|eight|nine|ten),
+    (step|tip|rule|reason|mistake|lesson|part|chapter|number) (1|2|3|4|5|6|7|8|9|10)`,
+  about: `(talk|chat|ask|asking) (|you |him |her |them |a bit |a little |a little bit )about (|the topic
+    of |the subject of |the question of )_, (tell|telling) (me|us|you) (|more |all |a bit |a
+    little |a little bit )about _, (question|questions) (|is |are |was )about _, (topic|subject)
+    (|today )is _, (let's|lets|let us) (get|go|move|turn|switch|jump|dive|dig)
+    (|now |right |back |on |over )(to|into) _, (moving|move|turning|turn) (|on |now )to _,
+    (let's|lets|let us) (|take a |have a |now )look at _, speaking of _, (what|how) about _`,
   numbers: "hundred, thousand, million, billion, percent, twice, half, double",
   you: "you, your",
   clauses: `(is|was|are|were) that, because, which, when, while, so that,
@@ -92,5 +119,5 @@ export const en: Phrases = {
     hundred thousand million`,
   attached: /'(?:s|m|re|ve|ll|d)$/iu,
   endings: /(?:ing|ers?|ed|es|s|ly)$/u,
-  noThings: /(?:ly|ing|ed)$/u,
+  noThings: /(?:ly|ing|ed|ous|ful|less|[^b]ible|[^bcst]able)$/u,
 };

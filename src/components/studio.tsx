@@ -100,7 +100,11 @@ import {
   shownLanguage,
   withWords,
 } from "@/lib/clip-languages";
-import { correctClips, correctTranslations } from "@/lib/correct-clips";
+import {
+  correctChapters,
+  correctClips,
+  correctTranslations,
+} from "@/lib/correct-clips";
 import type { LanguageName } from "@/lib/languages";
 import { withOriginals } from "@/lib/translation";
 import { countOf } from "@/lib/translate-clips";
@@ -2602,7 +2606,12 @@ export function Studio() {
     if (!current) return;
     const clips = correctClips(current.clips, captions.cues, corrected);
     const cues = correctTranslations(captions.cues, corrected);
-    if (!updateAlone({ ...captions, cues, clips })) return;
+    const chapters = correctChapters(
+      current.chapters,
+      captions.cues,
+      corrected,
+    );
+    if (!updateAlone({ ...captions, cues, clips, chapters })) return;
     return clips.filter((clip, at) => clip !== current.clips[at]).length;
   }
   function correctCaptions({ script, count, ...rest }: Correction) {

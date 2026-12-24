@@ -5,6 +5,7 @@ import {
   revise,
   type Bleep,
   type Broll,
+  type Chapter,
   type Clip,
   type ClipSound,
   type ClipWords,
@@ -173,6 +174,9 @@ const CONTINUOUS_BLEEP: ReadonlySet<string> = new Set<keyof Bleep>([
   "end",
   "of",
   "start",
+]);
+const CONTINUOUS_CHAPTER: ReadonlySet<string> = new Set<keyof Chapter>([
+  "title",
 ]);
 const CONTINUOUS_SOUND: ReadonlySet<string> = new Set<keyof ClipSound>([
   "seconds",
@@ -407,6 +411,13 @@ export function editSignature(before: Project, after: Project): string | null {
       );
     if (own.length === 1 && own[0] === "bleeps")
       return bleepEdit(before.bleeps, after.bleeps);
+    if (own.length === 1 && own[0] === "chapters")
+      return entrySignature(
+        "chapter",
+        before.chapters,
+        after.chapters,
+        CONTINUOUS_CHAPTER,
+      );
     // A project-wide style change also clears that setting from single clips.
     if (before.clips.length !== after.clips.length) return null;
     return styleSignature(before, after, own);

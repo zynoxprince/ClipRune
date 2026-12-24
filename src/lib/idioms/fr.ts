@@ -182,6 +182,23 @@ export const fr: Phrases = {
     partenaire de, où (est ce qu'on|on|peut on|est ce que les gens) (peut|te|vous|peuvent),
     bonjour, bonsoir, salut, coucou, nouvel épisode, nouvelle vidéo, bisous, je vous embrasse,
     bonne (journée|soirée), au revoir, n'hésite* pas`,
+  turns: `(prochaine|nouvelle|autre|dernière|première|deuxième|seconde|troisième) question,
+    (prochain|nouveau|autre|dernier|premier|deuxième|second|troisième) sujet, (question|sujet)
+    (suivant|suivante), (changeons|changer|changement) de sujet, passons (à|au|aux), (je
+    voulais|je voudrais|j'aimerais|je veux) (|te |vous |bien )(demander|parler|savoir|poser), une
+    (dernière|autre) (question|chose), pour (finir|terminer|conclure|commencer), et maintenant`,
+  steps: `(prochaine|dernière|première|deuxième|seconde|troisième|quatrième)
+    (étape|partie|raison|règle|erreur|astuce|chose|leçon),
+    (prochain|dernier|premier|deuxième|second|troisième|quatrième) (conseil|secret|truc),
+    (étape|partie|chapitre) (suivant|suivante),
+    (étape|numéro|conseil|erreur|règle|partie|chapitre|astuce)
+    (un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix),
+    (étape|numéro|conseil|erreur|règle|partie|chapitre|astuce) (1|2|3|4|5|6|7|8|9|10)`,
+  about: `(parler|parlons|parlerons|discuter|discutons) (|aujourd'hui |maintenant |un
+    peu )(de|du|des|d'|du sujet de) _, (parle|parlez) (nous|moi) (|un peu )(de|du|des|d') _,
+    (question|questions) (|est )(sur|à propos de|concernant) _, (le sujet|notre sujet) (|du
+    jour |d'aujourd'hui )(est|c'est) _, (passons|passer|revenons|revenir) (|maintenant )
+    (à|au|aux) _, qu'en est il (de|du|des|d') _, (en parlant|à propos) (de|du|des|d') _`,
   numbers: `dix, onze, douze, treize, quatorze, quinze, seize, vingt*, trente, quarante,
     cinquante, soixante, cent, cents, centaine*, mille, milliers, million*, milliard*,
     double, triple, moitié, demi, demie`,

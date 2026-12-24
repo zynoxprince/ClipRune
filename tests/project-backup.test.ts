@@ -11,6 +11,7 @@ import { PROJECT_LIMITS } from "../src/lib/project-limits";
 import {
   createProject,
   type Bleep,
+  type Chapter,
   type Clip,
   type ClipSound,
   type Project,
@@ -274,6 +275,31 @@ describe("portable project backups", () => {
     ])
       await expect(
         restore({ ...made, broll: [{ id: "a", ...place, film }] }),
+      ).rejects.toThrow();
+  });
+
+  it("keeps what the video is about from when on", async () => {
+    const project = demoProject();
+    const back = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    const chapters: Chapter[] = [
+      { id: "a", time: 0, title: "" },
+      { id: "b", time: project.duration, title: "x".repeat(200) },
+    ];
+    expect(await back({ ...project, chapters })).toEqual({
+      ...project,
+      chapters,
+    });
+    // A project without any is written the way it always was.
+    expect("chapters" in (await back(project))).toBe(false);
+    for (const wrong of [
+      { time: -1 },
+      { time: project.duration + 1 },
+      { title: "x".repeat(201) },
+      { title: undefined },
+    ])
+      await expect(
+        back({ ...project, chapters: [{ ...chapters[0], ...wrong }] }),
       ).rejects.toThrow();
   });
 

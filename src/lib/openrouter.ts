@@ -1,5 +1,9 @@
 import { reach } from "./connection";
 
+/** What a model has to know about the stars in what it reads. */
+export const ABOUT_STARS =
+  " Stars stand for words that nobody gets to hear. Never write these words, or what they may be.";
+
 /** One request to a text model that answers with a JSON object. */
 export async function askForJson({
   key,

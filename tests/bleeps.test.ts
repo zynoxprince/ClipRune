@@ -5,6 +5,7 @@ import {
   leavesOut,
   readWords,
   shownCaption,
+  shownCaptions,
   shownText,
   type Captioned,
 } from "@/lib/bleeps";
@@ -211,6 +212,19 @@ describe("captions of what nobody gets to hear", () => {
         expect(said).toEqual(wordsOf(text));
         expect(tokens, `${bleep}: ${text}`).toHaveLength(said.length);
       }
+  });
+
+  it("are the same all at once, and the same list if there is nothing to hide", () => {
+    const cues = [line, { ...caption("Hello Acme", 9), id: "other" }];
+    const project = { words, cues };
+    expect(shownCaptions(project)).toBe(cues);
+    expect(shownCaptions({ ...project, bleep: "keep" })).toBe(cues);
+    const hidden = shownCaptions({ ...project, bleepList: ["Acme"] });
+    expect(hidden.map(({ text }) => text)).toEqual([TEXT, "Hello ****"]);
+    expect(hidden[0]).toBe(line);
+    expect(
+      shownCaptions({ ...project, bleepList: ["Acme"], bleepShown: true }),
+    ).toBe(cues);
   });
 });
 

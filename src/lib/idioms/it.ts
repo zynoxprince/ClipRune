@@ -181,6 +181,26 @@ export const it: Phrases = {
     sponsor*, dove (ti|vi|la|lo) (possono|possiamo|può|posso) (trovare|seguire), ciao, buongiorno,
     buonasera, buona (giornata|serata|visione), nuov* (episodio|puntata|video), un abbraccio, un
     saluto, bentornat*`,
+  turns: `(prossima|nuova|altra|ultima|prima|seconda|terza) domanda,
+    (prossimo|nuovo|altro|ultimo|primo|secondo|terzo) (argomento|tema),
+    (cambiamo|cambiando|cambiare) (argomento|discorso|tema), passiamo
+    (a|al|allo|alla|ai|agli|alle), (vorrei|volevo|voglio)
+    (chiedert*|chiederv*|chiedere|parlar*|sapere), un'ultima (domanda|cosa), per
+    (finire|concludere|iniziare|cominciare), e (ora|adesso)`,
+  steps: `(prossima|ultima|prima|seconda|terza|quarta|quinta) (parte|ragione|regola|fase|cosa|lezione),
+    (prossimo|ultimo|primo|secondo|terzo|quarto|quinto)
+    (passo|passaggio|consiglio|errore|motivo|trucco),
+    (passo|numero|consiglio|errore|regola|parte|capitolo|trucco)
+    (uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci),
+    (passo|numero|consiglio|errore|regola|parte|capitolo|trucco) (1|2|3|4|5|6|7|8|9|10)`,
+  about: `(parlare|parliamo|parleremo|discutere) (|oggi |adesso |ora |un
+    po' )(di|del|dello|della|dell'|dei|degli|delle|del tema di|del tema della) _,
+    (parlami|parlaci|parlateci|raccontaci|raccontami) (|un
+    po' )(di|del|dello|della|dell'|dei|degli|delle) _, (domanda|domande)
+    (|è )(su|sul|sullo|sulla|sull'|sui|sugli|sulle) _, (il tema|l'argomento) (|di oggi )è _,
+    (passiamo|torniamo|arriviamo|veniamo) (|ora |adesso )(a|al|allo|alla|all'|ai|agli|alle) _,
+    (cosa|che) (|ne )pensi (di|del|dello|della|dell'|dei|degli|delle) _, a proposito
+    (di|del|dello|della|dell'|dei|degli|delle) _`,
   numbers: `dieci, undici, dodici, tredici, quattordici, quindici, sedici, diciassette, diciotto,
     diciannove, venti, vent(uno|otto|'anni), venti(due|tré|tre|quattro|cinque|sei|sette|nove),
     (trent|quarant|cinquant|sessant|settant|ottant|novant)(a*|uno|otto|'anni), cento,

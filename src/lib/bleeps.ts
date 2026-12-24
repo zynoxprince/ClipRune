@@ -160,6 +160,16 @@ export function shownCaption(project: Captioned, cue: Cue): string {
   known.set(cue, { for: reasons, text });
   return text;
 }
+/** All captions the same way: what anybody may read about a video. */
+export function shownCaptions(
+  project: Captioned & Pick<Project, "cues">,
+): readonly Cue[] {
+  if (project.bleepShown || !leavesOut(project)) return project.cues;
+  return project.cues.map((cue) => {
+    const text = shownCaption(project, cue);
+    return text === cue.text ? cue : { ...cue, text };
+  });
+}
 function placesInCaption(
   text: string,
   before = "",

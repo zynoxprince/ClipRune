@@ -174,6 +174,22 @@ export const pt: Phrases = {
     patrocin*, onde (que |)(as pessoas|a gente|o pessoal|podemos|te|você pode), oi, olá, fala
     (galera|pessoal|gente|aí), e aí (galera|pessoal|gente), bom dia, boa (tarde|noite), novo
     (episódio|vídeo), mais um (episódio|vídeo), um (abraço|beijo), tchau`,
+  turns: `(próxima|nova|outra|última|primeira|segunda|terceira) pergunta,
+    (próximo|novo|outro|último|primeiro|segundo|terceiro) (assunto|tema), (mudando|mudar|mudamos)
+    de assunto, (quero|queria|gostaria de) (|te |lhe )(perguntar|falar|saber), uma
+    (última |)(pergunta|coisa mais), por último, (para|pra)
+    (terminar|finalizar|encerrar|fechar|começar), e agora, vamos (começar|voltar)`,
+  steps: `(próxima|última|primeira|segunda|terceira|quarta|quinta)
+    (parte|razão|regra|dica|etapa|coisa|lição),
+    (próximo|último|primeiro|segundo|terceiro|quarto|quinto) (passo|erro|motivo|truque),
+    (passo|número|dica|erro|regra|parte|capítulo|etapa)
+    (um|uma|dois|duas|três|quatro|cinco|seis|sete|oito|nove|dez),
+    (passo|número|dica|erro|regra|parte|capítulo|etapa) (1|2|3|4|5|6|7|8|9|10)`,
+  about: `(falar|falamos|falando|conversar) (|hoje |agora |um pouco |mais )(de|do|da|dos|das|sobre|do
+    tema|sobre o tema) _, (me fala|me fale|me conta|me conte|conta pra gente|nos conte|nos conta)
+    (|um pouco |mais |mais um pouco ) (de|do|da|dos|das|sobre) _, (pergunta|perguntas|perguntar)
+    (|é )sobre _, (o tema|o assunto) (|de hoje )é _, (vamos|passando|voltando|voltar)
+    (|agora )(para|pra|pro) _, o que você acha (de|do|da|dos|das) _, por falar em _`,
   numbers: `dez, onze, doze, treze, catorze, quatorze, quinze, dezesseis, dezessete,
     dezoito, dezenove, vinte, trinta, quarenta, cinquenta, sessenta, setenta, oitenta,
     noventa, cem, cento*, duzent*, trezent*, quatrocent*, quinhent*, seiscent*,

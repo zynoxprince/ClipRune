@@ -148,6 +148,22 @@ export const nl: Phrases = {
     volgende|snel|ziens|morgen|zo|dan|later), sponsor*, waar kunnen (mensen|we|ze) (je|jou|jullie),
     hallo, hoi, hey, goedemorgen, goedemiddag, goedenavond, nieuwe (aflevering|video), groetjes,
     doei`,
+  turns: `(volgende|nieuwe|andere|laatste|eerste|tweede|derde) vraag,
+    (ander|nieuw|volgend|volgende|laatste) onderwerp, (iets|wat) (|heel )anders, tot slot, nog
+    (een|één) (|laatste )(vraag|ding), (ik wil|ik wilde|ik zou)
+    (|je |jullie |graag )(|nog )(vragen|weten), dan (gaan|komen) we, we gaan (door|verder), om (af
+    te sluiten|te beginnen)`,
+  steps: `(volgende|laatste|eerste|tweede|derde|vierde|vijfde)
+    (stap|tip|fout|reden|deel|regel|onderdeel|ding|les),
+    (stap|tip|nummer|fout|deel|hoofdstuk|regel|reden)
+    (één|een|twee|drie|vier|vijf|zes|zeven|acht|negen|tien),
+    (stap|tip|nummer|fout|deel|hoofdstuk|regel|reden) (1|2|3|4|5|6|7|8|9|10)`,
+  about: `(praten|hebben|spreken) (|we |het |vandaag |nu |even )over (|het onderwerp )_, over _
+    (praten|hebben|spreken), (vertel|vertellen)
+    (|eens |ons |me |mij |even )(|iets |wat |meer )over _, (vraag|vragen) (|is |gaat )over _, het
+    onderwerp (|van vandaag )is _, gaat (|het )(|vandaag |nu )over _, (gaan|komen) we
+    (|nu |dan |even |verder |door ) (naar|met) _, hoe zit het (|dan )met _, (laten we|we gaan)
+    (|even |eens |nu )kijken naar _`,
   numbers: `tien, elf, twaalf, dertien, veertien, vijftien, zestien, zeventien, achttien,
     negentien, twintig, dertig, veertig, vijftig, zestig, zeventig, tachtig, negentig, honderd*,
     duizend*, miljoen, miljoenen, miljard, miljarden, procent, dubbel, dubbele, half, halve, helft,

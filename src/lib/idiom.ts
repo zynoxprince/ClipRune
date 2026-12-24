@@ -58,6 +58,12 @@ export type Phrases = {
   takeaways: string;
   /** Pleasantries and housekeeping that no stranger scrolls back for. */
   smallTalk: string;
+  /** What people say when they come to something else. */
+  turns: string;
+  /** How they count what they have to say: "the second reason", "step two". */
+  steps: string;
+  /** The same with the topic itself, which "_" stands for. */
+  about: string;
   numbers: string;
   you: string;
   /** Where a long sentence can stop and still read as a whole. */
@@ -123,6 +129,7 @@ const [OPENED, OPENING] = [`^${OPENS}`, `${OPENS}$`].map(
   (signs) => new RegExp(signs, "u"),
 );
 const CLOSED = /[?!»”")]/u;
+const QUOTES = /[«»“”„"]|(?<![\p{L}\p{M}\p{N}])['‘’]/gu;
 const EMOJI = /\p{Extended_Pictographic}/u;
 const NUMBER = /^\p{Nd}[\p{Nd}.,]*$/u;
 const LONG = 4;
@@ -163,6 +170,9 @@ function finder<T>(entries: readonly (readonly [word: string, about: T])[]) {
     }
   };
 }
+
+/** The words of a topic. No pause is within them. */
+const TOPIC = `(?:[^ ${PAUSES}]+ )+`;
 
 /** A phrase for each of the alternatives that one has. */
 function alternatives(phrase: string): string[] {
@@ -212,21 +222,26 @@ function compile(language: Language, phrases: Phrases) {
     last = { of: text, text: line, places };
     return last;
   };
-  const source = (list: string) =>
-    phrasesIn(list)
-      .map((phrase) => {
-        const pieces = Array.from(phrase.matchAll(PIECE_OR_ANY), ([piece]) =>
-          piece === "*" ? "[^ ]*" : ` ${keyOf(piece)}`,
-        );
-        return pieces.join("").slice(1);
-      })
-      // "Und dann" is more than "und", which would be found first otherwise.
-      .sort((a, b) => b.length - a.length)
-      .join("|");
+  const patternOf = (phrase: string) =>
+    Array.from(phrase.matchAll(PIECE_OR_ANY), ([piece]) =>
+      piece === "*" ? "[^ ]*" : ` ${keyOf(piece)}`,
+    )
+      .join("")
+      .slice(1);
+  // "Und dann" is more than "und", which would be found first otherwise.
+  const longestFirst = (patterns: string[]) =>
+    patterns.sort((a, b) => b.length - a.length).join("|");
+  const source = (list: string) => longestFirst(phrasesIn(list).map(patternOf));
   const matcher = (some: string, before = "") => {
     const pattern = source(some);
     return pattern && new RegExp(`${before} (?:${pattern}) `, "u");
   };
+  /** What is announced comes at the end, in the middle, or first. */
+  const about = phrasesIn(phrases.about).map((phrase) => {
+    const [before, after] = phrase.split("_").map(patternOf);
+    if (!after) return `${before} (${TOPIC})`;
+    return `${before && `${before} `}(${TOPIC}?)${after} `;
+  });
   const emoji: [words: string, emoji: string][] = [];
   for (const entry of listed(phrases.emoji))
     if (EMOJI.test(entry)) emoji.push(["", entry]);
@@ -260,8 +275,9 @@ function compile(language: Language, phrases: Phrases) {
     return remembered((word) => parts(word).some((part) => !!find(key(part))));
   };
   const { noTopics = [] } = phrases;
-  const [things, after] = [
-    `${phrases.articles ?? ""} ${phrases.beforeThings ?? ""}`,
+  const [articles, others, after] = [
+    phrases.articles,
+    phrases.beforeThings,
     phrases.afterThings,
   ].map((some) => new Set(listed(some).map(keyOf)));
   return {
@@ -282,6 +298,7 @@ function compile(language: Language, phrases: Phrases) {
         .map(emojiFor)
         .find(Boolean);
     },
+    isArticle: (word: string) => articles.has(keyOf(bareWord(word))),
     leadIn:
       (before || paused) &&
       new RegExp(
@@ -297,17 +314,24 @@ function compile(language: Language, phrases: Phrases) {
     dangling: matcher(phrases.dangling, "^"),
     takeaways: matcher(phrases.takeaways),
     smallTalk: matcher(phrases.smallTalk),
+    turns: matcher(phrases.turns),
+    steps: matcher(phrases.steps),
+    about: new RegExp(` (?:${longestFirst(about)})`, "du"),
     numbers: matcher(phrases.numbers),
     you: matcher(phrases.you),
     clauses:
       phrases.clauses &&
       new RegExp(` (?=(?:${source(phrases.clauses)}) )`, "gu"),
     announces(word: string, before: string, next: string) {
-      if (things.has(keyOf(before)) || after.has(keyOf(next))) return true;
+      const beforeThing = (word: string) => {
+        const key = keyOf(word);
+        return articles.has(key) || others.has(key);
+      };
+      if (beforeThing(before) || after.has(keyOf(next))) return true;
       // "L'amour" has its article in it.
       const [plain, rest = plain] = parts(word);
       const [own] = plain.split("'");
-      return rest !== plain && plain.endsWith(rest) && things.has(keyOf(own));
+      return rest !== plain && plain.endsWith(rest) && beforeThing(own);
     },
     stem: (word: string) =>
       word.length > long ? word.replace(phrases.endings, "") : word,
@@ -341,6 +365,12 @@ export type Idiom = {
   pointsBack(text: string): boolean;
   isTakeaway(text: string): boolean;
   isSmallTalk(text: string): boolean;
+  /** Whether somebody comes to something else. */
+  changesTopic(text: string): boolean;
+  /** With which words somebody counts: "step two" or "the third reason". */
+  stepIn(text: string): string | undefined;
+  /** What somebody says that they are about to talk about. */
+  topicOf(text: string): string | undefined;
   hasNumber(text: string): boolean;
   /** Whether somebody talks to the viewer. */
   addresses(text: string): boolean;
@@ -372,8 +402,15 @@ function tongueOf(language: Language): Tongue | undefined {
 
 function build(languages: readonly Language[]): Idiom {
   const known = languages.flatMap((language) => tongueOf(language) ?? []);
-  type Matcher = "openings" | "dangling" | "takeaways" | "smallTalk";
-  const says = (matcher: Matcher | "numbers" | "you") => (text: string) =>
+  type Matcher =
+    | "openings"
+    | "dangling"
+    | "takeaways"
+    | "smallTalk"
+    | "turns"
+    | "numbers"
+    | "you";
+  const says = (matcher: Matcher) => (text: string) =>
     known.some((tongue) => {
       const pattern = tongue[matcher];
       return !!pattern && pattern.test(tongue.lineOf(text).text);
@@ -417,6 +454,32 @@ function build(languages: readonly Language[]): Idiom {
     pointsBack: says("dangling"),
     isTakeaway: says("takeaways"),
     isSmallTalk: says("smallTalk"),
+    changesTopic: says("turns"),
+    stepIn(text) {
+      for (const { lineOf, steps } of known) {
+        const [step] = (steps && lineOf(text).text.match(steps)) || [];
+        if (step) return step.trim();
+      }
+    },
+    topicOf(text) {
+      for (const { about, isArticle, isVague, lineOf } of known) {
+        const { text: line, places } = lineOf(text);
+        const match = line.match(about);
+        const [from, to] = match?.indices?.slice(1).find(Boolean) ?? [];
+        if (!match || from === undefined || to === undefined) continue;
+        const said = text.slice(places.get(from), places.get(to));
+        const words = wordsOf(said.replace(QUOTES, ""));
+        // Where the topic comes first, a sentence may have begun before it.
+        const isLoose = (word: string) =>
+          from === match.index! + 1
+            ? isSmall(word) || isVague(word)
+            : isArticle(word);
+        while (words.length && isLoose(words[0])) words.shift();
+        // "Marriage, then" is about marriage.
+        while (words.length && isSmall(words[words.length - 1])) words.pop();
+        if (words.length) return words.join(" ");
+      }
+    },
     hasNumber: (text) => /\p{Nd}/u.test(text) || hasNumber(text),
     addresses: says("you"),
     clausesOf: (text) =>

@@ -183,6 +183,25 @@ export const de: Phrases = {
     (kann|können|findet) (man|wir|die leute) (dich|euch|sie), hallo, hi, moin, servus, grüß gott,
     guten (tag|morgen|abend), neue* (folge|video|episode), liebe grüße, tschüss, tschüs, auf
     wiedersehen, macht's gut`,
+  turns: `(nächste*|neue*|letzte*|andere*|erste*|zweite*|dritte*) (frage|thema), themenwechsel, weiter
+    (geht's|gehts|geht es), (was|etwas) (|ganz )anderes, (noch eine|eine letzte|meine letzte|eine
+    andere) frage, (ich würde|ich wollte|ich möchte|ich will)
+    (|dich |euch |sie )(|gerne |gern |noch |mal )(fragen|wissen|darüber), zum (schluss|abschluss),
+    kommen wir, machen wir weiter, jetzt (kommt|kommen)`,
+  steps: `(nächste*|letzte*|erste*|zweite*|dritte*|vierte*|fünfte*)
+    (schritt|tipp|fehler|grund|teil|regel|sache),
+    (schritt|tipp|nummer|fehler|teil|kapitel|regel|grund)
+    (eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn),
+    (schritt|tipp|nummer|fehler|teil|kapitel|regel|grund) (1|2|3|4|5|6|7|8|9|10)`,
+  about: `über _ (reden|sprechen|unterhalten|plaudern), (reden|sprechen|unterhalten|rede|spreche)
+    (|wir )(|uns )(|heute |jetzt |mal |nun |kurz )über (|das thema )_, kommen wir
+    (|jetzt |nun |mal |dann |also )(zu|zum|zur|zum thema) _, (geht|gehts|geht's)
+    (|es )(|heute |jetzt |hier |nun )um (|das thema )_, (thema|frage) (|heute )ist _,
+    (erzähl|erzähle|erzählt) (|uns |mir ) (|mal |bitte |doch |doch mal |ein
+    bisschen |kurz )(von|über) _, erzählen sie (|uns |mir )(|mal |bitte |doch ) (von|über) _,
+    (frage|fragen) (zu|zum|zur) _, (wie sieht es|wie ist es|was ist)
+    (|denn |jetzt |eigentlich )mit _, (schauen|gucken|sehen) wir uns
+    (|jetzt |mal |nun |zuerst |jetzt mal )_ an`,
   numbers: `zehn, elf, zwölf, dreizehn, vierzehn, fünfzehn, sechzehn, siebzehn, achtzehn, neunzehn,
     zwanzig, dreißig, vierzig, fünfzig, sechzig, siebzig, achtzig, neunzig, hundert*, tausend*,
     million, millionen, milliarde, milliarden, prozent, doppelt, doppelte, halb, halbe, hälfte,

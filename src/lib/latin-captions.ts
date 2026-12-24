@@ -189,10 +189,16 @@ export function latinClip(clip: Clip): Clip {
  * Texts that somebody has put on the picture stay the way they are.
  */
 export function inLatin(project: Project): Captions & Partial<Project> {
-  const { cues, words, clips, speakers, bleeps } = project;
+  const { cues, words, chapters, clips, speakers, bleeps } = project;
   return {
     ...latinCaptions({ cues, words }),
     clips: clips.map(latinClip),
+    ...(chapters && {
+      chapters: chapters.map((chapter) => ({
+        ...chapter,
+        title: latinText(chapter.title, PROJECT_LIMITS.chapterTitleCharacters),
+      })),
+    }),
     ...(speakers && {
       speakers: speakers.map((speaker) => ({
         ...speaker,
