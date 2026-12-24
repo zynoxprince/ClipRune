@@ -175,11 +175,18 @@ import {
   type Range,
 } from "@/lib/moves";
 import type { VoiceOver } from "@/lib/overdub";
-import { clipOfEach, partRanges, plainFileName, rangeAt } from "@/lib/parts";
+import { clipOfEach, partRanges, rangeAt } from "@/lib/parts";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
 import { HAPPENINGS } from "@/lib/sound-settings";
 import { addCaptions } from "@/lib/added-captions";
+import {
+  describeMissing,
+  isFileWithAll,
+  nameAdded,
+  plainFileName,
+  withoutAdded,
+} from "@/lib/added-sound";
 import { listenedTo } from "@/lib/excerpts";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
 import { overdubbed } from "@/lib/talked-over";
@@ -1557,12 +1564,11 @@ export function Studio() {
       // Somebody may have chosen other cover art for a recording since.
       const { width, height } = recording ? before : info;
       const fileName = files.length > 1 ? plainFileName(before) : file.name;
-      // Only one file has the voice in it that somebody has added here.
-      const { voiceOver } = before;
-      const isIt = files.length === 1 && file.size === voiceOver?.bytes;
+      const isIt = files.length === 1 && isFileWithAll(before, file);
+      const missing = isIt ? "" : describeMissing(before);
       const details = {
         ...{ width, height, fileName },
-        ...(voiceOver && !isIt && { voiceOver: undefined }),
+        ...(missing && withoutAdded(before)),
       };
       const attached = { ...details, demo: false, waveform: undefined };
       const proposed = revise(before, attached);
@@ -1585,11 +1591,7 @@ export function Studio() {
       mediaNeedsSave.current = false;
       setSourceUrl(URL.createObjectURL(info.media));
       const done = recording ? "Recording attached" : "Source video attached";
-      notify(
-        voiceOver && !isIt
-          ? `${done}, but without your voice-over. Only the file that ClipRune made has it.`
-          : `${done}.`,
-      );
+      notify(missing ? `${done}, but ${missing}` : `${done}.`);
     } catch (e) {
       if (joining.signal.aborted) return;
       reportStorageError(
@@ -3164,13 +3166,13 @@ export function Studio() {
                     <span>
                       Attach{" "}
                       <strong>
-                        {project.parts && !project.voiceOver
+                        {project.parts && !nameAdded(project)
                           ? filesOf(project.parts)
                           : project.fileName}
                       </strong>{" "}
                       to preview and export this project.
-                      {project.voiceOver &&
-                        ` Without that file, the original ${project.parts ? `${sourceWord(project)}s have` : `${sourceWord(project)} has`} everything but your voice.`}
+                      {nameAdded(project) &&
+                        ` Without that file, the original ${project.parts ? `${sourceWord(project)}s have` : `${sourceWord(project)} has`} everything but ${nameAdded(project)}.`}
                     </span>
                     <button
                       className="text-link"

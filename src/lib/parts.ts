@@ -169,22 +169,6 @@ export const joinedFileName = (
   { type }: Pick<Blob, "type">,
 ): string => `${name}${type.endsWith("webm") ? ".webm" : ".mp4"}`;
 
-const WITH_VOICE = " with voice-over";
-/** What the source of a project was called before somebody talked over it. */
-export const plainFileName = ({
-  fileName,
-  voiceOver,
-}: Pick<Project, "fileName" | "voiceOver">): string =>
-  voiceOver ? fileName.replace(WITH_VOICE, "") : fileName;
-/** What the file is called that also has a voice in it. */
-export const talkedOverFileName = (
-  plain: string,
-  media: Pick<Blob, "type">,
-): string => {
-  const room = PROJECT_LIMITS.fileNameCharacters - WITH_VOICE.length - 5;
-  return joinedFileName(`${nameOf(plain).slice(0, room)}${WITH_VOICE}`, media);
-};
-
 /**
  * A clip of each part, called like its file or whatever that says about itself.
  * Those that are too long for a clip are there to find some in.

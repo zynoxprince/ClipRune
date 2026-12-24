@@ -495,7 +495,7 @@ test("only the file with the voice brings it back", async ({ page }) => {
     );
   await remove();
   await expect(page.locator(".missing-media")).toContainText(
-    "Attach test-video with voice-over.mp4 to preview and export this project. Without that file, the original video has everything but your voice.",
+    "Attach test-video with voice-over.mp4 to preview and export this project. Without that file, the original video has everything but your voice-over.",
   );
   // The same file, whatever it is called now.
   await attach("Trip final.mp4", video.path);

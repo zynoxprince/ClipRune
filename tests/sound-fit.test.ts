@@ -51,6 +51,19 @@ describe("a recording that goes on all the time", () => {
       expectAt(fits, time, (20 + time - 7.3) * pace);
   });
 
+  it("stays in step with a clock that is far off", () => {
+    // One second in an hour is much, but there are such recorders.
+    const pace = 1.0003;
+    const video = between(scene, 20, 110);
+    const recording = byClock(scene, { from: 7.3, pace, seconds: 118 });
+    const fits = fitted(video, recording);
+    expect(fits).toHaveLength(1);
+    for (const time of [0.5, 45, 89.5])
+      expect(
+        Math.abs(placeIn(fits, time)! - (20 + time - 7.3) * pace),
+      ).toBeLessThan(0.008);
+  });
+
   it("may begin later, and end earlier", () => {
     const video = fromAfar(between(scene, 0, 90));
     const fits = fitted(video, between(scene, 21.7, 64));
@@ -78,11 +91,9 @@ describe("a recording and a video that do not go on together", () => {
     const recording = inARow(between(scene, 5, 40), between(scene, 52, 100));
     const fits = fitted(video, recording);
     expect(fits).toHaveLength(2);
-    const [first, second] = fits;
-    expect(first.start).toBeCloseTo(5, 0);
-    expect(first.end).toBeCloseTo(40, 0);
-    expect(second.start).toBeCloseTo(52, 0);
-    expect(second.end).toBeCloseTo(100, 0);
+    const edges = fits.flatMap(({ start, end }) => [start, end]);
+    for (const [index, edge] of [5, 40, 52, 100].entries())
+      expect(Math.abs(edges[index] - edge)).toBeLessThan(0.3);
     expectAt(fits, 20, 15);
     expectAt(fits, 80, 63);
   });
@@ -96,7 +107,8 @@ describe("a recording and a video that do not go on together", () => {
     const video = inARow(
       ...takes.map(([from, to]) => fromAfar(between(scene, from, to))),
     );
-    for (const breaks of [undefined, [26, 37]]) {
+    // Somebody may also say where all of it begins and ends, or nearly so.
+    for (const breaks of [undefined, [26, 37], [0, 26, 37, 85.004]]) {
       const fits = fitted(video, scene, breaks);
       expect(fits).toHaveLength(3);
       expectAt(fits, 13, 17);
@@ -107,6 +119,32 @@ describe("a recording and a video that do not go on together", () => {
         expect(Math.abs(fits[index + 1].start - edge)).toBeLessThan(0.5);
       }
     }
+  });
+});
+
+describe("something that is heard more than once", () => {
+  const jingle = talk(8, 77);
+
+  it("is only found where it can be, as nobody can go back", () => {
+    // The recorder has it from the beginning, and the camera only the second
+    // one, while the recorder was off.
+    const played = inARow(jingle, between(scene, 0, 40), jingle);
+    const video = inARow(between(played, 8, 56), between(scene, 40, 80));
+    const recording = inARow(between(played, 0, 48), between(scene, 40, 80));
+    const fits = fitted(fromAfar(video), recording);
+    expect(fits).toHaveLength(2);
+    expectAt(fits, 20, 28);
+    expectAt(fits, 70, 70);
+    expect(placeIn(fits, 44)).toBeUndefined();
+  });
+
+  it("does not make the same thing of two recordings", () => {
+    const [video, recording] = [41, 41_000].map((seed, index) => {
+      const own = talk(100, seed);
+      own.set(jingle, (30 + 25 * index) * SOUND_RATE);
+      return own;
+    });
+    expect(fitted(video, recording)).toEqual([]);
   });
 });
 

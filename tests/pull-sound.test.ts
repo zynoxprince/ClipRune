@@ -50,12 +50,17 @@ describe("reading a sound piece by piece", () => {
 
   it("closes a sound that nobody listens to any more", async () => {
     let isOpen = false;
+    let handed = 0;
     const source: AudioReader = {
-      ...readerOf([counting(20_000)], RATE),
+      ...readerOf([counting(50_000)], RATE),
       async decode(consume, options) {
         isOpen = true;
+        handed = 0;
         try {
-          await readerOf([counting(20_000)], RATE).decode(consume, options);
+          await readerOf([counting(50_000)], RATE).decode((chunk) => {
+            handed++;
+            return consume(chunk);
+          }, options);
         } finally {
           await Promise.resolve();
           isOpen = false;
@@ -67,11 +72,14 @@ describe("reading a sound piece by piece", () => {
       if (startFrame) break;
     }
     expect(isOpen).toBe(false);
+    // Nothing is read that nobody will hear.
+    expect(handed).toBe(2);
     const chunks = chunksOf(source);
     await chunks.next();
     expect(isOpen).toBe(true);
     await chunks.return();
     expect(isOpen).toBe(false);
+    expect(handed).toBe(1);
   });
 
   it("passes on what goes wrong, however late somebody asks", async () => {

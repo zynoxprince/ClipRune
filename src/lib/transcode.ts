@@ -4,9 +4,16 @@ import { ExportSizeLimitError } from "./export-budget";
 import { soundBitrate, SOUND_TYPES, type SoundFormat } from "./export-settings";
 import { createWatchdog } from "./watchdog";
 
+type Words = {
+  /** What people call the result. */
+  makes: string;
+  /** What works without a converter. */
+  instead: string;
+  /** What people should read whenever nothing comes of it. */
+  failed?: string;
+};
 type Task = {
-  /** What people call the result, and what works without a converter. */
-  words: { makes: string; instead: string };
+  words: Words;
   input: Blob;
   inputName: string;
   /** Reads it piece by piece, instead of keeping a copy of it in memory. */
@@ -19,7 +26,7 @@ type Task = {
   type: string;
   maxOutputBytes?: number;
 };
-const MP4 = { makes: "MP4", instead: "WebM" };
+const MP4: Words = { makes: "MP4", instead: "WebM" };
 type Follow = (progress: number) => void;
 
 /** `scripts/prepare-assets.mjs` puts it there, in a folder for each version. */
@@ -154,8 +161,34 @@ export const fromWav = (
     signal,
   );
 
+/** What is heard in a file of any kind, for browsers that cannot read it. */
+export const toWav = (input: Blob, onProgress: Follow, signal: AbortSignal) =>
+  convert(
+    {
+      words: {
+        makes: "sound",
+        instead: "A WAV or MP3 file",
+        failed:
+          "No sound could be read from this file. Save it as WAV, MP3 or M4A, and try again.",
+      },
+      input,
+      inputName: "input",
+      isLarge: true,
+      outputName: "output.wav",
+      type: "audio/wav",
+      args: [
+        ...["-map", "0:a:0", "-c:a", "pcm_s16le", "-ar", "48000"],
+        // Longer ones need another header.
+        ...["-rf64", "auto"],
+      ],
+      maxOutputBytes: 2 ** 31 - 1,
+    },
+    onProgress,
+    signal,
+  );
+
 async function convert(
-  { words: { makes, instead }, input, inputName, ...task }: Task,
+  { words: { makes, instead, failed }, input, inputName, ...task }: Task,
   onProgress: Follow,
   signal: AbortSignal,
 ): Promise<Blob> {
@@ -172,6 +205,7 @@ async function convert(
   const checkSignal = () => {
     if (signal.aborted) throw cancelled();
   };
+  const failure = (reason: string) => new Error(failed ?? reason);
   /** Starts the current deadline over. */
   let stillWorking = () => {};
   // Also handles a worker that stops responding, and keeps cancellation
@@ -179,13 +213,13 @@ async function convert(
   function phase<T>(
     operation: () => Promise<T>,
     timeout?: number,
-    timeoutMessage?: string,
+    late?: Error,
   ): Promise<T> {
     return new Promise((resolve, reject) => {
       checkSignal();
       let settled = false;
       const watchdog = createWatchdog(() => {
-        fail(new Error(timeoutMessage));
+        fail(late);
         terminate();
       });
       const cleanup = () => {
@@ -252,7 +286,9 @@ async function convert(
             );
           }),
       LOAD_TIMEOUT_MS,
-      `The ${makes} converter could not load within 60 seconds. Check your connection and try again.`,
+      new Error(
+        `The ${makes} converter could not load within 60 seconds. Check your connection and try again.`,
+      ),
     );
     checkSignal();
     const copy = async (name: string, file: Blob) => {
@@ -277,11 +313,13 @@ async function convert(
     const status = await phase(
       () => ffmpeg.exec([...inputs, ...args, outputName], -1, { signal }),
       STALL_TIMEOUT_MS,
-      `The ${makes} conversion made no progress for 2 minutes. Try a shorter clip or export ${instead}.`,
+      failure(
+        `The ${makes} conversion made no progress for 2 minutes. Try a shorter clip or export ${instead}.`,
+      ),
     );
     checkSignal();
     if (status !== 0)
-      throw new Error(
+      throw failure(
         `${makes} conversion failed. Try a shorter clip or export ${instead}.`,
       );
     // Release the source in the worker before copying the completed output out.
@@ -292,9 +330,9 @@ async function convert(
     );
     checkSignal();
     if (!(data instanceof Uint8Array))
-      throw new Error(`${makes} output was not binary.`);
+      throw failure(`${makes} output was not binary.`);
     if (!data.byteLength)
-      throw new Error(`${makes} conversion produced an empty file.`);
+      throw failure(`${makes} conversion produced an empty file.`);
     if (data.byteLength > maxOutputBytes)
       throw new ExportSizeLimitError(
         maxOutputBytes,

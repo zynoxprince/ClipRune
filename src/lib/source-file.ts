@@ -1,10 +1,8 @@
 import type { Input } from "mediabunny";
 import { PLAIN_ARTWORK } from "./artwork";
-import { createBlobFile } from "./blob-file";
 import { asChapters, type Mark } from "./chapters";
-import { fastStart } from "./fast-start";
+import { hasIndex, openInput, withIndex } from "./indexed-file";
 import { inspectMedia } from "./media";
-import { indexedMp3 } from "./mp3-index";
 import { readArtwork } from "./picture-file";
 import { PROJECT_LIMITS } from "./project-limits";
 import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
@@ -66,8 +64,6 @@ export function importedProject(
     : project;
 }
 
-/** Nothing in these says where a moment is, so browsers have to guess. */
-const UNINDEXED: ReadonlySet<string> = new Set(["MP3", "ADTS"]);
 const known = (duration: number) => Number.isFinite(duration) && duration > 0;
 
 /** Finds out what is in a file, and prepares it for the editor. */
@@ -85,11 +81,7 @@ async function readMedia(file: Blob): Promise<SourceFile> {
   const seen = await inspectMedia(file);
   if (seen.width && known(seen.duration)) return { media: file, ...seen };
   const bunny = await import("mediabunny");
-  const input = new bunny.Input({
-    source: new bunny.BlobSource(file),
-    // An uploaded file must never cause playlist URLs to be fetched.
-    formats: bunny.ALL_FORMATS.filter((candidate) => candidate !== bunny.HLS),
-  });
+  const input = openInput(bunny, file);
   try {
     const readable = await input.canRead();
     if (
@@ -103,12 +95,9 @@ async function readMedia(file: Blob): Promise<SourceFile> {
         "This browser can play the sound of this video, but not its picture. Save it as an H.264 MP4 file and import that.",
       );
     let source = { media: file, ...seen };
-    const format = readable && (await input.getFormat()).name;
-    if (format && (!known(seen.duration) || UNINDEXED.has(format))) {
+    if (readable && !(known(seen.duration) && (await hasIndex(input)))) {
       // Where that fails, a recording still plays, only less exactly.
-      const media =
-        (format === "MP3" && (await indexedMp3(file))) ||
-        (await indexed(bunny, input));
+      const media = await withIndex(bunny, input, file);
       const better = media && (await inspectMedia(media).catch(() => null));
       if (better && known(better.duration)) source = { media, ...better };
     }
@@ -144,43 +133,4 @@ async function describe(input: Input) {
         new Blob([cover.data.slice()], { type: cover.mimeType }),
       ).catch(() => undefined)),
   };
-}
-
-/**
- * The same video and sound in a new file, which lists where everything is.
- * Nothing is decoded or encoded for that, the packets only move.
- */
-async function indexed(
-  bunny: typeof import("mediabunny"),
-  input: Input,
-): Promise<Blob | undefined> {
-  const mp4 = new bunny.Mp4OutputFormat({ fastStart: false });
-  // Browsers want the codecs of a WebM file to stay in one.
-  const formats =
-    (await input.getFormat()) instanceof bunny.MatroskaInputFormat
-      ? [new bunny.WebMOutputFormat(), mp4]
-      : [mp4];
-  for (const format of formats) {
-    const file = createBlobFile();
-    const output = new bunny.Output({
-      format,
-      target: new bunny.StreamTarget(file.stream(), { chunked: true }),
-    });
-    try {
-      const conversion = await bunny.Conversion.init({
-        input,
-        output,
-        tracks: "primary",
-        copy: { mode: "forced" },
-        tags: {},
-      });
-      // Something in it does not fit into this kind of file.
-      if (!conversion.isValid || conversion.discardedTracks.length) continue;
-      await conversion.execute();
-    } catch {
-      continue;
-    }
-    const media = file.finish(format.mimeType);
-    return format === mp4 ? fastStart(media) : media;
-  }
 }

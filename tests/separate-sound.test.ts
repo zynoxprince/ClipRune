@@ -5,8 +5,10 @@ import {
   heardLater,
   leftOf,
   placedAt,
+  plannedFor,
   SOUND_WISHES,
   withoutGaps,
+  type Recording,
 } from "../src/lib/separate-sound";
 import type { Fit } from "../src/lib/sound-fit";
 import type { Waveform } from "../src/lib/waveform";
@@ -93,6 +95,19 @@ describe("recordings that follow each other", () => {
     expect(closed(recordings)).toEqual(
       rounded(recordings.map(({ fits }) => fits)),
     );
+  });
+  it("go by the clocks of their recorders", () => {
+    // These two run at half and at twice the speed, so that it shows.
+    const slow = fit(1, 49.6, 0.3, 0.5);
+    const fast = fit(50.2, 99, 0.8, 2);
+    expect(
+      closed([
+        // It has 0.6 seconds before, and is over 0.2 seconds later.
+        { duration: 24.7, fits: [slow] },
+        // This one began 0.4 seconds earlier, and is over in another 0.1.
+        { duration: 98.6, fits: [fast] },
+      ]),
+    ).toEqual([[[0.4, 49.8, 0]], [[49.8, 99.1, 0]]]);
   });
   it("begin and end with the video", () => {
     const fits = [fit(0.7, 99.4, 3)];
@@ -193,5 +208,35 @@ describe("how loud a recording gets", () => {
       1,
     ]);
     expect(gainsFor([], steady(-20))).toEqual([]);
+  });
+});
+
+describe("the plan for several recordings", () => {
+  it("puts together where each of them is heard, and how loud", () => {
+    const level = (loudness: number, duration = 60): Waveform => ({
+      ...{ peaks: [], duration },
+      loudness: Array<number>(duration).fill(-loudness),
+    });
+    const recordings: Recording[] = [
+      { fits: [fit(0, 29.8, 10)], duration: 40, waveform: level(-30, 40) },
+      { fits: [fit(30.2, 60, 0.2)], duration: 90, waveform: level(-16, 90) },
+    ];
+    const wishes = { ...SOUND_WISHES, volume: 50, later: 100 };
+    const planned = plannedFor(recordings, {
+      ...{ wishes, seconds: 60, video: level(-20) },
+    });
+    // They meet at first, and both are moved then.
+    expect(rounded(planned.map(({ fits }) => fits))).toEqual([
+      [[0, 30, 9.9]],
+      [[30, 60, -0.1]],
+    ]);
+    // As loud as the louder one of both, and then half as loud
+    expect(planned[0].gain).toBeCloseTo(amplitude(14) / 2, 6);
+    expect(planned[1].gain).toBeCloseTo(1 / 2, 6);
+    // Nothing is known about how loud a video without sound is.
+    const [alone] = plannedFor(recordings.slice(0, 1), {
+      ...{ wishes: SOUND_WISHES, seconds: 60 },
+    });
+    expect(alone.gain).toBeCloseTo(amplitude(7), 6);
   });
 });

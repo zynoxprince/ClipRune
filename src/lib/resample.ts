@@ -173,7 +173,7 @@ export function resampleAudio(
 }
 
 /** What a browser plays of surround sound on two speakers. */
-function foldSurround(planes: Float32Array[]): Float32Array[] {
+export function foldSurround(planes: readonly Float32Array[]): Float32Array[] {
   const [left, right] = planes;
   const half = Math.SQRT1_2;
   if (planes.length === 4)
@@ -204,5 +204,19 @@ export function foldToStereo(source: AudioReader): AudioReader {
           }),
         options,
       ),
+  };
+}
+
+/** Everything that is heard on either side, on one. */
+export function foldToMono(source: AudioReader): AudioReader {
+  if (source.metadata.numberOfChannels === 1) return source;
+  const { metadata, decode } = foldToStereo(source);
+  return {
+    metadata: { ...metadata, numberOfChannels: 1 },
+    decode: (consume, options) =>
+      decode(({ planes: [left, right], ...chunk }) => {
+        const plane = left.map((value, at) => (value + right[at]) / 2);
+        return consume({ ...chunk, numberOfChannels: 1, planes: [plane] });
+      }, options),
   };
 }

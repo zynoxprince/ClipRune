@@ -52,6 +52,42 @@ export async function openSound(
   return openGenericSound(source, options.signal);
 }
 
+/**
+ * The same, but it can be read as often as somebody wants, also several times
+ * at once. What `open` gives can be read only once.
+ */
+export async function openRepeatedly(
+  open: () => Promise<OpenedSound>,
+): Promise<OpenedSound> {
+  const first = await open();
+  const all = new Set([first]);
+  let unused: OpenedSound | undefined = first;
+  let isClosed = false;
+  return {
+    kind: first.kind,
+    reader: {
+      metadata: first.reader.metadata,
+      async decode(consume, options) {
+        const known = unused;
+        unused = undefined;
+        const sound = known ?? (await open());
+        all.add(sound);
+        try {
+          if (isClosed) throw new Error("This sound is closed.");
+          return await sound.reader.decode(consume, options);
+        } finally {
+          all.delete(sound);
+          sound.dispose();
+        }
+      },
+    },
+    dispose() {
+      isClosed = true;
+      for (const sound of all) sound.dispose();
+    },
+  };
+}
+
 async function openGenericSound(
   source: Blob,
   signal: AbortSignal,

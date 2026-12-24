@@ -18,6 +18,8 @@ import { HAPPENINGS } from "./sound-settings";
 import { TEXT_SIZE } from "./text-overlays";
 
 const seconds = z.number().finite().nonnegative();
+/** So long is the only file that has it. */
+const addedSound = z.object({ bytes: z.number().int().positive() });
 const speaker = z
   .number()
   .int()
@@ -373,7 +375,8 @@ export const projectSchema = z
       )
       .max(PROJECT_LIMITS.unwritten)
       .optional(),
-    voiceOver: z.object({ bytes: z.number().int().positive() }).optional(),
+    voiceOver: addedSound.optional(),
+    separateSound: addedSound.optional(),
     speakers: z
       .array(
         z.object({

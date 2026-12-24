@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createMarks, type Marks } from "../src/lib/sound-marks";
+import { createMarks, MARK_RATE, type Marks } from "../src/lib/sound-marks";
 import { createSearch, inSteps, limited } from "../src/lib/sound-search";
 import { SOUND_RATE } from "../src/lib/waveform";
 import { byClock, fromAfar, talk } from "./fixtures/made-up-talk";
+import { createDice } from "./fixtures/noisy-voice";
 
 const marksOf = (sound: Float32Array): Marks => {
   const marks = createMarks(sound.length / SOUND_RATE);
@@ -10,6 +11,15 @@ const marksOf = (sound: Float32Array): Marks => {
   return marks.finish();
 };
 const ANYWHERE = { start: -100, end: 1000 };
+/** Marks without any sound, because hours of it would take too long. */
+const madeUp = (seconds: number, seed = 1): Marks => {
+  const dice = createDice(seed);
+  return {
+    bands: Array.from({ length: 5 }, () =>
+      Float32Array.from({ length: seconds * MARK_RATE }, dice),
+    ),
+  };
+};
 
 describe("looking for a stretch of a video", () => {
   const scene = talk(75);
@@ -68,9 +78,66 @@ describe("looking for a stretch of a video", () => {
       find(stretch, { start, end }).places.map(({ offset }) => offset);
     // It is there from second 42 to 52.
     expect(offsets(41, 53)[0]).toBeCloseTo(40, 1);
-    expect(find(stretch, { start: 41, end: 53 }).of).toBe(100);
+    expect(find(stretch, { start: 41, end: 53 }).of).toBe(101);
     for (const offset of offsets(0, 51)) expect(offset).toBeLessThan(39.1);
     for (const offset of offsets(43, 75)) expect(offset).toBeGreaterThan(40.9);
+  });
+
+  it("gives several places, and none of them twice", () => {
+    // Somebody says the same again, six seconds later. Between words, and
+    // before and after them, a recorder may write nothing but silence.
+    const again = talk(6, 8);
+    const said = new Float32Array(20 * SOUND_RATE);
+    said.set(again, 2 * SOUND_RATE);
+    said.set(again, 8 * SOUND_RATE);
+    const { find } = createSearch(marksOf(again), marksOf(said));
+    const { places } = find({ start: 0, end: 6 }, ANYWHERE);
+    const offsets = places.map(({ offset }) => offset).sort((a, b) => a - b);
+    expect(offsets).toHaveLength(3);
+    for (const [index, offset] of offsets.entries())
+      expect(offset - (offsets[index - 1] ?? -1)).toBeGreaterThan(0.2);
+    const best = places.slice(0, 2).map(({ offset }) => Math.round(offset));
+    expect(best.sort()).toEqual([2, 8]);
+  });
+
+  it("finds everything in a recording of any length", () => {
+    const recording = madeUp(420);
+    const { find } = createSearch(recording, recording);
+    for (let start = 0; start < 390; start += 13) {
+      const stretch = { start, end: start + 30 };
+      // Whoever knows more or less where it is does not get another place.
+      for (const room of [ANYWHERE, { start: start - 1, end: start + 31 }]) {
+        const { places } = find(stretch, room);
+        expect(places[0].offset).toBeCloseTo(0, 5);
+        expect(places[0].fit).toBeGreaterThan(50);
+      }
+      const { places } = find(stretch, { start: start + 40, end: 420 });
+      for (const { offset, fit } of places) {
+        expect(offset).toBeGreaterThan(39.9);
+        expect(fit).toBeLessThan(8);
+      }
+    }
+  });
+
+  it("does not prefer places where more happens", () => {
+    // Somebody plays drums for a while, in hours of quiet talk.
+    const quiet = madeUp(300, 7);
+    const drums = madeUp(300, 70_000);
+    const recording: Marks = {
+      bands: quiet.bands.map((marks, band) =>
+        marks.map((value, at) =>
+          at > 200 * MARK_RATE && at < 240 * MARK_RATE
+            ? 12 * drums.bands[band][at]
+            : value,
+        ),
+      ),
+    };
+    const other = madeUp(60, 900);
+    const { find } = createSearch(other, recording);
+    for (const start of [0, 10, 20, 30]) {
+      const { places } = find({ start, end: start + 30 }, ANYWHERE);
+      expect(places[0].fit).toBeLessThan(6.5);
+    }
   });
 
   it("finds nothing in silence", () => {

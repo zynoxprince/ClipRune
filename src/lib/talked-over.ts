@@ -1,3 +1,4 @@
+import { inNewFile, plainFileName } from "./added-sound";
 import { projectForClip } from "./appearance";
 import { hiddenTimes } from "./bleep-times";
 import { keptRanges, outputDuration, type ClipRange } from "./cuts";
@@ -11,7 +12,7 @@ import {
   type Overdub,
   type VoiceOver,
 } from "./overdub";
-import { partRanges, plainFileName, talkedOverFileName } from "./parts";
+import { partRanges } from "./parts";
 import { shared } from "./said";
 import { GAIN_STEP, withoutBreaks, type Gains, type Range } from "./sound-mix";
 import { revise, type Clip, type Project } from "./types";
@@ -152,8 +153,7 @@ export const overdubbed = (
   media: Pick<Blob, "type" | "size">,
 ): Project => ({
   ...talkedOver(project, clip, voiceOver),
-  fileName: talkedOverFileName(plainFileName(project), media),
-  voiceOver: { bytes: media.size },
+  ...inNewFile(plainFileName(project), project, media, "voiceOver"),
 });
 /** The same stretches in the order of the source, and as few as possible. */
 function together(stretches: readonly Stretch[]): Stretch[] {

@@ -493,6 +493,14 @@ describe("some videos in another order", () => {
       first.name.replace(".mp4", " with voice-over.mp4"),
     );
     expect(made([1, 0])).not.toHaveProperty("voiceOver");
+    // The same goes for the sound of another recording.
+    const separateSound = { bytes: 500 };
+    const heard = made([1, 0], "nothing", { ...spoken, separateSound });
+    const bytes = joined.media.size;
+    expect(heard).toMatchObject({
+      fileName: "Trip with separate sound and voice-over.mp4",
+      ...{ separateSound: { bytes }, voiceOver: { bytes } },
+    });
   });
 
   it("still knows in which of them nobody talks", () => {

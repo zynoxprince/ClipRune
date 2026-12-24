@@ -80,9 +80,8 @@ export function createMarks(seconds: number) {
         filled += until - at;
         at = until;
         if (filled < FRAME) continue;
-        if (index < length)
-          for (const [band, power] of powers.entries())
-            power[index] = sums[band] / FRAME;
+        for (const [band, power] of powers.entries())
+          power[index] = sums[band] / FRAME;
         sums.fill(0);
         filled = 0;
         index++;

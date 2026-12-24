@@ -1,3 +1,4 @@
+import { inNewFile, plainFileName } from "./added-sound";
 import { projectForClip } from "./appearance";
 import { asChapters, chaptersOfFile, movedChapters } from "./chapters";
 import { withoutLostWords } from "./clip-languages";
@@ -18,13 +19,7 @@ import {
   type Range,
 } from "./moves";
 import { movedTracks } from "./moved-tracks";
-import {
-  joinedFileName,
-  nameTogether,
-  plainFileName,
-  talkedOverFileName,
-  titleOf,
-} from "./parts";
+import { joinedFileName, nameTogether, titleOf } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { isScreenRecording } from "./screen-recordings";
 import type { SourceFile } from "./source-file";
@@ -333,13 +328,8 @@ export function rearranged(
     }),
     clips,
     duration: places.at(-1)!.end,
-    // The files that all of it is from do not have the voice.
-    ...(project.voiceOver
-      ? {
-          fileName: talkedOverFileName(fileName, media),
-          voiceOver: { bytes: media.size },
-        }
-      : { fileName }),
+    // The files that all of it is from do not have what was added here.
+    ...inNewFile(fileName, project, media),
     parts: only
       ? undefined
       : places.map(({ start }, index) => {

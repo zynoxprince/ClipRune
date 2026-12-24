@@ -31,13 +31,15 @@ const LEAST_SHARE = 0.1;
 const ENOUGH = 12;
 /** How well something has to fit that is not where it was expected. */
 const SURE = 20;
+/** What has to speak for all of it: far more than for any two other sounds. */
+const PROVEN = 120;
 /** Two clocks never agree. In seconds, and for every second of a video. */
 const LOOSE = 0.04;
 const DRIFT = 0.001;
 /** How exact one place is, in seconds. */
 const EXACT = 0.003;
-/** What is known of two clocks before listening: they differ by about 0.01 %. */
-const CLOCKS = { drift: 0, certainty: 1e8 };
+/** By how much two clocks usually differ, for every second. */
+const USUAL_DRIFT = 0.0001;
 
 /** A stretch that was looked for. */
 type Stretch = Range & {
@@ -52,7 +54,7 @@ type Run = { stretch: Stretch; place: Place }[];
 /** Where a stretch is, and how much that counts. */
 type Point = { time: number; offset: number; weight: number };
 /** A recording is `offset + drift * time` seconds ahead of the video. */
-type Line = { offset: number; drift: number; certainty: number };
+type Line = { offset: number; drift: number };
 type Found = Range & { line: Line };
 
 const middle = ({ start, end }: Range) => (start + end) / 2;
@@ -65,7 +67,7 @@ function stretchesOf(
   apart = length / 2,
 ): Range[] {
   const long = Math.min(length, end - start);
-  const count = Math.ceil((end - start - long) / Math.min(apart, long));
+  const count = Math.ceil((end - start - long) / apart);
   return Array.from({ length: count + 1 }, (_, index) => {
     const from = start + (count && (index * (end - start - long)) / count);
     return { start: from, end: from + long };
@@ -125,47 +127,18 @@ function runsOf(stretches: readonly Stretch[]): Run[] {
   return runs;
 }
 
-/** The line that goes through most places, whatever a few others say. */
-function lineThrough(
-  points: readonly Point[],
-  /** What its drift should be if they do not know better. */
-  likely: Pick<Line, "drift" | "certainty">,
-): Line {
-  let line: Line = { offset: points[0].offset, ...likely };
-  for (let round = 0; round < 10; round++) {
-    const weights = points.map(({ time, offset, weight }) =>
-      round ? weight / (1 + ((offset - at(line, time)) / EXACT) ** 2) : weight,
-    );
-    const most = Math.max(...weights);
-    const sum = (of: (point: Point) => number) =>
-      points.reduce(
-        (all, point, index) => all + (weights[index] / most) * of(point),
-        0,
-      );
-    const all = sum(() => 1);
-    const time = sum((point) => point.time) / all;
-    const offset = sum((point) => point.offset) / all;
-    const certainty = sum((point) => (point.time - time) ** 2) / EXACT ** 2;
-    const slope =
-      sum((point) => (point.time - time) * (point.offset - offset)) /
-      EXACT ** 2;
-    const drift =
-      (slope + likely.certainty * likely.drift) /
-      (certainty + likely.certainty);
-    line = { offset: offset - drift * time, drift, certainty };
-  }
-  return line;
-}
-/** Lines through several runs of places, heard by the same two clocks. */
-function linesThrough(runs: readonly Point[][]): Line[] {
-  const alone = runs.map((points) => lineThrough(points, CLOCKS));
-  const certainty = alone.reduce((sum, line) => sum + line.certainty, 0);
-  const drift = alone.reduce(
-    (sum, line) => sum + (line.drift * line.certainty) / (certainty || 1),
-    0,
-  );
-  const likely = certainty > CLOCKS.certainty ? { drift, certainty } : CLOCKS;
-  return runs.map((points) => lineThrough(points, likely));
+/** The line through some places. Few of them say little about its drift. */
+function lineThrough(points: readonly Point[]): Line {
+  const most = Math.max(...points.map(({ weight }) => weight));
+  const sum = (of: (point: Point) => number) =>
+    points.reduce((all, point) => all + (point.weight / most) * of(point), 0);
+  const all = sum(() => 1);
+  const time = sum((point) => point.time) / all;
+  const offset = sum((point) => point.offset) / all;
+  const drift =
+    sum((point) => (point.time - time) * (point.offset - offset)) /
+    (sum((point) => (point.time - time) ** 2) + (EXACT / USUAL_DRIFT) ** 2);
+  return { offset: offset - drift * time, drift };
 }
 
 /**
@@ -233,7 +206,8 @@ export function fitSounds(
   const duration = count / STEP_RATE;
   const heard = recording.bands[0].length / MARK_RATE;
   if (Math.min(duration, heard) < LEAST) return [];
-  const edges = breaks.filter((time) => time > 0 && time < duration);
+  // The last one may be where the video ends, or a moment later.
+  const edges = breaks.filter((time) => time < duration);
   const parts = [0, ...edges].map((start, index) => ({
     start,
     end: edges[index] ?? duration,
@@ -273,16 +247,13 @@ export function fitSounds(
       });
     });
     const runs = runsOf(stretches);
-    const lines = linesThrough(
-      runs.map((run) =>
+    return runs.map((run) => ({
+      line: lineThrough(
         run.map(({ stretch, place }) => ({
           time: middle(stretch),
           ...exactly(stretch, place.offset),
         })),
       ),
-    );
-    return runs.map((run, index) => ({
-      line: lines[index],
       start: run[0].stretch.start,
       end: run[run.length - 1].stretch.end,
     }));
@@ -317,12 +288,8 @@ export function fitSounds(
       traced,
       new Set(edges.map((time) => Math.round(time * STEP_RATE))),
     );
-    const weakest = spans.reduce(
-      (least, { proof }, index) => (proof < spans[least].proof ? index : least),
-      0,
-    );
-    if (spans.length && spans[weakest].proof < SURE * 2)
-      return followed(found.filter((_, index) => index !== weakest));
+    const sure = found.filter((_, index) => spans[index].proof > PROVEN);
+    if (sure.length < found.length) return followed(sure);
     return spans.map(({ start, end }, index) => ({
       line: found[index].line,
       start: start / STEP_RATE,
@@ -346,17 +313,16 @@ export function fitSounds(
   const covered = found.reduce((sum, { start, end }) => sum + end - start, 0);
   if (covered < LEAST_SHARE * Math.min(duration, heard)) return [];
 
-  const lines = linesThrough(
-    found.map((one) =>
+  return found.map((one) => {
+    const { start, end } = one;
+    // Now that it is known how far it goes, all of it can be asked.
+    const line = lineThrough(
       stretchesOf(one, LONG).map((stretch) => ({
         time: middle(stretch),
         ...exactly(stretch, at(one.line, middle(stretch))),
       })),
-    ),
-  );
-  return found.map(({ start, end }, index) => ({
-    ...{ start, end },
-    from: Math.max(0, start + at(lines[index], start)),
-    pace: 1 + lines[index].drift,
-  }));
+    );
+    const from = Math.max(0, start + at(line, start));
+    return { start, end, from, pace: 1 + line.drift };
+  });
 }

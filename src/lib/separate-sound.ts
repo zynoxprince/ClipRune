@@ -15,6 +15,11 @@ export type SoundWishes = {
   volume: number;
   /** So many milliseconds later than where it was found. */
   later: number;
+  /**
+   * All of it is heard on both sides. As long as nobody has decided that, it
+   * is wherever one side would hear too little.
+   */
+  isMono?: boolean;
 };
 export const SOUND_WISHES: SoundWishes = {
   own: "off",
@@ -97,6 +102,42 @@ export function withoutGaps(
   return changed.map((fits) => fits.map(({ fit }) => fit));
 }
 
+/** A recording that somebody wants to use, and what is known about it. */
+export type Recording = {
+  fits: readonly Fit[];
+  /** In seconds. */
+  duration: number;
+  waveform?: Waveform;
+};
+/** Where each of them is heard in the end, and how loud. */
+export function plannedFor(
+  recordings: readonly Recording[],
+  {
+    video,
+    seconds,
+    wishes,
+  }: {
+    /** What is known about its own sound, if it has any. */
+    video?: Waveform;
+    /** How long it is. */
+    seconds: number;
+    wishes: SoundWishes;
+  },
+): { fits: Fit[]; gain: number }[] {
+  const places = withoutGaps(recordings, seconds).map((fits) =>
+    heardLater(fits, wishes.later),
+  );
+  const gains = gainsFor(
+    recordings.map(({ waveform }, index) => ({
+      ...{ fits: places[index], waveform },
+    })),
+    video,
+  );
+  return places.map((fits, index) => ({
+    ...{ fits, gain: (gains[index] * wishes.volume) / 100 },
+  }));
+}
+
 /** As loud as either of both, but neither hard to hear nor too loud. */
 const QUIETEST = -23;
 /** What was recorded very quietly brings all its noise along. */
@@ -114,8 +155,16 @@ export function gainsFor(
     waveform: Waveform | undefined,
     ranges: readonly Range[],
   ) => {
-    const heard = connected(ranges.toSorted((a, b) => a.start - b.start));
-    if (!waveform || !heard.length) return undefined;
+    if (!waveform) return undefined;
+    // One that was moved by hand can begin or end within a stretch.
+    const inside = ranges
+      .map(({ start, end }) => ({
+        start: Math.max(0, start),
+        end: Math.min(waveform.duration, end),
+      }))
+      .filter(({ start, end }) => end > start);
+    const heard = connected(inside.sort((a, b) => a.start - b.start));
+    if (!heard.length) return undefined;
     return loudnessIn(
       waveform,
       heard.map(({ start, end }) => [start, end]),

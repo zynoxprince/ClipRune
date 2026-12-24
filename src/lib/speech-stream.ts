@@ -22,6 +22,8 @@ type Source = {
   /** Only this is wanted of it, as if there was nothing else. */
   excerpt?: Pick<Excerpt, "duration" | "stretches">;
   signal: AbortSignal;
+  /** Hears its channels as they are, before they become one. */
+  onPlanes?: (planes: readonly Float32Array[]) => void;
 };
 export type SpeechStreamOptions = Source & { onChunk: SpeechConsumer };
 /** Audio that is known to be decodable, before any of it is decoded. */
@@ -68,7 +70,7 @@ export async function streamSpeech16k(
 /** Mixes the channels and resamples, chunk by chunk. */
 async function decodeSpeech(
   reader: AudioReader,
-  { duration: whole, excerpt, signal }: Source,
+  { duration: whole, excerpt, signal, onPlanes }: Source,
   onChunk: SpeechConsumer,
 ) {
   const { sampleRate } = reader.metadata;
@@ -96,6 +98,7 @@ async function decodeSpeech(
   await reader.decode(
     async ({ startFrame, numberOfFrames, numberOfChannels, planes }) => {
       signal.throwIfAborted();
+      onPlanes?.(planes);
       for (const { first, end, by } of runs) {
         const from = Math.max(first, startFrame);
         const frames = Math.min(end, startFrame + numberOfFrames) - from;

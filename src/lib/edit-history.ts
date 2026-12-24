@@ -55,13 +55,15 @@ export function stepTo(
       script,
     });
   }
-  const { fileName, voiceOver, duration, parts, demo, waveform } = here;
+  const { fileName, duration, parts, demo, waveform } = here;
+  const { voiceOver, separateSound } = here;
   const { analyses, translations, width, height } = here;
   return revise(project, {
     // Those of a recording belong to its cover art, which is an edit.
     ...(!here.audioOnly && { width, height }),
     ...{ fileName, duration, parts, demo, waveform },
     ...((voiceOver || project.voiceOver) && { voiceOver }),
+    ...((separateSound || project.separateSound) && { separateSound }),
     ...{ analyses, translations, script },
   });
 }

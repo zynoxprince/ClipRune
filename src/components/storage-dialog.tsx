@@ -8,6 +8,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { Dialog } from "./dialog";
+import { nameAdded } from "@/lib/added-sound";
 import { loadProject, projectStorage, removeProjectMedia } from "@/lib/storage";
 import { download, safeName } from "@/lib/media";
 import { sourceWord, type Project } from "@/lib/types";
@@ -308,8 +309,8 @@ export function StorageDialog({
                   <div className="storage-confirm">
                     <p>
                       Remove this browser’s {source} copy?{" "}
-                      {project.voiceOver
-                        ? `No other file has your voice-over in it, so save the ${source} first.`
+                      {nameAdded(project)
+                        ? `No other file has ${nameAdded(project)} in it, so save the ${source} first.`
                         : "Keep the original file so you can reattach it later."}{" "}
                       Project edits will stay saved.
                     </p>

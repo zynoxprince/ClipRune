@@ -22,7 +22,7 @@ import { canCopy, frameFor, usualEncoding, type JoinFacts } from "./join-plan";
 import { joinSound } from "./join-sound";
 import { MIX_RATE } from "./mix-audio";
 import { NoAudioError } from "./no-audio-error";
-import { openSound, type OpenedSound } from "./open-sound";
+import { openRepeatedly, openSound, type OpenedSound } from "./open-sound";
 import { startsOf } from "./parts";
 import { inSteps } from "./progress";
 import { encodeSound } from "./sound-encoder";
@@ -316,30 +316,15 @@ export async function joinSources(
       });
     }
 
-    /**
-     * The sound of a file, or nothing if it has none. It can be read as often as
-     * somebody wants, although each opened one can be read only once.
-     */
+    /** The sound of a file, or nothing if it has none. */
     async function soundOf(source: Joining): Promise<AudioReader | undefined> {
-      const first = await openedSound(source, signal);
-      if (!first) return;
-      sounds.add(first);
-      let unused: OpenedSound | undefined = first;
-      return {
-        metadata: first.reader.metadata,
-        async decode(consume, options) {
-          const sound = unused ?? (await openedSound(source, signal));
-          unused = undefined;
-          if (!sound) throw unreadable(source.name);
-          sounds.add(sound);
-          try {
-            return await sound.reader.decode(consume, options);
-          } finally {
-            sounds.delete(sound);
-            sound.dispose();
-          }
-        },
-      };
+      try {
+        const sound = await openRepeatedly(() => openedSound(source, signal));
+        sounds.add(sound);
+        return sound.reader;
+      } catch (error) {
+        if (!(error instanceof NoAudioError)) throw error;
+      }
     }
   }
 
@@ -364,13 +349,12 @@ export async function joinSources(
 async function openedSound(
   { name, media, duration }: Joining,
   signal: AbortSignal,
-): Promise<OpenedSound | undefined> {
+): Promise<OpenedSound> {
   try {
     return await openSound(media, { duration, signal });
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof NoAudioError) return;
-    throw unreadable(name, error);
+    throw error instanceof NoAudioError ? error : unreadable(name, error);
   }
 }
 async function soundCodec(

@@ -442,6 +442,8 @@ export type Project = VisualSettings & {
    * and it is so long.
    */
   voiceOver?: { bytes: number };
+  /** The same for one that has the sound of another recording in it. */
+  separateSound?: { bytes: number };
   /** What is known about the people who talk, in the order of their numbers. */
   speakers?: SpeakerInfo[];
   /** What somebody read in it, which is how its captions are written. */

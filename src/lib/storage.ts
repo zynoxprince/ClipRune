@@ -1,4 +1,5 @@
 import { openDB, type IDBPTransaction } from "idb";
+import type { AddedSound } from "./added-sound";
 import type {
   AnalysisRun,
   Clip,
@@ -273,7 +274,7 @@ export async function removeProjectMedia(
 export async function attachProjectMedia(
   id: string,
   media: Blob,
-  details?: Pick<Project, "width" | "height" | "fileName" | "voiceOver">,
+  details?: Pick<Project, "width" | "height" | "fileName"> & AddedSound,
 ) {
   return writeProject(id, true, async (transaction, project) => {
     requireSaved(project);

@@ -102,14 +102,14 @@ describe("a recording in the place of a video's own sound", () => {
     // A second of the video takes this long in the recording.
     const pace = 1.0005;
     const recorded = tone(8, 1000, 0.1, 44100);
-    const separate = recorder(8, [fit(2, 7, 0.75, pace)], {
+    const separate = recorder(8, [fit(2.25, 7, 0.75, pace)], {
       sound: readerOf([recorded], 44100),
     });
     const [sound] = await render(
       heardInstead(camera(9), [separate], { left: 0, seconds: 9 }),
     );
-    for (let at = frame(2.01); at < frame(6.99); at += 97) {
-      const place = 0.75 + (at / MIX_RATE - 2) * pace;
+    for (let at = frame(2.26); at < frame(6.99); at += 97) {
+      const place = 0.75 + (at / MIX_RATE - 2.25) * pace;
       const expected = 0.1 * Math.sin(2 * Math.PI * 1000 * place);
       expect(Math.abs(sound[at] - expected)).toBeLessThan(1e-4);
     }

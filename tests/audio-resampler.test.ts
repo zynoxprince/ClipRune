@@ -240,7 +240,10 @@ describe("bounded mono 16 kHz resampling", () => {
       );
       expect(stats.maxOutputChunk).toBe(23);
       expect(stats.firRingBytes).toBeGreaterThan(0);
-      expect(stats.firRingBytes).toBeLessThanOrEqual(4096);
+      // Filters have to remember more of what comes in faster.
+      expect(stats.firRingBytes).toBeLessThanOrEqual(
+        rate > 96_000 ? 8192 : 4096,
+      );
       expect(stats.phaseTableBytes).toBeLessThanOrEqual(1024 * 1024);
       expect(stats).not.toHaveProperty("silenceFrames");
     },

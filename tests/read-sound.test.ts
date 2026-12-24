@@ -1,0 +1,107 @@
+import {
+  ALL_FORMATS,
+  BlobSource,
+  CustomAudioDecoder,
+  Input,
+  registerDecoder,
+} from "mediabunny";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readSound } from "../src/lib/read-sound";
+import { wavOf } from "./helpers/wav";
+
+const toWav = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/transcode", () => ({ toWav }));
+afterEach(() => void vi.resetAllMocks());
+
+const RATE = 8000;
+const half = new Float32Array(RATE / 2).fill(0.1);
+const read = (file: Blob, controller = new AbortController()) => {
+  const onProgress = vi.fn();
+  const { signal } = controller;
+  return { onProgress, sound: readSound(file, { signal, onProgress }) };
+};
+const FRAMES = 20;
+const mp3 = () =>
+  new Blob(
+    Array.from({ length: FRAMES }, () => {
+      const frame = new Uint8Array(417);
+      frame.set([0xff, 0xfb, 0x90, 0]);
+      return frame;
+    }),
+    { type: "audio/mpeg" },
+  );
+const nameOf = async (media: Blob) => {
+  const input = new Input({
+    source: new BlobSource(media),
+    formats: ALL_FORMATS,
+  });
+  return (await input.getFormat()).name;
+};
+
+describe("what can be heard in a file", () => {
+  it("is that file, if this browser can decode it from any moment on", async () => {
+    for (const planes of [[half], [half, half, half, half]]) {
+      const file = wavOf(planes, RATE);
+      expect(await read(file).sound).toEqual({ media: file, duration: 0.5 });
+    }
+    expect(toWav).not.toHaveBeenCalled();
+  });
+
+  it("is a WAV of it, if nothing here knows what it is", async () => {
+    const strange = new Blob(["FORM....AIFC"]);
+    const wav = wavOf([half, half], RATE);
+    toWav.mockResolvedValue(wav);
+    const { sound, onProgress } = read(strange);
+    expect(await sound).toEqual({ media: wav, duration: 0.5 });
+    const [file, follow, signal] = toWav.mock.lastCall!;
+    expect([file, follow]).toEqual([strange, onProgress]);
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("is a WAV of it, if there is no decoder for it", async () => {
+    // Nothing in Node.js can decode an MP3.
+    expect(await nameOf(mp3())).toBe("MP3");
+    const wav = wavOf([half], RATE);
+    toWav.mockResolvedValue(wav);
+    expect((await read(mp3()).sound).media).toBe(wav);
+  });
+
+  it("says why there is none", async () => {
+    const reason = new Error("No sound could be read from this file.");
+    toWav.mockRejectedValue(reason);
+    await expect(read(new Blob(["?"])).sound).rejects.toBe(reason);
+    toWav.mockResolvedValue(new Blob(["?"]));
+    await expect(read(new Blob(["?"])).sound).rejects.toThrow("cannot read");
+  });
+
+  it("is in a file that lists all its moments", async () => {
+    registerDecoder(
+      class extends CustomAudioDecoder {
+        static supports = (codec: string) => codec === "mp3";
+        init() {}
+        decode() {}
+        flush() {}
+        close() {}
+      },
+    );
+    const { media, duration } = await read(mp3()).sound;
+    expect(await nameOf(media)).toBe("MP4");
+    expect(duration).toBeCloseTo((FRAMES * 1152) / 44_100, 4);
+    expect(toWav).not.toHaveBeenCalled();
+  });
+
+  it("is not waited for by somebody who has gone", async () => {
+    const controller = new AbortController();
+    const { sound } = read(wavOf([half], RATE), controller);
+    controller.abort();
+    await expect(sound).rejects.toMatchObject({ name: "AbortError" });
+    const other = new AbortController();
+    toWav.mockImplementation(async () => {
+      other.abort();
+      return wavOf([half], RATE);
+    });
+    await expect(read(new Blob(["?"]), other).sound).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+});

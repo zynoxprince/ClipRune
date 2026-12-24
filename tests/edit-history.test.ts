@@ -564,16 +564,18 @@ describe("a step back or forward", () => {
   });
 
   it("knows which file is there, whichever that was before", () => {
-    const voiceOver = { bytes: 500 };
     const entry = (project: Project) => ({ project, selectedId: null });
-    // Somebody has attached the original again since, or the one with a voice.
-    const original = stepTo(entry({ ...before, voiceOver }), before);
-    expect(original.voiceOver).toBeUndefined();
-    expect(original.fileName).toBe(before.fileName);
-    expect(
-      stepTo(entry(before), { ...before, fileName: "over.mp4", voiceOver }),
-    ).toMatchObject({ voiceOver, fileName: "over.mp4" });
-    expect(stepTo(entry(before), before)).not.toHaveProperty("voiceOver");
+    for (const kind of ["voiceOver", "separateSound"] as const) {
+      const added = { [kind]: { bytes: 500 } };
+      // Somebody has attached the original again since, or the one with more.
+      const original = stepTo(entry({ ...before, ...added }), before);
+      expect(original[kind]).toBeUndefined();
+      expect(original.fileName).toBe(before.fileName);
+      expect(
+        stepTo(entry(before), { ...before, fileName: "over.mp4", ...added }),
+      ).toMatchObject({ ...added, fileName: "over.mp4" });
+      expect(stepTo(entry(before), before)).not.toHaveProperty(kind);
+    }
   });
 
   it("undoes the choice of a picture for a recording", () => {

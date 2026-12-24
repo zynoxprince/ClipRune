@@ -60,6 +60,16 @@ describe("the marks of a sound", () => {
     }
   });
 
+  it("speak for and against a place alike", () => {
+    for (const marks of marksOf(talk(20))) {
+      const mean = marks.reduce((sum, value) => sum + value, 0) / marks.length;
+      const squares = marks.reduce((sum, value) => sum + value ** 2, 0);
+      expect(Math.abs(mean)).toBeLessThan(
+        0.02 * Math.sqrt(squares / marks.length),
+      );
+    }
+  });
+
   it("are the same however a sound comes in", () => {
     const sound = talk(3);
     const marks = createMarks(3);

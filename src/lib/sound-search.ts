@@ -34,18 +34,35 @@ export function inSteps(marks: Float32Array): Float32Array {
     steps[Math.floor(mark / MARKS_PER_STEP)] += marks[mark] / MARKS_PER_STEP;
   return steps;
 }
-/** Loud and quiet moments count alike, and so do good and bad microphones. */
+
+/**
+ * Loud and quiet moments count alike. Otherwise, whatever is somewhere in hours
+ * of a recording would seem to be where most happens in it.
+ */
 function evened(marks: Float32Array): Float32Array {
   const reach = 2 * MARK_RATE;
   const squares = marks.map((value) => value * value);
-  const around = smoothed(smoothed(squares, reach), reach);
-  return marks.map((value, index) =>
-    limited(value / (Math.sqrt(around[index]) + 0.02)),
+  // In silence, what is left of sums can be less than nothing.
+  const around = smoothed(smoothed(squares, reach), reach).map((square) =>
+    Math.sqrt(Math.max(0, square)),
   );
+  return marks.map((value, index) => limited(value / (around[index] + 0.02)));
 }
 
 /** Two bands of a sound at a time, because a signal has two parts. */
-type Pairs = [real: Float64Array, imaginary: Float64Array][];
+type Pair = [real: Float64Array, imaginary: Float64Array];
+
+/** Adds how alike two pairs are, wherever one of them is in the other one. */
+function compare([a, b]: Pair, [c, d]: Pair, [real, imaginary]: Pair) {
+  for (let at = 0; at < BLOCK; at++) {
+    const p = a[at];
+    const q = b[at];
+    const r = c[at];
+    const s = d[at];
+    real[at] += p * r + q * s;
+    imaginary[at] += p * s - q * r;
+  }
+}
 
 /** Looks in a recording for stretches of a video, of `LONGEST` at most. */
 export function createSearch(video: Marks, recording: Marks) {
@@ -65,11 +82,10 @@ export function createSearch(video: Marks, recording: Marks) {
     pairsOf(heardSteps, index * own - most, BLOCK),
   );
   const alike = new Float32Array(blocks.length * own);
-  const real = new Float64Array(BLOCK);
-  const imaginary = new Float64Array(BLOCK);
+  const sum: Pair = [new Float64Array(BLOCK), new Float64Array(BLOCK)];
 
   function pairsOf(bands: Float32Array[], start: number, length: number) {
-    const pairs: Pairs = [];
+    const pairs: Pair[] = [];
     for (let band = 0; band < bands.length; band += 2) {
       const [first, second] = [band, band + 1].map((index) => {
         const part = new Float64Array(BLOCK);
@@ -93,29 +109,32 @@ export function createSearch(video: Marks, recording: Marks) {
       const first = Math.round(start * STEP_RATE);
       const length = Math.min(most, Math.round(end * STEP_RATE) - first);
       const wanted = pairsOf(seenSteps, first, length);
-      for (const [index, block] of blocks.entries()) {
-        real.fill(0);
-        imaginary.fill(0);
-        for (const [pair, [a, b]] of wanted.entries()) {
-          const [c, d] = block[pair];
-          for (let at = 0; at < BLOCK; at++) {
-            real[at] += a[at] * c[at] + b[at] * d[at];
-            imaginary[at] += a[at] * d[at] - b[at] * c[at];
-          }
-        }
+      const [least, last] = [room.start, room.end - (end - start)].map((time) =>
+        Math.max(0, Math.min(lags - 1, Math.round(time * STEP_RATE) + most)),
+      );
+      // How well something fits only shows next to many other places.
+      const until = Math.floor(last / own) + 1;
+      const from = Math.max(0, Math.min(Math.floor(least / own), until - 2));
+      for (const [index, block] of blocks.slice(from, until).entries()) {
+        for (const part of sum) part.fill(0);
+        for (const [pair, one] of wanted.entries())
+          compare(one, block[pair], sum);
+        const [real, imaginary] = sum;
         transform(imaginary, real);
         alike.set(real.subarray(0, own), index * own);
       }
-      const [least, last] = [room.start, room.end - (end - start)].map((time) =>
-        Math.max(0, Math.min(lags, Math.round(time * STEP_RATE) + most)),
+      const skipped = from * own;
+      const best = bestOf(
+        alike.subarray(0, Math.min(until * own, lags) - skipped),
+        least - skipped,
+        last + 1 - skipped,
       );
-      const best = bestOf(alike.subarray(0, lags), least, last + 1);
       return {
         places: best.map(({ index, fit }) => ({
-          offset: (index - most - first) / STEP_RATE,
+          offset: (skipped + index - most - first) / STEP_RATE,
           fit,
         })),
-        of: Math.max(1, last - least),
+        of: Math.max(1, last + 1 - least),
       };
     },
     /** A place that was found, as exactly as possible, and how alike both are. */
@@ -156,12 +175,11 @@ function bestOf(values: Float32Array, from: number, to: number) {
   const mean = sum / values.length;
   const spread = Math.sqrt(squares / values.length - mean ** 2);
   const best: { index: number; fit: number }[] = [];
-  // Without anything to hear, no place is better than another.
-  if (!(spread > 0)) return best;
   while (best.length < PLACES) {
     let top = from;
     for (let index = from + 1; index < to; index++)
       if (values[index] > values[top]) top = index;
+    // Without anything to hear, no place is better than another.
     if (!(values[top] > mean)) break;
     best.push({ index: top, fit: (values[top] - mean) / spread });
     values.fill(mean, Math.max(0, top - NEAR_STEPS), top + NEAR_STEPS + 1);

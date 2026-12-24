@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { readerOf, type AudioReader } from "../src/lib/audio-reader";
+import {
+  MAX_CHUNK_FRAMES,
+  readerOf,
+  type AudioReader,
+} from "../src/lib/audio-reader";
 import { limitedNear } from "../src/lib/limit-near";
 import { amplitude } from "../src/lib/loudness";
 
@@ -35,6 +39,13 @@ const loudest = (samples: ArrayLike<number>, from = 0, to = samples.length) => {
     most = Math.max(most, Math.abs(samples[at]));
   return most;
 };
+/** The biggest step from one sample to the next. */
+const steepest = (samples: readonly number[]) =>
+  samples.reduce(
+    (most, value, at) =>
+      at ? Math.max(most, Math.abs(value - samples[at - 1])) : 0,
+    0,
+  );
 const CEILING = amplitude(-1.5);
 
 describe("sound that must not get too loud somewhere", () => {
@@ -60,13 +71,21 @@ describe("sound that must not get too loud somewhere", () => {
         ...samples.subarray(from * RATE, to * RATE),
       ]);
     // It gets there step by step.
-    const around = planes[0].slice(1.9 * RATE, 3.1 * RATE);
-    const steepest = around.reduce(
-      (most, value, at) =>
-        at ? Math.max(most, Math.abs(value - around[at - 1])) : 0,
-      0,
+    expect(steepest(planes[0].slice(1.9 * RATE, 3.1 * RATE))).toBeLessThan(
+      1.6 / 2.9,
     );
-    expect(steepest).toBeLessThan(1.6 / 2.9);
+  });
+
+  it("begins to get quieter in time, wherever a piece of it ends", async () => {
+    const samples = loud(4);
+    for (const from of [2 * MAX_CHUNK_FRAMES + 1, 2 * MAX_CHUNK_FRAMES + 90]) {
+      const stretch = [from, from + RATE] as const;
+      const { planes } = await render(
+        limitedNear(readerOf([samples], RATE), [stretch]),
+      );
+      const around = planes[0].slice(from - RATE / 10, from + RATE / 10);
+      expect(steepest(around)).toBeLessThan(1.6 / 2.9);
+    }
   });
 
   it("does not change what is quiet enough", async () => {

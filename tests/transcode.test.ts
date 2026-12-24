@@ -27,7 +27,7 @@ vi.mock("@/vendor/ffmpeg/index.js", () => ({
   },
 }));
 
-import { fromWav, toAac, toMp4 } from "../src/lib/transcode";
+import { fromWav, toAac, toMp4, toWav } from "../src/lib/transcode";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -428,5 +428,51 @@ describe("files with only sound", () => {
     await expect(convert({ maxOutputBytes: 3 })).rejects.toThrow(
       "The converted MP3 exceeds the 1 MB output limit. Try a shorter clip.",
     );
+  });
+});
+
+describe("files that this browser cannot read", () => {
+  const file = new Blob(["something from an old recorder"]);
+  const convert = (signal = new AbortController().signal, follow = vi.fn()) =>
+    toWav(file, follow, signal);
+
+  it("become a WAV of what is heard in them, however large they are", async () => {
+    const { signal } = new AbortController();
+    const follow = vi.fn();
+    const wav = await convert(signal, follow);
+    expect(wav.type).toBe("audio/wav");
+    expect(wav.size).toBe(4);
+    expect(worker.mount).toHaveBeenCalledWith(
+      "WORKERFS",
+      { blobs: [{ name: "input", data: file }] },
+      "/source",
+    );
+    expect(worker.writeFile).not.toHaveBeenCalled();
+    expect(worker.exec).toHaveBeenCalledWith(
+      [
+        ...["-i", "/source/input", "-map", "0:a:0"],
+        ...["-c:a", "pcm_s16le", "-ar", "48000", "-rf64", "auto"],
+        "output.wav",
+      ],
+      -1,
+      { signal },
+    );
+    worker.on.mock.calls[0][1]({ progress: 0.42 });
+    expect(follow).toHaveBeenCalledExactlyOnceWith(0.42);
+  });
+
+  it("say what to do if nothing can be read at all", async () => {
+    const useless =
+      "No sound could be read from this file. Save it as WAV, MP3 or M4A, and try again.";
+    worker.exec.mockResolvedValueOnce(1);
+    await expect(convert()).rejects.toThrow(useless);
+    worker.readFile.mockResolvedValueOnce(new Uint8Array());
+    await expect(convert()).rejects.toThrow(useless);
+    // That is another problem, and another file would not have it.
+    worker.load.mockRejectedValue(new Error("failed to import ffmpeg-core.js"));
+    await expect(convert()).rejects.toThrow(
+      "The sound converter could not load. Check your connection and try again. A WAV or MP3 file needs no converter.",
+    );
+    expect(worker.terminate).toHaveBeenCalledTimes(3);
   });
 });
