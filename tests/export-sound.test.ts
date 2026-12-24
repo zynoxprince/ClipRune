@@ -259,6 +259,30 @@ describe("only the sound of a clip", () => {
     });
   });
 
+  it("is told where its chapters begin", async () => {
+    const chapters = [
+      { id: "a", time: 0, title: "Hello" },
+      { id: "b", time: 2, title: "Rent" },
+      { id: "c", time: 8, title: "Damn goodbye" },
+    ];
+    await run({
+      chapters,
+      clip: {
+        ...{ start: 1, end: 10, speed: 0.5 },
+        // Of the second one, half a second is left out.
+        cuts: [{ kind: "manual", start: 3, end: 3.5 }],
+      },
+      ...{ bleepList: ["damn"] },
+    });
+    // A single second of the first one is not worth a chapter.
+    expect(written.options.chapters).toEqual([
+      { time: 0, title: "Rent" },
+      { time: 13, title: "**** goodbye" },
+    ]);
+    await run();
+    expect(written.options.chapters).toEqual([]);
+  });
+
   describe("where the browser cannot decode a part of a file", () => {
     beforeEach(() => {
       state.openSound.mockRejectedValue(new SoundUnsupportedError("No"));

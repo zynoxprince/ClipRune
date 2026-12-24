@@ -142,7 +142,7 @@ export function ClipList({
           />
         ))}
         {clips.length > 1 && (
-          <button className={styles.reel} onClick={actions.onReel}>
+          <button className={styles.offer} onClick={actions.onReel}>
             <Film size={18} aria-hidden="true" />
             <span>
               <strong>Make a highlight reel</strong>
@@ -151,7 +151,7 @@ export function ClipList({
           </button>
         )}
         {clips.length > 0 && actions.onVideos && (
-          <button className={styles.reel} onClick={actions.onVideos}>
+          <button className={styles.offer} onClick={actions.onVideos}>
             <ListVideo size={18} aria-hidden="true" />
             <span>
               <strong>Add {sourceWord(project)}s</strong>

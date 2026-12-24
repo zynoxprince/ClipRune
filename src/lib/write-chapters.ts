@@ -1,12 +1,7 @@
 import { z } from "zod";
 import { leavesOut } from "./bleeps";
-import {
-  beginningOf,
-  talkOf,
-  usualLength,
-  type FoundChapter,
-  type Line,
-} from "./find-chapters";
+import { fromTheStart, SHORTEST_CHAPTER, type Mark } from "./chapters";
+import { beginningOf, talkOf, usualLength, type Line } from "./find-chapters";
 import type { Idiom } from "./idiom";
 import { shorten } from "./local-suggestions";
 import { ABOUT_STARS, askForJson } from "./openrouter";
@@ -16,8 +11,6 @@ import { formatTime } from "./transcript";
 const LETTERS_PER_REQUEST = 120_000;
 /** Lists of chapters cut off what is longer than that. */
 const LONGEST_TITLE = 100;
-/** Nobody shows chapters that are shorter, whatever a model says. */
-const SHORTEST_SECONDS = 10;
 
 const answer = z.object({ chapters: z.array(z.unknown()) });
 const chapter = z.object({
@@ -40,7 +33,7 @@ export function readChapters(
   raw: unknown,
   lines: readonly Line[],
   idiom: Idiom,
-): FoundChapter[] {
+): Mark[] {
   const parsed = answer.safeParse(raw);
   if (!parsed.success) return [];
   return parsed.data.chapters.flatMap((entry) => {
@@ -52,17 +45,14 @@ export function readChapters(
 }
 
 /** All of them in their order, without those that would be too short. */
-function inOrder(
-  found: readonly FoundChapter[],
-  duration: number,
-): FoundChapter[] {
-  const chapters: FoundChapter[] = [];
+function inOrder(found: readonly Mark[], duration: number): Mark[] {
+  const chapters: Mark[] = [];
   for (const { time, title } of found.toSorted((a, b) => a.time - b.time)) {
     const before = chapters[chapters.length - 1]?.time ?? -Infinity;
-    if (time - before >= SHORTEST_SECONDS) chapters.push({ time, title });
+    if (time - before >= SHORTEST_CHAPTER) chapters.push({ time, title });
   }
   const last = chapters[chapters.length - 1];
-  const isOver = duration - last?.time < SHORTEST_SECONDS;
+  const isOver = duration - last?.time < SHORTEST_CHAPTER;
   return isOver && chapters.length > 1 ? chapters.slice(0, -1) : chapters;
 }
 
@@ -88,7 +78,7 @@ function instructionsFor(
   goesOn: boolean,
 ): string {
   const least = Math.max(1, Math.round(seconds / usualLength(duration)));
-  const shortest = duration < 300 ? SHORTEST_SECONDS : 30;
+  const shortest = duration < 300 ? SHORTEST_CHAPTER : 30;
   const first = goesOn
     ? "This is a later part of a long talk, so its first lines may belong to a chapter that has begun before them"
     : "The first one begins with line 1";
@@ -124,11 +114,11 @@ export async function writeChapters({
   model: string;
   signal: AbortSignal;
   fetchImpl?: typeof fetch;
-}): Promise<{ chapters: FoundChapter[]; problem?: unknown }> {
+}): Promise<{ chapters: Mark[]; problem?: unknown }> {
   const { lines, vocabulary } = talkOf(project);
   const batches = batchesOf(lines);
   const hint = leavesOut(project) ? ABOUT_STARS : "";
-  const found: FoundChapter[] = [];
+  const found: Mark[] = [];
   let problem: unknown;
   for (const [index, lines] of batches.entries()) {
     const until = batches[index + 1]?.[0].start ?? project.duration;
@@ -149,13 +139,10 @@ export async function writeChapters({
       break;
     }
   }
-  const chapters = inOrder(found, project.duration);
-  const [first] = chapters;
-  if (!first)
+  const chapters = fromTheStart(inOrder(found, project.duration));
+  if (!chapters.length)
     throw new Error(
       "The AI model gave no usable chapters. Try again, or choose another model in AI settings.",
     );
-  if (first.time < SHORTEST_SECONDS) first.time = 0;
-  else chapters.unshift({ time: 0, title: "Intro" });
   return { chapters, ...(problem !== undefined && { problem }) };
 }

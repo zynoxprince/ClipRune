@@ -71,6 +71,25 @@ describe("a project of several files", () => {
     );
   });
 
+  it("has the chapters of its files, or their names", () => {
+    const chapters = [
+      { time: 0, title: "Start" },
+      { time: 2, title: "The boss fight" },
+    ];
+    const marked = [files[0], { ...files[1], chapters }, files[2]];
+    const project = joinedProject(joined(), marked, "all");
+    expect(project.chapters?.map(({ time, title }) => [time, title])).toEqual([
+      [0, "Beach 1"],
+      [4, "Start"],
+      [6, "The boss fight"],
+      [7.034, "Beach 3"],
+    ]);
+    expect(projectSchema.safeParse(project).success).toBe(true);
+    expect(joinedProject(joined(), files, "all")).not.toHaveProperty(
+      "chapters",
+    );
+  });
+
   it("has nothing after the end of its file", () => {
     const short = joinedProject(joined({ duration: 11.98 }), files, "each");
     expect(short.duration).toBe(11.98);

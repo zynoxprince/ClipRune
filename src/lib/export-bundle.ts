@@ -5,6 +5,8 @@ import {
   shownLanguage,
   translationsOf,
 } from "./clip-languages";
+import { chapterRows, chaptersIn, chaptersProblem } from "./chapters";
+import { outputDuration } from "./cuts";
 import { isExportFormat } from "./export-settings";
 import { numberedName } from "./export-shapes";
 import { postText } from "./post-copy";
@@ -72,6 +74,14 @@ function postsOf(project: Project, clip: Clip, name: string): Named[] {
     ),
   ];
 }
+/** What makes chapters of a clip, below a video or a podcast. */
+function chaptersOf(project: Project, clip: Clip, name: string): Named[] {
+  const marks = chaptersIn(project, clip);
+  // Nobody shows others, and they would only be in the way.
+  return chaptersProblem(marks, outputDuration(clip), project)
+    ? []
+    : [{ name: `${name}.chapters.txt`, text: `${chapterRows(marks)}\n` }];
+}
 /** What goes with a clip: every shape has the same words at the same time. */
 export function companions(
   project: Project,
@@ -80,7 +90,7 @@ export function companions(
 ): ZipBlobEntry[] {
   // Files without a language in their name are about the clip as it was edited.
   const edited = language && project.clips.find(({ id }) => id === clip.id);
-  return [subtitlesOf, postsOf]
+  return [subtitlesOf, postsOf, chaptersOf]
     .flatMap((files) => files(project, edited || clip, name))
     .map(({ name, text }) => ({ name, blob: new Blob([text]) }));
 }

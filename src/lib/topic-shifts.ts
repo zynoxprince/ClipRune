@@ -14,7 +14,7 @@ const PULL = 8;
 /** No section gets this many times as long as usual. */
 const LONGEST = 5;
 /** Nobody looks for something shorter than that. */
-export const SHORTEST_SECONDS = 10;
+const SHORTEST_SECONDS = 10;
 
 /**
  * Where a talk turns to something else: the places of the passages with which a

@@ -1,0 +1,190 @@
+.toolbar,
+.working {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.toolbar {
+  min-height: 42px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.toolbar > span {
+  margin-right: auto;
+}
+
+.toolbar > span,
+.working > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.working {
+  min-height: 40px;
+}
+
+.list {
+  min-height: 0;
+  padding: 8px 10px;
+  overflow: auto;
+}
+
+.list ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 4px;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.row[data-current] {
+  background: var(--tint);
+}
+
+.time {
+  align-self: start;
+  min-width: 38px;
+  padding: 6px 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+  text-align: left;
+}
+
+.time:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.row[data-current] .time {
+  color: var(--tint-ink);
+}
+
+/* As high as the title, where browsers know how. */
+.row textarea {
+  field-sizing: content;
+  min-height: 31px;
+  padding: 5px 6px;
+  border-color: transparent;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 19px;
+  resize: none;
+}
+
+.row textarea:hover {
+  border-color: var(--line);
+}
+
+.row textarea:focus {
+  border-color: var(--line-strong);
+  background: var(--field);
+}
+
+/* Only where somebody is, so the others are easy to read. */
+.controls {
+  display: none;
+  grid-column: 2;
+  gap: 16px;
+  padding: 6px 7px 5px;
+}
+
+.row[data-current] .controls,
+.row:focus-within .controls {
+  display: flex;
+}
+
+.again {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 18px;
+  padding: 12px 0 6px;
+}
+
+.footer {
+  flex: none;
+  margin-top: auto;
+  padding: 11px 14px 13px;
+  border-top: 1px solid var(--line);
+}
+
+.footer p {
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.footer p button {
+  display: inline;
+  font: inherit;
+  font-weight: 650;
+}
+
+.paste {
+  padding: 12px 6px;
+}
+
+.paste label {
+  display: block;
+  margin-bottom: 9px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.paste textarea {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .toolbar {
+    min-height: 48px;
+    font-size: 13px;
+  }
+
+  .toolbar :global(.text-link),
+  .controls :global(.text-link),
+  .again :global(.text-link) {
+    min-height: 40px;
+    font-size: 13px;
+  }
+
+  .list {
+    overflow: visible;
+  }
+
+  .row textarea,
+  .paste textarea {
+    font-size: 16px;
+  }
+
+  .time {
+    min-width: 46px;
+    min-height: 40px;
+    font-size: 13px;
+  }
+
+  .row textarea {
+    min-height: 40px;
+    padding-block: 9px;
+    line-height: 21px;
+  }
+}

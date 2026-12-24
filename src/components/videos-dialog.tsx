@@ -75,7 +75,12 @@ export function VideosDialog({
   const order: Arrangement = entries.map(({ name, part, source }) =>
     part
       ? part.index
-      : { name, duration: source?.duration ?? 0, title: source?.title },
+      : {
+          name,
+          duration: source?.duration ?? 0,
+          title: source?.title,
+          chapters: source?.chapters,
+        },
   );
   const seconds = added.reduce((sum, entry) => sum + lengthOf(entry), 0);
   const options = [

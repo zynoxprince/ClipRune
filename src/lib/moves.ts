@@ -1,8 +1,15 @@
 import { partRanges, rangeAt, startsOf, type Parts } from "./parts";
+import type { Chapter } from "./types";
 
 export type Range = { start: number; end: number };
 /** A file that comes into a project. */
-export type Newcomer = { name: string; duration: number; title?: string };
+export type Newcomer = {
+  name: string;
+  duration: number;
+  title?: string;
+  /** Those that it has already. */
+  chapters?: readonly Omit<Chapter, "id">[];
+};
 /** What a source is made of from now on: its parts by their number, and files. */
 export type Arrangement = readonly (number | Newcomer)[];
 

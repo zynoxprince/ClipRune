@@ -1,17 +1,14 @@
 import { shownCaptions, type Captioned } from "./bleeps";
 import { titlesFor } from "./chapter-titles";
-import { beginningAt } from "./chapters";
+import { beginningAt, SHORTEST_CHAPTER, type Mark } from "./chapters";
 import type { Idiom } from "./idiom";
 import { partRanges, rangeAt, titleOf } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { isPunctuated, joinCaptions, joinSentences, PAUSE } from "./sentences";
-import { SHORTEST_SECONDS, topicShifts } from "./topic-shifts";
+import { topicShifts } from "./topic-shifts";
 import type { Cue, Project } from "./types";
 import { vocabularyOf, type Vocabulary } from "./vocabulary";
 import { piecesOf } from "./word-pieces";
-
-/** Where something else begins in a video, in seconds of the source. */
-export type FoundChapter = { time: number; title: string };
 
 /** How much each of these sounds like the beginning of a chapter. */
 const ANOTHER_VIDEO = 20;
@@ -214,7 +211,7 @@ function greetingsIn(
   idiom: Idiom,
 ): { intro?: number; outro?: number } {
   const greets = ({ text }: Line) => idiom.isSmallTalk(text);
-  const lasts = (from: number, to: number) => to - from >= SHORTEST_SECONDS;
+  const lasts = (from: number, to: number) => to - from >= SHORTEST_CHAPTER;
   const [, second = lines.length] = begins;
   const next = lines[second]?.start ?? duration;
   const intro = lines.findIndex(
@@ -244,7 +241,7 @@ function greetingsIn(
  * device: the words that people repeat tell what they talk about, and where
  * that changes, something else begins.
  */
-export function findChapters(project: Said): FoundChapter[] {
+export function findChapters(project: Said): Mark[] {
   const { duration } = project;
   const { lines, vocabulary } = talkOf(project);
   const { idiom } = vocabulary;
@@ -276,7 +273,7 @@ export function findChapters(project: Said): FoundChapter[] {
     return named(time, title);
   });
 }
-const named = (time: number, title: string): FoundChapter => ({
+const named = (time: number, title: string): Mark => ({
   time,
   title: title.slice(0, PROJECT_LIMITS.chapterTitleCharacters),
 });

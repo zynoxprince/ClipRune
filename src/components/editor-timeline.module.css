@@ -98,6 +98,40 @@
   line-height: 1.45;
 }
 
+/* What it is about from when on. */
+.chapters {
+  position: relative;
+  height: 18px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.chapter {
+  --fill: var(--track);
+  --fill-ink: var(--text);
+  top: 0;
+  height: 100%;
+  padding: 0 7px;
+  border-left: 2px solid var(--timeline);
+  border-radius: 0;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.chapter:active {
+  cursor: pointer;
+}
+
+.chapter.narrow {
+  padding: 0;
+}
+
+.now {
+  --fill: var(--tint);
+  --fill-ink: var(--tint-ink);
+}
+
 .ruler {
   position: relative;
   height: 21px;
@@ -714,6 +748,11 @@
     order: 1;
     flex-wrap: wrap;
     margin-top: 6px;
+  }
+
+  .chapters {
+    flex: none;
+    height: 28px;
   }
 
   .trim {

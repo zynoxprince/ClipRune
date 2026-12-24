@@ -203,7 +203,8 @@
   box-shadow: 0 0 0 1px var(--tint-line);
 }
 
-.reel {
+/* What else could be made of all this. */
+.offer {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -218,17 +219,17 @@
   text-align: left;
 }
 
-.reel:hover {
+.offer:hover {
   border-color: var(--tint-line);
   background: var(--surface);
 }
 
-.reel svg {
+.offer svg {
   flex: none;
   color: var(--accent);
 }
 
-.reel strong {
+.offer strong {
   display: block;
   color: var(--ink);
   font-size: 13px;

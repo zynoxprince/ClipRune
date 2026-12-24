@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { findChapters, titleAt, type FoundChapter } from "@/lib/find-chapters";
+import type { Mark } from "@/lib/chapters";
+import { findChapters, titleAt } from "@/lib/find-chapters";
 import type { Cue, Part } from "@/lib/types";
 import { interview } from "./fixtures/interview";
 import { captionsOf } from "./helpers/lines";
 
-const short = (chapters: readonly FoundChapter[]) =>
+const short = (chapters: readonly Mark[]) =>
   chapters.map(({ time, title }) => `${Number(time.toFixed(2))} ${title}`);
-const names = (chapters: readonly FoundChapter[]) =>
-  chapters.map(({ title }) => title);
+const names = (chapters: readonly Mark[]) => chapters.map(({ title }) => title);
 /** One after the other in a source of several videos. */
 function together(
   videos: readonly { name: string; cues: readonly Cue[]; duration: number }[],

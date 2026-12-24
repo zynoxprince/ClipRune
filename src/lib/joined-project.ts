@@ -1,3 +1,4 @@
+import { chaptersOfFile } from "./chapters";
 import { fitsOneClip } from "./export-settings";
 import {
   clipOfEach,
@@ -40,6 +41,11 @@ export function joinedProject(
     audioOnly: joined.audioOnly,
     // Encoders like to add a moment of silence at the end.
     duration: Math.min(joined.duration, starts[files.length]),
+    ...(files.some(({ chapters }) => chapters) && {
+      chapters: files.flatMap((file, index) =>
+        chaptersOfFile(file, starts[index]),
+      ),
+    }),
   };
   const project: Project = {
     ...projectFrom(source, {

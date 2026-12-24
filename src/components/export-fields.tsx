@@ -98,12 +98,15 @@ export const SoundFormatField = ({
   settings: { sound },
   seconds,
   several = false,
+  hasChapters,
   disabled,
   onChange,
 }: Fields & {
   /** How long all that is heard takes. */
   seconds: number;
   several?: boolean;
+  /** Whether there is more than one place to go to in it. */
+  hasChapters: boolean;
 }) => (
   <>
     <Select
@@ -116,6 +119,10 @@ export const SoundFormatField = ({
     <p className="hint">
       Everything that is heard in {several ? "your clips" : "this clip"}
       {seconds > 0 && `, up to ${fileSize(soundBytes(seconds, sound))}`}.{" "}
+      {hasChapters &&
+        (sound === "wav"
+          ? "Chapters only fit into MP3 and M4A files. "
+          : `Podcast apps show ${several ? "their" : "its"} chapters. `)}
       {CONVERTERS[sound]}
     </p>
   </>

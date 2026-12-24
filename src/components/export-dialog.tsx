@@ -1,4 +1,5 @@
 "use client";
+import { chaptersIn } from "@/lib/chapters";
 import { clipIn, languagesIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration } from "@/lib/cuts";
 import { useMemo, useRef, useState, useEffect } from "react";
@@ -93,6 +94,10 @@ export function ExportDialog({
     [error, setError] = useState(""),
     [done, setDone] = useState<File>();
   const seconds = outputDuration(clip);
+  const hasChapters = useMemo(
+    () => chaptersIn(project, clip).length > 1,
+    [project, clip],
+  );
   const [settings, change] = useExportSettings(() => ({
     ...suited([seconds]),
     ...(onlySound && { kind: "sound" }),
@@ -249,7 +254,11 @@ export function ExportDialog({
           </p>
         </>
       ) : (
-        <SoundFormatField {...fields} seconds={seconds} />
+        <SoundFormatField
+          {...fields}
+          seconds={seconds}
+          hasChapters={hasChapters}
+        />
       )}
       <div className="divider" />
       <CaptionFiles project={project} clip={clip} />

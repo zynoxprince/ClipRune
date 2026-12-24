@@ -3,16 +3,17 @@ import { shownText, type Bleeping } from "./bleeps";
 import { outputClock } from "./cuts";
 import { fitsOneClip } from "./export-settings";
 import { movedRanges, type Moves } from "./moves";
+import { titleOf } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
 import { MIN_CLIP_SECONDS } from "./timeline";
 import { uid, type Chapter, type Clip, type Cue, type Project } from "./types";
 
 /** YouTube shows no chapters at all if one of them is shorter than that. */
-const SHORTEST_CHAPTER = 10;
+export const SHORTEST_CHAPTER = 10;
 /** Spotify asks for a bit more. */
 const SHORTEST_IN_PODCASTS = 30;
 /** Neither shows any if there are fewer of them. */
-const FEWEST_CHAPTERS = 3;
+export const FEWEST_CHAPTERS = 3;
 /** Nearer to each other, two of them would have the same time in a list. */
 const APART = 1;
 /** Nothing of the first word is lost if a chapter begins a little early. */
@@ -34,6 +35,25 @@ export function chaptersOf({
 /** The place of the one that a moment belongs to, or -1 before the first. */
 export const chapterAt = (chapters: readonly Chapter[], time: number) =>
   chapters.findLastIndex((chapter) => chapter.time <= time);
+/** With which caption chapters begin, by the place of that. */
+export function chaptersByCaption(
+  chapters: readonly Chapter[],
+  cues: readonly Cue[],
+): Map<number, (Chapter & { index: number })[]> {
+  const found = new Map<number, (Chapter & { index: number })[]>();
+  let place = 0;
+  for (const [index, chapter] of chapters.entries()) {
+    // Most of its words have to be in there, however exact its times are.
+    while (
+      place < cues.length &&
+      (cues[place].start + cues[place].end) / 2 < chapter.time
+    )
+      place++;
+    if (place === cues.length) break;
+    found.set(place, [...(found.get(place) ?? []), { ...chapter, index }]);
+  }
+  return found;
+}
 /** How a chapter is called where nobody has given it a title. */
 export const nameOfChapter = (title: string, index: number) =>
   title.replace(/\s+/gu, " ").trim() || `Chapter ${index + 1}`;
@@ -112,8 +132,108 @@ export const renameChapter = (
     chapter.id === id ? { ...chapter, title } : chapter,
   );
 
-/** Where a chapter begins in a finished video, in seconds. */
-export type Mark = { time: number; title: string };
+/** Where a chapter begins, in seconds of a source or a finished video. */
+export type Mark = Omit<Chapter, "id">;
+/** The same from the beginning on, as nobody shows chapters without that. */
+export function fromTheStart(marks: readonly Mark[]): Mark[] {
+  const [first, ...others] = marks;
+  if (!first) return [];
+  return first.time < SHORTEST_CHAPTER
+    ? [{ ...first, time: 0 }, ...others]
+    : [{ time: 0, title: "Intro" }, ...marks];
+}
+
+/** Those from elsewhere, as far as a recording of that length can have them. */
+export function usableMarks(marks: readonly Mark[], duration: number): Mark[] {
+  const usable: Mark[] = [];
+  for (const { time, title } of [...marks].sort((a, b) => a.time - b.time)) {
+    const least = usable.length ? usable.at(-1)!.time + APART : 0;
+    if (time >= least && time <= duration - APART)
+      usable.push({
+        time,
+        title: title
+          .replace(/\s+/gu, " ")
+          .trim()
+          .slice(0, PROJECT_LIMITS.chapterTitleCharacters)
+          .trim(),
+      });
+  }
+  // The one that begins the video may be new.
+  return fromTheStart(usable.slice(0, PROJECT_LIMITS.chapters - 1));
+}
+/** The same in a project. */
+export const asChapters = (marks: readonly Mark[]): Chapter[] =>
+  marks.map((mark) => ({ id: uid(), ...mark }));
+/**
+ * Those of a file that becomes a part of a project: its own, or one for all of
+ * it.
+ */
+export const chaptersOfFile = (
+  {
+    name,
+    title,
+    chapters,
+  }: { name: string; title?: string; chapters?: readonly Mark[] },
+  start: number,
+): Mark[] =>
+  chapters?.map((mark) => ({ ...mark, time: start + mark.time })) ?? [
+    {
+      time: start,
+      title: (title ?? titleOf(name) ?? "").slice(
+        0,
+        PROJECT_LIMITS.chapterTitleCharacters,
+      ),
+    },
+  ];
+
+/** "1:02:03" or "02:03", but neither "16:9" nor a part of something longer. */
+const TIME =
+  /(?<![\p{L}\p{N}:.,])(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)(?![\p{L}\p{N}:])/u;
+/** What people put between a time and a title, such as " - " or ") ". */
+const AFTER_TIME = /^[\s\-–—−|:;,.·•*)\]}>→►▶~=]+/u;
+const BEFORE_TIME = /[\s\-–—−|:;,·•*([{<→►▶~=]+$/u;
+const LIST_NUMBER = /^[\s\-–—•*·]*(?:\d{1,3}[.)]\s)?\s*/u;
+const QUOTED = /^["“„«「『]([^"“”„«»「」『』]+)["“”»」』]$/u;
+const says = (text: string) => /[\p{L}\p{N}]/u.test(text);
+
+/** What a row says, and whether its time comes first. */
+function readRow(line: string): (Mark & { isFirst: boolean }) | undefined {
+  const found = TIME.exec(line);
+  if (!found) return;
+  const [all, hours = 0, minutes, seconds] = found;
+  const before = line
+    .slice(0, found.index)
+    .replace(LIST_NUMBER, "")
+    .replace(BEFORE_TIME, "");
+  const after = line
+    .slice(found.index + all.length)
+    .replace(AFTER_TIME, "")
+    // Some lists say when a chapter ends, too.
+    .replace(TIME, "")
+    .replace(AFTER_TIME, "")
+    .trim();
+  const isFirst = !says(before);
+  // In the middle of a sentence, a time is about something else.
+  if (!isFirst && after) return;
+  return {
+    time: Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds),
+    title: (isFirst ? after : before).replace(QUOTED, "$1"),
+    isFirst,
+  };
+}
+/**
+ * The chapters that somebody has written down before, as they are below videos:
+ * "01:06 Pricing", "(1:06) - Pricing" or "Pricing 1:06". Anything else in the
+ * text is left out.
+ */
+export function readChapterRows(text: string, duration: number): Mark[] {
+  const rows = text.split("\n").flatMap((line) => readRow(line) ?? []);
+  // A list has its times on one side, whatever is written around it.
+  const [first, last] = [true, false].map((side) =>
+    rows.filter(({ isFirst }) => isFirst === side),
+  );
+  return usableMarks(first.length >= last.length ? first : last, duration);
+}
 
 /**
  * The chapters of a finished clip. What was cut out of it is not counted, and
@@ -139,11 +259,7 @@ export function chaptersIn(
       ? [{ time: from, title: shownText(styled, nameOfChapter(title, index)) }]
       : [];
   });
-  if (!seen.length) return [];
-  const [first, ...others] = seen;
-  return first.time < SHORTEST_CHAPTER
-    ? [{ ...first, time: 0 }, ...others]
-    : [{ time: 0, title: "Intro" }, ...seen];
+  return fromTheStart(seen);
 }
 /** The same for all of the source, as it is. */
 export const chaptersOfSource = (
@@ -198,7 +314,7 @@ export function movedChapters(
   project: Chaptered,
   moves: Moves,
   /** What has come in, which is always about something else. */
-  added: readonly Omit<Chapter, "id">[] = [],
+  added: readonly Mark[] = [],
 ): Chapter[] {
   const chapters = chaptersOf(project);
   const moved = chapters.flatMap(({ id, time, title }, index) => {
@@ -211,10 +327,7 @@ export function movedChapters(
         title,
       }));
   });
-  return [
-    ...moved,
-    ...added.map((chapter) => ({ id: uid(), ...chapter })),
-  ].sort(byTime);
+  return [...moved, ...asChapters(added)].sort(byTime);
 }
 
 /** A row that begins with a time, however somebody has written it. */

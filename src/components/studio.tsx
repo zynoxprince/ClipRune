@@ -68,6 +68,7 @@ import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
 import { CLIP_LIMIT, JoinDialog, type Joined } from "./join-dialog";
+import { counted } from "./join-list";
 import { RecordDialog } from "./record-dialog";
 import { SettingsDialog, type Settings } from "./settings";
 import {
@@ -92,7 +93,13 @@ import {
   SPOKEN_LANGUAGES,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
-import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
+import { clipOfEachChapter } from "@/lib/chapters";
+import {
+  duplicateClip,
+  notThereYet,
+  resizeClip,
+  splitClip,
+} from "@/lib/clip-edits";
 import {
   clipIn,
   draftLanguage,
@@ -209,6 +216,7 @@ import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
 import { useCameraWork } from "./use-camera-work";
+import { useChapters } from "./use-chapters";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
 import { usePauses } from "./use-pauses";
@@ -826,19 +834,31 @@ export function Studio() {
     const timer = setTimeout(() => frameRecording());
     return () => clearTimeout(timer);
   }, [hasUnframed]);
+  const chapters = useChapters({
+    projectRef,
+    projectId: project?.id,
+    apiKey: settings.key,
+    model: settings.model,
+    now: playback.now,
+    update,
+    updateAlone,
+    notify,
+  });
   useWakeLock(transcribing || listening.busy || !!search);
   useWorkTitle(
     transcribing
       ? workTitle("Transcribing", transcription.status)
       : analyzing
         ? "Finding clips"
-        : search &&
-          workTitle(
-            search.what === "screen"
-              ? "Watching the screen"
-              : "Looking for faces",
-            describeSearch(search),
-          ),
+        : chapters.busy
+          ? "Finding chapters"
+          : search &&
+            workTitle(
+              search.what === "screen"
+                ? "Watching the screen"
+                : "Looking for faces",
+              describeSearch(search),
+            ),
   );
   const library = useMusic();
   const styles = useStyles(notify);
@@ -850,6 +870,17 @@ export function Studio() {
     notify,
     onPosts: savePosts,
   });
+  function showChapters() {
+    setTab("chapters");
+    setMobilePane("clips");
+  }
+  /** Shows the chapter that begins somewhere, to change what it is called. */
+  function writeChapter(id: string) {
+    const chapter = project?.chapters?.find((chapter) => chapter.id === id);
+    if (chapter) seek(chapter.time);
+    showChapters();
+    chapters.open(id);
+  }
   function savePosts(
     written: ReadonlyMap<string, PostCopy>,
     language: CaptionLanguage,
@@ -1314,7 +1345,14 @@ export function Studio() {
       const made = take
         ? recordedProject(source, take)
         : importedProject(source, file.name);
-      return await beginWith(made, media);
+      const begun = await beginWith(made, media);
+      const { length } = made.chapters ?? [];
+      if (length && begun.saved)
+        notify(`Its ${length} chapters came along.`, undefined, {
+          label: "Show them",
+          accept: showChapters,
+        });
+      return begun;
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not import this file.");
     } finally {
@@ -1570,6 +1608,7 @@ export function Studio() {
     const wait =
       transcription.isRunning() ||
       analyzing ||
+      !!chapters.busy ||
       !!pendingMedia.current ||
       !!cameraWork.search ||
       !!faceFraming.session?.busy ||
@@ -1772,28 +1811,42 @@ export function Studio() {
         `A video can only have ${CLIP_LIMIT}, but the sound of this clip can be exported as a whole.`,
       );
   }
+  /**
+   * Adds those that are not there yet, and returns how many that were. Where
+   * the project has no room for them, somebody already knows.
+   */
+  function addClips(possible: readonly Clip[]): number | undefined {
+    const { clips } = projectRef.current ?? { clips: [] };
+    const added = notThereYet(clips, possible);
+    if (!added.length) return 0;
+    if (!update({ clips: [...clips, ...added] })) return;
+    selectClip(added[0]);
+    setTab("clips");
+    return added.length;
+  }
   function clipOfEveryPart() {
     const current = projectRef.current;
     if (!current) return;
     const possible = clipOfEach(current);
-    // Those that are there already would only be there twice.
-    const added = possible.filter(
-      ({ start, end }) =>
-        !current.clips.some(
-          (clip) =>
-            Math.abs(clip.start - start) < 0.1 &&
-            Math.abs(clip.end - end) < 0.1,
-        ),
-    );
-    if (!added.length)
-      return notify(
+    if (addClips(possible) === 0)
+      notify(
         possible.length === current.parts?.length
           ? `Each ${sourceWord(current)} has a clip already.`
           : `The ${sourceWord(current)}s without a clip are too long for one. Find clips in them instead.`,
       );
-    if (!update({ clips: [...current.clips, ...added] })) return;
-    selectClip(added[0]);
-    setTab("clips");
+  }
+  function clipOfEveryChapter() {
+    const current = projectRef.current;
+    if (!current) return;
+    const { clips, tooLong } = clipOfEachChapter(current);
+    const added = addClips(clips);
+    if (added === undefined) return;
+    const rest = tooLong.length
+      ? `${tooLong.length === 1 ? `“${tooLong[0]}” is` : `${tooLong.length} chapters are`} longer than ${CLIP_LIMIT}, so find clips in there.`
+      : "";
+    if (added)
+      notify(`Made ${counted(added, "clip")}. ${rest}`.trim(), "Take them out");
+    else notify(rest || "Each chapter has a clip already.");
   }
   function clipFromTranscript(start: number, end: number, title: string) {
     const current = projectRef.current;
@@ -2237,6 +2290,10 @@ export function Studio() {
         return bleeps.toggleHere();
       case "voice-over":
         return openVoice();
+      case "chapter":
+        // Whoever reads along sees it between the captions.
+        if (tab === "clips") setTab("chapters");
+        return chapters.add();
       case "show-both":
         return scenes.show();
       case "show-first":
@@ -3193,10 +3250,20 @@ export function Studio() {
                   onLatin: () => void writeLatin(),
                   onCorrect: () => setModal("correct"),
                   onCreateClip: clipFromTranscript,
+                  onChapter: chapters.add,
+                  onOpenChapter: writeChapter,
                   onCaptions: () => {
                     showTool("captions");
                     goOnAt(CAPTION_SPEAKERS_ID);
                   },
+                }}
+                chapters={{
+                  tools: chapters,
+                  seek,
+                  onCaptions: () => setModal("transcript"),
+                  onSettings: () => setModal("settings"),
+                  onClips: clipOfEveryChapter,
+                  onPost: () => showTool("post"),
                 }}
               />
               <PreviewPanel
@@ -3273,6 +3340,10 @@ export function Studio() {
                   onOpen: openBleep,
                   onChange: (item, range) =>
                     bleeps.move(item, range, updateAlone),
+                }}
+                chapters={{
+                  onWrite: writeChapter,
+                  onChange: (chapters) => updateAlone({ chapters }),
                 }}
                 views={
                   visualProject && !visualProject.demo
@@ -3740,6 +3811,13 @@ export function Studio() {
                   },
                   onUseAll: clipOfEverything,
                   onUseEach: anyPartFits ? clipOfEveryPart : undefined,
+                  onChapters: () => {
+                    showChapters();
+                    if (!project.chapters && project.cues.length)
+                      chapters.find("device");
+                  },
+                  onUseChapters: clipOfEveryChapter,
+                  onChapter: seek,
                   onVideos: media ? () => openVideos() : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   styles: styles.all,

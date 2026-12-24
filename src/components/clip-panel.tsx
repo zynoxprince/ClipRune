@@ -1,16 +1,19 @@
 "use client";
 import { useMemo, type ComponentProps } from "react";
-import { FileText, Scissors } from "lucide-react";
+import { FileText, Scissors, TableOfContents } from "lucide-react";
 import { isDrawn, type Project } from "@/lib/types";
+import { ChapterPanel } from "./chapter-panel";
 import { ClipList, type ClipActions } from "./clip-list";
 import { FollowStatus, type ClipSearchStatus } from "./follow-status";
 import { TranscriptPanel } from "./transcript-panel";
 import { useProjectCover } from "./project-cover";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
 
-export type ClipPanelTab = "clips" | "transcript";
+export type ClipPanelTab = "clips" | "transcript" | "chapters";
 
-/** What to edit: the clips of a project, or the words spoken in it. */
+type Shared = "project" | "time" | "playing";
+
+/** What to edit: the clips of a project, its words, or what they are about. */
 export function ClipPanel({
   project,
   sourceUrl,
@@ -25,6 +28,7 @@ export function ClipPanel({
   search,
   clipActions,
   transcript,
+  chapters,
 }: {
   project: Project;
   sourceUrl?: string;
@@ -42,10 +46,8 @@ export function ClipPanel({
   /** Faces are looked for in the background. */
   search?: ClipSearchStatus;
   clipActions: ClipActions;
-  transcript: Omit<
-    ComponentProps<typeof TranscriptPanel>,
-    "project" | "time" | "playing"
-  >;
+  transcript: Omit<ComponentProps<typeof TranscriptPanel>, Shared>;
+  chapters: Omit<ComponentProps<typeof ChapterPanel>, Shared>;
 }) {
   const { clips, duration } = project;
   const moments = useMemo(
@@ -80,6 +82,14 @@ export function ClipPanel({
           <FileText size={15} aria-hidden="true" />
           Transcript
         </button>
+        <button
+          className={tab === "chapters" ? "active" : ""}
+          aria-pressed={tab === "chapters"}
+          onClick={() => onTab("chapters")}
+        >
+          <TableOfContents size={15} aria-hidden="true" />
+          Chapters
+        </button>
       </div>
       {tab === "clips" ? (
         <ClipList
@@ -92,12 +102,19 @@ export function ClipPanel({
           search={search && <FollowStatus {...search} />}
           actions={clipActions}
         />
-      ) : (
+      ) : tab === "transcript" ? (
         <TranscriptPanel
           project={project}
           time={time}
           playing={playing}
           {...transcript}
+        />
+      ) : (
+        <ChapterPanel
+          project={project}
+          time={time}
+          playing={playing}
+          {...chapters}
         />
       )}
     </section>

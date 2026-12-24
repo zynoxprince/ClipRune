@@ -530,6 +530,39 @@ describe("some videos in another order", () => {
     expect(made(order)).not.toHaveProperty("chapters");
   });
 
+  it("takes over the chapters that a new video brings", () => {
+    const stream = {
+      ...fresh("Stream.mp4", 60),
+      chapters: [
+        { time: 0, title: "Start" },
+        { time: 30, title: "The boss fight" },
+      ],
+    };
+    const shown = ({ chapters }: Project) =>
+      chapters?.map(({ time, title }) => [time, title]);
+    const chapters = [{ id: "all", time: 0, title: "The whole trip" }];
+    const next = made([1, stream, 0], "nothing", { ...project, chapters });
+    expect(shown(next)).toEqual([
+      [0, "The whole trip"],
+      [10, "Start"],
+      [40, "The boss fight"],
+      [70, "The whole trip"],
+    ]);
+    // What was there before needs some then, too.
+    expect(shown(made([1, stream, 0]))).toEqual([
+      [0, "Trip 2"],
+      [10, "Start"],
+      [40, "The boss fight"],
+      [70, "Trip 1"],
+    ]);
+    const single = { ...project, parts: undefined, fileName: "Beach day.mp4" };
+    expect(shown(made([0, stream], "nothing", single))).toEqual([
+      [0, "Beach day"],
+      [20, "Start"],
+      [50, "The boss fight"],
+    ]);
+  });
+
   it("still knows which voices nobody has written down yet", () => {
     const before: Project = {
       ...project,

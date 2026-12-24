@@ -142,6 +142,40 @@
   margin: -8px -10px 8px;
 }
 
+/* Where something else begins, among all that is said. */
+.heading {
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.list > .heading:not(:first-child) {
+  margin-top: 14px;
+}
+
+.heading button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.heading button:hover {
+  background: var(--hover);
+}
+
+.heading svg {
+  flex: none;
+  color: var(--accent);
+  transform: translateY(2px);
+}
+
 .cue {
   padding: 10px 8px;
   border-bottom: 1px solid var(--line);

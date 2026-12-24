@@ -1,6 +1,7 @@
 import type { AudioCodec, OutputFormat } from "mediabunny";
 import type { AudioReader } from "./audio-reader";
 import { createBlobFile } from "./blob-file";
+import type { Mark } from "./chapters";
 import { ExportSizeLimitError } from "./export-budget";
 import {
   soundBitrate,
@@ -20,6 +21,8 @@ type Options = {
   seconds: number;
   format: SoundFormat;
   tags: SoundTags;
+  /** Where players can go in it, if there is more than one place. */
+  chapters?: readonly Mark[];
   signal: AbortSignal;
   maxBytes: number;
   /** From 0 to 1. */
@@ -40,7 +43,16 @@ const LARGEST_WAV = 2 ** 32 - 2 ** 20;
  */
 export async function writeSound(
   sound: AudioReader,
-  { seconds, format, tags, signal, maxBytes, onProgress, onStage }: Options,
+  {
+    seconds,
+    format,
+    tags,
+    chapters = [],
+    signal,
+    maxBytes,
+    onProgress,
+    onStage,
+  }: Options,
 ): Promise<Blob> {
   const { sampleRate, numberOfChannels: sides } = sound.metadata;
   const bitrate = soundBitrate(format, sides);
@@ -58,12 +70,16 @@ export async function writeSound(
       signal,
       onProgress: (done) => onProgress(done * share),
     });
+  const finished = async (file: Blob) => {
+    const { withChapters } = await import("./file-chapters");
+    const all = await withChapters(file, format, chapters, seconds);
+    checkSize(all.size);
+    return all;
+  };
 
   if (format === "wav") {
     onStage("Writing your sound");
-    const wav = await write(wavOf(bunny), 1);
-    checkSize(wav.size);
-    return wav;
+    return finished(await write(wavOf(bunny), 1));
   }
   if (format === "m4a") {
     const quality = new bunny.Quality({ bitrate });
@@ -95,8 +111,7 @@ export async function writeSound(
         },
         1,
       );
-      checkSize(m4a.size);
-      return fastStart(m4a);
+      return finished(await fastStart(m4a));
     }
   }
   onStage("Getting your sound ready");
@@ -105,11 +120,13 @@ export async function writeSound(
   const { fromWav } = await import("./transcode");
   signal.throwIfAborted();
   onStage(`Converting your sound to ${format.toUpperCase()}`);
-  return fromWav(
-    wav,
-    { format, sides, tags, maxOutputBytes: maxBytes },
-    (done) => onProgress(WRITTEN + done * (1 - WRITTEN)),
-    signal,
+  return finished(
+    await fromWav(
+      wav,
+      { format, sides, tags, maxOutputBytes: maxBytes },
+      (done) => onProgress(WRITTEN + done * (1 - WRITTEN)),
+      signal,
+    ),
   );
 }
 

@@ -8,6 +8,7 @@ import {
   Play,
   X,
 } from "lucide-react";
+import { chaptersIn } from "@/lib/chapters";
 import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration } from "@/lib/cuts";
 import {
@@ -148,6 +149,13 @@ export function BatchExportDialog({
     [project, isVideo, shapes, languages, seen],
   );
   const clips = project.clips.filter(({ id }) => selection.includes(id));
+  const chaptered = useMemo(
+    () =>
+      new Set(
+        project.clips.filter((clip) => chaptersIn(project, clip).length > 1),
+      ),
+    [project],
+  );
   const videos = clips.flatMap(({ id }) => made.get(id) ?? []);
   const seconds = (list: BatchVideo[]) =>
     list.reduce((total, { clip }) => total + outputDuration(clip), 0);
@@ -339,7 +347,12 @@ export function BatchExportDialog({
           <MethodField {...fields} />
         </div>
       ) : (
-        <SoundFormatField {...fields} seconds={seconds(videos)} several />
+        <SoundFormatField
+          {...fields}
+          seconds={seconds(videos)}
+          several
+          hasChapters={clips.some((clip) => chaptered.has(clip))}
+        />
       )}
       <div className={styles.heading}>
         <span>

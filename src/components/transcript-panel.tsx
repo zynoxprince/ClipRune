@@ -9,6 +9,7 @@ import {
   Search,
   SpellCheck,
   Sparkles,
+  TableOfContents,
   Trash2,
   Upload,
   Users,
@@ -18,6 +19,12 @@ import { download, safeName } from "@/lib/media";
 import { plainTranscript } from "@/lib/plain-transcript";
 import { uncaptioned } from "@/lib/excerpts";
 import { cuesIn, translate } from "@/lib/caption-languages";
+import {
+  beginningAt,
+  chaptersByCaption,
+  chaptersOf,
+  nameOfChapter,
+} from "@/lib/chapters";
 import { languagesIn } from "@/lib/clip-languages";
 import { hasHindiLetters } from "@/lib/hindi";
 import { languageCode, type LanguageName } from "@/lib/languages";
@@ -53,7 +60,7 @@ const SHORT = "(max-height: 820px)";
 const NOTHING: TranscriptSelection = { startId: null, endId: null };
 const NONE: ReadonlySet<string> = new Set();
 const showCurrent = (list: HTMLElement | null) =>
-  list?.querySelector("[data-current]")?.scrollIntoView({ block: "nearest" });
+  list?.querySelector("[data-near]")?.scrollIntoView({ block: "nearest" });
 
 export function TranscriptPanel({
   project,
@@ -76,6 +83,8 @@ export function TranscriptPanel({
   onLatin,
   onCorrect,
   onCreateClip,
+  onChapter,
+  onOpenChapter,
   onCaptions,
 }: {
   project: Project;
@@ -110,6 +119,10 @@ export function TranscriptPanel({
   /** Compares the captions with names, or with what was read. */
   onCorrect: () => void;
   onCreateClip: (start: number, end: number, title: string) => void | boolean;
+  /** Lets a chapter begin at a moment. */
+  onChapter: (time: number) => void;
+  /** Goes to one of them, to change it. */
+  onOpenChapter: (id: string) => void;
   /** Goes to where captions can show who talks. */
   onCaptions: () => void;
 }) {
@@ -160,12 +173,19 @@ export function TranscriptPanel({
           (!!language && says(cue.translated?.[language])),
       );
   }, [cues, search, kept, language]);
+  const headings = useMemo(
+    () => chaptersByCaption(chaptersOf(project), project.cues),
+    [project],
+  );
   const pageCount = Math.max(1, Math.ceil(matches.length / PAGE));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = matches.slice(currentPage * PAGE, (currentPage + 1) * PAGE);
   const current = matches.findIndex(
     ({ cue }) => time >= cue.start && time < cue.end,
   );
+  // Nobody says anything there now and then, so the next one has to do.
+  const coming = matches.findIndex(({ cue }) => time < cue.end);
+  const near = coming < 0 ? matches.length - 1 : coming;
   function goToPage(next: number) {
     setPage(Math.max(0, Math.min(next, pageCount - 1)));
     if (list.current) list.current.scrollTop = 0;
@@ -407,6 +427,21 @@ export function TranscriptPanel({
                       ? "The selected captions were removed. Choose Start and End again."
                       : "Choose Start and End on any captions to make a clip."}
             </span>
+            {startCue && !range && (
+              <>
+                {" "}
+                <button
+                  className="text-link"
+                  onClick={() => {
+                    const before = cues[cues.indexOf(startCue) - 1];
+                    onChapter(beginningAt(startCue, before?.end));
+                    setSelection(NOTHING);
+                  }}
+                >
+                  Or begin a chapter there
+                </button>
+              </>
+            )}
             {/* Whoever has some knows where they come from. */}
             {!project.clips.length &&
               !selection.startId &&
@@ -470,16 +505,29 @@ export function TranscriptPanel({
             </button>
           </div>
         ) : (
-          visible.map(({ cue, index }) => {
+          visible.flatMap(({ cue, index }, row) => {
             const active = time >= cue.start && time < cue.end;
             const name = `caption ${index + 1}`;
             const says = language
               ? (cue.translated?.[language] ?? "")
               : cue.text;
-            return (
+            // What is found while searching is not everything that is said.
+            const begins = search.trim() ? [] : (headings.get(index) ?? []);
+            return [
+              ...begins.map(({ id, title, index }) => (
+                <h4 key={id} className={styles.heading}>
+                  <button
+                    title="Change this chapter"
+                    onClick={() => onOpenChapter(id)}
+                  >
+                    <TableOfContents size={13} aria-hidden="true" />
+                    <span dir="auto">{nameOfChapter(title, index)}</span>
+                  </button>
+                </h4>
+              )),
               <div
                 key={cue.id}
-                data-current={active || undefined}
+                data-near={currentPage * PAGE + row === near || undefined}
                 className={`${styles.cue} ${active ? styles.current : ""} ${selectedCueIds.has(cue.id) ? selectionStyles.selectedCue : ""}`}
               >
                 <div className={selectionStyles.cueHeader}>
@@ -615,8 +663,8 @@ export function TranscriptPanel({
                     </button>
                   </div>
                 )}
-              </div>
-            );
+              </div>,
+            ];
           })
         )}
       </div>
@@ -629,9 +677,9 @@ export function TranscriptPanel({
           </span>
           <button
             className="text-link"
-            disabled={current < 0}
+            disabled={near < 0}
             onClick={() => {
-              goToPage(Math.floor(current / PAGE));
+              goToPage(Math.floor(near / PAGE));
               requestAnimationFrame(() => showCurrent(list.current));
             }}
           >

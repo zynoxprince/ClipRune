@@ -27,6 +27,7 @@ import type {
   PostCopy,
   Project,
 } from "@/lib/types";
+import { ClipChapters } from "./clip-chapters";
 import { CopyButton } from "./copy-button";
 import type { PostTools } from "./use-posts";
 import {
@@ -233,6 +234,16 @@ export function PostPanel({
         readOnly={busy}
         onChange={(event) => change({ caption: event.target.value })}
       />
+      {/* Their titles are in the language that is spoken. */}
+      {!other && (
+        <ClipChapters
+          project={project}
+          clip={clip}
+          caption={caption}
+          readOnly={busy}
+          onChange={(caption) => change({ caption })}
+        />
+      )}
       <HashtagField
         key={`${clip.id} ${language}`}
         tags={hashtags}

@@ -1,6 +1,7 @@
 import type { Input } from "mediabunny";
 import { PLAIN_ARTWORK } from "./artwork";
 import { createBlobFile } from "./blob-file";
+import { asChapters, type Mark } from "./chapters";
 import { fastStart } from "./fast-start";
 import { inspectMedia } from "./media";
 import { indexedMp3 } from "./mp3-index";
@@ -15,6 +16,8 @@ export type SourceFile = {
   media: Blob;
   /** What the file calls itself. */
   title?: string;
+  /** At least two that it brings along, from its beginning on. */
+  chapters?: readonly Mark[];
 } & Pick<Project, "duration" | "width" | "height" | "audioOnly" | "artwork">;
 
 /** A new project for such a file. */
@@ -25,16 +28,22 @@ export function projectFrom(
     height,
     audioOnly,
     artwork,
+    chapters,
   }: Omit<SourceFile, "media" | "title">,
   { name, fileName }: Pick<Project, "name" | "fileName">,
 ): Project {
-  const project = createProject(
-    name.slice(0, PROJECT_LIMITS.projectNameCharacters),
-    duration,
-    fileName,
-    width,
-    height,
-  );
+  const project = {
+    ...createProject(
+      name.slice(0, PROJECT_LIMITS.projectNameCharacters),
+      duration,
+      fileName,
+      width,
+      height,
+    ),
+    ...(chapters && {
+      chapters: asChapters(chapters.slice(0, PROJECT_LIMITS.chapters)),
+    }),
+  };
   if (!audioOnly) return project;
   // A picture that never changes needs something that moves around it.
   return {
@@ -63,6 +72,16 @@ const known = (duration: number) => Number.isFinite(duration) && duration > 0;
 
 /** Finds out what is in a file, and prepares it for the editor. */
 export async function readSourceFile(file: Blob): Promise<SourceFile> {
+  const source = await readMedia(file);
+  const chapters = await import("./file-chapters").then(
+    ({ chaptersInFile }) => chaptersInFile(file, source.duration),
+    // It can do without them where nothing more can be loaded.
+    () => [],
+  );
+  return chapters.length ? { ...source, chapters } : source;
+}
+
+async function readMedia(file: Blob): Promise<SourceFile> {
   const seen = await inspectMedia(file);
   if (seen.width && known(seen.duration)) return { media: file, ...seen };
   const bunny = await import("mediabunny");

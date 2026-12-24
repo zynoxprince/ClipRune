@@ -24,6 +24,12 @@ import {
 import { projectForClip } from "@/lib/appearance";
 import { dragHidden } from "@/lib/bleep-edits";
 import type { Hidden } from "@/lib/bleep-times";
+import {
+  chapterAt,
+  chaptersOf,
+  moveChapter,
+  nameOfChapter,
+} from "@/lib/chapters";
 import { canSplit } from "@/lib/clip-edits";
 import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
@@ -75,6 +81,7 @@ import { shotsOf } from "@/lib/transitions";
 import {
   sourceWord,
   type Broll,
+  type Chapter,
   type Clip,
   type ClipSound,
   type Project,
@@ -123,6 +130,8 @@ const MIN_CUT_WIDTH = 0.5;
 const MAX_TEXT_ROWS = 3;
 /** The same for sounds. Most of them are over before the next one comes. */
 const MAX_SOUND_ROWS = 2;
+/** A letter or two of a title only look like a mistake. */
+const MIN_TITLE_WIDTH = 24;
 
 /** Shows what is dragged where it will be; null returns to what is saved. */
 type Draft<T> = { onDraft: (items: T[] | null) => void };
@@ -168,6 +177,13 @@ export type BleepTrack = {
   /** Called once per finished drag. */
   onChange: (item: Hidden, range: ClipRange) => void;
 };
+/** What the whole video is about from when on. */
+export type ChapterTrack = {
+  /** Lets somebody change what one of them is called. */
+  onWrite: (id: string) => void;
+  /** Called once per finished drag. */
+  onChange: (chapters: Chapter[]) => void;
+};
 
 export function EditorTimeline({
   ref,
@@ -191,6 +207,7 @@ export function EditorTimeline({
   views,
   sounds,
   bleeps,
+  chapters: chapterTrack,
   listening,
   blocked = false,
 }: {
@@ -221,6 +238,7 @@ export function EditorTimeline({
   views?: ViewTools;
   sounds: SoundTrack;
   bleeps: BleepTrack;
+  chapters: ChapterTrack;
   listening: Listening;
   blocked?: boolean;
 }) {
@@ -241,6 +259,8 @@ export function EditorTimeline({
   const [movedBleep, setMovedBleep] = useState<
     (ClipRange & { key: string }) | null
   >(null);
+  /** The same for where chapters begin. */
+  const [movedChapters, setMovedChapters] = useState<Chapter[] | null>(null);
   const length = view.end - view.start;
   const whole = isWholeView(view, duration);
   const contains = (range: TimelineView, at: number) =>
@@ -522,6 +542,23 @@ export function EditorTimeline({
       },
     });
   }
+  /** Lets a chapter begin at another moment. */
+  function dragBeginning(
+    event: ReactPointerEvent<HTMLElement>,
+    { id, ...seen }: ClipRange & { id: string },
+  ) {
+    dragBlock<Chapter>(event, "start", {
+      seen,
+      onDraft: setMovedChapters,
+      onOpen: () => seek(seen.start),
+      onChange: chapterTrack.onChange,
+      move: (to) => {
+        const items = moveChapter(project, id, to);
+        const start = items.find((chapter) => chapter.id === id)?.time ?? to;
+        return { items, range: { start, end: seen.end } };
+      },
+    });
+  }
   /**
    * Lets views change at another moment. What is seen in between stays as long
    * as it is when all of it is dragged.
@@ -631,6 +668,8 @@ export function EditorTimeline({
     [clips, duration, parts],
   );
   const ticks = useMemo(() => rulerTicks(view, width), [view, width]);
+  const chapters = movedChapters ?? chaptersOf(project);
+  const currentChapter = chapterAt(chapters, time);
   const filmed = project.demo || (!!sourceUrl && !project.audioOnly);
   // The rows of what is saved, so none of them jumps while one is dragged. As
   // many as any clip needs, so choosing another one never moves the preview.
@@ -802,6 +841,48 @@ export function EditorTimeline({
           </button>
         </div>
       </div>
+      {/* All of this is in the list of chapters, too, for every keyboard. */}
+      {!!chapters.length && (
+        <div className={styles.chapters} aria-hidden="true">
+          {chapters
+            .map(({ id, time: start, title }, index) => ({
+              id,
+              start,
+              end: chapters[index + 1]?.time ?? duration,
+              name: nameOfChapter(title, index),
+              index,
+            }))
+            .filter(inView)
+            .map(({ index, name, ...chapter }) => (
+              <div
+                key={chapter.id}
+                className={`${styles.block} ${styles.chapter} ${index === currentChapter ? styles.now : ""} ${isNarrow(chapter) ? styles.narrow : ""}`}
+                style={place(chapter)}
+                title={`${name}: click to go there, double-click to change its title`}
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  followPointer(event, {
+                    move: () => undefined,
+                    done: () => seek(chapter.start),
+                  });
+                }}
+                onDoubleClick={() => chapterTrack.onWrite(chapter.id)}
+              >
+                {!isNarrow(chapter, MIN_TITLE_WIDTH) && (
+                  <span dir="auto">{name}</span>
+                )}
+                {/* The first one always begins with the video. */}
+                {index > 0 && chapter.start >= view.start && (
+                  <i
+                    data-edge="start"
+                    title={`Drag to where “${name}” begins`}
+                    onPointerDown={(event) => dragBeginning(event, chapter)}
+                  />
+                )}
+              </div>
+            ))}
+        </div>
+      )}
       <div className={styles.ruler} aria-hidden="true" onPointerDown={scrub}>
         {ticks.times.map((at) => (
           <span key={at} style={{ left: `${percent(at)}%` }}>

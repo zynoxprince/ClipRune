@@ -36,6 +36,30 @@ describe("batch export packaging", () => {
     expect(files["02 - Sametitle.webm"]).toBeDefined();
     expect(JSON.parse(strFromU8(files["manifest.json"])).clips).toHaveLength(2);
   });
+  it("says where the chapters of a long clip begin", async () => {
+    const project = {
+      ...demoProject(),
+      duration: 600,
+      chapters: [0, 60, 200, 595].map((time) => ({
+        ...{ id: `${time}`, time, title: `From ${time}` },
+      })),
+    };
+    const at = (id: string, start: number, end: number) => ({
+      clip: { id, title: id, start, end },
+      extension: "mp3",
+    });
+    const { entries } = prepareExportBundle(project, [
+      at("Long", 0, 590),
+      // Nobody shows two of them, or any that are over right away.
+      at("Short", 70, 300),
+      at("All", 0, 600),
+    ]);
+    const lists = entries.filter(({ name }) => name.includes("chapters"));
+    expect(lists.map(({ name }) => name)).toEqual(["01 - Long.chapters.txt"]);
+    expect(await lists[0].blob.text()).toBe(
+      "00:00 From 0\n01:00 From 60\n03:20 From 200\n",
+    );
+  });
   it("describes how a clip looks without repeating its logo", async () => {
     const project = demoProject();
     const clip = {

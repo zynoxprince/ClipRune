@@ -24,6 +24,33 @@
   }
 }
 
+.chapters {
+  margin: 14px 0 4px;
+  padding: 13px 14px 1px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.chapters h5 {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}
+
+.chapters > p:first-of-type {
+  max-height: 168px;
+  margin: 0 0 12px;
+  overflow: auto;
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+.chapters :global(.hint) {
+  margin: 0 0 12px;
+}
+
 .cover {
   margin-top: 22px;
   padding-top: 20px;

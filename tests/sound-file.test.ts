@@ -12,6 +12,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readerOf, type AudioReader } from "../src/lib/audio-reader";
 import { ExportSizeLimitError } from "../src/lib/export-budget";
+import { mp3Chapters } from "../src/lib/mp3-chapters";
+import { mp4Chapters } from "../src/lib/mp4-chapters";
 import type { fromWav as FromWav } from "../src/lib/transcode";
 
 const converter = vi.hoisted(() => ({ fromWav: vi.fn() }));
@@ -164,6 +166,29 @@ describe("a file with only sound", () => {
     expect(stages).toEqual(["Writing your sound"]);
     expect(shares.at(-1)).toBe(1);
     expect(converter.fromWav).not.toHaveBeenCalled();
+  });
+
+  it("has chapters that players can go to, if there are some", async () => {
+    const chapters = [
+      { time: 0, title: "Hello" },
+      { time: 0.25, title: "Rent" },
+    ];
+    const m4a = await write(rising(0.5), { format: "m4a", chapters });
+    expect(await mp4Chapters(m4a.file)).toEqual(chapters);
+    const input = open(m4a.file);
+    expect((await input.getMetadataTags()).title).toBe("Night people");
+    expect(await input.computeDuration()).toBeCloseTo(0.5, 1);
+
+    const mp3 = await write(rising(0.5), { format: "mp3", chapters });
+    expect(await mp3Chapters(mp3.file)).toEqual(chapters);
+    const only = { format: "mp3", chapters: chapters.slice(1) } as const;
+    expect(await (await write(rising(0.5), only)).file.text()).toBe("mp3");
+
+    // They take some room, too.
+    const { size } = (await write(rising(0.5), { format: "m4a" })).file;
+    await expect(
+      write(rising(0.5), { format: "m4a", chapters, maxBytes: size }),
+    ).rejects.toThrow(ExportSizeLimitError);
   });
 
   it("gives one side alone half of the bits", async () => {

@@ -1,6 +1,7 @@
 import { projectForClip } from "./appearance";
 import { readerOf, type AudioReader } from "./audio-reader";
 import { dataUrlToBlob } from "./broll";
+import { chaptersIn } from "./chapters";
 import { speedOf } from "./cuts";
 import { boundedExportBytes, SOUND_MAX_OUTPUT_BYTES } from "./export-budget";
 import { partsOf, withoutSource } from "./export-parts";
@@ -58,6 +59,7 @@ export async function exportSound({
     const blob = await writeSound(sound, {
       ...{ seconds, format, signal, maxBytes, onProgress, onStage },
       tags: tagsOf(styled, clip),
+      chapters: chaptersIn(styled, clip),
     });
     signal.throwIfAborted();
     onProgress(1);

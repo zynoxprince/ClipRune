@@ -1,3 +1,4 @@
+import { chaptersOf, nameOfChapter } from "@/lib/chapters";
 import { languagesIn } from "@/lib/clip-languages";
 import type { Command } from "@/lib/commands";
 import { fitsOneClip } from "@/lib/export-settings";
@@ -43,6 +44,7 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
   "show-first": "switch split screen alone full",
   "show-second": "switch split screen alone full",
   "show-closer": "closer look magnify punch detail crop from here on",
+  chapter: "add marker section topic bookmark timestamp here",
 };
 const TAB_WORDS: Record<InspectorTab, string> = {
   templates: "style preset look brand",
@@ -214,6 +216,9 @@ export function editorCommands({
   onTab,
   onUseAll,
   onUseEach,
+  onChapters,
+  onUseChapters,
+  onChapter,
   onOnlySound,
   onVideos,
   onAspect,
@@ -251,6 +256,12 @@ export function editorCommands({
   onUseAll: () => void;
   /** For projects that were made of several videos. */
   onUseEach?: () => void;
+  /** Shows them, and finds some if there are none. */
+  onChapters: () => void;
+  /** Makes a clip of each of them. */
+  onUseChapters: () => void;
+  /** Goes to one of them. */
+  onChapter: (time: number) => void;
   /** Exports the selected clip without its picture. */
   onOnlySound?: () => void;
   /** Absent without a source that others can be added to. */
@@ -289,6 +300,7 @@ export function editorCommands({
   onHome: () => void;
 }): Command[] {
   const hasCaptions = project.cues.length > 0;
+  const chapters = chaptersOf(project);
   const named = views && viewCommands(views);
   return [
     ...SHORTCUT_GROUPS.flatMap((group) =>
@@ -332,6 +344,25 @@ export function editorCommands({
             group: "Project",
             keywords: "whole full separate every single files create add",
             run: onUseEach,
+          },
+        ]
+      : []),
+    {
+      id: "chapters",
+      label: chapters.length ? "Show chapters" : "Find chapters",
+      group: "Project",
+      keywords:
+        "table of contents sections timestamps topics parts outline description youtube",
+      run: onChapters,
+    },
+    ...(chapters.length
+      ? [
+          {
+            id: "use-chapters",
+            label: "Make a clip of each chapter",
+            group: "Project",
+            keywords: "separate every single topic section create add",
+            run: onUseChapters,
           },
         ]
       : []),
@@ -606,6 +637,14 @@ export function editorCommands({
       keywords: `clip ${index + 1}`,
       detail: `Clip ${index + 1} · ${formatTime(clip.start)}`,
       run: () => onClip(clip),
+    })),
+    ...chapters.map(({ id, time, title }, index) => ({
+      id: `chapter-${id}`,
+      label: nameOfChapter(title, index),
+      group: "Go to chapter",
+      keywords: `chapter ${index + 1}`,
+      detail: formatTime(time),
+      run: () => onChapter(time),
     })),
     {
       id: "home",

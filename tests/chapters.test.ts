@@ -1,24 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
+  asChapters,
   beginningNear,
   chapterAt,
   chapterRows,
+  chaptersByCaption,
   chaptersIn,
   chaptersOf,
   chaptersOfSource,
+  chaptersOfFile,
   chaptersProblem,
   clipOfEachChapter,
   hasChapterRows,
   moveChapter,
   movedChapters,
   nameOfChapter,
+  readChapterRows,
   renameChapter,
+  usableMarks,
   withChapter,
   withChapterRows,
   withoutChapter,
   type Mark,
 } from "@/lib/chapters";
 import { movesFor } from "@/lib/moves";
+import { projectSchema } from "@/lib/project-schema";
 import {
   createProject,
   type Chapter,
@@ -121,6 +127,42 @@ describe("the moment where a chapter begins", () => {
 
   it("is never before the video", () => {
     expect(beginningNear([{ ...cues[0], start: 0.1 }], 0.3)).toBe(0);
+  });
+});
+
+describe("the caption with which a chapter begins", () => {
+  const captions = [
+    [0.5, 2],
+    [2, 4],
+    [6, 8],
+    [8, 9],
+  ].map(([start, end], index) => ({ id: `${index}`, start, end, text: "" }));
+  const placesOf = (...times: number[]) =>
+    [
+      ...chaptersByCaption(
+        times.map((time) => chapter(time, `${time}`)),
+        captions,
+      ),
+    ].map(([place, found]) => [
+      place,
+      ...found.map(({ index, title }) => `${index}: ${title}`),
+    ]);
+
+  it("is the first one of which most is said after that", () => {
+    expect(placesOf(0, 1.75, 5.8)).toEqual([
+      [0, "0: 0"],
+      [1, "1: 1.75"],
+      [2, "2: 5.8"],
+    ]);
+    // Times of a caption are never exact, so a bit of it may be before.
+    expect(placesOf(2.9)).toEqual([[1, "0: 2.9"]]);
+    expect(placesOf(3.1)).toEqual([[2, "0: 3.1"]]);
+  });
+
+  it("can be the same for several, or none at all", () => {
+    expect(placesOf(4.5, 5.5, 20)).toEqual([[2, "0: 4.5", "1: 5.5"]]);
+    expect(placesOf()).toEqual([]);
+    expect(chaptersByCaption([chapter(0, "A")], []).size).toBe(0);
   });
 });
 
@@ -468,5 +510,111 @@ describe("chapters when videos change places", () => {
       "190 Bikes",
       "290 Rent",
     ]);
+  });
+});
+
+describe("a list of chapters from somewhere else", () => {
+  const read = (text: string, duration = 5000) =>
+    short(readChapterRows(text, duration));
+
+  it("can be written in many ways", () => {
+    expect(read("00:00 Intro\n01:06 Pricing\n1:02:03 The end")).toEqual([
+      ...["0 Intro", "66 Pricing", "3723 The end"],
+    ]);
+    expect(
+      read(
+        "(00:00) Intro\n(01:06) - Pricing: why?\n[02:18] – “What would you say?”",
+      ),
+    ).toEqual(["0 Intro", "66 Pricing: why?", "138 What would you say?"]);
+    expect(
+      read("Intro 0:00\nPricing - 1:06\nHiring (2:18)\nGoodbye | 3:39"),
+    ).toEqual(["0 Intro", "66 Pricing", "138 Hiring", "219 Goodbye"]);
+    expect(
+      read("• 0:00 Intro\n• 1:06 – Pricing\n3. 2:18 Hiring\n4) 3:39 Bye"),
+    ).toEqual(["0 Intro", "66 Pricing", "138 Hiring", "219 Bye"]);
+  });
+
+  it("can say when each of them ends", () => {
+    expect(
+      read("00:00 - 01:06 Intro\n01:06 - 02:18 Pricing\n02:18–03:39 Hiring"),
+    ).toEqual(["0 Intro", "66 Pricing", "138 Hiring"]);
+  });
+
+  it("is told from what is written around it", () => {
+    const description = [
+      "In this video we talk about pricing in 16:9 and 9:16.",
+      "See https://example.com/a:12:34",
+      "0:00 ¿Qué hacer?",
+      "1:06 🔥 Fire!",
+      "2:18 #1 tip",
+      "3:39 10 ways to win",
+      "Call me at 555-01:23",
+      "3. Hiring 04:18",
+    ].join("\n");
+    expect(read(description)).toEqual([
+      ...["0 ¿Qué hacer?", "66 🔥 Fire!", "138 #1 tip"],
+      "219 10 ways to win",
+    ]);
+  });
+
+  it("keeps titles in other scripts, and has times without any", () => {
+    expect(
+      read("00:00:00 開始\n00:01:06 料金\n00:02:18 「さようなら」"),
+    ).toEqual([...["0 開始", "66 料金", "138 さようなら"]]);
+    expect(read("0:00\n1:06")).toEqual(["0 ", "66 "]);
+  });
+
+  it("begins with the video, and ends before that does", () => {
+    // Below three hours, some people only count minutes.
+    expect(read("99:59 Too late\n72:15 Fine")).toEqual([
+      ...["0 Intro", "4335 Fine"],
+    ]);
+    expect(read("0:07 Hello\n1:06 Pricing")).toEqual([
+      ...["0 Hello", "66 Pricing"],
+    ]);
+    expect(read("Nothing to see here.")).toEqual([]);
+  });
+});
+
+describe("chapters from elsewhere", () => {
+  it("are at least a second apart, in order, and within a video", () => {
+    const marks = [40, 0, 0.6, 1.2, 100, 59.5, -3, NaN].map((time) => ({
+      time,
+      title: `${time}`,
+    }));
+    expect(short(usableMarks(marks, 60))).toEqual(["0 0", "1.2 1.2", "40 40"]);
+  });
+
+  it("are never more than a project can have, with titles that fit", () => {
+    const many = Array.from({ length: 900 }, (_, index) => ({
+      time: 20 + index * 2,
+      title: `  A\n${"title ".repeat(60)}`,
+    }));
+    const usable = usableMarks(many, 5000);
+    expect(usable).toHaveLength(500);
+    expect(usable[0]).toEqual({ time: 0, title: "Intro" });
+    expect(usable[1].title).toMatch(/^A title title /);
+    expect(usable[1].title.length).toBeLessThanOrEqual(200);
+    expect(
+      projectSchema.safeParse(
+        project({ chapters: asChapters(usable), duration: 5000 }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("are those of a file, or one that is called like it", () => {
+    const chapters = [
+      { time: 0, title: "Hello" },
+      { time: 12, title: "Rent" },
+    ];
+    expect(short(chaptersOfFile({ name: "a.mp4", chapters }, 100))).toEqual([
+      ...["100 Hello", "112 Rent"],
+    ]);
+    const titled = { name: "Bike tour.mp4", title: "Our bikes" };
+    expect(short(chaptersOfFile(titled, 7))).toEqual(["7 Our bikes"]);
+    expect(short(chaptersOfFile({ name: "Bike tour.mp4" }, 7))).toEqual([
+      "7 Bike tour",
+    ]);
+    expect(short(chaptersOfFile({ name: "IMG_2041.MOV" }, 0))).toEqual(["0 "]);
   });
 });

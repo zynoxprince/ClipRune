@@ -1,5 +1,5 @@
 import { projectForClip } from "./appearance";
-import { movedChapters } from "./chapters";
+import { asChapters, chaptersOfFile, movedChapters } from "./chapters";
 import { withoutLostWords } from "./clip-languages";
 import { sortSounds } from "./clip-sounds";
 import { SHORTEST_CUTAWAY, sortCutaways } from "./cutaways";
@@ -233,6 +233,14 @@ export function movedResults(
   };
 }
 
+/** A chapter for each video of a project that has none yet. */
+const ofVideos = ({ parts, fileName }: Project) =>
+  asChapters(
+    (parts ?? [{ name: fileName, start: 0 }]).flatMap((part) =>
+      chaptersOfFile(part, part.start),
+    ),
+  );
+
 /** The clips of which nothing is left in a new arrangement. */
 export function clipsWithout(project: Project, order: Arrangement): Clip[] {
   const moves = movesFor(project, order);
@@ -302,17 +310,13 @@ export function rearranged(
     ...(words && { words: movedSaid(words, moves) }),
     ...(unwritten && { unwritten: movedVoices(unwritten, moves) }),
     ...(bleeps && { bleeps: movedBleeps(bleeps, moves) }),
-    ...(chapters?.length && {
+    ...((chapters?.length || files.some(({ chapters }) => chapters)) && {
       chapters: movedChapters(
-        project,
+        chapters?.length
+          ? project
+          : { ...project, chapters: ofVideos(project) },
         moves,
-        files.map(({ name, title, place }) => ({
-          time: place.start,
-          title: (title ?? titleOf(name) ?? "").slice(
-            0,
-            PROJECT_LIMITS.chapterTitleCharacters,
-          ),
-        })),
+        files.flatMap((file) => chaptersOfFile(file, file.place.start)),
       ),
     }),
     ...(broll && {

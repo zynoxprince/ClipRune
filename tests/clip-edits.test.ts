@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canSplit,
   duplicateClip,
+  notThereYet,
   resizeClip,
   splitClip,
 } from "../src/lib/clip-edits";
@@ -34,6 +35,25 @@ const cuts = [
 const text = (id: string, start: number, end: number): TextOverlay => ({
   ...{ id, start, end, text: id, x: 50, y: 30, size: 6 },
   ...{ style: "box", color: "accent" },
+});
+
+describe("notThereYet", () => {
+  const at = (id: string, start: number, end: number): Clip => ({
+    ...{ id, title: id, start, end },
+  });
+  it("leaves out clips that show the same moments", () => {
+    const clips = [at("a", 0, 10), at("b", 20, 30)];
+    const possible = [
+      at("the same", 0.05, 9.95),
+      at("begins earlier", 19, 30),
+      at("ends later", 20, 30.2),
+      at("new", 40, 50),
+    ];
+    expect(notThereYet(clips, possible).map(({ id }) => id)).toEqual([
+      ...["begins earlier", "ends later", "new"],
+    ]);
+    expect(notThereYet([], possible)).toEqual(possible);
+  });
 });
 
 describe("splitClip", () => {

@@ -17,6 +17,7 @@ const readArtwork = vi.hoisted(() => vi.fn());
 vi.mock("../src/lib/media", () => ({ inspectMedia }));
 vi.mock("../src/lib/picture-file", () => ({ readArtwork }));
 
+import { withMp3Chapters } from "../src/lib/mp3-chapters";
 import {
   importedProject,
   projectFrom,
@@ -109,6 +110,19 @@ describe("opening a file", () => {
     const source = await readSourceFile(file);
     expect(source).toEqual({ media: file, ...seen });
     expect(source.media).toBe(file);
+  });
+
+  it("finds the chapters that somebody has put into it", async () => {
+    const chapters = [
+      { time: 0, title: "Hello" },
+      { time: 1.25, title: "Rent" },
+    ];
+    // Where every moment is exact, a file may be another one.
+    const file = await withMp3Chapters(mp3(), chapters, SECONDS);
+    const source = await readSourceFile(file);
+    expect(source.chapters).toEqual(chapters);
+    expect(source.media).not.toBe(file);
+    expect(await readSourceFile(mp3())).not.toHaveProperty("chapters");
   });
 
   it("makes every moment of an MP3 exact, without touching its sound", async () => {
@@ -222,8 +236,24 @@ describe("a project for a file", () => {
       { ...names, fileName: "talk.mp4" },
     );
     expect(project).toMatchObject({ width: 640, fileName: "talk.mp4" });
-    for (const key of ["audioOnly", "artwork", "frameMode"])
+    for (const key of ["audioOnly", "artwork", "frameMode", "chapters"])
       expect(project).not.toHaveProperty(key);
+  });
+
+  it("begins with the chapters of its file", () => {
+    const chapters = Array.from({ length: 600 }, (_, index) => ({
+      time: index,
+      title: `Nr. ${index}`,
+    }));
+    const project = projectFrom(
+      { duration: 900, width: 640, height: 360, chapters },
+      names,
+    );
+    expect(project.chapters).toHaveLength(500);
+    expect(project.chapters![7]).toEqual({
+      ...{ id: expect.any(String), time: 7, title: "Nr. 7" },
+    });
+    expect(projectSchema.safeParse(project).success).toBe(true);
   });
 
   it("shows the cover of a recording as a card", () => {

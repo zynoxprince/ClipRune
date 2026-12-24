@@ -10,6 +10,19 @@ import type { Clip, Project } from "./types";
 /** What has to be known about a source to change its clips. */
 type Source = Sound & Pick<Project, "parts">;
 
+/** Which of some new clips a project does not have yet: twice helps nobody. */
+export const notThereYet = (
+  clips: readonly Clip[],
+  possible: readonly Clip[],
+): Clip[] =>
+  possible.filter(
+    ({ start, end }) =>
+      !clips.some(
+        (clip) =>
+          Math.abs(clip.start - start) < 0.1 && Math.abs(clip.end - end) < 0.1,
+      ),
+  );
+
 /** Change a clip's edges and bring everything that depends on them along. */
 export function resizeClip(
   clip: Clip,
