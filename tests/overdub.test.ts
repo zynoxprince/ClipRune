@@ -21,7 +21,7 @@ import { pitchAt, takeOf } from "./helpers/takes";
 /** A video of 440 Hz that is as loud all the time. */
 function video(
   seconds: number,
-  { level = 0.1, channels = 1, pitch = 440 } = {},
+  { level = 0.1, channels = 1, pitch = 440, piece = 1000 } = {},
 ): AudioReader & { samples: Float32Array } {
   const samples = Float32Array.from(
     { length: seconds * MIX_RATE },
@@ -33,7 +33,7 @@ function video(
     async decode(consume, options) {
       // Files come in pieces of odd sizes.
       for (let at = 0; at < samples.length;) {
-        const plane = samples.slice(at, at + 1000 + (at % 777));
+        const plane = samples.slice(at, at + piece + (at % 777));
         await consume({
           startFrame: at,
           sampleRate: MIX_RATE,
@@ -59,6 +59,7 @@ async function render(reader: AudioReader): Promise<Float32Array[]> {
   await reader.decode((chunk) => {
     // Nothing is missing, and nothing comes twice.
     expect(chunk.startFrame).toBe(next);
+    expect(chunk.numberOfFrames).toBeGreaterThan(0);
     next += chunk.numberOfFrames;
     chunk.planes.forEach((plane, side) => {
       expect(plane).toHaveLength(chunk.numberOfFrames);
@@ -201,6 +202,11 @@ describe("talking over a video", () => {
     );
     expect(pitchAt(left, 1000, 1.1, 1.9)).toBeCloseTo(0.1, 3);
     expect(right).toEqual(left);
+    // It is the same however small the pieces are that a file is read in.
+    const [again] = await render(
+      talkOver(video(5, { channels: 2, piece: 50 }), overdub),
+    );
+    expect(again).toEqual(left);
     // Nothing else is heard in the clip then.
     expect(pitchAt(left, 440, 2.5, 4.9)).toBeLessThan(1e-5);
   });
@@ -246,6 +252,92 @@ describe("talking over a video", () => {
     expect(pitchAt(sound, 440, 4.1, 5.9)).toBeCloseTo(0.1, 3);
     expect(pitchAt(sound, 440, 3, 3.99)).toBeCloseTo(0.02, 3);
     expect(pitchAt(sound, 440, 6.01, 7)).toBeCloseTo(0.02, 3);
+  });
+  it("never clicks, neither in the clip nor in what it leaves out", async () => {
+    /** A room that hums so low that every other step could be heard. */
+    const constant = (seconds: number, level: number) =>
+      new Float32Array(seconds * MIX_RATE).fill(level);
+    const steepest = (sound: Float32Array) =>
+      sound.reduce(
+        (most, value, at) =>
+          at ? Math.max(most, Math.abs(value - sound[at - 1])) : 0,
+        0,
+      );
+    const clip: ClipRange = {
+      start: 2,
+      end: 9,
+      cuts: [
+        { kind: "manual", start: 4, end: 5 },
+        // The shortest one that there is
+        { kind: "filler", start: 7, end: 7.08 },
+      ],
+    };
+    const take = takeOf([[0.5, 5.5]], { loudness: -20 });
+    take.samples.fill(0.05);
+    const wanted = voiceOver({ takes: [take], left: 0 });
+    const overdub = await overdubFor(clip, wanted);
+    const voice = constant(12, 0);
+    const [said] = await render(talkOver(held(voice), overdub));
+    expect(steepest(said)).toBeLessThan(0.0005);
+    // It is as loud on both sides of a cut, and never twice as loud in it.
+    expect(said.every((value) => value < 0.0501)).toBe(true);
+    const [heard] = await render(spliceAudio(held(said), keptRanges(clip)));
+    for (let at = frame(1); at < frame(5); at += 7)
+      expect(Math.abs(heard[at] - 0.05)).toBeLessThan(0.0005);
+    // The video goes, and comes back in the same way.
+    const silent = { ...overdub, voice: new Float32Array(0) };
+    const [left] = await render(talkOver(held(constant(12, 0.1)), silent));
+    expect(steepest(left)).toBeLessThan(0.0001);
+    expect(Math.min(...left.subarray(frame(3), frame(4)))).toBe(0);
+    expect(left[frame(4.5)]).toBeCloseTo(0.1, 6);
+    // A clip can begin just before something that was cut out of it.
+    const short: ClipRange = {
+      start: 2,
+      end: 5,
+      cuts: [{ kind: "manual", start: 2.004, end: 3 }],
+    };
+    const everywhere = {
+      ...{ kept: keptRanges(short), speed: 1 },
+      voice: constant(2.004, 0.05),
+      own: new Float32Array(200).fill(1),
+    };
+    const [talk] = await render(talkOver(held(voice), everywhere));
+    const [whole] = await render(spliceAudio(held(talk), everywhere.kept));
+    expect(whole).toHaveLength(frame(2.004));
+    for (const value of whole)
+      expect(Math.abs(value - 0.05)).toBeLessThan(0.0005);
+  });
+  it("has nothing left of the video where two parts of a clip meet", async () => {
+    const clip: ClipRange = {
+      start: 1,
+      end: 9,
+      cuts: [{ kind: "manual", start: 4, end: 6 }],
+    };
+    const overdub = await overdubFor(
+      clip,
+      voiceOver({ takes: [takeOf([[0.5, 1]])], own: "off" }),
+    );
+    const [sound] = await render(talkOver(video(10), overdub));
+    const [heard] = await render(spliceAudio(held(sound), keptRanges(clip)));
+    const joint = heard.subarray(frame(2.5), frame(3.5));
+    expect(Math.max(...joint.map(Math.abs))).toBe(0);
+  });
+  it("makes room at the right time in a clip that plays faster", async () => {
+    const clip: ClipRange = {
+      start: 2,
+      end: 14,
+      speed: 2,
+      cuts: [{ kind: "manual", start: 5, end: 6 }],
+    };
+    // Said from 3 to 4 of 5.5 seconds, which are 9 to 11 in the video.
+    const overdub = await overdubFor(
+      clip,
+      voiceOver({ takes: [takeOf([[3, 4]])] }),
+    );
+    const [sound] = await render(talkOver(video(16), overdub));
+    expect(pitchAt(sound, 440, 9.1, 10.9)).toBeCloseTo(0.02, 3);
+    expect(pitchAt(sound, 440, 6.5, 7.5)).toBeCloseTo(0.1, 3);
+    expect(pitchAt(sound, 440, 13.5, 14)).toBeCloseTo(0.1, 3);
   });
   it("sounds natural in a clip that plays at another speed", async () => {
     for (const speed of [0.75, 1.5]) {
@@ -362,6 +454,19 @@ describe("talking over a video", () => {
         [[2, 4]],
       ),
     ).toEqual([[3, 3.4]]);
+    // The video does not come back in a short break of whoever talks.
+    expect(
+      meanwhile(
+        [
+          [5, 5.3],
+          [9, 9.5],
+        ],
+        [
+          [2, 4.5],
+          [6, 7],
+        ],
+      ),
+    ).toEqual([[5, 5.3]]);
   });
   it("says how far it is, and can be read more than once", async () => {
     const overdub = await overdubFor(

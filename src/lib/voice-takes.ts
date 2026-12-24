@@ -179,17 +179,15 @@ export function heardPieces(
   return pieces.sort((a, b) => a.at - b.at);
 }
 
-/** When somebody talks in the clip, in the order of the clip. */
-export function talkTimes(pieces: readonly Piece[]): Range[] {
-  const times = pieces.flatMap(({ take, from, at, until }) =>
+/** When somebody talks in the clip, given its pieces in their order. */
+export const talkTimes = (pieces: readonly Piece[]): Range[] =>
+  pieces.flatMap(({ take, from, at, until }) =>
     take.speech.flatMap(([start, end]): Range[] => {
       const begins = Math.max(at, at + start - from);
       const ends = Math.min(until, at + end - from);
       return ends > begins ? [[begins, ends]] : [];
     }),
   );
-  return times.sort(([a], [b]) => a - b);
-}
 
 /** The samples of a piece, which comes and leaves without a click. */
 export function soundOfPiece({
@@ -201,7 +199,7 @@ export function soundOfPiece({
   const first = Math.round(from * MIX_RATE);
   const count = Math.round(until * MIX_RATE) - Math.round(at * MIX_RATE);
   const samples = all.slice(first, first + count);
-  const fade = Math.min(PIECE_FADE * MIX_RATE, samples.length / 2);
+  const fade = PIECE_FADE * MIX_RATE;
   for (let index = 0; index < fade; index++) {
     // Two that meet are never louder together, and never quieter either.
     const share = Math.sin(((index + 0.5) / fade) * (Math.PI / 2));
@@ -231,8 +229,7 @@ export function voiceTrack(
     const gain = gainFor(piece.take, loudness);
     const samples = soundOfPiece({ ...piece, ...piece.take });
     const start = Math.round(piece.at * MIX_RATE);
-    const count = Math.min(samples.length, track.length - start);
-    for (let index = 0; index < count; index++)
+    for (let index = 0; index < samples.length; index++)
       track[start + index] += gain * samples[index];
   }
   return track;

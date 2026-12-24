@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MIX_RATE } from "../src/lib/mix-audio";
 import { GAIN_STEP } from "../src/lib/sound-mix";
 import { heardPieces } from "../src/lib/voice-takes";
 import { ownWave, voiceWave } from "../src/lib/voice-wave";
@@ -89,6 +90,27 @@ describe("what is seen of a voice", () => {
     // Each is compared to itself, so a quiet one can be seen as well.
     for (const peak of wave) expect(peak).toBeGreaterThan(0.95);
     expect(voiceWave([], 4, 4)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("shows nothing that is not heard", () => {
+    const take = takeOf([[0.8, 2.2]], { begins: 3, seconds: 4, level: 0.05 });
+    // Something fell down before and after that, and nobody hears it.
+    take.samples[0.5 * MIX_RATE] = take.samples[2.5 * MIX_RATE] = 1;
+    const wave = voiceWave(heardPieces([take], 10), 10, 10);
+    expect(wave.map((peak) => Math.round(peak * 100))).toEqual([
+      ...[0, 0, 0, 5, 5, 5, 0, 0, 0, 0],
+    ]);
+  });
+
+  it("has as many steps as wanted, however long the clip is", () => {
+    const take = takeOf([[0, 60]]);
+    for (let tenths = 1; tenths < 400; tenths++) {
+      // 1.1 / (1.1 / 120) is a little more than 120.
+      const seconds = tenths / 10;
+      const wave = voiceWave(heardPieces([take], seconds), seconds, 120);
+      expect(wave).toHaveLength(120);
+      expect(wave.every((peak) => peak >= 0 && peak <= 1)).toBe(true);
+    }
   });
 
   it("can do with one that is silent", () => {

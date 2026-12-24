@@ -111,6 +111,28 @@ describe("a voice over what is heard in a clip", () => {
     expect(mix.hidden).toHaveLength(2);
   });
 
+  it("takes nothing away from what was there", () => {
+    const styled = project({
+      ...{ volume: 80, bleeps: [{ id: "a", start: 16.2, end: 16.6 }] },
+      bleepSound: "silence",
+    });
+    const before = stagedMix(styled);
+    expect(before.mix.limited).toBe(false);
+    const ding = { planes: [new Float32Array(3)], lead: 0 };
+    const staged = stagedVoice(styled, CLIP, voiceOver({ own: "keep" }));
+    const { mix, sounds } = withVoice(
+      { ...before, sounds: new Map([["ding", ding]]) },
+      staged,
+    );
+    expect(sounds!.get("ding")).toBe(ding);
+    expect(sounds!.size).toBe(2);
+    // Two sounds can be too loud together, which one is not.
+    expect(mix.limited).toBe(true);
+    // The voice is the same in whatever it is heard over next.
+    expect(gainAt(mix.voice, 6.4)).toBe(0);
+    expect(gainAt(staged.own, 6.4)).toBeCloseTo(0.8);
+  });
+
   it("is as loud as it will be in the video", () => {
     const level = (changes: Partial<Project>, wanted = voiceOver()) =>
       stagedVoice(project(changes), CLIP, wanted).sounds[0].gain;

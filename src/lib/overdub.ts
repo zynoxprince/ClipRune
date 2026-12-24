@@ -12,7 +12,7 @@ import {
   type Gains,
   type Range,
 } from "./sound-mix";
-import { HALF_FADE, type KeptParts } from "./splice";
+import { framesOf, type KeptParts } from "./splice";
 import { stretchAudio } from "./stretch";
 import type { SoundSettings } from "./types";
 import {
@@ -208,28 +208,24 @@ export function talkOver(
   const { numberOfChannels } = source.metadata;
   const frame = (seconds: number) => Math.round(seconds * MIX_RATE);
   let seconds = 0;
-  const parts = kept.map(([start, end], index) => {
+  const parts = framesOf(kept, MIX_RATE).map((frames, index) => {
+    const [start, end] = kept[index];
     const before = seconds;
     seconds += end - start;
-    const [from, to] = [frame(start), frame(end)];
-    const gapBefore = from - frame(kept[index - 1]?.[1] ?? -Infinity);
-    const gapAfter = frame(kept[index + 1]?.[0] ?? Infinity) - to;
-    return { start, end, before, from, to, gapBefore, gapAfter };
+    return { ...frames, start, end, before };
   });
-  /** How much of a voice there is around a place where two parts meet. */
-  const around = ({ from, to }: (typeof parts)[number], gap: number) => {
-    const room = Math.floor(gap / 2);
-    const half = Math.min(frame(HALF_FADE), Math.floor((to - from) / 2), room);
-    const reach = Math.min(frame(REACH), room);
+  const reach = frame(REACH);
+  /**
+   * How much of a voice there is so many frames outside of a part. What is cut
+   * out between two of them is always longer than that.
+   */
+  const outOf = (outside: number, half: number) => {
+    if (outside < -half) return 1;
+    if (outside >= half) return (reach - outside) / (reach - half);
     // Exports blend both sides there, which would make a voice louder that is
     // the same on either of them.
-    return (outside: number) => {
-      if (outside < -half) return 1;
-      if (outside >= half)
-        return Math.max(0, reach - outside) / Math.max(1, reach - half);
-      const share = ((outside + half + 0.5) / (2 * half)) * (Math.PI / 2);
-      return 1 / (Math.sin(share) + Math.cos(share));
-    };
+    const share = ((outside + half + 0.5) / (2 * half)) * (Math.PI / 2);
+    return 1 / (Math.sin(share) + Math.cos(share));
   };
   const first = parts[0].from - frame(STAYS_FOR + RETURNS_WITHIN);
   const last = parts[parts.length - 1].to + frame(STAYS_FOR + RETURNS_WITHIN);
@@ -253,6 +249,15 @@ export function talkOver(
       );
       let read = 0;
       let near = 0;
+      /** What remains of the video at a frame. None before it is asked for. */
+      const left = (at: number) => {
+        while (
+          near < parts.length - 1 &&
+          at - parts[near].to > parts[near + 1].from - at
+        )
+          near++;
+        return gainNear(parts[near], at / MIX_RATE);
+      };
 
       /** The sound from here on, with the voice in it. */
       const mixed = (planes: readonly Float32Array[]) => {
@@ -261,32 +266,22 @@ export function talkOver(
         const result = planes.map((plane) => plane.slice());
         for (let from = Math.max(start, first); from < Math.min(end, last);) {
           const to = Math.min(end, last, from + BLOCK);
-          while (
-            near < parts.length - 1 &&
-            from - parts[near].to > parts[near + 1].from - from
-          )
-            near++;
-          const gain = gainNear(parts[near], from / MIX_RATE);
-          const step =
-            (gainNear(parts[near], to / MIX_RATE) - gain) / (to - from);
+          const gain = left(from);
+          const step = (left(to) - gain) / (to - from);
           for (const plane of result)
             for (let at = from; at < to; at++)
               plane[at - start] *= gain + step * (at - from);
           from = to;
         }
         for (const part of parts) {
-          const reach = frame(REACH);
-          const from = Math.max(start, part.from - (part.before && reach));
-          const isLast = part === parts[parts.length - 1];
-          const to = Math.min(end, part.to + (isLast ? 0 : reach));
-          if (from >= to) continue;
-          const begins = around(part, part.gapBefore);
-          const ends = around(part, part.gapAfter);
+          const from = Math.max(start, part.from - reach);
+          const to = Math.min(end, part.to + reach);
           const offset = frame(part.before) - part.from;
           for (let at = from; at < to; at++) {
             const weight =
-              (part.before ? begins(part.from - 1 - at) : 1) *
-              (isLast ? 1 : ends(at - part.to));
+              outOf(part.from - 1 - at, part.lead) *
+              outOf(at - part.to, part.trail);
+            // There is no voice before it begins, nor after it has ended.
             const value = weight * (voice[at + offset] ?? 0);
             for (const plane of result) plane[at - start] += value;
           }
@@ -325,33 +320,29 @@ export function talkOver(
       };
 
       let written = 0;
-      const hand = async (planes: readonly Float32Array[], total: number) => {
+      const hand = async (planes: readonly Float32Array[]) => {
         const ready = finished(planes);
         const frames = planes[0].length;
         const from = Math.min(frames, Math.max(0, delay - read));
-        const to = Math.min(frames, from + total - written);
         read += frames;
-        if (to <= from) return;
+        if (from === frames) return;
         await consume({
           startFrame: written,
           sampleRate: MIX_RATE,
           numberOfChannels,
-          numberOfFrames: to - from,
-          planes: ready.map((plane) => plane.slice(from, to)),
+          numberOfFrames: frames - from,
+          planes: ready.map((plane) => plane.slice(from)),
         });
-        written += to - from;
+        written += frames - from;
       };
-      await source.decode(({ planes }) => hand(planes, Infinity), {
-        onProgress,
-      });
-      const total = read;
-      if (total)
+      await source.decode(({ planes }) => hand(planes), { onProgress });
+      // What comes later has not come yet.
+      if (read)
         await hand(
           Array.from(
             { length: numberOfChannels },
             () => new Float32Array(delay),
           ),
-          total,
         );
     },
   };

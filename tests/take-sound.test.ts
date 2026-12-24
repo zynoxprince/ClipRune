@@ -97,7 +97,49 @@ describe("a recording of a voice", () => {
   it("is one voice, from however many channels", async () => {
     channels = [talk, talk.map((value) => value / 2)];
     const { recorded } = await readTake(recording, wanted);
-    expect(recorded[2 * MIX_RATE]).toBeCloseTo(0.75 * talk[2 * MIX_RATE], 6);
+    expect(level(recorded, 1, 3)).toBeCloseTo(
+      level(talk, 1, 3) + 20 * Math.log10(0.75),
+      3,
+    );
+  });
+  it("can be a quiet one", async () => {
+    channels = [talk.map((value) => value * 0.05)];
+    const { loudness, speech } = await readTake(recording, wanted);
+    expect(loudness).toBeLessThan(-40);
+    expect(speech).toHaveLength(2);
+  });
+  it("does not begin before the clip does", async () => {
+    channels = [talk];
+    // Somebody talked while the clip was still getting ready.
+    const { phrases } = await readTake(recording, {
+      ...wanted,
+      at: (time) => 3 + time,
+    });
+    expect(phrases[0].at).toBe(5);
+  });
+  it("knows a pause in which only a word fades away", async () => {
+    const fading = talk.map((value, index) => {
+      const since = index / MIX_RATE - 3;
+      return since < 0 || since > 1
+        ? value
+        : 0.002 * Math.exp(-since * 25) * Math.sin(index / 8);
+    });
+    channels = [fading];
+    const { recorded, quieted } = await readTake(recording, wanted);
+    expect(quieted).toBe(recorded);
+  });
+  it("leaves time for the page while it is made ready", async () => {
+    channels = [mixed(talk, room)];
+    let now = 0;
+    const clock = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => (now += 25));
+    let turns = 0;
+    const page = setInterval(() => turns++, 0);
+    await readTake(recording, wanted);
+    clearInterval(page);
+    clock.mockRestore();
+    expect(turns).toBeGreaterThan(10);
   });
   it("says so if nobody was heard", async () => {
     channels = [new Float32Array(5 * MIX_RATE)];

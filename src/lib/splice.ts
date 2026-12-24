@@ -33,10 +33,16 @@ export function splicedFrameTimes(parts: KeptParts, frameRate: number) {
 /** Half of a crossfade, in seconds: too short to hear, long enough not to click. */
 export const HALF_FADE = 0.005;
 
-type Part = { from: number; to: number; lead: number; trail: number };
+type Part = {
+  from: number;
+  to: number;
+  /** Half of the crossfade at its beginning, and at its end. */
+  lead: number;
+  trail: number;
+};
 
 /** Whole frames for every part, without rounding errors adding up. */
-function framesOf(parts: KeptParts, sampleRate: number): Part[] {
+export function framesOf(parts: KeptParts, sampleRate: number): Part[] {
   const frame = (seconds: number) => Math.round(seconds * sampleRate);
   let seconds = 0;
   const result = parts.map(([start, end], index) => {

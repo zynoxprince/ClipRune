@@ -174,6 +174,24 @@ describe("what is heard of some takes", () => {
     // What is heard then was recorded just before the second phrase.
     expect(two.from).toBeCloseTo(1.4 - PIECE_FADE / 2);
   });
+  it("never says the same twice where the clip has a longer pause", () => {
+    // The clip went ahead by a second while somebody took a breath.
+    const take = takeOf(
+      [
+        [0.5, 1],
+        [1.1, 2],
+      ],
+      { at: (time) => (time < 1.05 ? time : time + 1) },
+    );
+    const [one, two] = heardPieces([take], 20);
+    // Neither of them has more than what was between both.
+    expect([one.from, one.until]).toEqual([near(0.3), near(1.1)]);
+    expect([two.from, two.at]).toEqual([near(1), near(2)]);
+  });
+  it("begins with the take if that begins with a word", () => {
+    const take = takeOf([[0.1, 1]], { begins: 3 });
+    expect(place(heardPieces([take], 20))).toEqual([["take", 0, 3, near(4.2)]]);
+  });
   it("is the later take where two of them talk", () => {
     const first = takeOf([[0, 10]], { id: "first" });
     const second = takeOf([[1, 2]], { id: "second", begins: 3 });

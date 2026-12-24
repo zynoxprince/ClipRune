@@ -4,6 +4,7 @@ import { projectSchema } from "../src/lib/project-schema";
 import { wordedParts } from "../src/lib/said";
 import {
   alsoIn,
+  besidesVoice,
   captionsBehind,
   heardOver,
   overdubbed,
@@ -119,6 +120,25 @@ describe("a voice over a clip", () => {
     ]);
   });
 
+  it("only takes the place of what is said at the same time", () => {
+    // With so much time between them, everything else is heard as before.
+    const twice = voiceOver([
+      [2, 3],
+      [12, 13],
+    ]);
+    const before = talk();
+    expect(goneFrom(before, talkedOver(before, CLIP, twice))).toEqual([
+      ...["word12", "word13", "word22", "word23"],
+    ]);
+  });
+
+  it("knows its times to a millisecond, with nothing of it missing", () => {
+    const odd = voiceOver([[5.00049, 8.00051]]);
+    expect(talkedOver(talk(), CLIP, odd).unwritten).toEqual([
+      { start: 14.8, end: 18.201 },
+    ]);
+  });
+
   it("only waits for captions if there are others", () => {
     const nothing = talk({ cues: [], words: undefined });
     const after = talkedOver(nothing, CLIP, over);
@@ -160,6 +180,11 @@ describe("a voice over a clip", () => {
     ]);
     // And what was there before is still the same.
     expect(before.unwritten![1]).toEqual({ start: 13, end: 15 });
+    // One that is longer stays as long as it is.
+    const long = talk({ unwritten: [{ start: 12, end: 25 }] });
+    expect(talkedOver(long, CLIP, over).unwritten).toEqual([
+      { start: 12, end: 25 },
+    ]);
   });
 
   it("is heard in a video in which nobody has said a word", () => {
@@ -247,6 +272,33 @@ describe("a voice over a clip", () => {
     expect(alsoIn({ clips }, CLIP, over).map(({ id }) => id)).toEqual([
       "inside",
     ]);
+  });
+});
+
+describe("what else a voice changes", () => {
+  const said = (
+    speech: [number, number][],
+    clips: Clip[] = [CLIP],
+    changes: Partial<VoiceOver> = {},
+  ) => besidesVoice(talk({ clips }), CLIP, voiceOver(speech, changes));
+  const other = (id: string): Clip => ({ ...CLIP, id, title: `Clip ${id}` });
+
+  it("is said before somebody adds it", () => {
+    expect(said([[5, 8]])).toBe(
+      "What was said there can hardly be heard anymore, so its 4 captions go.",
+    );
+    expect(said([[5.1, 5.2]])).toBe(
+      "What was said there can hardly be heard anymore, so its caption goes.",
+    );
+    expect(said([[5, 8]], [CLIP, other("two")], { own: "keep" })).toBe(
+      "“Clip two” shows some of these moments, too, so your voice is heard there as well.",
+    );
+    expect(said([[5, 8]], [CLIP, other("two"), other("three")])).toBe(
+      "What was said there can hardly be heard anymore, so its 4 captions go. 2 other clips show some of these moments, too, so your voice is heard there as well.",
+    );
+  });
+  it("is nothing to talk about if it is only a voice", () => {
+    expect(said([[5, 8]], [CLIP], { own: "keep" })).toBe("");
   });
 });
 

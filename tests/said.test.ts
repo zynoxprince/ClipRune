@@ -81,6 +81,21 @@ describe("what is known about the words of a source", () => {
       [12, 19.999, true],
       [20, Infinity, false],
     ]);
+    // One of them can be in another video than the first one.
+    expect(
+      wordedParts({
+        parts,
+        words: [word("Hi", 1), word("Ho", 11)],
+        unwritten: [
+          { start: 2, end: 3 },
+          { start: 15, end: 16 },
+        ],
+      }).map(({ start, hasWords }) => [start, hasWords]),
+    ).toEqual([
+      ...[[0, true] as const, [2, false] as const, [3, true] as const],
+      ...[[10, true] as const, [15, false] as const, [16, true] as const],
+      [20, false],
+    ]);
   });
 });
 

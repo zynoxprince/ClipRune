@@ -184,8 +184,49 @@ describe("a voice over a clip", () => {
     await say();
     session.ended();
     await session.finish();
+    await at("ready");
+    // Nothing of that ends the next one, which has begun by then.
+    await say();
     await vi.advanceTimersByTimeAsync(2000);
+    expect(session.state().stage).toBe("recording");
     expect(names()).toEqual(["Take 1", "Take 2"]);
+    // The clip can end once more, if somebody has gone back in it.
+    session.ended();
+    await vi.advanceTimersByTimeAsync(500);
+    session.ended();
+    // Only a countdown can be called off.
+    session.cancelCountdown();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(session.state().stage).toBe("recording");
+    await vi.advanceTimersByTimeAsync(400);
+    await at("ready");
+    expect(names()).toHaveLength(3);
+  });
+
+  it("ends when the browser gives up, with what there is", async () => {
+    await ready();
+    await say();
+    recorder.at(3);
+    recorder.onPart(new Blob(["until then"]));
+    recorder.onEnd();
+    await at("ready");
+    expect(names()).toEqual(["Take 1"]);
+  });
+
+  it("is not interrupted by a file, nor is a countdown", async () => {
+    await ready();
+    const file = new File([], "Voice.wav");
+    session.record({ countdown: 3, begins: 0, play: vi.fn() });
+    await session.addFile(file, 0);
+    expect(session.state().stage).toBe("countdown");
+    session.cancelCountdown();
+    await say();
+    await session.addFile(file, 0);
+    expect(session.state().stage).toBe("recording");
+    await session.finish();
+    await at("ready");
+    expect(names()).toEqual(["Take 1"]);
+    expect(readVoiceFile).not.toHaveBeenCalled();
   });
 
   it("ends when somebody leaves the tab, and says so", async () => {
@@ -276,6 +317,42 @@ describe("the microphone", () => {
     expect(capture.close).toHaveBeenCalledOnce();
   });
 
+  it("can still be there when the one before is refused", async () => {
+    const [refused, allowed] = [
+      Promise.withResolvers<Capture>(),
+      Promise.withResolvers<Capture>(),
+    ];
+    openCapture
+      .mockReturnValueOnce(refused.promise)
+      .mockReturnValueOnce(allowed.promise);
+    const opening = [session.open(HERE), session.open(HERE)];
+    refused.reject(new DOMException("", "NotAllowedError"));
+    await opening[0];
+    // Somebody may still answer the other question.
+    expect(session.state()).toEqual({ stage: "opening" });
+    allowed.resolve(microphone());
+    await opening[1];
+    expect(session.state().stage).toBe("ready");
+  });
+
+  it("can change as soon as somebody has finished", async () => {
+    await ready();
+    await say();
+    const last = Promise.withResolvers<void>();
+    recorder.stop.mockReturnValueOnce(last.promise);
+    recorder.onPart(new Blob(["all of it"]));
+    const finished = session.finish();
+    // The one before is turned off with that, which is no reason to worry.
+    const other = microphone();
+    openCapture.mockResolvedValueOnce(other);
+    await session.open({ ...HERE, microphone: "other" });
+    last.resolve();
+    await finished;
+    expect(session.state()).toEqual({ stage: "ready", capture: other });
+    expect(other.close).not.toHaveBeenCalled();
+    expect(names()).toEqual(["Take 1"]);
+  });
+
   it("stays the same while somebody talks", async () => {
     await ready();
     await say();
@@ -326,8 +403,9 @@ describe("the microphone", () => {
     session.record(wanted);
     expect(session.state()).toMatchObject({ problem: expect.anything() });
     expect(wanted.play).not.toHaveBeenCalled();
+    // Nothing is left of what never was a recording.
     await vi.waitFor(async () => {
-      locks.closeTab();
+      expect((await locks.query()).held).toEqual([]);
       expect(await stored()).toEqual([]);
     });
   });
@@ -377,10 +455,26 @@ describe("what was said", () => {
     session.bringBack();
     expect(names()).toEqual(["Take 1", "Take 2", "Take 3"]);
     expect(session.removed()).toBeUndefined();
+    // There is no such take.
+    session.remove("nothing");
+    expect(names()).toEqual(["Take 1", "Take 2", "Take 3"]);
+    expect(session.removed()).toBeUndefined();
     // Nothing gets a name that something else had.
     session.remove(id);
     await recorded();
     expect(names()).toEqual(["Take 1", "Take 3", "Take 4"]);
+  });
+
+  it("stays on this device if it was recorded here", async () => {
+    await ready();
+    expect(session.stays()).toBe(false);
+    // Whoever chose a file has that already.
+    await session.addFile(new File([], "Voice.wav"), 0);
+    expect(session.stays()).toBe(false);
+    await recorded();
+    expect(session.stays()).toBe(true);
+    session.remove(session.takes()[1].id);
+    expect(session.stays()).toBe(false);
   });
 
   it("is only stored for as long as it may be needed", async () => {
@@ -410,6 +504,7 @@ describe("what was said", () => {
     expect(names()).toEqual(["Take 2", "Take 3"]);
     session.remove(third.id);
     await session.close();
+    locks.closeTab();
     expect(await stored()).toEqual([second.id]);
   });
 
@@ -421,6 +516,10 @@ describe("what was said", () => {
     recorder.at(8);
     await session.close();
     expect(capture.close).toHaveBeenCalledOnce();
+    // Without its microphone, it would not hand over the last piece.
+    const [stopped] = recorder.stop.mock.invocationCallOrder;
+    const [closed] = vi.mocked(capture.close).mock.invocationCallOrder;
+    expect(closed).toBeGreaterThan(stopped);
     expect(session.takes()).toEqual([]);
     const all = await unusedRecordings();
     expect(all).toHaveLength(2);
@@ -445,6 +544,42 @@ describe("what was said", () => {
     // Whoever opens it again starts anew.
     expect(session.state()).toEqual({ stage: "opening" });
     await ready();
+  });
+
+  it("does not come back from a dialog that was closed before", async () => {
+    await ready();
+    const [old, next] = [
+      Promise.withResolvers<ReadTake>(),
+      Promise.withResolvers<ReadTake>(),
+    ];
+    const wanted = { begins: 0, at: Number };
+    readVoiceFile
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(next.promise);
+    const reading = session.addFile(new File([], "Old.wav"), 0);
+    await vi.waitFor(() => expect(readVoiceFile).toHaveBeenCalledOnce());
+    await session.close();
+    await ready();
+    const other = session.addFile(new File([], "New.wav"), 0);
+    old.resolve(takeFrom({ id: "1", name: "Old", ...wanted }));
+    await reading;
+    // It neither appears there, nor does it end what is going on.
+    expect(session.takes()).toEqual([]);
+    expect(session.state().stage).toBe("reading");
+    next.resolve(takeFrom({ id: "2", name: "New", ...wanted }));
+    await other;
+    expect(names()).toEqual(["New"]);
+  });
+
+  it("leaves nothing behind in the page", async () => {
+    const [adding, removing] = [
+      vi.spyOn(page, "addEventListener"),
+      vi.spyOn(page, "removeEventListener"),
+    ];
+    await ready();
+    await recorded();
+    expect(adding).toHaveBeenCalledOnce();
+    expect(removing).toHaveBeenCalledWith(...adding.mock.calls[0]);
   });
 
   it("tells everybody who listens", async () => {
