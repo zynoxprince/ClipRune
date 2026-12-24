@@ -5,7 +5,7 @@ import { createBlobFile } from "./blob-file";
 import type { NativeAudioSource } from "./native-audio-source";
 import { createWindowedAudioPump } from "./export-audio-pump";
 import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
-import { AUDIO_BITRATE } from "./export-settings";
+import { AUDIO_BITRATE, FRAME_RATE } from "./export-settings";
 import { fastStart } from "./fast-start";
 import { fileSize } from "./file-size";
 import { addsSound, finishedSound, type LoadedMix } from "./mix-audio";
@@ -16,7 +16,6 @@ import { createWatchdog } from "./watchdog";
 /** Many programs count positions in a file with 31 bits. */
 export const WEBCODECS_MAX_OUTPUT_BYTES = 2 * 1024 ** 3 - 1;
 const STALL_TIMEOUT_MS = 20_000;
-const FRAME_RATE = 30;
 /** Share of the work when the sound has to be converted before the rest. */
 const SOUND_FIRST = 0.1;
 

@@ -11,11 +11,12 @@ import {
   isMissing,
   setPicture,
 } from "./picture-registry";
-import type { Broll } from "./types";
+import { stillOf } from "./source-still";
+import type { Broll, BrollFilm } from "./types";
 
-type Item = Pick<Broll, "id">;
+type Item = Pick<Broll, "id" | "film">;
 
-// Pictures stay on this device and are not part of project backups. A model
+// These files stay on this device and are not part of project backups. A model
 // can draw its pictures again from their prompt; others are chosen again.
 const db = () =>
   openDB("cliprune-broll", 1, {
@@ -35,11 +36,36 @@ async function withDatabase<T>(
 }
 const key = (projectId: string, id: string) => `${projectId}/${id}`;
 
+/** Enough for the moment in which a video is not ready to be seen itself. */
+const POSTER_SIDE = 960;
+/** The picture itself, or the one with which a video begins. */
+async function pictureOf(file: Blob, film?: BrollFilm): Promise<ImageBitmap> {
+  if (!film) return createImageBitmap(file);
+  const { signal } = new AbortController();
+  const still = await stillOf(file, film.from ?? 0, POSTER_SIDE, signal);
+  if (!still) throw new Error("This browser cannot show this video.");
+  return createImageBitmap(still);
+}
+
+const beginningOf = ({ film }: Pick<Item, "film">) => film && (film.from ?? 0);
+/** Where each video begins, as far as somebody has asked for its picture. */
+const begins = new Map<string, number>();
+function ask(item: Item) {
+  const from = beginningOf(item);
+  if (from !== undefined) begins.set(item.id, from);
+}
+/** Nobody has chosen another part of the video in the meantime. */
+const isAsked = (item: Item) =>
+  !item.film || begins.get(item.id) === beginningOf(item);
+
 /** Small copies for lists, which stay because they take next to no memory. */
-const thumbs = new Map<string, HTMLCanvasElement>();
+const thumbs = new Map<string, { canvas: HTMLCanvasElement; from?: number }>();
 const THUMB_SIDE = 112;
-export const getBrollThumb = (id: string) => thumbs.get(id);
-function makeThumb(id: string, picture: ImageBitmap) {
+export const getBrollThumb = (id: string) => thumbs.get(id)?.canvas;
+/** A video that begins somewhere else looks different, too. */
+const isOld = (item: Item) =>
+  thumbs.has(item.id) && thumbs.get(item.id)!.from !== beginningOf(item);
+function makeThumb(item: Item, picture: ImageBitmap) {
   if (typeof document === "undefined") return;
   const thumb = document.createElement("canvas");
   thumb.width = thumb.height = THUMB_SIDE;
@@ -49,25 +75,51 @@ function makeThumb(id: string, picture: ImageBitmap) {
   const { sx, sy, sw, sh } = frameRect(width, height, 1, 1, "fill");
   context.imageSmoothingQuality = "high";
   context.drawImage(picture, sx, sy, sw, sh, 0, 0, THUMB_SIDE, THUMB_SIDE);
-  thumbs.set(id, thumb);
+  thumbs.set(item.id, { canvas: thumb, from: beginningOf(item) });
 }
 
+/** Files that are not stored, at least not yet. */
+const unsaved = new Map<string, Blob>();
 /** Shows a picture and stores it. It is there to use even if that fails. */
 export async function saveBrollImage(
   projectId: string,
   id: string,
   blob: Blob,
+  /** The file is a video. */
+  film?: BrollFilm,
 ): Promise<void> {
   // Decode first so a corrupt image never replaces a good one.
-  const picture = await createImageBitmap(blob);
+  const picture = await pictureOf(blob, film);
   const release = holdPictures([id]);
-  makeThumb(id, picture);
+  unsaved.set(id, blob);
+  ask({ id, film });
+  makeThumb({ id, film }, picture);
   setPicture(id, picture);
-  await withDatabase((database) =>
-    database.put("images", blob, key(projectId, id)),
-  );
-  // Without a stored copy, it stays until the page is closed.
-  release();
+  try {
+    await withDatabase((database) =>
+      database.put("images", blob, key(projectId, id)),
+    );
+    // Without a stored copy, this one stays until the page is closed.
+    unsaved.delete(id);
+  } finally {
+    release();
+  }
+}
+/** Lets go of a file that is of no use after all. */
+export function forgetBrollImage(id: string) {
+  clearPicture(id);
+  thumbs.delete(id);
+  begins.delete(id);
+  unsaved.delete(id);
+}
+/** The file of a cutaway, to play it or to read it picture by picture. */
+export async function findBrollFile(
+  projectId: string,
+  id: string,
+): Promise<Blob | undefined> {
+  const file = unsaved.get(id);
+  if (file || typeof indexedDB === "undefined") return file;
+  return withDatabase((database) => findImage(database, projectId, id));
 }
 
 /** The stored picture, even if another copy of this project brought it. */
@@ -93,24 +145,25 @@ async function findImage(
 async function decodeImages(
   projectId: string,
   items: readonly Item[],
-  wanted: (id: string) => boolean,
+  wanted: (item: Item) => boolean,
   use: (id: string, picture: ImageBitmap) => void,
 ): Promise<void> {
-  if (!items.some(({ id }) => wanted(id)) || typeof indexedDB === "undefined")
-    return;
+  if (!items.some(wanted) || typeof indexedDB === "undefined") return;
   await withDatabase(async (database) => {
-    for (const { id } of items) {
-      if (!wanted(id)) continue;
-      const blob = await findImage(database, projectId, id);
+    for (const item of items) {
+      if (!wanted(item)) continue;
+      const { id, film } = item;
+      const blob =
+        unsaved.get(id) ?? (await findImage(database, projectId, id));
       // An unreadable picture counts as missing and can be replaced.
-      const picture = blob && (await createImageBitmap(blob).catch(() => null));
+      const picture = blob && (await pictureOf(blob, film).catch(() => null));
       if (!picture) {
-        if (wanted(id)) setPicture(id, null);
+        if (wanted(item)) setPicture(id, null);
         continue;
       }
-      // Somebody may have brought another picture in the meantime.
-      if (wanted(id)) {
-        if (!thumbs.has(id)) makeThumb(id, picture);
+      // Somebody may have brought another one in the meantime.
+      if (wanted(item)) {
+        if (!thumbs.has(id) || isOld(item)) makeThumb(item, picture);
         use(id, picture);
       } else picture.close();
     }
@@ -119,13 +172,19 @@ async function decodeImages(
 let making = Promise.resolve();
 /** Makes the small copies of these pictures that are not there yet. */
 export function loadBrollThumbs(projectId: string, items: readonly Item[]) {
+  items.forEach(ask);
   // One list after another, so that no picture is decoded twice.
   making = making.then(() =>
     decodeImages(
       projectId,
       items,
-      (id) => !thumbs.has(id) && !getPicture(id) && !isMissing(id),
-      (_, picture) => {
+      (item) =>
+        isAsked(item) &&
+        !isMissing(item.id) &&
+        (isOld(item) || (!thumbs.has(item.id) && !getPicture(item.id))),
+      (id, picture) => {
+        // It also stands in for a video that is not ready to be seen itself.
+        if (getPicture(id) || isHeld(id)) return setPicture(id, picture);
         picture.close();
         announcePictures();
       },
@@ -151,6 +210,7 @@ export function followBrollImages(projectId: string) {
       const next = [...ids].sort().join("\n");
       if (next !== near) {
         near = next;
+        wanted.forEach(ask);
         const before = release;
         release = holdPictures(ids);
         before();
@@ -158,7 +218,7 @@ export function followBrollImages(projectId: string) {
         ready = decodeImages(
           projectId,
           wanted,
-          (id) => !getPicture(id) && isHeld(id),
+          (item) => !getPicture(item.id) && isHeld(item.id) && isAsked(item),
           setPicture,
         ).catch(() => undefined);
       }
@@ -176,7 +236,7 @@ export async function withoutImage<T extends Item>(
   projectId: string,
   items: readonly T[],
 ): Promise<T[]> {
-  const unknown = items.filter(({ id }) => !getPicture(id));
+  const unknown = items.filter(({ id }) => !getPicture(id) && !unsaved.has(id));
   if (!unknown.length || typeof indexedDB === "undefined") return [];
   const stored = await withDatabase((database) =>
     database.getAllKeys("images"),
@@ -198,8 +258,7 @@ async function deleteImages(
       if (typeof stored !== "string" || !stored.startsWith(prefix)) continue;
       const id = stored.slice(prefix.length);
       if (!unwanted(id)) continue;
-      clearPicture(id);
-      thumbs.delete(id);
+      forgetBrollImage(id);
       await database.delete("images", stored);
     }
   });

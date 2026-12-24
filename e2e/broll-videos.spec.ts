@@ -1,0 +1,318 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { writeFileSync } from "node:fs";
+import type { Clip, Project } from "../src/lib/types";
+import { expectAccessible, showColors } from "./helpers/accessible";
+import { dropFiles } from "./helpers/drop";
+import { numberedFilm, numberIn, numbersOf } from "./helpers/numbered-film";
+import { backup, makeFilm, openTalk } from "./helpers/talk";
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const openTool = (page: Page, name: string) =>
+  page
+    .getByRole("group", { name: "Clip tools" })
+    .getByRole("button", { name })
+    .click();
+const toast = (page: Page, text: string) =>
+  page.locator(".toast").filter({ hasText: text });
+const list = (page: Page) =>
+  page.getByRole("list", { name: "B-roll in this clip" });
+const entry = (page: Page, name: RegExp) =>
+  list(page).getByRole("button", { name });
+const files = (page: Page) => page.getByLabel("Picture files");
+/** So many pictures are in a second of everything here. */
+const RATE = 30;
+
+/** Eight gray seconds, so that whatever has a number is the other video. */
+const openClip = (
+  page: Page,
+  testInfo: TestInfo,
+  { clip = {}, ...changes }: Partial<Project> & { clip?: Partial<Clip> } = {},
+) =>
+  openTalk(
+    page,
+    testInfo,
+    {
+      aspect: "16:9",
+      clips: [{ id: "one", title: "Clip 1", start: 0, end: 8, ...clip }],
+      ...changes,
+    },
+    { width: 640, height: 360, color: "gray", seconds: 8 },
+  );
+/** Goes to a moment, and waits for the picture that belongs there. */
+async function expectAt(page: Page, time: number, picture: number) {
+  await page.getByLabel("Video playhead").fill(`${time}`);
+  await expect.poll(() => numberIn(page), `at ${time} s`).toBe(picture);
+}
+/** The numbers in the file that somebody gets. */
+async function exported(page: Page, testInfo: TestInfo, method?: "capture") {
+  await button(page, "Export clip").click();
+  await page.getByLabel("Video format").selectOption("webm");
+  if (method) await page.getByLabel("Export method").selectOption(method);
+  const downloading = page.waitForEvent("download", { timeout: 90_000 });
+  await button(page, "Export video").click();
+  const file = testInfo.outputPath(`${method ?? "direct"}.webm`);
+  await (await downloading).saveAs(file);
+  await button(page, "Close dialog").click();
+  return numbersOf(file, method && RATE);
+}
+
+test("a video over a clip shows each picture where it belongs, in the editor and in the file", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await openClip(page, testInfo);
+  await openTool(page, "B-roll");
+  await page.getByLabel("Video playhead").fill("1");
+  await files(page).setInputFiles(numberedFilm(testInfo, "waves.mp4"));
+  await expect(toast(page, "Added your video.")).toContainText(
+    "Drag it on the timeline to move it.",
+  );
+  const waves = entry(page, /waves/);
+  await expect(waves).toContainText("00:01.0 · 5.0 of 10.0 s");
+  await expect(waves).toHaveAttribute("aria-expanded", "true");
+  await expectAt(page, 2.55, 46);
+  await expectAt(page, 5.45, 133);
+  await expectAt(page, 0.5, -1);
+  await expectAt(page, 6.5, -1);
+
+  // Looking for where it begins is one step, however long it takes.
+  await page.getByLabel("Video playhead").fill("2.55");
+  const begins = page.getByLabel("Begins at");
+  for (const time of ["1", "3", "2"]) await begins.fill(time);
+  await expect.poll(() => numberIn(page)).toBe(106);
+  await button(page, "Undo").click();
+  await expect.poll(() => numberIn(page)).toBe(46);
+  await expect(begins).toHaveValue("0");
+  await button(page, "Redo").click();
+  await expect.poll(() => numberIn(page)).toBe(106);
+
+  // What is seen later stays where it is when its beginning is taken away.
+  const block = page.getByTitle("waves: drag to move, click to change");
+  const size = (await block.boundingBox())!;
+  const edge = (await block.locator('[data-edge="start"]').boundingBox())!;
+  const at = [edge.x + edge.width / 2, edge.y + edge.height / 2] as const;
+  await page.mouse.move(...at);
+  await page.mouse.down();
+  await page.mouse.move(at[0] + size.width / 10, at[1]);
+  await page.mouse.move(at[0] + size.width / 5, at[1]);
+  await page.mouse.up();
+  await expect(waves).toContainText("00:02.0 · 4.0 of 10.0 s");
+  await expect(begins).toHaveValue("3");
+  await expectAt(page, 2.55, 106);
+  await expectAt(page, 1.5, -1);
+
+  const pictures = await exported(page, testInfo);
+  expect(pictures).toHaveLength(240);
+  // It fades in and out. Between that, there is exactly one after the other.
+  const [first, last] = [69, 173];
+  expect(pictures.slice(0, 60).every((number) => number === -1)).toBe(true);
+  expect(pictures.slice(first, last)).toEqual(
+    Array.from({ length: last - first }, (_, index) => first + index + 30),
+  );
+  expect(pictures.slice(180).every((number) => number === -1)).toBe(true);
+
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await page.reload();
+  await expect(block).toBeVisible();
+  await expectAt(page, 3.05, 121);
+});
+
+test("a video over a clip plays with it, and is recorded like that", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  // It goes by as fast as ever, however fast the clip is and what it leaves out.
+  await openClip(page, testInfo, {
+    clip: { speed: 2, cuts: [{ kind: "manual", start: 2, end: 3 }] },
+  });
+  await openTool(page, "B-roll");
+  await files(page).setInputFiles(numberedFilm(testInfo, "waves.mp4"));
+  await expect(toast(page, "Added your video.")).toBeVisible();
+  await page.getByLabel("Stays for").fill("3.5");
+  await expectAt(page, 1.1, 16);
+  await expectAt(page, 5.1, 61);
+
+  await page.getByLabel("Video playhead").fill("0");
+  await button(page, "Play").click();
+  const seen: number[] = [];
+  await expect
+    .poll(async () => {
+      seen.push(await numberIn(page));
+      return seen.at(-1);
+    })
+    .toBeGreaterThan(40);
+  await button(page, "Pause").click();
+  // It went through its pictures instead of jumping, and rests with the clip.
+  expect(new Set(seen.filter((number) => number >= 0)).size).toBeGreaterThan(3);
+  const time = await page
+    .locator(".source-video")
+    .evaluate((video) => (video as HTMLVideoElement).currentTime);
+  const moment = (time > 3 ? time - 1 : time) / 2;
+  await expect
+    .poll(async () => Math.abs((await numberIn(page)) - moment * RATE))
+    .toBeLessThan(2);
+
+  const pictures = await exported(page, testInfo, "capture");
+  // A busy machine is late, but never lost.
+  for (const time of [1, 1.5, 2, 2.5]) {
+    const late = time * RATE - pictures[Math.round(time * RATE)];
+    expect(Math.abs(late), `${late} pictures at ${time} s`).toBeLessThan(15);
+  }
+});
+
+test("a short video starts over, for as long as somebody wants to see it", async ({
+  page,
+}, testInfo) => {
+  await openClip(page, testInfo);
+  await openTool(page, "B-roll");
+  await files(page).setInputFiles(
+    numberedFilm(testInfo, "blink.mp4", { seconds: 1 }),
+  );
+  // Short ones are seen several times from the start.
+  await expect(entry(page, /blink/)).toContainText("00:00.0 · 3.0 s");
+  await expect(
+    page.getByText("It is over after 1.0 s, and starts over then."),
+  ).toBeVisible();
+  await expectAt(page, 0.55, 16);
+  await expectAt(page, 1.55, 16);
+  await page.getByLabel("Begins at").fill("0.5");
+  await expect(
+    page.getByText("It is over after 0.5 s, and starts over then."),
+  ).toBeVisible();
+  await expectAt(page, 2.15, 19);
+  await page.getByLabel("Stays for").fill("0.5");
+  await expect(page.getByText("Its own sound is not heard.")).toBeVisible();
+  await expect(page.getByText(/and starts over then/)).toHaveCount(0);
+});
+
+test("a project from another device says which videos it needs, and keeps their part", async ({
+  page,
+}, testInfo) => {
+  const place = { start: 1, end: 5, own: true };
+  const film = { seconds: 10, from: 2 };
+  await openClip(page, testInfo, {
+    broll: [{ id: "far", ...place, prompt: "waves", film }],
+  });
+  await button(page, "Export clip").click();
+  await expect(
+    page.getByText(
+      "One B-roll video is missing on this device. Your video is shown instead of it.",
+    ),
+  ).toBeVisible();
+  await button(page, "Close dialog").click();
+  await openTool(page, "B-roll");
+  await expect(entry(page, /waves/)).toContainText("no video");
+  await entry(page, /waves/).click();
+  await expect(
+    page.getByText("This video is not on this device."),
+  ).toBeVisible();
+  await expectAt(page, 2.05, -1);
+
+  const choose = async (name: string) => {
+    const choosing = page.waitForEvent("filechooser");
+    await page
+      .getByRole("button", { name: /^(Choose the file again|Use another)/ })
+      .click();
+    await (await choosing).setFiles(numberedFilm(testInfo, name));
+  };
+  await choose("waves.mp4");
+  await expect(page.getByText(/not on this device/)).toHaveCount(0);
+  await expect.poll(() => numberIn(page)).toBe(91);
+  // Another one is seen from its beginning.
+  await choose("boats.mp4");
+  await expect(entry(page, /boats/)).toBeVisible();
+  await expect.poll(() => numberIn(page)).toBe(31);
+  const [item] = (await backup(page)).broll!;
+  expect(item).toMatchObject({ prompt: "boats", start: 1, end: 5 });
+  expect(item.film!.from).toBeUndefined();
+  expect(item.film!.seconds).toBeCloseTo(10, 1);
+});
+
+test("dropped videos are shown over the clip if that is what somebody is doing", async ({
+  page,
+}, testInfo) => {
+  await openClip(page, testInfo);
+  const waves = numberedFilm(testInfo, "waves.mp4", { seconds: 3 });
+  const boats = numberedFilm(testInfo, "boats.mp4", { seconds: 2 });
+  await openTool(page, "B-roll");
+  await dropFiles(page, [waves, boats], () =>
+    expect(page.locator(".drop-overlay")).toContainText(
+      "shown over this clip, from the playhead on",
+    ),
+  );
+  await expect(toast(page, "Added 2 videos.")).toBeVisible();
+  await expect(list(page).getByRole("listitem")).toHaveCount(2);
+  await expect(entry(page, /boats/)).toContainText("00:03.0 · 2.0 s");
+
+  // Otherwise they become a part of the project, or that is one click away.
+  await openTool(page, "Captions");
+  await page.getByLabel("Video playhead").fill("6");
+  await dropFiles(page, [waves]);
+  const dialog = page.getByRole("dialog", { name: "Videos in this project" });
+  await expect(dialog).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "Show it over your clip instead, as B-roll" })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toast(page, "Added your video.")).toBeVisible();
+  await expect(list(page).getByRole("listitem")).toHaveCount(3);
+  await expectAt(page, 6.55, 16);
+  await toast(page, "Added your video.")
+    .getByRole("button", { name: "Take it out" })
+    .click();
+  await expect(list(page).getByRole("listitem")).toHaveCount(2);
+  await expect.poll(() => numberIn(page)).toBe(-1);
+});
+
+test("files without a picture are refused with a reason", async ({
+  page,
+}, testInfo) => {
+  await openClip(page, testInfo);
+  await openTool(page, "B-roll");
+  const broken = testInfo.outputPath("broken.mp4");
+  writeFileSync(broken, "This is no video.");
+  await files(page).setInputFiles(broken);
+  await expect(
+    toast(page, "Your browser cannot read this file."),
+  ).toBeVisible();
+  // One of them does not keep the other from being added.
+  const waves = numberedFilm(testInfo, "waves.mp4", { seconds: 2 });
+  await files(page).setInputFiles([broken, waves]);
+  await expect(toast(page, "Added 1 of 2 videos.")).toContainText(
+    "Your browser cannot read this file.",
+  );
+  await expect(list(page).getByRole("listitem")).toHaveCount(1);
+});
+
+for (const [device, viewport] of [
+  ["laptop", { width: 1280, height: 720 }],
+  ["phone", { width: 390, height: 844 }],
+] as const)
+  test(`the tool for videos over a clip can be used by everybody on a ${device}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openClip(page, testInfo, {
+      broll: [
+        ...[{ id: "far", start: 6, end: 8, prompt: "waves", own: true }],
+      ].map((item) => ({ ...item, film: { seconds: 4 } })),
+    });
+    if (device === "phone")
+      await page
+        .getByRole("navigation", { name: "Editor sections" })
+        .getByRole("button", { name: "Style" })
+        .click();
+    await openTool(page, "B-roll");
+    const film = { width: 640, height: 640, color: "blue", seconds: 3 };
+    await files(page).setInputFiles(makeFilm(testInfo, film, "boats.mp4"));
+    await expect(entry(page, /boats/)).toHaveAttribute("aria-expanded", "true");
+    for (const theme of ["light", "dark"] as const) {
+      await showColors(page, theme);
+      await expectAccessible(page, ".inspector");
+    }
+    const wide = await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    );
+    expect(wide).toBeLessThanOrEqual(0);
+  });

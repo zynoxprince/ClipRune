@@ -155,6 +155,7 @@ const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
 const CONTINUOUS_CUE: ReadonlySet<string> = new Set(["end", "start", "text"]);
 const CONTINUOUS_BROLL: ReadonlySet<string> = new Set<keyof Broll>([
   "end",
+  "film",
   "x",
   "y",
 ]);

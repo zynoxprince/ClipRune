@@ -11,7 +11,9 @@ import {
 } from "vitest";
 import {
   deleteProjectBrollImages,
+  findBrollFile,
   followBrollImages,
+  forgetBrollImage,
   getBrollThumb,
   loadBrollThumbs,
   pruneBrollImages,
@@ -23,8 +25,13 @@ import {
   getPicture,
   HOLD_MS,
   isMissing,
+  onPictureChange,
 } from "@/lib/picture-registry";
 import type { Broll } from "@/lib/types";
+
+/** Reads a picture of a video, or nothing if the browser cannot show it. */
+const stillOf = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/source-still", () => ({ stillOf }));
 
 const cutaway = (id: string, start = 0): Broll => ({
   id,
@@ -156,5 +163,151 @@ describe("pictures of a project", () => {
     const all = ["p0", "p1", "p2"].map((id) => cutaway(id));
     for (const { id } of all) clearPicture(id);
     expect(await withoutImage("one", all)).toEqual([all[0]]);
+  });
+});
+
+describe("a picture that cannot be stored", () => {
+  it("is there until the page is closed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const full = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(() => {
+        throw new DOMException("No room.", "QuotaExceededError");
+      });
+    const before = open;
+    await expect(saveBrollImage("one", "p0", file("beach"))).rejects.toThrow(
+      "No room.",
+    );
+    full.mockRestore();
+    expect(seen("p0")).toBe("beach");
+    // Decoded pictures are big, so it goes like the others do.
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(open).toBe(before);
+    expect(await withoutImage("one", [cutaway("p0")])).toEqual([]);
+    const pictures = followBrollImages("one");
+    await pictures.at([cutaway("p0")], 1);
+    expect(seen("p0")).toBe("beach");
+    pictures.release();
+    forgetBrollImage("p0");
+    expect(await withoutImage("one", [cutaway("p0")])).toHaveLength(1);
+  });
+});
+
+describe("videos of a project", () => {
+  const film = (text: string) => new Blob([text], { type: "video/mp4" });
+  const video = (id: string, from = 0): Broll => ({
+    ...cutaway(id),
+    film: { seconds: 9, ...(from && { from }) },
+  });
+  const textOf = async (id: string) => (await findBrollFile("one", id))?.text();
+  /** What the pictures are from, one after another. */
+  const looks = () => stillOf.mock.calls.map(([, time]) => time);
+  beforeEach(() => {
+    stillOf.mockReset();
+    stillOf.mockImplementation(async (media: Blob, time: number) => {
+      const name = await media.text();
+      return name === "strange"
+        ? null
+        : { text: async () => `${name} at ${time}` };
+    });
+  });
+
+  it("are seen as they begin, and can be played", async () => {
+    await saveBrollImage("one", "p0", film("waves"), { seconds: 9, from: 2 });
+    expect(seen("p0")).toBe("waves at 2");
+    expect(await textOf("p0")).toBe("waves");
+    expect(await textOf("p1")).toBeUndefined();
+    clearPicture("p0");
+    const pictures = followBrollImages("one");
+    await pictures.at([video("p0", 3)], 1);
+    expect(seen("p0")).toBe("waves at 3");
+    pictures.release();
+  });
+
+  it("are refused if this browser cannot show them", async () => {
+    await expect(
+      saveBrollImage("one", "p0", film("strange"), { seconds: 9 }),
+    ).rejects.toThrow("This browser cannot show this video.");
+    expect(getPicture("p0")).toBeUndefined();
+    expect(await textOf("p0")).toBeUndefined();
+  });
+
+  it("can be played before they are stored, or if that is impossible", async () => {
+    const full = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(() => {
+        throw new DOMException("No room.", "QuotaExceededError");
+      });
+    // Whoever plays it looks for it as soon as there is something new.
+    const found: Promise<string | undefined>[] = [];
+    const stop = onPictureChange(() => found.push(textOf("p0")));
+    await expect(
+      saveBrollImage("one", "p0", film("waves"), { seconds: 9 }),
+    ).rejects.toThrow("No room.");
+    stop();
+    full.mockRestore();
+    expect(await Promise.all(found)).toEqual(["waves"]);
+    expect(await textOf("p0")).toBe("waves");
+    forgetBrollImage("p0");
+    expect(await textOf("p0")).toBeUndefined();
+    expect(getPicture("p0")).toBeUndefined();
+    expect(getBrollThumb("p0")).toBeUndefined();
+  });
+
+  it("get another picture when somebody chooses another part", async () => {
+    await saveBrollImage("one", "p0", film("waves"), { seconds: 9 });
+    await loadBrollThumbs("one", [video("p0")]);
+    expect(looks()).toEqual([0]);
+    const before = getBrollThumb("p0");
+    await loadBrollThumbs("one", [video("p0", 4)]);
+    expect(seen("p0")).toBe("waves at 4");
+    expect(getBrollThumb("p0")).not.toBe(before);
+    await loadBrollThumbs("one", [video("p0", 4)]);
+    expect(looks()).toEqual([0, 4]);
+    // Far from the playhead, there is only the small one.
+    clearPicture("p0");
+    const small = getBrollThumb("p0");
+    const opened = open;
+    await loadBrollThumbs("one", [video("p0", 5)]);
+    expect(getBrollThumb("p0")).not.toBe(small);
+    expect(getPicture("p0")).toBeUndefined();
+    expect(open).toBe(opened);
+  });
+
+  it("only get the picture that was asked for last", async () => {
+    await saveBrollImage("one", "p0", film("waves"), { seconds: 9 });
+    const opened = open;
+    await Promise.all(
+      [4, 5, 6].map((from) => loadBrollThumbs("one", [video("p0", from)])),
+    );
+    expect(seen("p0")).toBe("waves at 6");
+    expect(looks()).toEqual([0, 6]);
+    // One that is still being made is of no use anymore, either.
+    let show = () => {};
+    stillOf.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          show = () => resolve({ text: async () => "waves at 1" });
+        }),
+    );
+    const first = loadBrollThumbs("one", [video("p0", 1)]);
+    await vi.waitFor(() => expect(looks()).toEqual([0, 6, 1]));
+    const second = loadBrollThumbs("one", [video("p0", 2)]);
+    show();
+    await Promise.all([first, second]);
+    expect(seen("p0")).toBe("waves at 2");
+    expect(open).toBe(opened);
+  });
+
+  it("are not looked at where they do not begin anymore", async () => {
+    await saveBrollImage("one", "p0", film("waves"), { seconds: 9 });
+    clearPicture("p0");
+    const pictures = followBrollImages("one");
+    const first = pictures.at([video("p0", 1)], 1);
+    const second = loadBrollThumbs("one", [video("p0", 2)]);
+    await Promise.all([first, second]);
+    expect(seen("p0")).toBe("waves at 2");
+    expect(looks()).toEqual([0, 2]);
+    pictures.release();
   });
 });

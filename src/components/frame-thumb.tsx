@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from "react";
+import type { Films } from "@/lib/broll-render";
 import { loadFonts, neededFonts, type NeededFont } from "@/lib/caption-fonts";
 import { heuristicEmphasis } from "@/lib/emphasis";
 import { idiomOf } from "@/lib/idiom";
@@ -117,6 +118,7 @@ export function FrameThumb({
   time,
   source,
   picture,
+  films,
   height = 200,
   className,
 }: {
@@ -127,6 +129,8 @@ export function FrameThumb({
   source?: Pick<FrameSource, "videoRef" | "mediaFrame">;
   /** …or from a picture that was taken from the source earlier. */
   picture?: HTMLCanvasElement | null;
+  /** Without these, videos among the cutaways are seen as they begin. */
+  films?: Films;
   height?: number;
   className?: string;
 }) {
@@ -151,6 +155,7 @@ export function FrameThumb({
       size.width,
       size.height,
       clip,
+      { films },
     );
   }, [
     project,
@@ -158,6 +163,7 @@ export function FrameThumb({
     time,
     height,
     picture,
+    films,
     videoRef,
     mediaFrame,
     pictures,

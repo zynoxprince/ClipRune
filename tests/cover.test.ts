@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brollAlpha } from "@/lib/broll";
-import { coverOf, saveCover } from "@/lib/cover";
+import { coverOf, filmAt, filmStill, saveCover } from "@/lib/cover";
 import { demoProject } from "@/lib/demo";
 import { headlineAlpha } from "@/lib/overlay-render";
 import { drawFrame } from "@/lib/render";
@@ -8,6 +8,15 @@ import type { Clip, Project } from "@/lib/types";
 import { moveTo } from "@/lib/video-moves";
 
 vi.mock("@/lib/render", () => ({ drawFrame: vi.fn() }));
+const { stillOf, files } = vi.hoisted(() => ({
+  stillOf: vi.fn(),
+  files: new Map<string, Blob>(),
+}));
+vi.mock("@/lib/source-still", () => ({ stillOf }));
+vi.mock("@/lib/broll-store", () => ({
+  findBrollFile: async (_: string, id: string) => files.get(id),
+  followBrollImages: () => ({ at: () => undefined, release: () => undefined }),
+}));
 
 const project: Project = {
   ...demoProject(),
@@ -148,5 +157,49 @@ describe("saving a cover", () => {
       "Your browser could not save this picture.",
     );
     expect(vi.mocked(drawFrame).mock.lastCall![3]).toBe(11);
+  });
+
+  it("shows the moment of a video that is over it", async () => {
+    canvas(picture);
+    const film = { seconds: 9, from: 2 };
+    const broll = [{ id: "waves", start: 15, end: 26, prompt: "", film }];
+    const media = new Blob(["waves"]);
+    const still = { shows: "waves" };
+    files.set("waves", media);
+    stillOf.mockResolvedValue(still);
+    // Four of the seconds until then were cut.
+    await saveCover(null, { ...project, broll }, clip, 24, text);
+    const [file, moment, size] = stillOf.mock.lastCall!;
+    expect([file, moment, size]).toEqual([media, 7, 1920]);
+    const { films } = vi.mocked(drawFrame).mock.lastCall![7]!;
+    expect(films!(broll[0])).toBe(still);
+    expect(films!({ ...broll[0], id: "other" })).toBeUndefined();
+  });
+});
+
+describe("a video on a cover", () => {
+  const film = { seconds: 9 };
+  const broll = [
+    { id: "a", start: 10, end: 12, prompt: "a" },
+    { id: "b", start: 14, end: 17, prompt: "b", film },
+  ];
+  const look = (id: string) =>
+    filmStill("one", { id, moment: 1 }, 100, new AbortController().signal);
+
+  it("is only looked for where there is one", () => {
+    expect(filmAt(broll, clip, 11)).toBeUndefined();
+    expect(filmAt(broll, clip, 13)).toBeUndefined();
+    expect(filmAt(undefined, clip, 15)).toBeUndefined();
+    expect(filmAt(broll, clip, 15.5)).toEqual({ id: "b", moment: 1.5 });
+  });
+
+  it("is seen as it begins if there is no picture of its moment", async () => {
+    files.clear();
+    expect(await look("b")).toBeUndefined();
+    files.set("b", new Blob(["b"]));
+    stillOf.mockResolvedValue(null);
+    expect(await look("b")).toBeUndefined();
+    stillOf.mockRejectedValue(new Error("Broken."));
+    expect(await look("b")).toBeUndefined();
   });
 });

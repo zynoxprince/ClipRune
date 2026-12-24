@@ -7,6 +7,7 @@ export const PROJECT_LIMITS = {
   words: 250_000,
   cutsPerClip: 2_000,
   broll: 200,
+  filmSeconds: 86_400,
   captionCharacters: 20_000,
   speakers: 100,
   speakerNameCharacters: 60,

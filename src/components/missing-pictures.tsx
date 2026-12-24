@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { withoutImage } from "@/lib/broll-store";
-import { secondsOnScreen } from "@/lib/cutaways";
+import { cutawayWord, secondsOnScreen } from "@/lib/cutaways";
 import type { Broll, Clip, Project } from "@/lib/types";
 
 /** Warns before an export that some of its B-roll will not be there. */
@@ -24,15 +24,16 @@ export function MissingPictures({
       current = false;
     };
   }, [id, broll]);
-  const count = missing.filter((item) =>
+  const needed = missing.filter((item) =>
     clips.some((clip) => secondsOnScreen(clip, item) > 0),
-  ).length;
-  if (!count) return null;
+  );
+  if (!needed.length) return null;
+  const word = cutawayWord(needed);
   return (
     <p className="error-text">
-      {count === 1
-        ? "One B-roll picture is missing on this device. Your video is shown instead of it."
-        : `${count} B-roll pictures are missing on this device. Your video is shown instead of them.`}
+      {needed.length === 1
+        ? `One B-roll ${word} is missing on this device. Your video is shown instead of it.`
+        : `${needed.length} B-roll ${word} are missing on this device. Your video is shown instead of them.`}
     </p>
   );
 }

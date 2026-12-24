@@ -4,15 +4,18 @@ import { followBrollImages } from "./broll-store";
 import { loadFonts, neededFonts } from "./caption-fonts";
 import { cutawaysIn } from "./cutaways";
 import type { Clip, Project } from "./types";
+import type { ExactFilms } from "./exact-films";
 import { drawFrame } from "./render";
 import { keptRanges, outputDuration, speedOf } from "./cuts";
 import { loadLogo } from "./logo";
 import { needsLoudness, soundMix } from "./sound-mix";
 import type { StagedMix } from "./sound-stage";
+import { splicedFrameTimes, type KeptParts } from "./splice";
 import { loadArtwork } from "./artwork";
 import { lacksLevels } from "./wave-settings";
 import {
   exportSize,
+  FRAME_RATE,
   maxExportSeconds,
   videoBitrate,
   type ExportResolution,
@@ -109,20 +112,34 @@ type ExportTask = [
   engine?: ExportEngine,
   options?: { maxOutputBytes?: number },
 ];
+/**
+ * The videos among the cutaways of a clip, to be read picture by picture.
+ * Returns null where this browser cannot do that with one of them.
+ */
+async function openFilms(
+  project: Project,
+  clip: Clip,
+  parts: KeptParts,
+  signal: AbortSignal,
+): Promise<ExactFilms | null | undefined> {
+  const items = cutawaysIn(project.broll, clip);
+  if (!items.some(({ film }) => film)) return;
+  const { openExactFilms } = await import("./exact-films");
+  const times = splicedFrameTimes(parts, FRAME_RATE / speedOf(clip));
+  return openExactFilms({ projectId: project.id, items, clip, times, signal });
+}
 /** One clip as a finished video file. */
 export async function exportClip(...task: ExportTask): Promise<ExportedClip> {
-  const [project, clip] = task;
+  const [project] = task;
   const pictures = followBrollImages(project.id);
-  const cutaways = cutawaysIn(project.broll, clip);
   try {
-    return await renderClip((time) => pictures.at(cutaways, time), ...task);
+    return await renderClip(pictures, ...task);
   } finally {
     pictures.release();
   }
 }
 async function renderClip(
-  /** What to wait for before this moment of the source can be drawn. */
-  prepareFrame: (time: number) => Promise<void> | undefined,
+  pictures: ReturnType<typeof followBrollImages>,
   ...[
     baseProject,
     clip,
@@ -172,48 +189,60 @@ async function renderClip(
   signal.throwIfAborted();
   const project = await hearSound(styled, clip, sourceBlob, signal, onStage);
   const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
+  const cutaways = cutawaysIn(project.broll, clip);
   if (engine === "auto" && sourceBlob && !project.demo) {
     const { exportWithWebCodecs } = await import("./export-webcodecs");
     signal.throwIfAborted();
-    const result = await exportWithWebCodecs({
-      sourceBlob,
-      sourceDuration: project.duration,
-      start: kept[0][0],
-      end: kept[kept.length - 1][1],
-      parts: kept,
-      speed: speedOf(clip),
-      sound,
-      audioOnly: project.audioOnly,
-      width,
-      height,
-      format,
-      videoBitrate: videoBitrate(resolution),
-      signal,
-      maxOutputBytes: options.maxOutputBytes,
-      onProgress,
-      onStage,
-      prepareFrame,
-      renderFrame: (
-        context,
-        source,
-        sourceTime,
-        frameWidth,
-        frameHeight,
-        pictureTime,
-      ) =>
-        drawFrame(
-          context,
-          source,
-          project,
-          sourceTime,
-          frameWidth,
-          frameHeight,
-          clip,
-          pictureTime,
-        ),
-    });
-    signal.throwIfAborted();
-    if (result) return result;
+    const films = await openFilms(project, clip, kept, signal);
+    const still = cutaways.filter(({ film }) => !film);
+    try {
+      const result =
+        films !== null &&
+        (await exportWithWebCodecs({
+          sourceBlob,
+          sourceDuration: project.duration,
+          start: kept[0][0],
+          end: kept[kept.length - 1][1],
+          parts: kept,
+          speed: speedOf(clip),
+          sound,
+          audioOnly: project.audioOnly,
+          width,
+          height,
+          format,
+          videoBitrate: videoBitrate(resolution),
+          signal,
+          maxOutputBytes: options.maxOutputBytes,
+          onProgress,
+          onStage,
+          prepareFrame: async (time) => {
+            await films?.at(time);
+            await pictures.at(still, time);
+          },
+          renderFrame: (
+            context,
+            source,
+            sourceTime,
+            frameWidth,
+            frameHeight,
+            pictureTime,
+          ) =>
+            drawFrame(
+              context,
+              source,
+              project,
+              sourceTime,
+              frameWidth,
+              frameHeight,
+              clip,
+              { pictureTime, films: films?.picture },
+            ),
+        }));
+      signal.throwIfAborted();
+      if (result) return result;
+    } finally {
+      await films?.close();
+    }
     onStage?.("Using compatibility recording");
   }
   const { recordClip } = await import("./record-clip");
@@ -227,7 +256,7 @@ async function renderClip(
     format,
     resolution,
     maxBytes: captureLimit,
-    prepareFrame,
+    prepareFrame: (time) => pictures.at(cutaways, time),
     onProgress,
     onStage,
     signal,

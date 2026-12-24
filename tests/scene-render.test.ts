@@ -79,7 +79,7 @@ function paint(
     WIDTH,
     HEIGHT,
     { id: "a", title: "", start: 0, end: 60, cuts },
-    pictureTime,
+    { pictureTime },
   );
   return drawn;
 }

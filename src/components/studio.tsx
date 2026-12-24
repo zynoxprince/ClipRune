@@ -2195,6 +2195,10 @@ export function Studio() {
   const [droppedCaptions, setDroppedCaptions] = useState<readonly File[]>();
   const takesVideos =
     !!media && !!project && !project.audioOnly && !project.cameraAt;
+  /** Somebody is choosing what is seen over a clip. */
+  const takesCutaways = !!project && !!selected && inspector === "broll";
+  const cutawayFiles = (files: readonly File[]) =>
+    files.filter((file) => ["picture", "video"].includes(fileKind(file)));
   /** Takes files into the list that is open, if there is one. */
   const addToList = useRef<(files: readonly File[]) => void>(null);
   const dropping = useFileDrop((file, files) => {
@@ -2214,6 +2218,8 @@ export function Studio() {
     if (kind === "project") void restore(file);
     // Only a project of several files has a use for more than one of them.
     else if (lost) relink(project.parts ? recorded : [file]);
+    else if (kind === "video" && takesCutaways)
+      void pictures.add(cutawayFiles(files));
     else if (kind === "video" && takesVideos)
       openVideos(files.filter((file) => fileKind(file) === "video"));
     // Clips of an open project use sound as music. Without one it is a podcast.
@@ -2233,7 +2239,7 @@ export function Studio() {
         (error: Error) => notify(error.message),
       );
     } else if (kind === "picture" && project)
-      void pictures.add(files.filter((file) => fileKind(file) === "picture"));
+      void pictures.add(cutawayFiles(files));
     else
       notify(
         kind === "captions"
@@ -3281,6 +3287,11 @@ export function Studio() {
             setModal(null);
             importFiles(files);
           }}
+          onOver={(files) => {
+            setModal(null);
+            showTool("broll");
+            void pictures.add(files);
+          }}
           onChange={changeVideos}
         />
       )}
@@ -3703,9 +3714,11 @@ export function Studio() {
           <p>
             {!project
               ? "A video starts a new project. A project backup picks up where you left off."
-              : takesVideos
-                ? "Videos, music, pictures and captions (SRT or VTT) go into this project. A project backup opens as a new one."
-                : "Captions (SRT or VTT) and music go into this project. A video or a project backup opens as a new one."}
+              : takesCutaways
+                ? "Pictures and videos are shown over this clip, from the playhead on. Music and captions (SRT or VTT) go into this project."
+                : takesVideos
+                  ? "Videos, music, pictures and captions (SRT or VTT) go into this project. A project backup opens as a new one."
+                  : "Captions (SRT or VTT) and music go into this project. A video or a project backup opens as a new one."}
           </p>
         </div>
       )}

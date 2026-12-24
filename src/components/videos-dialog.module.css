@@ -1,0 +1,8 @@
+/* Other things to do with new videos. */
+.instead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 16px;
+}

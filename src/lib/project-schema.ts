@@ -52,6 +52,13 @@ const broll = z
     fit: z.enum(["cover", "contain", "half"]).optional(),
     x: z.number().min(0).max(100).optional(),
     y: z.number().min(0).max(100).optional(),
+    film: z
+      .object({
+        seconds: seconds.positive().max(PROJECT_LIMITS.filmSeconds),
+        from: seconds.optional(),
+      })
+      .refine(({ seconds, from = 0 }) => from < seconds)
+      .optional(),
   })
   .refine((b) => b.end > b.start);
 const bleep = z

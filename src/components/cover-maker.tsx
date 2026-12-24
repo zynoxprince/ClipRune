@@ -1,11 +1,39 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ImageDown } from "lucide-react";
-import { coverOf, saveCover, type CoverText } from "@/lib/cover";
+import type { Films } from "@/lib/broll-render";
+import {
+  coverOf,
+  filmAt,
+  filmStill,
+  saveCover,
+  type CoverText,
+} from "@/lib/cover";
 import { download, safeName } from "@/lib/media";
 import type { Clip, Project } from "@/lib/types";
 import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
 import styles from "./post-panel.module.css";
+
+const HEIGHT = 360;
+/** What the B-roll video of a moment shows then, as soon as that is known. */
+function useFilmStill(
+  { id: projectId, broll }: Project,
+  clip: Clip,
+  time: number,
+) {
+  const [films, setFilms] = useState<Films>();
+  const { id, moment } = filmAt(broll, clip, time) ?? {};
+  useEffect(() => {
+    if (id === undefined || moment === undefined) return;
+    const leave = new AbortController();
+    const { signal } = leave;
+    void filmStill(projectId, { id, moment }, HEIGHT * 2, signal).then(
+      (films) => !signal.aborted && setFilms(() => films),
+    );
+    return () => leave.abort();
+  }, [projectId, id, moment]);
+  return films;
+}
 
 /** Saves the picture at the playhead as the cover of a post. */
 export function CoverMaker({
@@ -30,6 +58,7 @@ export function CoverMaker({
     () => coverOf(project, clip, time, text),
     [project, clip, time, text],
   );
+  const films = useFilmStill(project, clip, time);
   async function save() {
     setSaving(true);
     try {
@@ -62,7 +91,8 @@ export function CoverMaker({
             clip={cover.clip}
             time={time}
             source={source}
-            height={360}
+            films={films}
+            height={HEIGHT}
           />
           <div>
             <p className="hint">

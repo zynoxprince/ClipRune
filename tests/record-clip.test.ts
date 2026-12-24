@@ -1,17 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const drawn = vi.hoisted(() => [] as number[]);
+const films = vi.hoisted(() => ({
+  follow: vi.fn(),
+  picture: vi.fn(),
+  ready: vi.fn(),
+  pause: vi.fn(),
+  close: vi.fn(),
+}));
+vi.mock("../src/lib/film-player", () => ({ createFilmPlayer: () => films }));
 const sound = vi.hoisted(() => ({ load: vi.fn(), stage: vi.fn() }));
 vi.mock("../src/lib/noise-node", () => ({ loadNoiseRemover: sound.load }));
 vi.mock("../src/lib/sound-stage", () => ({ createSoundStage: sound.stage }));
 vi.mock("../src/lib/render", () => ({
-  drawFrame: (...[, , , time]: [unknown, unknown, unknown, number]) =>
-    void drawn.push(time),
+  drawFrame: vi.fn(
+    (...[, , , time]: [unknown, unknown, unknown, number]) =>
+      void drawn.push(time),
+  ),
 }));
 vi.mock("fix-webm-duration", () => ({ default: async (blob: Blob) => blob }));
 
 import { WAITING_FOR_TAB } from "../src/lib/export-stages";
 import { recordClip } from "../src/lib/record-clip";
+import { drawFrame } from "../src/lib/render";
 import type { SoundMix } from "../src/lib/sound-mix";
 import { createProject, type Clip } from "../src/lib/types";
 
@@ -47,6 +58,8 @@ const see = (visibilityState: "visible" | "hidden") => {
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  films.ready.mockResolvedValue(undefined);
   steps = [];
   sound.load.mockImplementation(async () => {
     await Promise.resolve();
@@ -286,5 +299,59 @@ describe("recording a clip while it plays", () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe("videos over a clip that is recorded", () => {
+  const last = () => films.follow.mock.lastCall![0];
+
+  it("are there from the first picture on, and play along", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    films.ready.mockReturnValue(promise);
+    const { result } = record({}, "blob:video");
+    await settle();
+    expect(last()).toMatchObject({ time: 0, speed: 0, clip: { id: "clip" } });
+    expect(drawn).toEqual([]);
+    resolve();
+    await settle();
+    expect(drawn).toEqual([0]);
+    paint(0.5);
+    expect(last()).toMatchObject({ time: 0.5, speed: 1 });
+    expect(vi.mocked(drawFrame).mock.lastCall!.at(-1)).toEqual({
+      films: films.picture,
+    });
+    paint(4);
+    await result;
+    expect(films.close).toHaveBeenCalled();
+  });
+
+  it("rest whenever nothing is recorded", async () => {
+    const cuts: Clip["cuts"] = [{ start: 1, end: 3, kind: "manual" }];
+    const { result } = record({ cuts }, "blob:video");
+    await settle();
+    paint(0.5);
+    expect(films.pause).not.toHaveBeenCalled();
+    paint(1.1);
+    expect(films.pause).toHaveBeenCalledOnce();
+    video!.dispatchEvent(new Event("seeked"));
+    await settle();
+    paint(3.04);
+    see("hidden");
+    await settle();
+    expect(films.pause).toHaveBeenCalledTimes(2);
+    see("visible");
+    await settle();
+    paint(4);
+    await result;
+  });
+
+  it("do not keep somebody who has changed their mind", async () => {
+    films.ready.mockReturnValue(new Promise(() => {}));
+    const { result, controller } = record({}, "blob:video");
+    await settle();
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(films.close).toHaveBeenCalled();
+    expect(steps).not.toContain("record");
   });
 });

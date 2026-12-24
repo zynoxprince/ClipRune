@@ -1,9 +1,13 @@
 import { loadArtwork } from "./artwork";
-import { followBrollImages } from "./broll-store";
+import { activeBroll } from "./broll";
+import type { Films } from "./broll-render";
+import { findBrollFile, followBrollImages } from "./broll-store";
 import { loadFonts, neededFonts } from "./caption-fonts";
+import { filmTime } from "./cutaways";
 import { exportSize } from "./export-settings";
 import { loadLogo } from "./logo";
 import { drawFrame } from "./render";
+import { stillOf } from "./source-still";
 import { standing } from "./text-render";
 import type { Clip, Project } from "./types";
 import { arrival } from "./video-moves";
@@ -46,6 +50,33 @@ export function coverOf(
   };
 }
 
+/** Which moment of which video among the cutaways is seen, if any. */
+export function filmAt(
+  broll: Project["broll"],
+  clip: Clip,
+  time: number,
+): { id: string; moment: number } | undefined {
+  const item = activeBroll(broll, time);
+  if (!item?.film) return;
+  return { id: item.id, moment: filmTime(item, item.film, time, clip) };
+}
+/** Has the picture of such a moment ready to be drawn. */
+export async function filmStill(
+  projectId: string,
+  { id, moment }: { id: string; moment: number },
+  /** Of its longest side. */
+  size: number,
+  signal: AbortSignal,
+): Promise<Films | undefined> {
+  try {
+    const file = await findBrollFile(projectId, id);
+    const still = file && (await stillOf(file, moment, size, signal));
+    if (still) return (item) => (item.id === id ? still : undefined);
+  } catch {
+    // Then it is seen as it begins, or not at all.
+  }
+}
+
 /** The cover in full HD, drawn from what the video shows right now. */
 export async function saveCover(
   /** Without one, the sample is drawn at `time`. */
@@ -65,14 +96,20 @@ export async function saveCover(
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas is unavailable.");
   const pictures = followBrollImages(project.id);
+  const { signal } = new AbortController();
   try {
     await pictures.at(styled.broll ?? [], time);
+    const film = filmAt(project.broll, clip, time);
+    const size = Math.max(width, height);
+    const films = film && (await filmStill(project.id, film, size, signal));
     // On its way to another moment, a video has no picture to show.
-    if (video) await arrival(video, new AbortController().signal);
+    if (video) await arrival(video, signal);
     // A video that plays has moved on in the meantime.
     const now = video?.currentTime ?? time;
     const cover = coverOf(project, clip, now, text);
-    drawFrame(context, video, cover.project, now, width, height, cover.clip);
+    drawFrame(context, video, cover.project, now, width, height, cover.clip, {
+      films,
+    });
   } finally {
     pictures.release();
   }

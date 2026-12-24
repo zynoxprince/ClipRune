@@ -308,15 +308,19 @@ Sounds belong to a moment of the video, like captions. Trimming or splitting a c
 
 ## B-roll
 
-**Your own pictures:** choose several at once, drop them anywhere, or paste a screenshot. They start at the playhead and appear on the timeline, where they can be moved and stretched.
+**Your own pictures and videos** cover parts of a clip while its sound goes on. Choose several at once, drop them, or paste a screenshot. They start at the playhead and appear on the timeline, where they can be moved and stretched.
 
-- **Fill** covers the frame, **Whole** shows all of the picture on a soft copy of itself, and **Half** shares the frame with the video. Captions then move to where the two meet. In a split screen, the picture takes the wide view.
+- **Fill** covers the frame, **Whole** shows all of it on a soft copy of itself, and **Half** shares the frame with the video. Captions then move to where the two meet. In a split screen, it takes the wide view.
 - Drag the picture in the preview to choose the visible part.
-- Pictures belong to a moment of the video. Clips that share this moment share the picture.
+- **Begins at** chooses the part of a video that is seen. When you drag its left edge on the timeline, the rest of it stays in place.
+- A video goes by as fast as it was recorded, whatever your clip leaves out and however fast it plays. If it stays for longer than it lasts, it starts over. Its own sound is not heard. Files can have up to 1 GB.
+- Everything belongs to a moment of your video. Clips that share this moment share what covers it.
+
+Videos that you drop while this tool is open are shown over the clip. At any other time, ClipRune takes them for more of [your material](#several-videos-at-once), and the window that opens offers to show them over the clip instead.
 
 **AI pictures:** **Plan with AI** reads the captions of the clip and picks up to four moments of 1.5 to 5 seconds, away from the hook and the closing line. An image model draws a picture for each; the descriptions can be edited first. The default is GPT Image 2.6 Sunburst in low quality, which is the cheapest; **AI settings** has other qualities and Nano Banana 2.1. OpenRouter asks for a balance of at least $1.00 for pictures. Look at them before you publish, above all when they seem to show real places.
 
-All pictures stay in this browser and are not in backups. A project that was restored elsewhere says which ones are missing and lets you choose the files again.
+All pictures and videos stay in this browser and are not in backups. A project that was restored elsewhere says which ones are missing and lets you choose the files again; a video with the same name keeps its part.
 
 ## Post
 
@@ -363,4 +367,4 @@ With a connection, the newest version opens. If its server does not answer withi
 
 Projects are saved in the browser with every change, and open again after a reload. If the same project is open in two tabs, the second one to save is told, and nothing is overwritten; it can keep a backup of its edits before it loads the newer version.
 
-**Backup** downloads the project as one file with captions, clips, styles, posts and AI history, but without the video, own pictures, music and your API key. Restore it on another device and attach the original video there. A project can hold 20,000,000 bytes; near that, download the results you want to keep and delete old AI history.
+**Backup** downloads the project as one file with captions, clips, styles, posts and AI history, but without the video, what you put over it, music and your API key. Restore it on another device and attach the original video there. A project can hold 20,000,000 bytes; near that, download the results you want to keep and delete old AI history.

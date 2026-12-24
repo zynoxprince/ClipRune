@@ -26,7 +26,7 @@ import { dragHidden } from "@/lib/bleep-edits";
 import type { Hidden } from "@/lib/bleep-times";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
-import { dragCutaway } from "@/lib/cutaways";
+import { beginAt, dragCutaway } from "@/lib/cutaways";
 import { extentOf, soundName } from "@/lib/effect-sounds";
 import type { OwnSound } from "@/lib/music-store";
 import { filesIn } from "@/lib/parts";
@@ -439,8 +439,11 @@ export function EditorTimeline({
       ...cutaways,
       onOpen: () => cutaways.onOpen(item.id),
       seen: item,
-      move: (to) =>
-        placed(items, item, dragCutaway(items, item.id, part, to, duration)),
+      move: (to) => {
+        const range = dragCutaway(items, item.id, part, to, duration);
+        if (part !== "start") return placed(items, item, range);
+        return placed(items, item, beginAt(item, range.start, selected));
+      },
     });
   }
   function dragWords(
@@ -899,7 +902,11 @@ export function EditorTimeline({
               title={`${item.prompt || "Picture"}: drag to move, click to change`}
               onPointerDown={(event) => dragPicture(event, item, "whole")}
             >
-              <Thumb id={item.id} version={cutaways.version} />
+              <Thumb
+                id={item.id}
+                version={cutaways.version}
+                isFilm={!!item.film}
+              />
               <span>{item.prompt}</span>
               {(["start", "end"] as const).map((edge) => (
                 <i

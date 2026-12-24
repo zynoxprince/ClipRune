@@ -9,10 +9,13 @@ import {
   X,
 } from "lucide-react";
 import { getImageModel } from "@/lib/ai-models";
+import { cutawayOf } from "@/lib/broll-render";
 import { getBrollThumb } from "@/lib/broll-store";
 import {
   cutawaysIn,
+  cutawayWord,
   endAfter,
+  filmFrom,
   longestStay,
   momentOf,
   secondsOnScreen,
@@ -20,11 +23,12 @@ import {
   sortCutaways,
   startAt,
 } from "@/lib/cutaways";
+import { VIDEO_FILES } from "@/lib/dropped-file";
 import { PICTURE_TYPES } from "@/lib/picture-file";
-import { getPicture, isMissing } from "@/lib/picture-registry";
+import { isMissing } from "@/lib/picture-registry";
 import { cutawayAxis } from "@/lib/reframe";
 import { formatTime } from "@/lib/transcript";
-import type { Broll, BrollFit, Clip, Project } from "@/lib/types";
+import type { Broll, BrollFilm, BrollFit, Clip, Project } from "@/lib/types";
 import { Choice, Slider } from "./controls";
 import { ItemControls } from "./item-controls";
 import type { Settings } from "./settings";
@@ -32,6 +36,8 @@ import type { BrollTools } from "./use-broll";
 import list from "./clip-items.module.css";
 import styles from "./broll-panel.module.css";
 
+/** On phones, this offers the photo library and the camera. */
+const FILES = `${PICTURE_TYPES},${VIDEO_FILES}`;
 /** Seconds; longer than this, people should see a face again. */
 const LONGEST_STAY = 15;
 const FITS: { value: BrollFit; label: string; hint: string }[] = [
@@ -43,7 +49,7 @@ const FITS: { value: BrollFit; label: string; hint: string }[] = [
   {
     value: "contain",
     label: "Whole",
-    hint: "Shows all of the picture, in front of a soft copy of itself.",
+    hint: "Shows all of it, in front of a soft copy of itself.",
   },
   {
     value: "half",
@@ -52,7 +58,7 @@ const FITS: { value: BrollFit; label: string; hint: string }[] = [
   },
 ];
 
-/** Pictures that cover parts of a clip while its sound goes on. */
+/** Pictures and videos that cover parts of a clip while its sound goes on. */
 export function BrollPanel({
   project,
   clip,
@@ -92,10 +98,12 @@ export function BrollPanel({
     <>
       <div className="control-heading">
         <h3>Show, don’t just tell.</h3>
-        <p>Pictures over parts of a clip, while its sound goes on.</p>
+        <p>
+          Pictures and videos over parts of a clip, while its sound goes on.
+        </p>
       </div>
       {!clip ? (
-        <p className="hint">Select a clip to add pictures to it.</p>
+        <p className="hint">Select a clip to add pictures and videos to it.</p>
       ) : (
         <>
           <button
@@ -108,13 +116,13 @@ export function BrollPanel({
             ) : (
               <ImagePlus size={15} aria-hidden="true" />
             )}{" "}
-            {tools.reading ? "Adding…" : "Add your pictures"}
+            {tools.reading ? "Adding…" : "Add pictures or videos"}
           </button>
           <input
             ref={input}
             type="file"
             aria-label="Picture files"
-            accept={PICTURE_TYPES}
+            accept={FILES}
             multiple
             hidden
             onChange={(event) => {
@@ -124,8 +132,8 @@ export function BrollPanel({
             }}
           />
           <p className="hint">
-            They start at the playhead. You can also drop pictures anywhere in
-            this window, or paste a screenshot.
+            They start at the playhead. While you are here, you can also drop
+            them anywhere in this window, or paste a screenshot.
           </p>
           {items.length > 0 && (
             <ul className={list.list} aria-label="B-roll in this clip">
@@ -186,26 +194,33 @@ function Cutaway({
   const items = project.broll ?? [];
   const open = tools.opened === item.id;
   const missing = isMissing(item.id);
-  const image = getPicture(item.id);
-  const axis = image && cutawayAxis(project, { item, image });
+  const shown = cutawayOf(item);
+  const axis = shown && cutawayAxis(project, shown);
   const seconds = secondsOnScreen(clip, item);
   const fit = item.fit ?? "cover";
+  const { film } = item;
+  const word = cutawayWord([item]);
+  /** What a video has to show from where it begins. */
+  const rest = film ? film.seconds - (film.from ?? 0) : 0;
   return (
     <li className={open ? list.open : ""}>
       <button className={list.item} aria-expanded={open} onClick={onToggle}>
-        <Thumb id={item.id} version={tools.version} />
+        <Thumb id={item.id} version={tools.version} isFilm={!!film} />
         <span>
           <strong>{item.prompt || "Picture"}</strong>
           <small>
-            {formatTime(item.start, true)} · {seconds.toFixed(1)} s
-            {missing && <em> · no picture</em>}
+            {formatTime(item.start, true)} · {seconds.toFixed(1)}
+            {film && film.seconds > seconds + 0.05
+              ? ` of ${film.seconds.toFixed(1)} s`
+              : " s"}
+            {missing && <em> · no {word}</em>}
           </small>
         </span>
       </button>
       {open && (
         <ItemControls>
           <Choice<BrollFit>
-            label="How the picture is shown"
+            label={`How the ${word} is shown`}
             value={fit}
             options={FITS}
             onChange={(fit) => onChange({ fit })}
@@ -223,14 +238,21 @@ function Cutaway({
               onChange={(at) => onChange({ [axis]: at })}
             />
           )}
+          {film && <Beginning film={film} onChange={onChange} />}
           <Slider
             label="Stays for"
             value={Math.round(seconds * 10) / 10}
             min={SHORTEST_CUTAWAY}
             max={Math.max(
               Math.ceil(seconds * 10) / 10,
-              Math.floor(longestStay(clip, items, item.id, LONGEST_STAY) * 10) /
-                10,
+              Math.floor(
+                longestStay(
+                  clip,
+                  items,
+                  item.id,
+                  Math.max(LONGEST_STAY, rest),
+                ) * 10,
+              ) / 10,
             )}
             step={0.1}
             text={`${seconds.toFixed(1)} s`}
@@ -238,6 +260,13 @@ function Cutaway({
               onChange({ end: endAfter(clip, item.start, stay) })
             }
           />
+          {film && (
+            <p className="hint">
+              {seconds > rest + 0.05
+                ? `It is over after ${rest.toFixed(1)} s, and starts over then.`
+                : "Its own sound is not heard."}
+            </p>
+          )}
           {!item.own && (
             <textarea
               aria-label={`Prompt for B-roll at ${formatTime(item.start)}`}
@@ -267,7 +296,7 @@ function Cutaway({
                 disabled={tools.reading}
                 onClick={() => input.current?.click()}
               >
-                {missing ? "Choose the file again" : "Use another picture"}
+                {missing ? "Choose the file again" : `Use another ${word}`}
               </button>
             ) : (
               <button
@@ -285,15 +314,15 @@ function Cutaway({
           </div>
           {item.own && missing && (
             <p className="error-text">
-              This picture is not on this device. Until you choose it again, the
-              video is shown.
+              This {word} is not on this device. Until you choose it again,{" "}
+              {film ? "your own video" : "the video"} is shown.
             </p>
           )}
           <input
             ref={input}
             type="file"
             aria-label="Another picture file"
-            accept={PICTURE_TYPES}
+            accept={FILES}
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0];
@@ -304,6 +333,31 @@ function Cutaway({
         </ItemControls>
       )}
     </li>
+  );
+}
+
+/** Chooses which part of a video is seen. It may start over before it ends. */
+function Beginning({
+  film,
+  onChange,
+}: {
+  film: BrollFilm;
+  onChange: (changes: Pick<Broll, "film">) => void;
+}) {
+  const from = film.from ?? 0;
+  const latest =
+    Math.floor(Math.max(from, film.seconds - SHORTEST_CUTAWAY) * 10) / 10;
+  if (!latest) return null;
+  return (
+    <Slider
+      label="Begins at"
+      value={Math.round(from * 10) / 10}
+      min={0}
+      max={latest}
+      step={0.1}
+      text={formatTime(from, true)}
+      onChange={(at) => onChange({ film: filmFrom(film, at) })}
+    />
   );
 }
 
@@ -366,14 +420,23 @@ function ModelPictures({
         </div>
       )}
       <p className="hint">
-        All pictures stay on this device and are not part of project backups.
+        All pictures and videos stay on this device and are not part of project
+        backups.
       </p>
     </section>
   );
 }
 
 /** Drawn again whenever a picture has come or gone. */
-export function Thumb({ id, version }: { id: string; version: number }) {
+export function Thumb({
+  id,
+  version,
+  isFilm,
+}: {
+  id: string;
+  version: number;
+  isFilm: boolean;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const thumb = getBrollThumb(id);
@@ -381,7 +444,24 @@ export function Thumb({ id, version }: { id: string; version: number }) {
     if (!context) return;
     const { width, height } = context.canvas;
     context.clearRect(0, 0, width, height);
-    if (thumb && !isMissing(id)) context.drawImage(thumb, 0, 0, width, height);
-  }, [id, version]);
+    if (!thumb || isMissing(id)) return;
+    context.drawImage(thumb, 0, 0, width, height);
+    if (isFilm) drawPlaySign(context, width);
+  }, [id, version, isFilm]);
   return <canvas ref={canvas} width={96} height={96} aria-hidden="true" />;
+}
+/** Tells a video from a picture. */
+function drawPlaySign(context: CanvasRenderingContext2D, size: number) {
+  const middle = size / 2;
+  const reach = size * 0.09;
+  context.fillStyle = "rgb(0 0 0 / 60%)";
+  context.beginPath();
+  context.arc(middle, middle, size * 0.21, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#fff";
+  context.beginPath();
+  context.moveTo(middle - reach * 0.8, middle - reach * 1.2);
+  context.lineTo(middle + reach * 1.3, middle);
+  context.lineTo(middle - reach * 0.8, middle + reach * 1.2);
+  context.fill();
 }

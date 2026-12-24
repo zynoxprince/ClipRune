@@ -20,6 +20,7 @@ import {
 } from "./use-joining";
 import { useWakeLock } from "./use-wake-lock";
 import { useWorkTitle } from "./use-work-title";
+import styles from "./videos-dialog.module.css";
 
 type Answer = "clips" | "part" | "nothing";
 
@@ -33,6 +34,7 @@ export function VideosDialog({
   busy,
   onClose,
   onApart,
+  onOver,
   onChange,
 }: {
   project: Project;
@@ -47,6 +49,8 @@ export function VideosDialog({
   onClose: () => void;
   /** Starts a new project with these files instead. */
   onApart: (files: readonly File[]) => void;
+  /** Shows them over the selected clip instead. */
+  onOver: (files: readonly File[]) => void;
   /** Rejects if there is no room for them. */
   onChange: (
     source: SourceFile,
@@ -64,6 +68,7 @@ export function VideosDialog({
   const working = share !== undefined || busy;
   const word = sourceWord(project);
   const added = entries.filter(({ part }) => !part);
+  const newFiles = added.flatMap(({ file }) => (file ? [file] : []));
   const isSame =
     entries.length === parts.length &&
     parts.every(({ id }, index) => entries[index].id === id);
@@ -144,16 +149,29 @@ export function VideosDialog({
         />
       )}
       {hints.length > 0 && <p className="hint">{hints.join(" ")}</p>}
-      {files.length > 0 && added.length > 0 && (
-        <button
-          className="text-link"
-          disabled={working}
-          onClick={() =>
-            onApart(added.flatMap(({ file }) => (file ? [file] : [])))
-          }
-        >
-          Start a new project with {added.length === 1 ? "it" : "them"} instead
-        </button>
+      {added.length > 0 && (
+        <div className={styles.instead}>
+          {clip && (
+            <button
+              className="text-link"
+              disabled={working}
+              onClick={() => onOver(newFiles)}
+            >
+              Show {added.length === 1 ? "it" : "them"} over your clip instead,
+              as B-roll
+            </button>
+          )}
+          {files.length > 0 && (
+            <button
+              className="text-link"
+              disabled={working}
+              onClick={() => onApart(newFiles)}
+            >
+              Start a new project with {added.length === 1 ? "it" : "them"}{" "}
+              instead
+            </button>
+          )}
+        </div>
       )}
       <div className="dialog-footer">
         {failure && (

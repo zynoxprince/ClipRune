@@ -273,6 +273,14 @@ describe("undo grouping", () => {
     expect(after({ ...a, start: 1, end: 4 }, b)).toBeNull();
     expect(after({ ...a, fit: "half" }, b)).toBeNull();
     expect(after({ ...a, end: 2 }, { ...b, end: 9 })).toBeNull();
+    // Looking for the moment where a video begins is one change.
+    const film = { seconds: 9 };
+    expect(
+      editSignature(
+        { ...project, broll: [{ ...a, film }, b] },
+        { ...project, broll: [{ ...a, film: { ...film, from: 2 } }, b] },
+      ),
+    ).toBe("broll:a:film");
     expect(after(a)).toBeNull();
     expect(editSignature(project, before)).toBeNull();
   });

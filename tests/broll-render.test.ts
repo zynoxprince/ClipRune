@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { demoProject } from "@/lib/demo";
 import { clearPicture, setPicture } from "@/lib/picture-registry";
+import type { Films } from "@/lib/broll-render";
 import {
   captionsFixed,
   cutawayAxis,
@@ -45,7 +46,14 @@ function paint(
     height = 1280,
     filters = true,
     clip,
-  }: { width?: number; height?: number; filters?: boolean; clip?: Clip } = {},
+    films,
+  }: {
+    width?: number;
+    height?: number;
+    filters?: boolean;
+    clip?: Clip;
+    films?: Films;
+  } = {},
 ) {
   const pictures: Painted[] = [];
   const texts: { text: string; y: number }[] = [];
@@ -110,6 +118,7 @@ function paint(
     width,
     height,
     clip,
+    { films },
   );
   expect(saved).toEqual([]);
   return { pictures, texts, graded, boxes };
@@ -188,6 +197,92 @@ describe("a picture over the video", () => {
     }
     expect(place(4.999).width).toBeCloseTo(720, 0);
     expect(place(2).width).toBeLessThan(700);
+  });
+});
+
+describe("a video over the video", () => {
+  const broll = [item({ film: { seconds: 10 } })];
+  /** Something that plays right now. */
+  const playing = {
+    ...{ videoWidth: 1600, videoHeight: 900, width: 0, height: 0 },
+  } as HTMLVideoElement;
+  const films: Films = () => playing;
+
+  it("shows what it is at, or how it begins while that is not there", () => {
+    setPicture("picture", wide);
+    const [picture] = of(playing, paint({ broll }, 3, { films }).pictures);
+    expect(picture.to).toEqual({ x: 0, y: 0, width: 720, height: 1280 });
+    expect(picture.from[2] / picture.from[3]).toBeCloseTo(720 / 1280);
+    expect(picture.from[0] + picture.from[2] / 2).toBeCloseTo(800);
+    const beginning = paint({ broll }, 3);
+    expect(of(wide, beginning.pictures)).toHaveLength(1);
+    const absent: Films = () => undefined;
+    expect(paint({ broll }, 3, { films: absent })).toEqual(beginning);
+    // Without that, somebody sees what is behind it.
+    clearPicture("picture");
+    expect(paint({ broll }, 3, { films: absent })).toEqual(paint({}, 3));
+    expect(of(playing, paint({ broll }, 3, { films }).pictures)).toHaveLength(
+      1,
+    );
+  });
+
+  it("is only looked for where there is one", () => {
+    setPicture("picture", wide);
+    const films = vi.fn(() => playing);
+    const { pictures } = paint({ broll: [item()] }, 3, { films });
+    expect(films).not.toHaveBeenCalled();
+    expect(of(wide, pictures)).toHaveLength(1);
+  });
+
+  it("does not move closer by itself, because it moves already", () => {
+    const crop = (time: number, changes: Partial<Broll> = {}) =>
+      of(
+        playing,
+        paint({ broll: [{ ...broll[0], ...changes }] }, time, { films })
+          .pictures,
+      )[0];
+    expect(crop(4.5).from).toEqual(crop(2.5).from);
+    vi.stubGlobal("document", {
+      createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+    });
+    expect(crop(4.5, { fit: "contain" }).to).toEqual(
+      crop(2.5, { fit: "contain" }).to,
+    );
+  });
+
+  it("has a soft copy behind it that moves as well", () => {
+    const copied: unknown[] = [];
+    const context = new Proxy({} as Record<string, unknown>, {
+      get: (known, key: string) =>
+        key === "drawImage"
+          ? (what: unknown) => copied.push(what)
+          : (known[key] ?? (() => undefined)),
+      set: (known, key: string, value) => {
+        known[key] = value;
+        return true;
+      },
+    });
+    const made = vi.fn(() => ({
+      ...{ width: 0, height: 0, getContext: () => context },
+    }));
+    vi.stubGlobal("document", { createElement: made });
+    const show = (what: Partial<Broll>, films?: Films) =>
+      paint({ broll: [item({ fit: "contain", ...what })] }, 3, { films });
+    const other = { ...playing } as HTMLVideoElement;
+    show({ film: { seconds: 10 } }, () => other);
+    const first = copied.filter((what) => what === other).length;
+    expect(first).toBeGreaterThan(0);
+    const copies = made.mock.calls.length;
+    show({ film: { seconds: 10 } }, () => other);
+    expect(copied.filter((what) => what === other)).toHaveLength(first * 2);
+    // It is painted on the same canvas, again and again.
+    expect(made).toHaveBeenCalledTimes(copies);
+    // A picture stays as it is.
+    const still = image(1200, 900);
+    setPicture("picture", still);
+    show({});
+    show({});
+    expect(copied.filter((what) => what === still)).toHaveLength(first);
   });
 });
 
@@ -523,6 +618,8 @@ describe("aiming a picture in the preview", () => {
   const shown = (changes: Partial<Broll>, picture = wide) => ({
     item: item(changes),
     image: picture,
+    width: picture.width,
+    height: picture.height,
   });
   it("follows the pointer", () => {
     const cutaway = shown({});

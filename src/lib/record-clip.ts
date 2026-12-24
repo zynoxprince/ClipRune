@@ -2,6 +2,7 @@ import fixWebmDuration from "fix-webm-duration";
 import { cutAt, outputDuration, outputTimeAt, speedOf } from "./cuts";
 import { ExportSizeLimitError } from "./export-budget";
 import { RECORDING, WAITING_FOR_TAB } from "./export-stages";
+import { createFilmPlayer } from "./film-player";
 import {
   AUDIO_BITRATE,
   maxExportSeconds,
@@ -105,6 +106,14 @@ export async function recordClip({
     onStage?.(WAITING_FOR_TAB);
     await untilVisible(signal);
   }
+  /** Videos among the cutaways, which play along. */
+  const films = createFilmPlayer(project.id);
+  const follow = (time: number, speed: number) =>
+    films.follow({ items: project.broll ?? [], clip, time, speed });
+  const draw = (time: number) =>
+    drawFrame(ctx, video ?? null, project, time, width, height, clip, {
+      films: films.picture,
+    });
   let video: HTMLVideoElement | undefined;
   let audio: AudioContext | undefined;
   let stage: SoundStage | undefined;
@@ -135,7 +144,9 @@ export async function recordClip({
     }
     if (signal.aborted) throw cancelled();
     await prepareFrame(clip.start);
-    drawFrame(ctx, video ?? null, project, clip.start, width, height, clip);
+    follow(clip.start, 0);
+    await abortableMediaTask(films.ready(), signal);
+    draw(clip.start);
     stream = canvas.captureStream(30);
     if (video || addsSound(sound)) {
       audio = new AudioContext();
@@ -236,6 +247,7 @@ export async function recordClip({
       try {
         // Somebody may pass through on the way from one tab to another.
         while (tabIsHidden()) {
+          films.pause();
           video?.pause();
           still = video?.currentTime ?? still;
           await audio?.suspend();
@@ -274,6 +286,7 @@ export async function recordClip({
         const source = video;
         // The jump over a cut takes a moment that nobody should see or hear.
         jumping = true;
+        films.pause();
         if (running.state === "recording") running.pause();
         // Music and sounds go on afterwards where they were interrupted.
         const held = addsSound(sound) ? audio : undefined;
@@ -300,7 +313,8 @@ export async function recordClip({
       stage?.follow(place);
       // Playback does not wait, but pictures are ready long before their turn.
       void prepareFrame(time);
-      drawFrame(ctx, video ?? null, project, time, width, height, clip);
+      follow(time, 1);
+      draw(time);
       onProgress(Math.min(1, place / duration) * (needsConversion ? 0.75 : 1));
       if (time >= clip.end || video?.ended) stopRecorder();
       else if (!signal.aborted) paintNext();
@@ -313,6 +327,7 @@ export async function recordClip({
     signal.removeEventListener("abort", stopRecorder);
     // Stop capture resources before conversion to reduce memory and CPU use.
     video?.pause();
+    films.close();
     stream.getTracks().forEach((track) => track.stop());
     if (mimeType.startsWith("video/webm"))
       blob = await fixWebmDuration(blob, duration * 1000, { logger: false });
@@ -347,6 +362,7 @@ export async function recordClip({
     video?.load();
     stream?.getTracks().forEach((track) => track.stop());
     stage?.close();
+    films.close();
     await audio?.close();
   }
 }

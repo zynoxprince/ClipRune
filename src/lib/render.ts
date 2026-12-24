@@ -12,6 +12,7 @@ import {
   drawCutaway,
   sharesFrame,
   shownCutaway,
+  type Films,
 } from "./broll-render";
 import { drawCaption } from "./caption-render";
 import { focusTime } from "./crop-motion";
@@ -312,8 +313,15 @@ export function drawFrame(
   width: number,
   height: number,
   clip?: Clip,
-  /** When the current picture began, for a source that is not a video element. */
-  pictureTime?: number,
+  {
+    pictureTime,
+    films,
+  }: {
+    /** When the picture of a source that is not a video element began. */
+    pictureTime?: number;
+    /** Videos among the cutaways, as they are right now. */
+    films?: Films;
+  } = {},
 ): FrameTexts {
   ctx.direction = "ltr";
   ctx.fillStyle = project.backgroundColor ?? "#111817";
@@ -334,7 +342,7 @@ export function drawFrame(
   // filters color the finished picture area instead.
   const filter =
     steps.length && supportsCanvasFilter(ctx) ? lookFilter(steps) : undefined;
-  const cutaway = shownCutaway(project, time);
+  const cutaway = shownCutaway(project, time, films);
   const beside = sharesFrame(cutaway);
   const panels = panelsAt(project, aimed, width, height);
   // The other view of a split screen stays as it is beside a picture.

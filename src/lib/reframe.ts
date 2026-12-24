@@ -451,16 +451,16 @@ export function moveCutaway(
   by: Point,
 ): Pick<Broll, "x" | "y"> {
   const { width, height } = frameSize(project);
-  const { item, image } = cutaway;
+  const { item } = cutaway;
   const area = cutawayArea(project, cutaway, time, width, height);
   const { whole, crop } = cutawayCrop(cutaway, time, area);
   return {
     x: aim(item.x ?? 50, by.x, {
-      travel: image.width - whole.sw,
+      travel: cutaway.width - whole.sw,
       reach: crop.sw * (width / area.width),
     }),
     y: aim(item.y ?? 50, by.y, {
-      travel: image.height - whole.sh,
+      travel: cutaway.height - whole.sh,
       reach: crop.sh * (height / area.height),
     }),
   };
@@ -473,11 +473,10 @@ export function cutawayAxis(
 ): "x" | "y" | undefined {
   if (cutaway.item.fit === "contain") return;
   const { width, height } = frameSize(project);
-  const { image } = cutaway;
   const area = cutawayArea(project, cutaway, time, width, height);
   const { whole } = cutawayCrop(cutaway, 0, area);
-  if (image.width - whole.sw >= 1) return "x";
-  return image.height - whole.sh >= 1 ? "y" : undefined;
+  if (cutaway.width - whole.sw >= 1) return "x";
+  return cutaway.height - whole.sh >= 1 ? "y" : undefined;
 }
 /** Whether captions have to stay between the two halves of the frame. */
 export function captionsFixed(

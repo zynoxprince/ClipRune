@@ -6,17 +6,42 @@ import { smallOne, type Panel, type SplitRoom } from "./split-panels";
 import { isShared, panelsAt, videoPanel } from "./split-view";
 import type { Broll, Project } from "./types";
 
+type CutawayImage = ImageBitmap | HTMLCanvasElement | HTMLVideoElement;
 /** A cutaway that is on screen, with its picture. */
-export type ShownCutaway = { item: Broll; image: ImageBitmap };
+export type ShownCutaway = {
+  item: Broll;
+  image: CutawayImage;
+  width: number;
+  height: number;
+};
+/**
+ * What the videos among the cutaways show right now. Whoever draws them has
+ * them ready, because a preview and an export are at different moments.
+ */
+export type Films = (item: Broll) => CutawayImage | undefined;
 
-/** What covers the video at some moment, if its picture is on this device. */
+/** A cutaway with its picture, if that is on this device. */
+export function cutawayOf(
+  item: Broll,
+  /** Without these, a video is seen as it begins. */
+  films?: Films,
+): ShownCutaway | undefined {
+  const image = (item.film && films?.(item)) || getPicture(item.id);
+  if (!image) return;
+  const { width, height } =
+    "videoWidth" in image
+      ? { width: image.videoWidth, height: image.videoHeight }
+      : image;
+  return { item, image, width, height };
+}
+/** What covers the video at some moment. */
 export function shownCutaway(
   project: Pick<Project, "broll">,
   time: number,
+  films?: Films,
 ): ShownCutaway | undefined {
   const item = activeBroll(project.broll, time);
-  const image = item && getPicture(item.id);
-  return image && { item, image };
+  return item && cutawayOf(item, films);
 }
 /** Whether the video keeps the other half of the frame. */
 export const sharesFrame = (cutaway: ShownCutaway | undefined): boolean =>
@@ -57,13 +82,13 @@ export function cutawayArea(
 }
 /** Which part of a picture is seen there, as a whole and while it moves. */
 export function cutawayCrop(
-  { item, image }: ShownCutaway,
+  { item, width, height }: ShownCutaway,
   time: number,
   area: Panel,
 ) {
   const whole = frameRect(
-    image.width,
-    image.height,
+    width,
+    height,
     area.width,
     area.height,
     "fill",
@@ -76,22 +101,26 @@ export function cutawayCrop(
 /** Enough for something this soft, whatever size the frame has. */
 const BACKDROP_SIDE = 480;
 const backdrops = new WeakMap<
-  ImageBitmap,
+  CutawayImage,
   { ratio: number; canvas: HTMLCanvasElement }
 >();
 /** Pictures do not move, so their soft copies are only made once. */
-function backdropOf(image: ImageBitmap, ratio: number) {
+function backdropOf(shown: ShownCutaway, ratio: number) {
+  const { item, image } = shown;
   const made = backdrops.get(image);
-  if (made?.ratio === ratio) return made.canvas;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(BACKDROP_SIDE * Math.min(1, ratio));
-  canvas.height = Math.round(BACKDROP_SIDE / Math.max(1, ratio));
+  const isSame = made?.ratio === ratio;
+  if (isSame && !item.film) return made.canvas;
+  const canvas = isSame ? made.canvas : document.createElement("canvas");
+  if (!isSame) {
+    canvas.width = Math.round(BACKDROP_SIDE * Math.min(1, ratio));
+    canvas.height = Math.round(BACKDROP_SIDE / Math.max(1, ratio));
+    backdrops.set(image, { ratio, canvas });
+  }
   const context = canvas.getContext("2d");
   if (!context) return;
   const { width, height } = canvas;
-  const back = frameRect(image.width, image.height, width, height, "fill");
+  const back = frameRect(shown.width, shown.height, width, height, "fill");
   drawBlurredBackdrop(context, image, back, width, height, []);
-  backdrops.set(image, { ratio, canvas });
   return canvas;
 }
 
@@ -112,11 +141,11 @@ export function drawCutaway(
   if (filter) ctx.filter = filter;
   if (item.fit === "contain") {
     ctx.globalAlpha = brollAlpha(item, time);
-    const backdrop = backdropOf(image, width / height);
+    const backdrop = backdropOf(cutaway, width / height);
     if (backdrop) ctx.drawImage(backdrop, 0, 0, width, height);
     const { dw, dh } = frameRect(
-      image.width,
-      image.height,
+      cutaway.width,
+      cutaway.height,
       width,
       height,
       "fit",

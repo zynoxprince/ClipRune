@@ -44,7 +44,8 @@ const TAB_WORDS: Record<InspectorTab, string> = {
     "volume loudness music level audio mono fade mix song noise effects bleep voice over",
   tighten:
     "cut words edit by text filler um uh pause silence dead air remove speed",
-  broll: "images cutaway pictures photos screenshot slide insert overlay",
+  broll:
+    "images cutaway pictures photos screenshot slide insert overlay footage stock film",
   post: "write title caption hashtags description social copy publish cover thumbnail image picture",
 };
 /** What people may call a sound that has another name here. */

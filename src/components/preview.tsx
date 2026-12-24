@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, type RefObject } from "react";
+import { createFilmPlayer, type FilmPlayer } from "@/lib/film-player";
 import { drawFrame, outputSize, type FrameTexts } from "@/lib/render";
 import type { OverlayBox } from "@/lib/overlay-render";
 import { standing } from "@/lib/text-render";
@@ -45,11 +46,26 @@ export function Preview({
   const canvas = useRef<HTMLCanvasElement>(null);
   /** The video whose picture is seen here, if there is any. */
   const seen = useRef("");
+  /** There is no picture at all. */
+  const blank = useRef(true);
   const fontRevision = useClipFonts(project, clip);
   const report = useRef(onText);
   useEffect(() => {
     report.current = onText;
   });
+  const films = useRef<FilmPlayer>(undefined);
+  /** Draws what has come after the picture that is there. */
+  const drawAgain = useRef<() => void>(undefined);
+  const hasFilms = !!project.broll?.some(({ film }) => film);
+  useEffect(() => {
+    if (!hasFilms) return;
+    const player = createFilmPlayer(project.id, () => drawAgain.current?.());
+    films.current = player;
+    return () => {
+      films.current = undefined;
+      player.close();
+    };
+  }, [project.id, hasFilms]);
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
@@ -61,6 +77,7 @@ export function Preview({
       // This also wipes it.
       Object.assign(element, size);
       seen.current = "";
+      blank.current = true;
     }
     const started = performance.now();
     // A resting picture in the middle of a change would be dark or half gone,
@@ -81,10 +98,18 @@ export function Preview({
       const isUnderway =
         !!video && ((video.seeking && !isReady) || isLate(video));
       if (isUnderway && video.currentSrc === seen.current) return;
-      seen.current = isReady && !project.audioOnly ? video.currentSrc : "";
       const frameTime = playing
         ? (video?.currentTime ?? time + ((now - started) / 1000) * speed)
         : time;
+      films.current?.follow({
+        items: project.broll ?? [],
+        clip,
+        time: frameTime,
+        speed: playing ? speed : 0,
+      });
+      if (films.current?.isUnderway() && !blank.current) return;
+      seen.current = isReady && !project.audioOnly ? video.currentSrc : "";
+      blank.current = false;
       const text = drawFrame(
         context,
         video,
@@ -93,6 +118,7 @@ export function Preview({
         size.width,
         size.height,
         written,
+        { films: films.current?.picture },
       );
       if (playing) return;
       const place = (box?: OverlayBox) => box && asShares(box, size);
@@ -112,11 +138,15 @@ export function Preview({
       if (!isOver) paint(performance.now());
     };
     if (playing) report.current?.(NO_TEXT);
-    else video?.addEventListener("seeked", arrived);
+    else {
+      video?.addEventListener("seeked", arrived);
+      drawAgain.current = () => paint(performance.now());
+    }
     paint(started);
     if (!playing && video && isLate(video)) void arrived();
     return () => {
       isOver = true;
+      drawAgain.current = undefined;
       cancelAnimationFrame(frame);
       video?.removeEventListener("seeked", arrived);
     };

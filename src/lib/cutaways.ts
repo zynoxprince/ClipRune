@@ -7,7 +7,7 @@ import {
   speedOf,
   type ClipRange,
 } from "./cuts";
-import type { Broll } from "./types";
+import type { Broll, BrollFilm } from "./types";
 
 type Range = { start: number; end: number };
 /** Something that is on screen for a while: a picture, or a text. */
@@ -15,10 +15,24 @@ type Timed = Range & { id: string };
 
 /** How long a new picture stays. */
 const NEW_SECONDS = 3;
+/** More happens in a video, but people want to see a face again. */
+const NEW_FILM_SECONDS = 5;
+/** Anything shorter is over before somebody has had a look at it. */
+const SHORT_FILM_SECONDS = 1.5;
 /** Anything shorter is gone before it is understood. */
 export const SHORTEST_CUTAWAY = 0.5;
 /** Room for less than this is not worth a new picture. */
 const LEAST_ROOM = 1;
+
+/** What to call some cutaways, which can be pictures, videos, or both. */
+export function cutawayWord(
+  items: readonly { film?: unknown }[],
+  count = items.length,
+) {
+  const films = items.filter(({ film }) => film).length;
+  const word = !films ? "picture" : films < items.length ? "file" : "video";
+  return count === 1 ? word : `${word}s`;
+}
 
 /** Cutaways that are seen at some point between a clip's start and its end. */
 export const cutawaysIn = (
@@ -57,6 +71,66 @@ export function nearestCutaways(
 export function secondsOnScreen(clip: ClipRange, { start, end }: Range) {
   const clock = outputClock(clip);
   return clock(Math.min(end, clip.end)) - clock(Math.max(start, clip.start));
+}
+
+/** How long something new stays, if there is room for it. */
+export function newStay(film?: BrollFilm): number {
+  if (!film) return NEW_SECONDS;
+  const { seconds } = film;
+  return seconds < SHORT_FILM_SECONDS
+    ? // It is seen several times, and always as a whole.
+      seconds * Math.round(NEW_SECONDS / seconds)
+    : Math.min(seconds, NEW_FILM_SECONDS);
+}
+/** Clips never change, and somebody asks for every single picture. */
+const clocks = new WeakMap<ClipRange, ReturnType<typeof outputClock>>();
+function clockOf(clip: ClipRange) {
+  const clock = clocks.get(clip) ?? outputClock(clip);
+  clocks.set(clip, clock);
+  return clock;
+}
+/** What is left of a video from where it begins, and then it starts over. */
+const roundOf = ({ seconds, from = 0 }: BrollFilm) =>
+  Math.max(0.1, seconds - from);
+/**
+ * Which moment of its file a video shows. It plays on where a clip leaves
+ * something out, and as fast as it was recorded, whatever the clip does.
+ */
+export function filmTime(
+  { start }: Pick<Broll, "start">,
+  film: BrollFilm,
+  time: number,
+  clip?: ClipRange,
+): number {
+  const isInside = clip && time >= clip.start && time <= clip.end;
+  const clock = isInside && clockOf(clip);
+  const seen = clock
+    ? clock(time) - clock(Math.max(start, clip.start))
+    : time - start;
+  return (film.from ?? 0) + (seen % roundOf(film));
+}
+/** The same video, which begins at another moment of its file. */
+export const filmFrom = ({ seconds }: BrollFilm, from: number): BrollFilm => {
+  const start = Math.round(Math.max(0, Math.min(from, seconds)) * 1000) / 1000;
+  return start > 0 && start < seconds ? { seconds, from: start } : { seconds };
+};
+/**
+ * A cutaway that begins earlier or later. A video loses what would have been
+ * seen until then, so that everything after that stays where it is in a clip.
+ */
+export function beginAt(item: Broll, start: number, clip?: ClipRange): Broll {
+  const { film } = item;
+  if (!film) return { ...item, start };
+  const isSeen =
+    clip && item.end > clip.start && Math.min(start, item.start) < clip.end;
+  const between = (range: Range) =>
+    isSeen ? secondsOnScreen(clip, range) : range.end - range.start;
+  const from =
+    (film.from ?? 0) +
+    (start < item.start
+      ? -between({ start, end: item.start })
+      : between({ start: item.start, end: start }) % roundOf(film));
+  return { ...item, start, film: filmFrom(film, from) };
 }
 
 /**
@@ -103,16 +177,19 @@ export function placeCutaways(
   taken: readonly Range[],
   time: number,
   count: number,
+  /** How long each of them wants to stay. */
+  stays: readonly number[] = [],
 ): Range[] {
   const free = without(momentsOf(clip), taken).filter(
     (range) => secondsOnScreen(clip, range) >= LEAST_ROOM,
   );
   const placed: Range[] = [];
+  const stay = () => stays[placed.length] ?? NEW_SECONDS;
   let cursor = time >= clip.start && time < clip.end ? time : clip.start;
   for (const range of free)
     while (placed.length < count) {
       const start = Math.max(cursor, range.start);
-      const end = Math.min(range.end, endAfter(clip, start, NEW_SECONDS));
+      const end = Math.min(range.end, endAfter(clip, start, stay()));
       if (
         start >= range.end ||
         secondsOnScreen(clip, { start, end }) < LEAST_ROOM
@@ -124,7 +201,7 @@ export function placeCutaways(
   if (placed.length || !free.length || !count) return placed;
   // The playhead rests at the very end, so the last seconds have to do.
   const { start, end } = free[free.length - 1];
-  return [{ start: Math.max(start, end - NEW_SECONDS * speedOf(clip)), end }];
+  return [{ start: Math.max(start, end - stay() * speedOf(clip)), end }];
 }
 
 /** The gap around a cutaway: from the one before it to the one after it. */

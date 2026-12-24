@@ -243,6 +243,35 @@ describe("portable project backups", () => {
       await expect(back({ ...project, ...changes })).rejects.toThrow();
   });
 
+  it("keeps which part of a video is over a clip, and takes none without any", async () => {
+    const made = createProject("Travel", 60, "talk.mp4", 1920, 1080);
+    const place = { start: 1, end: 6, prompt: "Waves", own: true };
+    const project: Project = {
+      ...made,
+      broll: [
+        { id: "a", ...place, film: { seconds: 12.5, from: 3.25 } },
+        { id: "b", ...place, film: { seconds: 0.4 } },
+        { id: "c", ...place },
+      ],
+    };
+    const restore = (project: unknown) =>
+      parseProjectBackup(new Blob([JSON.stringify(project)]));
+    expect(await restore(project)).toEqual(project);
+    expect(encodedProjectBytes(project)).toBe(actualBytes(project));
+    for (const film of [
+      { seconds: 0 },
+      { seconds: -1 },
+      { from: 2 },
+      { seconds: 5, from: 5 },
+      { seconds: 5, from: -1 },
+      { seconds: 100_000 },
+      "waves.mp4",
+    ])
+      await expect(
+        restore({ ...made, broll: [{ id: "a", ...place, film }] }),
+      ).rejects.toThrow();
+  });
+
   it("keeps which words nobody gets to hear", async () => {
     const [clip, ...others] = demoProject().clips;
     const bleeps: Bleep[] = [

@@ -6,12 +6,19 @@ import type { Waveform } from "./waveform";
  * itself, and "half" leaves the other half of the frame to the video.
  */
 export type BrollFit = "cover" | "contain" | "half";
-/** A picture shown over the video for a few seconds (source time). */
+/** What makes a cutaway a video, and not a picture. */
+export type BrollFilm = {
+  /** How long the file is. */
+  seconds: number;
+  /** Where in the file it begins, in seconds. It starts over at the end. */
+  from?: number;
+};
+/** Something shown over the video for a few seconds (source time). */
 export type Broll = {
   id: string;
   start: number;
   end: number;
-  /** What a model should draw, or the name of somebody's own picture. */
+  /** What a model should draw, or the name of somebody's own file. */
   prompt: string;
   /** Brought by its creator, so no model may replace it. */
   own?: boolean;
@@ -19,6 +26,7 @@ export type Broll = {
   /** Which part stays in view where the picture is cropped, in percent. */
   x?: number;
   y?: number;
+  film?: BrollFilm;
 };
 /**
  * Something somebody says that nobody gets to hear, in seconds of the source.

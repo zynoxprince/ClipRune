@@ -18,6 +18,8 @@ export const fitsOneClip = (seconds: number) =>
   seconds <= maxExportSeconds(720);
 /** What encoders aim for, in bits per second. */
 export const AUDIO_BITRATE = 192_000;
+/** Pictures per second of every finished video. */
+export const FRAME_RATE = 30;
 export const videoBitrate = (resolution: ExportResolution) =>
   resolution === 1080 ? 10_000_000 : 6_000_000;
 /** The same for a recording, so that even a long one fits into its limit. */

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  beginAt,
   cutawaysIn,
+  cutawayWord,
   dragCutaway,
   endAfter,
+  filmFrom,
+  filmTime,
   longestStay,
   momentOf,
   nearestCutaways,
+  newStay,
   placeCutaways,
   secondsOnScreen,
   SHORTEST_CUTAWAY,
@@ -73,6 +78,22 @@ describe("where new pictures go", () => {
 
   it("still finds a place when the playhead rests at the end", () => {
     expect(placeCutaways(clip, [], 39.8, 1)).toEqual([{ start: 37, end: 40 }]);
+    expect(placeCutaways(clip, [], 39.8, 1, [5])).toEqual([
+      { start: 35, end: 40 },
+    ]);
+  });
+
+  it("gives each of them as long as it wants to stay", () => {
+    expect(placeCutaways(clip, [], 12, 3, [5, 1.5])).toEqual([
+      { start: 12, end: 17 },
+      { start: 17, end: 18.5 },
+      { start: 18.5, end: 21.5 },
+    ]);
+    // The last one ends with the clip.
+    expect(placeCutaways(clip, [], 32, 3, [5, 5, 5])).toEqual([
+      { start: 32, end: 37 },
+      { start: 37, end: 40 },
+    ]);
   });
 });
 
@@ -200,6 +221,113 @@ describe("going to a picture", () => {
   });
   it("stays in the clip", () => {
     expect(momentOf(own, 0, { start: 12, end: 20 })).toBe(12.25);
+  });
+});
+
+describe("a video among the pictures", () => {
+  const film = { seconds: 10 };
+
+  it("stays for as long as people want to look at it", () => {
+    expect(newStay()).toBe(3);
+    expect(newStay({ seconds: 4.2 })).toBe(4.2);
+    expect(newStay({ seconds: 80 })).toBe(5);
+    // It is seen as a whole, however short it is.
+    expect(newStay({ seconds: 1.2 })).toBeCloseTo(3.6);
+    expect(newStay({ seconds: 0.4 })).toBeCloseTo(3.2);
+  });
+
+  it("begins where it was told to, and starts over when it is over", () => {
+    expect(filmTime({ start: 4 }, film, 5.5)).toBe(1.5);
+    expect(filmTime({ start: 4 }, { ...film, from: 3 }, 5.5)).toBe(4.5);
+    expect(filmTime({ start: 4 }, { ...film, from: 8 }, 5)).toBe(9);
+    expect(filmTime({ start: 4 }, { ...film, from: 8 }, 7)).toBe(9);
+    // It rests until its time has come.
+    expect(filmTime({ start: 4 }, { ...film, from: 8 }, 2)).toBe(8);
+    // Next to nothing is left of it.
+    const last = filmTime({ start: 4 }, { ...film, from: 9.99 }, 5.55);
+    expect(last).toBeGreaterThanOrEqual(9.99);
+    expect(last).toBeLessThan(10.1);
+  });
+
+  it("plays on where something was cut, and as fast as it was recorded", () => {
+    const at = (time: number, clip?: Parameters<typeof filmTime>[3]) =>
+      filmTime({ start: 13 }, film, time, clip);
+    expect(at(16)).toBe(3);
+    expect(at(16, tightened)).toBe(2);
+    expect(at(17, { ...clip, speed: 2 })).toBe(2);
+    expect(at(17, { ...tightened, speed: 2 })).toBe(1.5);
+    // Another clip has nothing to do with it.
+    expect(at(17, { start: 60, end: 80, speed: 2 })).toBe(4);
+    // Whoever only sees its end sees how it begins.
+    expect(at(17, { start: 15, end: 40 })).toBe(2);
+  });
+
+  it("can begin at any moment that it has", () => {
+    expect(filmFrom({ ...film, from: 3 }, 1.23456)).toEqual({
+      ...film,
+      from: 1.235,
+    });
+    for (const from of [0, -2, 10, 99])
+      expect(filmFrom({ ...film, from: 3 }, from)).toEqual(film);
+  });
+
+  it("shows the same as before when it begins later", () => {
+    const item = { ...picture("a", 13, 20), film: { ...film, from: 1 } };
+    for (const range of [undefined, tightened, { ...clip, speed: 1.5 }]) {
+      const later = beginAt(item, 16.5, range);
+      expect(later).toMatchObject({ start: 16.5, end: 20 });
+      for (const time of [16.5, 18, 19.9])
+        expect(filmTime(later, later.film!, time, range)).toBeCloseTo(
+          filmTime(item, item.film, time, range),
+          2,
+        );
+      const back = beginAt(later, 13, range);
+      expect(back.film!.from).toBeCloseTo(1, 2);
+    }
+  });
+
+  it("only loses what was seen of it in the clip", () => {
+    const item = { ...picture("a", 5, 20), film: { ...film, from: 1 } };
+    const at = (start: number, range = clip) => beginAt(item, start, range);
+    // The clip begins at ten, and shows the video from its beginning on.
+    expect(at(8).film).toEqual(item.film);
+    expect(at(12).film).toEqual({ ...film, from: 3 });
+    for (const later of [at(8), at(12)])
+      expect(filmTime(later, later.film!, 15, clip)).toBe(
+        filmTime(item, item.film, 15, clip),
+      );
+    // Another clip has nothing to do with it.
+    expect(at(8, { start: 30, end: 40 }).film).toEqual({ ...film, from: 4 });
+  });
+
+  it("shows the same as before although it has started over by then", () => {
+    const item = { ...picture("a", 13, 30), film: { ...film, from: 7 } };
+    const later = beginAt(item, 21);
+    // Three seconds are left of it, so it begins in its third round.
+    expect(later.film).toEqual({ ...film, from: 9 });
+    expect(filmTime(later, later.film!, 21)).toBeCloseTo(
+      filmTime(item, item.film, 21),
+    );
+  });
+
+  it("has nothing to show from before its beginning", () => {
+    const item = { ...picture("a", 13, 20), film: { ...film, from: 1 } };
+    expect(beginAt(item, 10)).toEqual({ ...item, start: 10, film });
+  });
+
+  it("is no matter for a picture", () => {
+    expect(beginAt(picture("a", 13, 20), 15)).toEqual(picture("a", 15, 20));
+  });
+
+  it("is called what it is", () => {
+    const [one, other] = [{}, { film }];
+    expect(cutawayWord([one])).toBe("picture");
+    expect(cutawayWord([other])).toBe("video");
+    expect(cutawayWord([one, one])).toBe("pictures");
+    expect(cutawayWord([other, other])).toBe("videos");
+    expect(cutawayWord([one, other])).toBe("files");
+    expect(cutawayWord([one, other], 1)).toBe("file");
+    expect(cutawayWord([other], 2)).toBe("videos");
   });
 });
 

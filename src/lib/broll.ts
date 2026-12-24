@@ -214,8 +214,12 @@ export function brollAlpha(item: Pick<Broll, "start" | "end">, time: number) {
     Math.min(1, (time - item.start) / fade, (item.end - time) / fade),
   );
 }
-/** Slow push-in over the cutaway. */
-export function brollScale(item: Pick<Broll, "start" | "end">, time: number) {
+/** Slow push-in over a picture. Videos move by themselves. */
+export function brollScale(
+  item: Pick<Broll, "start" | "end" | "film">,
+  time: number,
+) {
+  if (item.film) return 1;
   const progress = Math.min(
     1,
     Math.max(0, (time - item.start) / (item.end - item.start)),
