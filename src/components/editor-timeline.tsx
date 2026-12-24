@@ -908,6 +908,7 @@ export function EditorTimeline({
                 isFilm={!!item.film}
               />
               <span>{item.prompt}</span>
+              {!!item.film?.volume && <Volume2 size={12} />}
               {(["start", "end"] as const).map((edge) => (
                 <i
                   key={edge}

@@ -87,6 +87,14 @@ Compared with FFmpeg's `atempo`, on generated speech and on 132 short bursts of 
 
 The preview plays the same plan through Web Audio (`sound-player.ts`), so both sound alike. Music and sounds are started 0.15 s ahead there, since a timer that is late would be heard.
 
+### The sound of B-roll
+
+**A video that is heard is a sound like any other.** `filmSounds()` in `clip-sounds.ts` puts it on the list, with the part of its file and for how long that is seen. `film-sound.ts` reads just this part, repeats it where the video starts over, and brings it to −14 LUFS, so that 100% always means as loud as the voice. One file is read after the other, since each can be long, and at most five minutes of each are kept.
+
+**It belongs to a picture that moves.** Other sounds keep their own tempo when somebody watches a clip faster, and go on when playback has to wait for a moment. Not this one: it goes by as fast as its picture, falls silent when the clip stands still, and begins anew when it is more than 0.12 s away. While a clip is recorded, a jump over a cut is the time to put it back in place, because nobody hears that.
+
+**What cannot be read is never left out silently.** A video without any sound, or one that is not on this device, is no reason to stop an export: the tool says so, and its pictures are left out as well. If there is a sound that this browser cannot read, the export stops and says what to do.
+
 ### Bleeps
 
 `bleep-times.ts` says what is left out, and `hiddenTimes()` when that is in the finished clip, after cuts and speed. Nothing that a list has found is stored, only what somebody has decided (`bleeps`), so another list, a corrected caption or a new transcript count at once.

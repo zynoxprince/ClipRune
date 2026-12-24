@@ -265,13 +265,72 @@ describe("videos over a video that plays", () => {
       go(time, 1);
       return video.playbackRate;
     };
-    expect(rateAt(6, 3.04)).toBe(1);
-    expect(rateAt(6, 2.8)).toBeGreaterThan(1);
-    expect(rateAt(6, 3.2)).toBeLessThan(1);
+    // The more is missing, the more they hurry, within limits.
+    expect(rateAt(6, 3.01)).toBe(1);
+    expect(rateAt(6, 2.95)).toBeCloseTo(1.15);
+    expect(rateAt(6, 2.8)).toBeCloseTo(1.25);
+    expect(rateAt(6, 3.05)).toBeCloseTo(0.85);
+    expect(rateAt(6, 3.2)).toBeCloseTo(0.75);
     expect(video.sent).toEqual([]);
     rateAt(8, 3);
     expect(video.sent).toEqual([5]);
     expect(video.paused).toBe(false);
+  });
+
+  it.each([1, 2])(
+    "are in time soon, and stay so without another speed all the time, at %f×",
+    async (speed) => {
+      const { go, video } = await playing(speed);
+      let [time, place] = [5, 2 - 0.12];
+      const rates: number[] = [];
+      const late: number[] = [];
+      for (let frame = 0; frame < 180; frame++) {
+        time += speed / 60;
+        place += video.playbackRate / 60;
+        video.playTo(place);
+        go(time, speed);
+        rates.push(video.playbackRate / speed);
+        late.push(time - 4 + 1 - place);
+      }
+      expect(video.sent).toEqual([]);
+      expect(Math.max(...rates)).toBeCloseTo(1.25);
+      expect(Math.min(...rates)).toBe(1);
+      for (const seconds of late.slice(90))
+        expect(Math.abs(seconds)).toBeLessThan(0.006);
+      const changes = rates.filter((rate, at) => at && rate !== rates[at - 1]);
+      expect(changes.length).toBeLessThan(10);
+    },
+  );
+
+  it("get going a moment before they are seen", async () => {
+    const go = along([item], { start: 0, end: 60, speed: 2 });
+    go(3, 0);
+    await settle();
+    const [video] = videos;
+    video.begin();
+    video.arrive();
+    expect(video.sent).toEqual([1]);
+    go(3.9, 1);
+    expect(video.paused).toBe(true);
+    go(3.95, 1);
+    expect(video.paused).toBe(false);
+    expect(player.picture(item)).toBe(video);
+    // Somebody stops right there, so it goes back to how it begins.
+    video.playTo(1.03);
+    go(3.99, 0);
+    expect(video.paused).toBe(true);
+    expect(video.sent).toEqual([1, 1]);
+  });
+
+  it("wait where they begin as soon as they have been seen", async () => {
+    const { go, video } = await playing();
+    video.playTo(17);
+    go(20.1, 1);
+    expect(video.sent).toEqual([1]);
+    video.arrive();
+    go(20.2, 1);
+    expect(video.paused).toBe(true);
+    expect(video.sent).toEqual([1]);
   });
 
   it("show where they were until they have got somewhere else", async () => {

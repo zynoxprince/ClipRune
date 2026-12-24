@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AudioReader } from "@/lib/audio-reader";
+import { soundKey } from "@/lib/effect-sounds";
 import { createLimiter } from "@/lib/limiter";
 import {
   finishedSound,
   mixAudio,
   MIX_RATE,
+  placedSounds,
   type LoadedMusic,
   type LoadedSounds,
 } from "@/lib/mix-audio";
@@ -369,6 +371,34 @@ describe("sounds over a clip", () => {
     expect(at(0.45)).toBeCloseTo(0.3, 5);
     expect(at(0.5925)).toBeCloseTo(0.15, 2);
     expect(at(0.601)).toBe(0);
+  });
+
+  it("can be the own ones of videos, which have to go along with them", async () => {
+    const sound = {
+      ...{ id: "film", name: "Bakery" },
+      film: { from: 1, until: 9, seconds: 0.5 },
+    };
+    const planes = [new Float32Array(MIX_RATE / 2).fill(0.4)];
+    const both = new Map([...loaded, [soundKey(sound), { planes, lead: 0 }]]);
+    const mix = over(
+      [
+        { sound, time: 0.25, gain: 0.5 },
+        { sound: "pop", time: 0.9, gain: 1 },
+      ],
+      1,
+    );
+    const [film, pop] = placedSounds(mix, both);
+    expect(film.isSeen).toBe(true);
+    expect(pop.isSeen).toBeUndefined();
+    const voice = new Float32Array(MIX_RATE).fill(0.1);
+    const [left] = await render(
+      mixAudio(reader([voice]), mix, undefined, both),
+    );
+    const at = [0.24, 0.26, 0.74, 0.76].map((time) => left[time * MIX_RATE]);
+    for (const [index, value] of [0.1, 0.3, 0.3, 0.1].entries())
+      expect(at[index]).toBeCloseTo(value, 5);
+    // One without a sound is not there, and changes nothing.
+    expect(placedSounds(mix, loaded)).toHaveLength(1);
   });
 
   it("are nothing if they are not there", async () => {

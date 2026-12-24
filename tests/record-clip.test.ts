@@ -69,6 +69,7 @@ beforeEach(() => {
     set: () => steps.push("mix"),
     cue() {},
     follow() {},
+    landed: () => steps.push("landed"),
     close() {},
   }));
   drawn.length = 0;
@@ -341,6 +342,20 @@ describe("videos over a clip that is recorded", () => {
     expect(films.pause).toHaveBeenCalledTimes(2);
     see("visible");
     await settle();
+    paint(4);
+    await result;
+  });
+
+  it("are heard in time again before the recorder goes on behind a cut", async () => {
+    const cuts: Clip["cuts"] = [{ start: 1, end: 3, kind: "manual" }];
+    const { result } = record({ cuts }, "blob:video", {});
+    await settle();
+    paint(0.5);
+    paint(1.1);
+    expect(steps).not.toContain("landed");
+    video!.dispatchEvent(new Event("seeked"));
+    await settle();
+    expect(steps.slice(-3)).toEqual(["hold", "landed", "go on"]);
     paint(4);
     await result;
   });

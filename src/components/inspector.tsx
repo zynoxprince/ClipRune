@@ -201,6 +201,7 @@ export function Inspector({
             clip={clip}
             time={source.time}
             tools={pictures}
+            problems={sound.problems}
             settings={settings}
             update={update}
             seek={seek}

@@ -41,6 +41,8 @@ const LEAVES_WITHIN = 0.015;
 const UNSTEADY = 0.1;
 /** Later than this, a sound begins in its middle. */
 const LATE = 0.02;
+/** What belongs to a picture must not get further away from it, in seconds. */
+const APART = 0.12;
 const THRESHOLD = -3;
 const RATIO = 20;
 
@@ -62,6 +64,8 @@ export function bufferOf(
 
 /** Something that has begun, with a gain of its own. */
 export type Played = { node: AudioBufferSourceNode; gain: GainNode };
+/** With the clip's and the context's time then, and how fast the clip was. */
+type Begun = Played & { time: number; seen: number; speed: number };
 /** Ends it at once, but without a click. */
 export function hush(context: AudioContext, { node, gain }: Played) {
   gain.gain.cancelScheduledValues(0);
@@ -131,7 +135,7 @@ export function createSoundStage(
   let playing: (Played & { offset: number }) | undefined;
   let placed: PlacedSound[] = [];
   /** Those that have begun since playback did, by their keys. */
-  const begun = new Map<string, Played>();
+  const begun = new Map<string, Begun>();
 
   let remover: NoiseNode | undefined;
   let closed = false;
@@ -222,22 +226,40 @@ export function createSoundStage(
     for (const sound of begun.values()) hush(context, sound);
     begun.clear();
   }
-  function startSounds(time: number, speed: number) {
+  /** Whether a sound is still where the picture is that it belongs to. */
+  function isInTime(sound: Begun, time: number, speed: number) {
+    const passed = (context.currentTime - sound.seen) * speed;
+    const isNear = Math.abs(sound.time + passed - time) < APART;
+    return isNear && sound.speed === speed;
+  }
+  function startSounds(time: number, speed: number, moves: boolean) {
     for (const sound of placed) {
-      // Sounds keep their own tempo, too. Only their peak has its moment.
-      const begins = (sound.time - time) / speed - sound.lead;
-      const seconds = sound.planes[0].length / MIX_RATE;
-      if (begins > SOON || begins <= -seconds || begun.has(sound.key)) continue;
+      const { key, lead, isSeen } = sound;
+      // Sounds keep their own tempo, too, and only their peak has its moment.
+      // But whoever sees a video go by faster also hears that.
+      const tempo = isSeen ? speed : 1;
+      const begins = (sound.time - time) / speed - lead / tempo;
+      const seconds = sound.planes[0].length / MIX_RATE / tempo;
+      if (begins > SOON || begins <= -seconds) continue;
+      const before = begun.get(key);
+      if (before) {
+        if (!isSeen || isInTime(before, time, speed)) continue;
+        hush(context, before);
+        begun.delete(key);
+      }
+      // While the video is on its way, its pictures stand still, too.
+      if (isSeen && !moves) continue;
       const now = context.currentTime;
       const node = context.createBufferSource();
       node.buffer = bufferOf(context, sound);
+      node.playbackRate.value = tempo;
       const gain = context.createGain();
       gain.gain.value = begins < -LATE ? 0 : sound.gain;
       if (begins < -LATE) gain.gain.setTargetAtTime(sound.gain, now, GLIDE);
       node.connect(gain).connect(over);
       node.onended = () => gain.disconnect();
-      node.start(now + Math.max(0, begins), Math.max(0, -begins));
-      begun.set(sound.key, { node, gain });
+      node.start(now + Math.max(0, begins), Math.max(0, -begins) * tempo);
+      begun.set(key, { node, gain, time, seen: now, speed });
     }
   }
   function stop() {
@@ -307,6 +329,7 @@ export function createSoundStage(
         return stop();
       }
       hide(time, speed);
+      const moves = !last || time > last.time;
       const goesOn = playsOn(time, speed);
       if (mix.music && staged?.music) {
         setBed(gainAt(mix.music.gains, time));
@@ -318,9 +341,20 @@ export function createSoundStage(
       if (!goesOn) stopSounds();
       if (!mix.sounds) return;
       setOver(gainAt(mix.sounds.gains, time));
-      startSounds(time, speed);
+      startSounds(time, speed, moves);
     },
-    /** Playback has stopped. */
+    /**
+     * Nobody has heard how a jump took its time, so what belongs to a picture
+     * can begin with it again, instead of being a little ahead from here on.
+     */
+    landed() {
+      for (const { key, isSeen } of placed) {
+        const sound = begun.get(key);
+        if (!isSeen || !sound) continue;
+        hush(context, sound);
+        begun.delete(key);
+      }
+    },
     /** What is hidden stays so until it is known where playback goes on. */
     pause: stop,
     close() {

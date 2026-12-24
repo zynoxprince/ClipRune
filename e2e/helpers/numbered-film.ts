@@ -13,20 +13,26 @@ function numberOf(columns: readonly number[]) {
   );
 }
 
+/** What is heard in such a video, in Hz: every second has its own pitch. */
+export const pitchOf = (second: number) => 500 + 250 * second;
+
 /** Makes a video whose pictures say which one of them it is, from 0 on. */
 export function numberedFilm(
   testInfo: TestInfo,
   name: string,
-  { seconds = 10, rate = 30 } = {},
+  { seconds = 10, rate = 30, silent = false } = {},
 ): string {
   const file = testInfo.outputPath(name);
   execFileSync("ffmpeg", [
     ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"],
     `color=black:size=640x360:rate=${rate}:duration=${seconds}`,
-    ...["-f", "lavfi", "-i", `sine=frequency=880:duration=${seconds}`],
+    ...["-f", "lavfi", "-i"],
+    `aevalsrc=0.1*sin(2*PI*t*(${pitchOf(0)}+${pitchOf(1) - pitchOf(0)}*floor(t))):s=48000:d=${seconds}`,
     "-vf",
     `format=gray,geq=lum='255*mod(floor(N/pow(2\\,floor(X/64)))\\,2)',format=yuv420p`,
-    ...["-c:v", "libx264", "-crf", "12", "-g", "60", "-c:a", "aac", file],
+    ...["-c:v", "libx264", "-crf", "12", "-g", "60"],
+    ...(silent ? ["-an"] : ["-c:a", "aac"]),
+    file,
   ]);
   return file;
 }

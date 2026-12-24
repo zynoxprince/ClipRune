@@ -16,7 +16,10 @@ import type { Waveform } from "@/lib/waveform";
 
 const db = (gain: number) => 20 * Math.log10(gain);
 const music = { id: "song", name: "Song.mp3" };
-type Heard = Pick<Project, "words" | "waveform" | "cues" | "parts" | "bleeps">;
+type Heard = Pick<
+  Project,
+  "words" | "waveform" | "cues" | "parts" | "bleeps" | "broll"
+>;
 const project = (settings: SoundSettings & Partial<Heard>) => ({
   cues: [],
   ...settings,
@@ -458,6 +461,55 @@ describe("sounds over a clip", () => {
     expect(hasSounds(project({ music, evenLoudness: true }), quiet)).toBe(
       false,
     );
+  });
+});
+
+describe("the own sound of a video over a clip", () => {
+  const film = (volume?: number) => ({
+    broll: [
+      {
+        ...{ id: "film", start: 4, end: 9, prompt: "Bakery" },
+        film: { seconds: 12, volume },
+      },
+    ],
+  });
+  const range = clip(0, 20, [[2, 3]]);
+
+  it("is a part of the mix, as loud beside the voice as somebody likes", () => {
+    expect(soundMix(project(film()), range)).toBeUndefined();
+    const waveform = heard([[20, -24]]);
+    const mixed = (volume: number) =>
+      soundMix(project({ waveform, ...film(volume) }), range)!;
+    const { sounds, voice, limited } = mixed(100);
+    // As loud as this quiet recording, which stays as it is.
+    expect(sounds!.list).toHaveLength(1);
+    expect(sounds!.list[0]).toMatchObject({
+      sound: { id: "film", film: { seconds: 5 } },
+      time: 3,
+    });
+    expect(db(sounds!.list[0].gain)).toBeCloseTo(-10, 0);
+    expect(voice.every((gain) => gain === 1)).toBe(true);
+    expect(limited).toBe(true);
+    const half = mixed(50).sounds!.list[0].gain;
+    expect(db(half / sounds!.list[0].gain)).toBeCloseTo(-12, 1);
+  });
+
+  it("does not follow the volume of the sounds that are added", () => {
+    const sounds = [{ id: "a", time: 4, sound: "ding" as const }];
+    const list = (soundVolume: number) =>
+      soundMix(project({ soundVolume, ...film(80) }), { ...range, sounds })!
+        .sounds!.list;
+    expect(list(10)[0].gain).toBeLessThan(list(100)[0].gain);
+    expect(list(10)[1].gain).toBe(list(100)[1].gain);
+    expect(list(0)[1].sound).toMatchObject({ id: "film" });
+  });
+
+  it("makes it matter how loud a recording is", () => {
+    expect(hasSounds(project(film(20)), range)).toBe(true);
+    expect(needsLoudness(project(film(20)), range)).toBe(true);
+    expect(hasSounds(project(film()), range)).toBe(false);
+    // Another clip does not show it.
+    expect(needsLoudness(project(film(20)), clip(10, 20))).toBe(false);
   });
 });
 

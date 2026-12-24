@@ -12,6 +12,11 @@ export type BrollFilm = {
   seconds: number;
   /** Where in the file it begins, in seconds. It starts over at the end. */
   from?: number;
+  /**
+   * How loud its own sound is: 100 is as loud as a voice, and nobody hears it
+   * without this.
+   */
+  volume?: number;
 };
 /** Something shown over the video for a few seconds (source time). */
 export type Broll = {

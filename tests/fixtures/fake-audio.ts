@@ -67,6 +67,7 @@ class FakeGain extends FakeNode {
 }
 export class FakeTrack extends FakeNode {
   buffer: unknown;
+  readonly playbackRate = { value: 1 };
   loop = false;
   loopStart = 0;
   loopEnd = 0;

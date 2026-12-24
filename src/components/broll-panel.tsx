@@ -11,11 +11,12 @@ import {
 import { getImageModel } from "@/lib/ai-models";
 import { cutawayOf } from "@/lib/broll-render";
 import { getBrollThumb } from "@/lib/broll-store";
+import { LONGEST_FILM_SOUND } from "@/lib/clip-sounds";
 import {
   cutawaysIn,
   cutawayWord,
   endAfter,
-  filmFrom,
+  filmWith,
   longestStay,
   momentOf,
   secondsOnScreen,
@@ -64,6 +65,7 @@ export function BrollPanel({
   clip,
   time,
   tools,
+  problems,
   settings,
   update,
   seek,
@@ -73,6 +75,8 @@ export function BrollPanel({
   clip?: Clip;
   time: number;
   tools: BrollTools;
+  /** Why some videos cannot be heard, by the ids of their cutaways. */
+  problems: ReadonlyMap<string, string>;
   settings: Settings;
   update: (changes: Partial<Project>) => boolean;
   seek: (time: number) => void;
@@ -145,6 +149,7 @@ export function BrollPanel({
                   clip={clip}
                   time={time}
                   tools={tools}
+                  problem={problems.get(item.id)}
                   canDraw={!!settings.key.trim()}
                   onToggle={() => toggle(item)}
                   onChange={(changes) => change(item, changes)}
@@ -172,6 +177,7 @@ function Cutaway({
   clip,
   time,
   tools,
+  problem,
   canDraw,
   onToggle,
   onChange,
@@ -183,6 +189,8 @@ function Cutaway({
   clip: Clip;
   time: number;
   tools: BrollTools;
+  /** Why nobody hears its own sound. */
+  problem?: string;
   /** There is a key for the image model. */
   canDraw: boolean;
   onToggle: () => void;
@@ -260,11 +268,30 @@ function Cutaway({
               onChange({ end: endAfter(clip, item.start, stay) })
             }
           />
-          {film && (
+          {film && seconds > rest + 0.05 && (
             <p className="hint">
-              {seconds > rest + 0.05
-                ? `It is over after ${rest.toFixed(1)} s, and starts over then.`
-                : "Its own sound is not heard."}
+              It is over after {rest.toFixed(1)} s, and starts over then.
+            </p>
+          )}
+          {film && (
+            <Slider
+              label="Its own sound"
+              value={film.volume ?? 0}
+              min={0}
+              max={100}
+              step={5}
+              text={film.volume ? `${film.volume}%` : "Off"}
+              onChange={(volume) =>
+                onChange({ film: filmWith(film, { volume }) })
+              }
+            />
+          )}
+          {!!film?.volume && problem && !missing && (
+            <p className="error-text">{problem}</p>
+          )}
+          {!!film?.volume && !problem && seconds > LONGEST_FILM_SOUND && (
+            <p className="hint">
+              It is heard for the first {LONGEST_FILM_SOUND / 60} minutes.
             </p>
           )}
           {!item.own && (
@@ -356,7 +383,7 @@ function Beginning({
       max={latest}
       step={0.1}
       text={formatTime(from, true)}
-      onChange={(at) => onChange({ film: filmFrom(film, at) })}
+      onChange={(from) => onChange({ film: filmWith(film, { from }) })}
     />
   );
 }

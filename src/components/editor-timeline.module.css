@@ -168,7 +168,7 @@
   );
 }
 
-.picture svg {
+.picture > svg {
   position: absolute;
   top: var(--below);
   left: 0;
@@ -295,6 +295,12 @@
   height: 22px;
 }
 
+/* Says right next to its name that a video is heard, too. */
+.cutaway svg {
+  flex: none;
+  margin-right: 12px;
+}
+
 /* Above the clip's handles, or a text that opens it could not be trimmed. */
 .texts {
   position: absolute;
@@ -389,10 +395,7 @@
 }
 
 .bleep svg {
-  position: static;
   flex: none;
-  width: 11px;
-  height: 11px;
 }
 
 .byItself {

@@ -88,7 +88,8 @@ async function prepareSound(
   }
   if (mix.sounds) {
     const { loadSounds } = await import("./sound-library");
-    sound.sounds = await loadSounds(mix.sounds.list);
+    const source = { projectId: project.id, signal };
+    sound.sounds = await loadSounds(mix.sounds.list, source);
     signal.throwIfAborted();
   }
   return sound;

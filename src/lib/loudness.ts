@@ -47,13 +47,10 @@ function weighting(sampleRate: number): [Biquad, Biquad] {
 /** Adds up the weighted energy of one channel as its samples stream by. */
 function createEar(sampleRate: number) {
   const [shelf, pass] = weighting(sampleRate);
-  let x1 = 0,
-    x2 = 0,
-    y1 = 0,
-    y2 = 0,
-    z1 = 0,
-    z2 = 0;
+  /** What both filters remember. Numbers of its own keep the loop fast. */
+  const memory = new Float64Array(6);
   return (samples: Float32Array, from: number, to: number) => {
+    let [x1, x2, y1, y2, z1, z2] = memory;
     let energy = 0;
     for (let index = from; index < to; index++) {
       const x = Number.isFinite(samples[index]) ? samples[index] : 0;
@@ -72,6 +69,7 @@ function createEar(sampleRate: number) {
       z1 = z;
       energy += z * z;
     }
+    memory.set([x1, x2, y1, y2, z1, z2]);
     return energy;
   };
 }

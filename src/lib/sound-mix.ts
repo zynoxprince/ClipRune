@@ -1,5 +1,5 @@
 import { hiddenTimes } from "./bleep-times";
-import { clipSounds, type HeardSound } from "./clip-sounds";
+import { clipSounds, filmSounds, type HeardSound } from "./clip-sounds";
 import { keptRanges, speedOf, type ClipRange, type Sound } from "./cuts";
 import { amplitude, loudnessOf, overallLoudness, powerOf } from "./loudness";
 import { shared, wordedParts } from "./said";
@@ -104,9 +104,10 @@ export function soundMix(
   const kept = keptRanges(clip);
   if (!kept.length) return undefined;
   const sounds = clipSounds(project, clip);
+  const films = filmSounds(project, clip);
   const hidden = hiddenTimes(project, clip);
-  const changes = mono || noise || music || sounds.length || hidden.length;
-  if (!louder && !changes) return undefined;
+  const adds = !!music || sounds.length > 0 || films.length > 0;
+  if (!louder && !adds && !mono && !noise && !hidden.length) return undefined;
   const speed = speedOf(clip);
   const duration = splicedDuration(kept) / speed;
   const count = stepsIn(duration);
@@ -144,8 +145,10 @@ export function soundMix(
   const list: HeardSound[] = sounds.map((sound) => {
     return { ...sound, gain: sound.gain * level };
   });
+  const beside = fitting(project, kept);
+  for (const film of films) list.push({ ...film, gain: film.gain * beside });
   // It goes with the volume of the voice that it is heard instead of.
-  const beep = BEEP * (volume / 100) * fitting(project, kept);
+  const beep = BEEP * (volume / 100) * beside;
   if (beeps(project) && beep)
     for (const [time, end] of hidden)
       list.push({ sound: "beep", time, seconds: end - time, gain: beep });
@@ -163,7 +166,7 @@ export function soundMix(
     ...(hidden.length && { hidden }),
     mono,
     noise,
-    limited: volume > 100 || !!evenLoudness || !!music || !!sounds.length,
+    limited: volume > 100 || !!evenLoudness || adds,
     music: under,
     sounds: over,
   };
@@ -198,6 +201,7 @@ type Mixed = Parameters<typeof soundMix>;
 export const hasSounds = (project: Mixed[0], clip?: Mixed[1]): boolean =>
   !!clip &&
   (clipSounds(project, clip).length > 0 ||
+    filmSounds(project, clip).length > 0 ||
     (beeps(project) && hiddenTimes(project, clip).length > 0));
 /**
  * Whether it matters how loud a recording is: to make it louder or quieter, or

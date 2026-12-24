@@ -18,7 +18,7 @@ import {
 import {
   cutawaysIn,
   cutawayWord,
-  filmFrom,
+  filmWith,
   newStay,
   placeCutaways,
   sortCutaways,
@@ -200,12 +200,13 @@ export function useBroll({
     const prompt = nameOf(file);
     // Somebody has found the file that was missing on this device.
     const isBack = isMissing(item.id) && prompt === item.prompt;
+    const { from, volume } = item.film ?? {};
     try {
       const { blob, film } = await readFile(file);
       await put(item, blob, {
         prompt,
         own: true,
-        film: film && (isBack ? filmFrom(film, item.film?.from ?? 0) : film),
+        film: film && filmWith(film, { volume, ...(isBack && { from }) }),
         // Another picture has another middle.
         ...(!isBack && { x: undefined, y: undefined }),
       });

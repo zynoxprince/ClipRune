@@ -54,7 +54,9 @@ beforeEach(() => {
 
 async function run(
   settings: Partial<VisualSettings> &
-    Partial<Pick<Project, "waveform" | "audioOnly" | "cues" | "words">>,
+    Partial<
+      Pick<Project, "waveform" | "audioOnly" | "cues" | "words" | "broll">
+    >,
   {
     clip = {},
     signal = new AbortController().signal,
@@ -181,6 +183,25 @@ describe("the sound of an export", () => {
       run({ waveform: quietVoice }, { clip: { sounds } }),
     ).rejects.toThrow("“Gong” is not here.");
     expect(state.native).toHaveBeenCalledOnce();
+  });
+
+  it("has the own sound of a video that is seen over the clip", async () => {
+    const loaded = new Map([["film", { planes: [], lead: 0 }]]);
+    state.loadSounds.mockResolvedValue(loaded);
+    const { signal } = new AbortController();
+    const broll = [
+      {
+        ...{ id: "film", start: 2, end: 6, prompt: "Bakery", own: true },
+        film: { seconds: 9, volume: 50 },
+      },
+    ];
+    const { sound } = await run({ waveform: quietVoice, broll }, { signal });
+    expect(sound!.sounds).toBe(loaded);
+    const [list, source] = state.loadSounds.mock.lastCall!;
+    expect(list).toMatchObject([{ sound: { id: "film" }, time: 2 }]);
+    // Its file is among those of the project, and reading it can be stopped.
+    expect(source).toMatchObject({ projectId: expect.any(String) });
+    expect(source.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("measures the noise that it removes, and only that", async () => {

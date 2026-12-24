@@ -294,6 +294,7 @@ export async function recordClip({
         const land = async () => {
           await itsPicture(source);
           if (!away) await held?.resume();
+          stage?.landed();
           jumping = false;
           if (away || signal.aborted) return;
           if (running.state === "paused") running.resume();

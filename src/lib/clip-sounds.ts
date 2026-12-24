@@ -2,11 +2,12 @@ import {
   heardIn,
   outputClock,
   outputDuration,
+  outputTimeAt,
   sourceClock,
   type ClipRange,
 } from "./cuts";
-import { cutawaysIn } from "./cutaways";
-import type { AnySound } from "./effect-sounds";
+import { cutawaysIn, secondsOnScreen } from "./cutaways";
+import type { AnySound, FilmSound } from "./effect-sounds";
 import { GLIDE_SECONDS } from "./scene-motion";
 import { scenesOf } from "./scenes";
 import { HAPPENINGS } from "./sound-settings";
@@ -89,6 +90,33 @@ export function addedSounds(
       }
   return added.sort((a, b) => a.time - b.time);
 }
+
+/** So much is heard of a video that stays for longer, in seconds. */
+export const LONGEST_FILM_SOUND = 300;
+/** Shorter than this, a video is not even seen for a whole picture. */
+const LEAST_FILM_SOUND = 0.02;
+/** What is heard of the videos that are seen over a clip, in their order. */
+export const filmSounds = (
+  { broll }: Pick<Partial<Project>, "broll">,
+  clip: ClipRange,
+): HeardSound<FilmSound>[] =>
+  cutawaysIn(broll, clip).flatMap((item) => {
+    const { id, prompt: name, film } = item;
+    if (!film?.volume) return [];
+    const { from = 0, seconds: until, volume } = film;
+    const stays = Math.min(secondsOnScreen(clip, item), LONGEST_FILM_SOUND);
+    // Whoever moves it around does not change what is heard of it.
+    const seconds = Math.round(stays * 1000) / 1000;
+    if (seconds < LEAST_FILM_SOUND) return [];
+    return [
+      {
+        sound: { id, name, film: { from, until, seconds } },
+        time: outputTimeAt(clip, item.start),
+        gain: (volume / 100) ** 2,
+      },
+    ];
+  });
+
 /** The same ones, for somebody who wants to change them one by one. */
 export function asOwnSounds(
   added: readonly HeardSound<SoundChoice>[],

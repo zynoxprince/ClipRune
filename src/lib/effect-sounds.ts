@@ -1,4 +1,4 @@
-import type { SoundChoice } from "./types";
+import type { MusicChoice, SoundChoice } from "./types";
 
 /** What a sound is good for, which is how people look for one. */
 export type EffectGroup = "move" | "notice" | "react";
@@ -81,7 +81,20 @@ const BEEP = {
 } as const satisfies Effect;
 /** Everything that ClipRune can make. */
 export type MadeSound = EffectId | typeof BEEP.id;
-export type AnySound = SoundChoice | MadeSound;
+/** The own sound of a video that is seen over a clip, under the id of that. */
+export type FilmSound = MusicChoice & {
+  film: {
+    /** Where in its file it begins, in seconds. */
+    from: number;
+    /** Length of the file, after which it starts over. */
+    until: number;
+    /** How long it is heard. */
+    seconds: number;
+  };
+};
+export type AnySound = SoundChoice | MadeSound | FilmSound;
+export const isFilmSound = (sound: AnySound): sound is FilmSound =>
+  typeof sound === "object" && "film" in sound;
 
 const effectOf = (sound: MadeSound): Effect =>
   [...EFFECTS, BEEP].find(({ id }) => id === sound)!;
@@ -89,7 +102,11 @@ export const soundName = (sound: AnySound): string =>
   typeof sound === "string" ? effectOf(sound).name : sound.name;
 /** Names what is heard, among all sounds that there are. */
 export const soundKey = (sound: AnySound): string =>
-  typeof sound === "string" ? sound : sound.id;
+  typeof sound === "string"
+    ? sound
+    : isFilmSound(sound)
+      ? [sound.id, sound.film.from, sound.film.seconds].join()
+      : sound.id;
 
 export type Extent = {
   /** How long it is. */

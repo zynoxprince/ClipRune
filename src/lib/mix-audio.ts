@@ -1,6 +1,6 @@
 import { MAX_CHUNK_FRAMES, type AudioReader } from "./audio-reader";
 import { cleanAudio } from "./clean-audio";
-import { soundKey } from "./effect-sounds";
+import { isFilmSound, soundKey } from "./effect-sounds";
 import { createLimiter } from "./limiter";
 import type { Noise } from "./noise-remover";
 import { foldToStereo, resampleAudio } from "./resample";
@@ -89,8 +89,10 @@ export type PlacedSound = LoadedSound & {
   /** When its peak is heard, in seconds of the finished clip. */
   time: number;
   gain: number;
+  /** It belongs to a picture that moves, and has to go along with that. */
+  isSeen?: boolean;
 };
-/** All sounds of a mix that are there, in the order of their peaks. */
+/** All sounds of a mix that are there. */
 export const placedSounds = (
   { sounds }: SoundMix,
   loaded?: LoadedSounds,
@@ -105,6 +107,7 @@ export const placedSounds = (
         time,
         gain,
         key: [key, time, seconds].join(),
+        ...(isFilmSound(sound) && { isSeen: true }),
       },
     ];
   });

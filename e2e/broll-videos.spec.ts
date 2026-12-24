@@ -2,8 +2,15 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import type { Clip, Project } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
+import { decodeSound } from "./helpers/decoded-sound";
 import { dropFiles } from "./helpers/drop";
-import { numberedFilm, numberIn, numbersOf } from "./helpers/numbered-film";
+import {
+  numberedFilm,
+  numberIn,
+  numbersOf,
+  pitchOf,
+} from "./helpers/numbered-film";
+import { tapSpeakers } from "./helpers/speakers";
 import { backup, makeFilm, openTalk } from "./helpers/talk";
 
 const button = (page: Page, name: string) =>
@@ -44,7 +51,7 @@ async function expectAt(page: Page, time: number, picture: number) {
   await page.getByLabel("Video playhead").fill(`${time}`);
   await expect.poll(() => numberIn(page), `at ${time} s`).toBe(picture);
 }
-/** The numbers in the file that somebody gets. */
+/** The place of the file that somebody gets. */
 async function exported(page: Page, testInfo: TestInfo, method?: "capture") {
   await button(page, "Export clip").click();
   await page.getByLabel("Video format").selectOption("webm");
@@ -54,7 +61,7 @@ async function exported(page: Page, testInfo: TestInfo, method?: "capture") {
   const file = testInfo.outputPath(`${method ?? "direct"}.webm`);
   await (await downloading).saveAs(file);
   await button(page, "Close dialog").click();
-  return numbersOf(file, method && RATE);
+  return file;
 }
 
 test("a video over a clip shows each picture where it belongs, in the editor and in the file", async ({
@@ -102,7 +109,7 @@ test("a video over a clip shows each picture where it belongs, in the editor and
   await expectAt(page, 2.55, 106);
   await expectAt(page, 1.5, -1);
 
-  const pictures = await exported(page, testInfo);
+  const pictures = numbersOf(await exported(page, testInfo));
   expect(pictures).toHaveLength(240);
   // It fades in and out. Between that, there is exactly one after the other.
   const [first, last] = [69, 173];
@@ -153,7 +160,8 @@ test("a video over a clip plays with it, and is recorded like that", async ({
     .poll(async () => Math.abs((await numberIn(page)) - moment * RATE))
     .toBeLessThan(2);
 
-  const pictures = await exported(page, testInfo, "capture");
+  const recorded = await exported(page, testInfo, "capture");
+  const pictures = numbersOf(recorded, RATE);
   // A busy machine is late, but never lost.
   for (const time of [1, 1.5, 2, 2.5]) {
     const late = time * RATE - pictures[Math.round(time * RATE)];
@@ -182,8 +190,103 @@ test("a short video starts over, for as long as somebody wants to see it", async
   ).toBeVisible();
   await expectAt(page, 2.15, 19);
   await page.getByLabel("Stays for").fill("0.5");
-  await expect(page.getByText("Its own sound is not heard.")).toBeVisible();
+  await expect(entry(page, /blink/)).toContainText("0.5 of 1.0 s");
   await expect(page.getByText(/and starts over then/)).toHaveCount(0);
+});
+
+test("the own sound of a video over a clip belongs to its pictures, for whoever wants to hear it", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  const heard = await tapSpeakers(page);
+  await openClip(page, testInfo);
+  await openTool(page, "B-roll");
+  await page.getByLabel("Video playhead").fill("1");
+  await files(page).setInputFiles(numberedFilm(testInfo, "waves.mp4"));
+  const volume = page.getByLabel("Its own sound");
+  await expect(volume).toHaveValue("0");
+  await expect(volume).toHaveAttribute("aria-valuetext", "Off");
+  const block = page.getByTitle("waves: drag to move, click to change");
+  await expect(block.locator("svg")).toHaveCount(0);
+  await page.getByLabel("Begins at").fill("2");
+  await volume.fill("100");
+  await expect(block.locator("svg")).toBeInViewport({ ratio: 1 });
+
+  /** The second of the video that is seen at a moment of the clip. */
+  const secondAt = (time: number) =>
+    time >= 1 && time < 6 ? Math.floor(time - 1 + 2) : -1;
+  const place = () =>
+    page
+      .locator(".source-video")
+      .evaluate((video) => (video as HTMLVideoElement).currentTime);
+  await button(page, "Repeat").click();
+  await button(page, "Play").click();
+  const found = new Set<number>();
+  await expect
+    .poll(
+      async () => {
+        // What is measured is a moment old when somebody gets to know it.
+        const second = secondAt((await place()) - 0.25);
+        const right = await heard(pitchOf(second));
+        const wrong = await heard(pitchOf(second + 1));
+        if (second < 0 || secondAt(await place()) !== second) return found.size;
+        expect(wrong, `in second ${second}`).toBeLessThan(-60);
+        // Reading it from its file takes a moment.
+        if (right > -45) found.add(second);
+        return found.size;
+      },
+      { intervals: [50], timeout: 30_000 },
+    )
+    .toBeGreaterThan(2);
+  await button(page, "Pause").click();
+  await volume.fill("50");
+
+  for (const method of [undefined, "capture"] as const) {
+    const { level } = decodeSound(await exported(page, testInfo, method));
+    // Recordings can be a bit late.
+    const early = method ? 0.35 : 0.25;
+    for (const [begin, second] of [
+      [1, 2],
+      [3, 4],
+      [5, 6],
+    ]) {
+      const loud = level(pitchOf(second), begin + early, begin + 0.75);
+      // Half as loud as the voice, for an ear.
+      expect(loud, `${method} at ${begin} s`).toBeGreaterThan(-35);
+      expect(loud).toBeLessThan(-26);
+      const other = level(pitchOf(second), begin + 1 + early, begin + 1.95);
+      expect(other).toBeLessThan(loud - 25);
+    }
+    for (const second of [0, 1, 2, 7])
+      for (const from of [0.1, 6.5])
+        expect(level(pitchOf(second), from, from + 0.8)).toBeLessThan(-60);
+    // The video under it is as loud as ever.
+    expect(level(330, 2, 5)).toBeCloseTo(level(330, 6.5, 7.5), 0);
+  }
+});
+
+test("a video without a sound says so, and does not get in the way", async ({
+  page,
+}, testInfo) => {
+  await openClip(page, testInfo, { clip: { end: 2 } });
+  await openTool(page, "B-roll");
+  const waves = numberedFilm(testInfo, "waves.mp4", { silent: true });
+  await files(page).setInputFiles(waves);
+  const reason = page.getByText("This video has no sound.");
+  await expect(entry(page, /waves/)).toBeVisible();
+  await expect(reason).toHaveCount(0);
+  await page.getByLabel("Its own sound").fill("40");
+  await expect(reason).toBeVisible();
+  const { seconds, level } = decodeSound(await exported(page, testInfo));
+  expect(seconds).toBeCloseTo(2, 1);
+  expect(level(330, 0.5, 1.5)).toBeGreaterThan(-25);
+  // Another file has one.
+  const choosing = page.waitForEvent("filechooser");
+  await button(page, "Use another video").click();
+  await (await choosing).setFiles(numberedFilm(testInfo, "boats.mp4"));
+  await expect(entry(page, /boats/)).toBeVisible();
+  await expect(page.getByLabel("Its own sound")).toHaveValue("40");
+  await expect(reason).toHaveCount(0);
 });
 
 test("a project from another device says which videos it needs, and keeps their part", async ({
@@ -307,6 +410,7 @@ for (const [device, viewport] of [
     const film = { width: 640, height: 640, color: "blue", seconds: 3 };
     await files(page).setInputFiles(makeFilm(testInfo, film, "boats.mp4"));
     await expect(entry(page, /boats/)).toHaveAttribute("aria-expanded", "true");
+    await page.getByLabel("Its own sound").fill("30");
     for (const theme of ["light", "dark"] as const) {
       await showColors(page, theme);
       await expectAccessible(page, ".inspector");

@@ -56,6 +56,7 @@ const broll = z
       .object({
         seconds: seconds.positive().max(PROJECT_LIMITS.filmSeconds),
         from: seconds.optional(),
+        volume: z.number().min(0).max(100).optional(),
       })
       .refine(({ seconds, from = 0 }) => from < seconds)
       .optional(),

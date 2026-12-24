@@ -109,11 +109,19 @@ export function filmTime(
     : time - start;
   return (film.from ?? 0) + (seen % roundOf(film));
 }
-/** The same video, which begins at another moment of its file. */
-export const filmFrom = ({ seconds }: BrollFilm, from: number): BrollFilm => {
+/** The same video with another beginning or volume, or the usual ones. */
+export function filmWith(
+  film: BrollFilm,
+  changes: Omit<BrollFilm, "seconds">,
+): BrollFilm {
+  const { seconds, from = 0, volume = 0 } = { ...film, ...changes };
   const start = Math.round(Math.max(0, Math.min(from, seconds)) * 1000) / 1000;
-  return start > 0 && start < seconds ? { seconds, from: start } : { seconds };
-};
+  return {
+    seconds,
+    ...(start > 0 && start < seconds && { from: start }),
+    ...(volume > 0 && { volume }),
+  };
+}
 /**
  * A cutaway that begins earlier or later. A video loses what would have been
  * seen until then, so that everything after that stays where it is in a clip.
@@ -130,7 +138,7 @@ export function beginAt(item: Broll, start: number, clip?: ClipRange): Broll {
     (start < item.start
       ? -between({ start, end: item.start })
       : between({ start: item.start, end: start }) % roundOf(film));
-  return { ...item, start, film: filmFrom(film, from) };
+  return { ...item, start, film: filmWith(film, { from }) };
 }
 
 /**

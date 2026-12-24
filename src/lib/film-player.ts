@@ -1,7 +1,7 @@
 import { activeBroll } from "./broll";
 import type { Films } from "./broll-render";
 import { findBrollFile } from "./broll-store";
-import type { ClipRange } from "./cuts";
+import { speedOf, type ClipRange } from "./cuts";
 import { filmTime } from "./cutaways";
 import { pictureVersion } from "./picture-registry";
 import type { Broll } from "./types";
@@ -11,12 +11,18 @@ import { goesFurther, isLate, itsPicture, moveTo, sendTo } from "./video-moves";
 const OPEN = 2;
 /** A video is opened when it is this close, in seconds of the source. */
 const SOON = 10;
-/** Nobody notices this in a picture without sound, in seconds. */
+/** Getting going takes a video about as long as this, in seconds. */
+const RUN_UP = 0.04;
+/** Nobody notices this for a moment, in seconds. */
 const LATE = 0.05;
 /** More than this is too much to catch up with. */
 const LOST = 0.4;
-/** How much faster it plays until it is in time, or slower. */
-const CATCH_UP = 0.08;
+/** For each second that it is late, a video plays so much faster, */
+const CATCH_UP = 3;
+/** but never more than that, */
+const HURRY = 0.25;
+/** and in steps of this, instead of another speed for each picture. */
+const STEP = 0.05;
 /** After so many milliseconds, any picture is better than the one before. */
 const PATIENCE = 500;
 /** Whoever waits for a picture does not wait longer than this. */
@@ -145,20 +151,25 @@ export function createFilmPlayer(
       films.delete(id);
     }
     const active = activeBroll(items, time);
-    let next: Film | undefined;
+    /** What begins until then has to get going now. */
+    const next = time + RUN_UP * speed * (clip ? speedOf(clip) : 1);
+    let seen: Film | undefined;
     for (const item of near) {
       const film = films.get(item.id) ?? open(item.id);
       films.set(item.id, film);
       if (item === active) {
-        next = film;
+        seen = film;
         put(film, filmTime(item, item.film!, time, clip), speed);
       }
       // The others wait where they begin.
-      else put(film, item.film!.from ?? 0, 0);
+      else {
+        const isNext = item.start > time && item.start < next;
+        put(film, item.film!.from ?? 0, isNext ? speed : 0);
+      }
     }
-    const isWaiting = !speed && !!next && !hasPicture(next) && !isBroken(next);
-    if (next !== shown || !isWaiting) since = undefined;
-    shown = next;
+    const isWaiting = !speed && !!seen && !hasPicture(seen) && !isBroken(seen);
+    if (seen !== shown || !isWaiting) since = undefined;
+    shown = seen;
     clearTimeout(timer);
     if (!isWaiting) return;
     since ??= performance.now();
@@ -246,9 +257,10 @@ function put(film: Film, time: number, speed: number) {
     return;
   }
   if (Math.abs(late) > LOST) return jump(film, time);
-  const isInTime = Math.abs(late) < LATE;
-  const rate = speed * (isInTime ? 1 : 1 + Math.sign(late) * CATCH_UP);
-  if (video.playbackRate !== rate) video.playbackRate = rate;
+  const wanted = 1 + Math.max(-HURRY, Math.min(late * CATCH_UP, HURRY));
+  // Once it hurries, it does so until it is in time.
+  if (Math.abs(wanted - video.playbackRate / speed) > 0.75 * STEP)
+    video.playbackRate = speed * (Math.round(wanted / STEP) * STEP);
 }
 
 /** Goes on somewhere else, and shows where it was until it is there. */

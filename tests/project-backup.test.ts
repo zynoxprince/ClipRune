@@ -252,6 +252,7 @@ describe("portable project backups", () => {
         { id: "a", ...place, film: { seconds: 12.5, from: 3.25 } },
         { id: "b", ...place, film: { seconds: 0.4 } },
         { id: "c", ...place },
+        { id: "d", ...place, film: { seconds: 9, from: 1, volume: 35 } },
       ],
     };
     const restore = (project: unknown) =>
@@ -265,6 +266,8 @@ describe("portable project backups", () => {
       { seconds: 5, from: 5 },
       { seconds: 5, from: -1 },
       { seconds: 100_000 },
+      { seconds: 5, volume: 101 },
+      { seconds: 5, volume: -1 },
       "waves.mp4",
     ])
       await expect(

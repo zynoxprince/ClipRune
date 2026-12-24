@@ -3,11 +3,14 @@ import {
   addedSounds,
   asOwnSounds,
   clipSounds,
+  filmSounds,
   soundsIn,
   sortSounds,
 } from "../src/lib/clip-sounds";
 import { extentOf, soundKey, soundName } from "../src/lib/effect-sounds";
 import type {
+  Broll,
+  BrollFilm,
   Clip,
   ClipSound,
   Cue,
@@ -307,5 +310,88 @@ describe("sounds that somebody has put into a clip", () => {
     expect(sortSounds(sounds)?.map(({ time }) => time)).toEqual([2, 5, 9]);
     expect(sounds[0].time).toBe(9);
     expect(sortSounds([])).toBeUndefined();
+  });
+});
+
+describe("the own sound of videos over a clip", () => {
+  const film = (
+    start: number,
+    end: number,
+    changes: Partial<BrollFilm> = {},
+    id = "film",
+  ): Broll => ({
+    ...{ id, start, end, prompt: "Bakery", own: true },
+    film: { seconds: 12, volume: 50, ...changes },
+  });
+  const only = [film(4, 9)];
+
+  it("is only there if somebody wants to hear it", () => {
+    const picture = { id: "a", start: 1, end: 3, prompt: "Bread", own: true };
+    const silent = film(4, 9, { volume: undefined });
+    expect(filmSounds({ broll: [picture, silent] }, clip(0, 20))).toEqual([]);
+    expect(
+      filmSounds({ broll: [film(4, 9, { volume: 0 })] }, clip(0, 20)),
+    ).toEqual([]);
+    expect(filmSounds({}, clip(0, 20))).toEqual([]);
+    expect(filmSounds({ broll: only }, clip(0, 20))).toEqual([
+      {
+        sound: {
+          ...{ id: "film", name: "Bakery" },
+          film: { from: 0, until: 12, seconds: 5 },
+        },
+        time: 4,
+        gain: 0.25,
+      },
+    ]);
+    const loud = film(4, 9, { volume: 100, from: 2.5 });
+    expect(filmSounds({ broll: [loud] }, clip(0, 20))).toMatchObject([
+      { sound: { film: { from: 2.5, until: 12 } }, gain: 1 },
+    ]);
+    // It is not one of the sounds that can be changed one by one.
+    expect(clipSounds({ cues: [], broll: only }, clip(0, 20))).toEqual([]);
+  });
+
+  it("goes on through cuts and other speeds, like its picture", () => {
+    const at = (range: ReturnType<typeof clip>) =>
+      filmSounds({ broll: only }, range).map(({ sound, time }) => [
+        time,
+        sound.film.seconds,
+      ]);
+    expect(at(clip(1, 20, { cuts: [left(2, 3), left(5, 6)] }))).toEqual([
+      [2, 4],
+    ]);
+    expect(at(clip(2, 20, { speed: 2 }))).toEqual([[1, 2.5]]);
+    // It begins with a clip that begins later, and ends with it.
+    expect(at(clip(6, 8))).toEqual([[0, 2]]);
+    // Nobody hears it where nobody sees it.
+    expect(at(clip(9, 20))).toEqual([]);
+    expect(at(clip(0, 20, { cuts: [left(3, 10)] }))).toEqual([]);
+    expect(at(clip(0, 20, { cuts: [left(4.01, 10)] }))).toEqual([]);
+  });
+
+  it("stays the same wherever somebody moves it", () => {
+    const keys = [0, 0.1, 0.7, 1 / 3, 12.345].map((moved) => {
+      const item = film(4.2 + moved, 9.3 + moved);
+      const [{ sound }] = filmSounds({ broll: [item] }, clip(0.3, 40));
+      return soundKey(sound);
+    });
+    expect(new Set(keys).size).toBe(1);
+    // It is another one where something else is heard.
+    const other = (item: Broll) =>
+      soundKey(filmSounds({ broll: [item] }, clip(0.3, 40))[0].sound);
+    expect(other(film(4.2, 9.4))).not.toBe(keys[0]);
+    expect(other(film(4.2, 9.3, { from: 1 }))).not.toBe(keys[0]);
+    expect(other(film(4.2, 9.3, {}, "other"))).not.toBe(keys[0]);
+    // How loud it is changes nothing about what has to be loaded.
+    expect(other(film(4.2, 9.3, { volume: 10 }))).toBe(keys[0]);
+    expect(soundName(filmSounds({ broll: only }, clip(0, 20))[0].sound)).toBe(
+      "Bakery",
+    );
+  });
+
+  it("is over after five minutes, or it would not fit into memory", () => {
+    const long = film(10, 1000, { seconds: 2000 });
+    const [{ sound }] = filmSounds({ broll: [long] }, clip(0, 1200));
+    expect(sound.film.seconds).toBe(300);
   });
 });

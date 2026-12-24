@@ -313,7 +313,8 @@ Sounds belong to a moment of the video, like captions. Trimming or splitting a c
 - **Fill** covers the frame, **Whole** shows all of it on a soft copy of itself, and **Half** shares the frame with the video. Captions then move to where the two meet. In a split screen, it takes the wide view.
 - Drag the picture in the preview to choose the visible part.
 - **Begins at** chooses the part of a video that is seen. When you drag its left edge on the timeline, the rest of it stays in place.
-- A video goes by as fast as it was recorded, whatever your clip leaves out and however fast it plays. If it stays for longer than it lasts, it starts over. Its own sound is not heard. Files can have up to 1 GB.
+- A video goes by as fast as it was recorded, whatever your clip leaves out and however fast it plays. If it stays for longer than it lasts, it starts over. Files can have up to 1 GB.
+- **Its own sound** lets you hear a video as well: the street, the machine, the person who is talking there. At 100% it is as loud as the voice of your recording, whatever it was in the file. Your video goes on under it. A small loudspeaker on the timeline tells which ones are heard. Only the first five minutes of each count, and nothing of it is transcribed.
 - Everything belongs to a moment of your video. Clips that share this moment share what covers it.
 
 Videos that you drop while this tool is open are shown over the clip. At any other time, ClipRune takes them for more of [your material](#several-videos-at-once), and the window that opens offers to show them over the clip instead.

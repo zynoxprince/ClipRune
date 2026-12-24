@@ -5,8 +5,8 @@ import {
   cutawayWord,
   dragCutaway,
   endAfter,
-  filmFrom,
   filmTime,
+  filmWith,
   longestStay,
   momentOf,
   nearestCutaways,
@@ -263,12 +263,27 @@ describe("a video among the pictures", () => {
   });
 
   it("can begin at any moment that it has", () => {
-    expect(filmFrom({ ...film, from: 3 }, 1.23456)).toEqual({
+    expect(filmWith({ ...film, from: 3 }, { from: 1.23456 })).toEqual({
       ...film,
       from: 1.235,
     });
     for (const from of [0, -2, 10, 99])
-      expect(filmFrom({ ...film, from: 3 }, from)).toEqual(film);
+      expect(filmWith({ ...film, from: 3 }, { from })).toEqual(film);
+  });
+
+  it("keeps how loud it is, until nobody wants to hear it", () => {
+    const loud = { ...film, from: 3, volume: 40 };
+    expect(filmWith(loud, { from: 2 })).toEqual({ ...loud, from: 2 });
+    expect(filmWith(loud, { from: 0 })).toEqual({ ...film, volume: 40 });
+    expect(filmWith(loud, { volume: 75 })).toEqual({ ...loud, volume: 75 });
+    expect(filmWith(loud, { volume: 0 })).toEqual({ ...film, from: 3 });
+    // Another file is as loud as the one before, and begins at its beginning.
+    expect(filmWith({ seconds: 2 }, { volume: loud.volume })).toEqual({
+      ...{ seconds: 2, volume: 40 },
+    });
+    expect(filmWith(film, { volume: undefined })).toEqual(film);
+    const item = { ...picture("a", 13, 20), film: loud };
+    expect(beginAt(item, 14).film).toEqual({ ...loud, from: 4 });
   });
 
   it("shows the same as before when it begins later", () => {

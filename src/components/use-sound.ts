@@ -1,12 +1,19 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { projectForClip } from "@/lib/appearance";
 import { wantsPauses } from "@/lib/bleep-times";
 import type { HeardSound } from "@/lib/clip-sounds";
-import { soundKey, type AnySound } from "@/lib/effect-sounds";
-import type { LoadedSounds } from "@/lib/mix-audio";
+import { isFilmSound, soundKey, type AnySound } from "@/lib/effect-sounds";
+import type { LoadedSound, LoadedSounds } from "@/lib/mix-audio";
 import { loadMusic, type DecodedMusic } from "@/lib/music-store";
 import type { Noise } from "@/lib/noise-remover";
+import { isMissing, onPictureChange } from "@/lib/picture-registry";
 import { loadSound } from "@/lib/sound-library";
 import { soundMix } from "@/lib/sound-mix";
 import { createSoundPlayer, type SoundPlayer } from "@/lib/sound-player";
@@ -75,7 +82,11 @@ export function useSound({
     clip,
     project?.duration,
   );
-  const { sounds, problems } = useLoadedSounds(mix?.sounds?.list, library);
+  const { sounds, problems } = useLoadedSounds(
+    mix?.sounds?.list,
+    library,
+    project?.id,
+  );
   useEffect(
     () => player.set(mix && { mix, music, noise, sounds }),
     [player, mix, music, noise, sounds],
@@ -108,58 +119,104 @@ export function useSound({
     /** The chosen track was removed, or never was on this device. */
     missing: !!id && !!library.tracks && !track,
     error: loaded?.id === id ? loaded?.error : undefined,
-    /** Why some of the sounds in the clip cannot be heard, by their keys. */
+    /** Why some of the sounds in the clip cannot be heard, by their ids. */
     problems,
   };
 }
 
+/** Somebody who trims a clip is not done with every step. */
+const SETTLED_MS = 200;
+
 const NONE: readonly HeardSound[] = [];
+const idOf = (sound: AnySound) =>
+  typeof sound === "string" ? sound : sound.id;
 /** Everything that is heard over a clip. What cannot be loaded is left out. */
 function useLoadedSounds(
   list = NONE,
   { sounds: files }: MusicLibrary,
+  projectId?: string,
 ): { sounds?: LoadedSounds; problems: ReadonlyMap<string, string> } {
   const [loaded, setLoaded] = useState<ReturnType<typeof useLoadedSounds>>({
     problems: new Map(),
   });
+  /** The videos over the clip that are not on this device. */
+  const missing = useSyncExternalStore(
+    onPictureChange,
+    () =>
+      list
+        .filter(({ sound }) => isFilmSound(sound) && isMissing(sound.id))
+        .map(({ sound }) => idOf(sound))
+        .join(),
+    () => "",
+  );
   // Edits make new lists all the time, mostly of what is there already.
   const wanted = useMemo(() => {
     const choices = new Map(list.map(({ sound }) => [soundKey(sound), sound]));
     return JSON.stringify(
-      [...choices].map(([key, sound]) => [
+      [...choices.values()].map((sound) => [
         sound,
         // A file that somebody has added again is a new one.
-        files?.find(({ id }) => id === key)?.addedAt,
+        isFilmSound(sound)
+          ? missing.split(",").includes(sound.id)
+          : files?.find(({ id }) => id === idOf(sound))?.addedAt,
       ]),
     );
-  }, [list, files]);
+  }, [list, files, missing]);
+  /** Videos take a moment to read, so what is known of them stays for now. */
+  const last = useRef<{
+    projectId?: string;
+    sounds: Map<string, LoadedSound>;
+    problems: Map<string, string>;
+  }>(undefined);
   useEffect(() => {
-    let current = true;
-    const choices = JSON.parse(wanted) as [AnySound, number?][];
-    const load = async () => {
-      const sounds = new Map();
-      const problems = new Map<string, string>();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const source = projectId ? { projectId, signal } : undefined;
+    const before =
+      last.current?.projectId === projectId ? last.current : undefined;
+    const sounds = new Map<string, LoadedSound>();
+    const problems = new Map<string, string>();
+    const load = async (some: readonly AnySound[]) => {
       await Promise.all(
-        choices.map(([sound]) =>
-          loadSound(sound).then(
-            (loaded) => sounds.set(soundKey(sound), loaded),
-            (error: Error) => problems.set(soundKey(sound), error.message),
-          ),
-        ),
+        some.map(async (sound) => {
+          const id = idOf(sound);
+          try {
+            sounds.set(soundKey(sound), await loadSound(sound, source));
+            problems.delete(id);
+          } catch (error) {
+            problems.set(id, (error as Error).message);
+          }
+        }),
       );
-      // Until then, those from before go on.
-      if (current) setLoaded({ sounds, problems });
+      if (signal.aborted) return;
+      last.current = { projectId, sounds, problems };
+      setLoaded({ sounds: new Map(sounds), problems: new Map(problems) });
     };
-    void load();
+    const quick: AnySound[] = [];
+    const films: AnySound[] = [];
+    for (const [sound, state] of JSON.parse(wanted) as [AnySound, unknown][]) {
+      if (!isFilmSound(sound)) {
+        quick.push(sound);
+        continue;
+      }
+      const key = soundKey(sound);
+      const isGone = state === true;
+      const known = isGone ? undefined : before?.sounds.get(key);
+      if (known) sounds.set(key, known);
+      else films.push(sound);
+      const problem = before?.problems.get(sound.id);
+      if (problem) problems.set(sound.id, problem);
+    }
+    // Until then, those from before go on.
+    void load(quick);
+    const timer = setTimeout(() => films.length && load(films), SETTLED_MS);
     return () => {
-      current = false;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [wanted]);
+  }, [wanted, projectId]);
   return loaded;
 }
-
-/** Somebody who trims a clip is not done with every step. */
-const SETTLED_MS = 200;
 
 /** The noise at the start of a clip, for a preview that removes it at once. */
 function useNoise(media?: Blob, clip?: Clip, duration = 0): Noise | undefined {

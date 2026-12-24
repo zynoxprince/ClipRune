@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HeardSound } from "@/lib/clip-sounds";
+import { soundKey } from "@/lib/effect-sounds";
 import type { DecodedMusic } from "@/lib/music-store";
 import { GAIN_STEP, type SoundMix } from "@/lib/sound-mix";
 import { createSoundPlayer } from "@/lib/sound-player";
@@ -329,6 +331,147 @@ describe("playing sounds over a clip", () => {
     stage.follow(undefined);
     stage.set(undefined);
     expect(context.tracks).toHaveLength(2);
+  });
+
+  describe("that belong to a picture", () => {
+    /** The own sound of a video that is seen for three seconds. */
+    const bakery = {
+      ...{ id: "film", name: "Bakery" },
+      film: { from: 0, until: 12, seconds: 3 },
+    };
+    const film = { planes: [new Float32Array(144_000).fill(0.3)], lead: 0 };
+    const seenAt = (
+      time: number,
+      gain = 0.6,
+      others: HeardSound[] = [],
+    ): StagedMix => ({
+      mix: mixOf({
+        limited: true,
+        sounds: {
+          list: [{ sound: bakery, time, gain }, ...others],
+          gains: gains(() => 1),
+        },
+      }),
+      sounds: new Map([
+        [soundKey(bakery), film],
+        ["ding", film],
+      ]),
+    });
+
+    it("begin with it, and in the middle where playback does", () => {
+      const { stage, play, context } = stageFor();
+      stage.set(seenAt(2));
+      stage.cue(1);
+      play(1, 3);
+      expect(context.tracks).toHaveLength(1);
+      expect(context.tracks[0].begins).toBeCloseTo(1, 5);
+      expect(context.tracks[0]).toMatchObject({ startedAt: 0 });
+      expect(gainOf(context.tracks[0]).value).toBe(0.6);
+      stage.pause();
+      stage.cue(3.5);
+      play(3.5, 3.6);
+      expect(context.tracks).toHaveLength(2);
+      expect(context.tracks[1].startedAt).toBeCloseTo(1.5, 5);
+    });
+
+    it("go by as fast as it does", () => {
+      const { stage, play, playing, context } = stageFor();
+      stage.set(seenAt(2));
+      stage.cue(0);
+      play(0, 3, 2);
+      expect(context.tracks).toHaveLength(1);
+      const [track] = context.tracks;
+      expect(track.playbackRate.value).toBe(2);
+      // Two seconds of the clip are over after one.
+      expect(track.begins).toBeCloseTo(1, 5);
+      // Somebody changes that while it plays.
+      const seen = context.currentTime;
+      play(3, 3.5, 0.5);
+      expect(playing()).toHaveLength(1);
+      expect(playing()[0]).not.toBe(track);
+      expect(playing()[0].playbackRate.value).toBe(0.5);
+      expect(playing()[0].startedAt).toBeCloseTo(1, 1);
+      expect(playing()[0].begins).toBeCloseTo(seen, 5);
+      // Its pitch changes at once, long before it would be too far away.
+      stage.cue(1.9);
+      play(1.9, 2.1);
+      play(2.1, 2.14, 1.25);
+      expect(playing().map((node) => node.playbackRate.value)).toEqual([1.25]);
+      // It is over where it is over, however long that takes.
+      stage.cue(4.9);
+      play(4.9, 5.2, 0.5);
+      expect(playing()).toHaveLength(1);
+      stage.cue(5.01);
+      play(5.01, 5.2, 0.5);
+      expect(playing()).toHaveLength(0);
+    });
+
+    it("wait where it does, and go on from there", () => {
+      const { stage, play, playing, context } = stageFor();
+      stage.set(seenAt(1));
+      stage.cue(1);
+      play(1, 2);
+      expect(playing()).toHaveLength(1);
+      /** The clip stands still while its video is on its way somewhere. */
+      const wait = (time: number, seconds: number) => {
+        for (let passed = 0; passed < seconds; passed += 0.02) {
+          stage.follow(time);
+          context.currentTime += 0.02;
+        }
+      };
+      // Nobody notices a moment.
+      wait(2, 0.1);
+      play(2, 2.2);
+      expect(context.tracks).toHaveLength(1);
+      wait(2.2, 0.5);
+      expect(playing()).toEqual([]);
+      expect(context.tracks).toHaveLength(1);
+      play(2.2, 3);
+      expect(context.tracks).toHaveLength(2);
+      expect(playing()[0].startedAt).toBeCloseTo(1.22, 5);
+      // The clip repeats, and it begins once that is seen.
+      wait(1, 0.4);
+      expect(playing()).toEqual([]);
+      play(1, 1.5);
+      expect(context.tracks).toHaveLength(3);
+      expect(playing()[0].startedAt).toBeCloseTo(0.02, 5);
+    });
+
+    it("get back in time behind a jump that nobody has heard", () => {
+      const { stage, play, playing, context } = stageFor();
+      stage.set(seenAt(1, 0.6, [{ sound: "ding", time: 1.4, gain: 1 }]));
+      stage.cue(1);
+      play(1, 1.5);
+      expect(playing()).toHaveLength(2);
+      // A bit is missing now, but it is less than anybody would interrupt.
+      play(1.56, 1.6);
+      expect(context.tracks).toHaveLength(2);
+      stage.landed();
+      play(1.6, 1.8);
+      expect(context.tracks).toHaveLength(3);
+      expect(playing()).toHaveLength(2);
+      expect(playing()[1].startedAt).toBeCloseTo(0.6, 5);
+      // There may be none yet, or none at all.
+      stage.set(undefined);
+      stage.landed();
+      play(2, 2.1);
+      expect(playing()).toEqual([]);
+    });
+
+    it("get louder without beginning anew, and move with their video", () => {
+      const { stage, play, playing, context } = stageFor();
+      stage.set(seenAt(1));
+      stage.cue(1);
+      play(1, 1.5);
+      stage.set(seenAt(1, 0.9));
+      play(1.5, 1.6);
+      expect(context.tracks).toHaveLength(1);
+      expect(gainOf(context.tracks[0]).value).toBe(0.9);
+      stage.set(seenAt(0.5));
+      play(1.6, 1.7);
+      expect(playing()).toHaveLength(1);
+      expect(playing()[0].startedAt).toBeCloseTo(1.1, 5);
+    });
   });
 
   it("is silent about sounds that are not loaded yet", () => {
