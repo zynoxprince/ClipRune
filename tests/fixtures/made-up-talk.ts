@@ -6,7 +6,8 @@ import { createDice } from "./noisy-voice";
  * all kinds, with short and long rests between them, at `SOUND_RATE`.
  */
 export function talk(seconds: number, seed = 1): Float32Array {
-  const dice = createDice(seed);
+  // Dice with seeds next to each other would roll nearly the same.
+  const dice = createDice(1 + (Math.imul(seed, 0x9e3779b1) >>> 1));
   const between = (least: number, most: number) =>
     least + ((dice() + 1) / 2) * (most - least);
   const sound = new Float32Array(Math.round(seconds * SOUND_RATE));

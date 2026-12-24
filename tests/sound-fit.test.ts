@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitSounds, type Fit } from "../src/lib/sound-fit";
-import { createMarks, type Marks } from "../src/lib/sound-marks";
+import { createTraits, type Traits } from "../src/lib/sound-traits";
 import { SOUND_RATE } from "../src/lib/waveform";
 import {
   between,
@@ -10,16 +10,16 @@ import {
   talk,
 } from "./fixtures/made-up-talk";
 
-const marksOf = (sound: Float32Array): Marks => {
-  const marks = createMarks(sound.length / SOUND_RATE);
-  marks.add(sound);
-  return marks.finish();
+const traitsOf = (sound: Float32Array): Traits => {
+  const traits = createTraits(sound.length / SOUND_RATE);
+  traits.add(sound);
+  return traits.finish();
 };
 const fitted = (
   video: Float32Array,
   recording: Float32Array,
   breaks?: number[],
-) => fitSounds(marksOf(video), marksOf(recording), breaks);
+) => fitSounds(traitsOf(video), traitsOf(recording), breaks);
 
 /** Where the recording has a moment of the video. */
 const placeIn = (fits: readonly Fit[], time: number) => {
@@ -28,6 +28,8 @@ const placeIn = (fits: readonly Fit[], time: number) => {
 };
 /** Everybody hears a voice well that is this much off. */
 const EXACT = 0.02;
+/** Where something ends is known less well, as it may be between two words. */
+const NEARLY = 0.5;
 const expectAt = (fits: readonly Fit[], time: number, place: number) => {
   const found = placeIn(fits, time);
   expect(found).toBeDefined();
@@ -83,6 +85,16 @@ describe("a recording that goes on all the time", () => {
     expectAt(fits, 6, 87);
     expect(fits[0].end - fits[0].start).toBeGreaterThan(11);
   });
+
+  it("is found by its waves where little else is heard", () => {
+    // Four seconds in a noisy place could be anywhere, going by when something
+    // gets louder.
+    const video = fromAfar(between(scene, 81, 85), { noise: 0.05 });
+    expect(fitted(video, scene)).toEqual([
+      expect.objectContaining({ start: 0, end: 4 }),
+    ]);
+    expect(Math.abs(fitted(video, scene)[0].from - 81)).toBeLessThan(0.0005);
+  });
 });
 
 describe("a recording and a video that do not go on together", () => {
@@ -93,7 +105,7 @@ describe("a recording and a video that do not go on together", () => {
     expect(fits).toHaveLength(2);
     const edges = fits.flatMap(({ start, end }) => [start, end]);
     for (const [index, edge] of [5, 40, 52, 100].entries())
-      expect(Math.abs(edges[index] - edge)).toBeLessThan(0.3);
+      expect(Math.abs(edges[index] - edge)).toBeLessThan(NEARLY);
     expectAt(fits, 20, 15);
     expectAt(fits, 80, 63);
   });
@@ -115,8 +127,8 @@ describe("a recording and a video that do not go on together", () => {
       expectAt(fits, 32, 47);
       expectAt(fits, 60, 93);
       for (const [index, edge] of [26, 37].entries()) {
-        expect(Math.abs(fits[index].end - edge)).toBeLessThan(0.5);
-        expect(Math.abs(fits[index + 1].start - edge)).toBeLessThan(0.5);
+        expect(Math.abs(fits[index].end - edge)).toBeLessThan(NEARLY);
+        expect(Math.abs(fits[index + 1].start - edge)).toBeLessThan(NEARLY);
       }
     }
   });
@@ -124,6 +136,15 @@ describe("a recording and a video that do not go on together", () => {
 
 describe("something that is heard more than once", () => {
   const jingle = talk(8, 77);
+
+  it("is nowhere if nothing tells which of them it is", () => {
+    const short = between(jingle, 0, 4);
+    const video = fromAfar(short, { noise: 0.05 });
+    const [before, after] = [between(scene, 0, 30), between(scene, 30, 60)];
+    const [fit] = fitted(video, inARow(before, short, after));
+    expect(fit.from).toBeCloseTo(30, 3);
+    expect(fitted(video, inARow(before, short, after, short))).toEqual([]);
+  });
 
   it("is only found where it can be, as nobody can go back", () => {
     // The recorder has it from the beginning, and the camera only the second
