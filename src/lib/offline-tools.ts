@@ -13,7 +13,10 @@ import {
 } from "./speech-model-store";
 import { getSpeechModel, type SpeechModelId } from "./speech-models";
 
-export type OfflineState = Record<OfflineTool, ToolState>;
+export type OfflineState = Record<OfflineTool, ToolState> & {
+  /** Only MP3 files need the converter then. */
+  writesMp4: boolean;
+};
 
 const sum = (tools: OfflineState, part: keyof ToolState) =>
   OFFLINE_TOOLS.reduce((bytes, tool) => bytes + tools[tool][part], 0);
@@ -32,13 +35,11 @@ export async function lookAtTools(
     keptSpeechModels(),
   ]);
   if (!tools) return;
-  // The converter is only for browsers that cannot write MP4 themselves.
-  if (native) tools.mp4.missing = 0;
   for (const { modelDownloadBytes } of models)
     tools.speech.kept += modelDownloadBytes;
   if (!models.some(({ id }) => id === speech))
     tools.speech.missing += getSpeechModel(speech).modelDownloadBytes;
-  return tools;
+  return { ...tools, writesMp4: native };
 }
 
 /** Brings everything that is missing. What has come before an error stays. */

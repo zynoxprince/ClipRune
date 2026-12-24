@@ -15,6 +15,7 @@ import { DISTURBING, noiseBelowVoice } from "./noise-level";
 import { draftPost, isUntitled } from "./social-post";
 import { STYLE_TEMPLATES, type Style } from "./style-templates";
 import { applyStyle, sizesIn } from "./text-sizes";
+import { formatLength } from "./transcript";
 import type { Aspect, Clip, Project, VisualSettings } from "./types";
 
 /** What to do with clips so that they are ready to post. */
@@ -171,7 +172,7 @@ export function describeFinish(
   );
   return inWords([
     shorter >= 0.1 &&
-      `cut ${shorter < 10 ? shorter.toFixed(1) : Math.round(shorter)} s of ${pairs.some(({ was }) => knowsFillers(before, was)) ? "fillers and silence" : "silence"}`,
+      `cut ${formatLength(shorter, shorter < 10 ? 1 : 0)} of ${pairs.some(({ was }) => knowsFillers(before, was)) ? "fillers and silence" : "silence"}`,
     (highlighted ||
       some((clip, project) => projectForClip(project, clip).captionKeywords)) &&
       "highlighted key words",

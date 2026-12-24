@@ -8,7 +8,7 @@ import {
   POLISH,
 } from "@/lib/finish-clips";
 import { projectSchema } from "@/lib/project-schema";
-import { createProject, type Project } from "@/lib/types";
+import { createProject, type Clip, type Project } from "@/lib/types";
 
 const spoken = (text: string, start: number) => ({
   text,
@@ -107,6 +107,14 @@ describe("finishing clips", () => {
     expect(describeFinish(heard, finished, ["new"])).toContain("s of silence");
     expect(describeFinish(heard, finished, ids)).toContain(
       "s of fillers and silence",
+    );
+    // Nobody counts tenths of a second there.
+    const cuts = [{ ...pause, end: 34.5 }] as Clip["cuts"];
+    const longer = heard.clips.map((clip) =>
+      clip.id === "new" ? { ...clip, end: 40, cuts } : clip,
+    );
+    expect(describeFinish(heard, { ...heard, clips: longer }, ["new"])).toBe(
+      "cut 12 s of silence",
     );
   });
 

@@ -10,14 +10,18 @@ import {
 } from "lucide-react";
 import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration } from "@/lib/cuts";
-import { BATCH_MAX_CLIPS } from "@/lib/export-budget";
+import {
+  keepExportChoices,
+  suited,
+  type ExportKind,
+} from "@/lib/export-choices";
+import { BATCH_ARCHIVE_MAX_BYTES, BATCH_MAX_CLIPS } from "@/lib/export-budget";
 import { canPickFolder, pickFolder } from "@/lib/export-folder";
 import { needsTab } from "@/lib/export-stages";
 import {
   largestBytes,
   maxExportSeconds,
-  type ExportEngine,
-  type ExportResolution,
+  soundBytes,
 } from "@/lib/export-settings";
 import {
   videoName,
@@ -36,7 +40,7 @@ import { missingIn } from "@/lib/missing-words";
 import { canShare, shareVideo } from "@/lib/share";
 import { captionText } from "@/lib/post-copy";
 import { formatTime } from "@/lib/transcript";
-import { isDrawn, type Project } from "@/lib/types";
+import { isDrawn, sourceWord, type Project } from "@/lib/types";
 import {
   BatchClip,
   LanguagePicker,
@@ -44,6 +48,14 @@ import {
   type VideoState,
 } from "./batch-videos";
 import { Dialog } from "./dialog";
+import {
+  KindChoice,
+  MethodField,
+  ResolutionField,
+  SoundFormatField,
+  useExportSettings,
+  VideoFormatField,
+} from "./export-fields";
 import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
@@ -98,9 +110,15 @@ export function BatchExportDialog({
   );
   const [shapes, setShapes] = useState<ShapeChoice[]>(["own"]);
   const [languages, setLanguages] = useState<LanguageChoice[]>(["own"]);
-  const [format, setFormat] = useState<"mp4" | "webm">("mp4");
-  const [resolution, setResolution] = useState<ExportResolution>(720);
-  const [engine, setEngine] = useState<ExportEngine>("auto");
+  const [settings, change] = useExportSettings(() =>
+    suited(
+      project.clips
+        .filter(({ id }) => selection.includes(id))
+        .map(outputDuration),
+    ),
+  );
+  const { kind, resolution, engine } = settings;
+  const isVideo = kind === "video";
   const [folders] = useState(canPickFolder);
   const [folder, setFolder] = useState<FileSystemDirectoryHandle>();
   const [warned, setWarned] = useState("");
@@ -109,9 +127,11 @@ export function BatchExportDialog({
   const busy = !!work;
   if (busy && !begun) setBegun(true);
   const started = finished.size > 0;
+  const fields = { settings, disabled: busy || started, onChange: change };
+  // Nobody hears a shape, or in which language the captions are.
   const several = {
-    shapes: shapes.length > 1,
-    languages: languages.length > 1,
+    shapes: isVideo && shapes.length > 1,
+    languages: isVideo && languages.length > 1,
   };
 
   /** What each clip becomes, whether it is chosen or not. */
@@ -120,10 +140,12 @@ export function BatchExportDialog({
       new Map(
         project.clips.map((clip) => [
           clip.id,
-          videosOf(project, clip, shapes, seen, languages),
+          isVideo
+            ? videosOf(project, clip, shapes, seen, languages)
+            : videosOf(project, clip, ["own"]),
         ]),
       ),
-    [project, shapes, languages, seen],
+    [project, isVideo, shapes, languages, seen],
   );
   const clips = project.clips.filter(({ id }) => selection.includes(id));
   const videos = clips.flatMap(({ id }) => made.get(id) ?? []);
@@ -134,15 +156,21 @@ export function BatchExportDialog({
     resolution,
     project.demo ? "capture" : engine,
   );
-  const tooLong = clips.find((clip) => outputDuration(clip) > longest);
+  const tooLong =
+    isVideo && clips.find((clip) => outputDuration(clip) > longest);
   // What is in a folder already takes no room in the ZIP.
   const zipped = videos.filter(
     ({ key }) => !finished.has(key) || finished.get(key)?.blob,
   );
+  const bytes = (list: BatchVideo[]) =>
+    isVideo
+      ? largestBytes(seconds(list), resolution)
+      : soundBytes(seconds(list), settings.sound);
   const tooMuch =
     new Set(zipped.map(({ clip }) => clip.id)).size > BATCH_MAX_CLIPS ||
-    seconds(zipped) > maxExportSeconds(resolution);
-  const largest = largestBytes(seconds(waiting), resolution);
+    (isVideo
+      ? seconds(zipped) > maxExportSeconds(resolution)
+      : bytes(zipped) > BATCH_ARCHIVE_MAX_BYTES);
   const possible =
     waiting.length > 0 &&
     !busy &&
@@ -190,7 +218,7 @@ export function BatchExportDialog({
     if (outcome === "shared") batch.markSaved([key]);
     setError(
       outcome === "failed"
-        ? "Sharing did not work here. Download the video instead."
+        ? `Sharing did not work here. Download the ${kind} instead.`
         : "",
     );
   }
@@ -224,14 +252,17 @@ export function BatchExportDialog({
       [...finished.values()].flatMap(({ folder: name }) => name ?? []),
     ),
   ];
-  const settings = { format, resolution, engine };
+  function run(into?: FileSystemDirectoryHandle) {
+    keepExportChoices(settings);
+    return batch.run(videos, settings, several, into);
+  }
   async function runIntoFolder() {
     setError("");
     try {
       const picked = await pickFolder();
       if (!picked) return;
       setFolder(picked);
-      await batch.run(videos, settings, several, picked);
+      await run(picked);
     } catch (reason) {
       setError((reason as Error).message);
     }
@@ -241,7 +272,7 @@ export function BatchExportDialog({
     work === "making"
       ? "This batch is not finished."
       : unsaved
-        ? `${unsaved === 1 ? "A finished video is" : `${unsaved} finished videos are`} not downloaded yet.`
+        ? `${unsaved === 1 ? `A finished ${kind} is` : `${unsaved} finished ${kind}s are`} not downloaded yet.`
         : "";
   function leave() {
     batch.cancel();
@@ -265,7 +296,8 @@ export function BatchExportDialog({
       wide
     >
       <p className="muted">
-        Every clip you choose becomes a finished video. Download them one by
+        Every clip you choose becomes a finished{" "}
+        {isVideo ? "video" : "file with only its sound"}. Download them one by
         one, or all together with their captions and posts.
       </p>
       {!begun && search && <FollowBeforeExport {...search} />}
@@ -275,72 +307,40 @@ export function BatchExportDialog({
           to include newer edits.
         </p>
       )}
-      <MissingPictures project={project} clips={clips} />
-      <ShapePicker
-        project={project}
-        chosen={shapes}
-        disabled={busy}
-        loses={(rest) => loses(rest, languages)}
-        onChange={setShapes}
-      />
-      <LanguagePicker
-        project={project}
-        chosen={languages}
-        disabled={busy}
-        loses={(rest) => loses(shapes, rest)}
-        onChange={setLanguages}
-      />
-      {missing.map((which) => (
-        <p className="hint" key={which.language}>
-          <NotTranslated {...which} onTranslate={onTranslate} />
-        </p>
-      ))}
-      <div className={styles.settings}>
-        <div>
-          <label className="field-label" htmlFor="batch-format">
-            Format
-          </label>
-          <select
-            id="batch-format"
-            disabled={busy || started}
-            value={format}
-            onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
-          >
-            <option value="mp4">MP4 · to share</option>
-            <option value="webm">WebM · faster</option>
-          </select>
+      <MissingPictures project={project} clips={clips} onlyHeard={!isVideo} />
+      <KindChoice {...fields} several />
+      {isVideo && (
+        <>
+          <ShapePicker
+            project={project}
+            chosen={shapes}
+            disabled={busy}
+            loses={(rest) => loses(rest, languages)}
+            onChange={setShapes}
+          />
+          <LanguagePicker
+            project={project}
+            chosen={languages}
+            disabled={busy}
+            loses={(rest) => loses(shapes, rest)}
+            onChange={setLanguages}
+          />
+          {missing.map((which) => (
+            <p className="hint" key={which.language}>
+              <NotTranslated {...which} onTranslate={onTranslate} />
+            </p>
+          ))}
+        </>
+      )}
+      {isVideo ? (
+        <div className={styles.settings}>
+          <VideoFormatField {...fields} label="Format" />
+          <ResolutionField {...fields} />
+          <MethodField {...fields} />
         </div>
-        <div>
-          <label className="field-label" htmlFor="batch-resolution">
-            Resolution
-          </label>
-          <select
-            id="batch-resolution"
-            value={resolution}
-            disabled={busy || started}
-            onChange={(e) =>
-              setResolution(Number(e.target.value) as ExportResolution)
-            }
-          >
-            <option value="720">720p · faster</option>
-            <option value="1080">1080p · full HD</option>
-          </select>
-        </div>
-        <div>
-          <label className="field-label" htmlFor="batch-engine">
-            Export method
-          </label>
-          <select
-            id="batch-engine"
-            value={engine}
-            disabled={busy || started}
-            onChange={(event) => setEngine(event.target.value as ExportEngine)}
-          >
-            <option value="auto">Automatic</option>
-            <option value="capture">Compatibility recording</option>
-          </select>
-        </div>
-      </div>
+      ) : (
+        <SoundFormatField {...fields} seconds={seconds(videos)} several />
+      )}
       <div className={styles.heading}>
         <span>
           {[
@@ -376,7 +376,7 @@ export function BatchExportDialog({
               project={project}
               clip={clip}
               videos={own}
-              resolution={resolution}
+              resolution={isVideo ? resolution : undefined}
               checked={selection.includes(clip.id)}
               disabled={busy || own.some(({ key }) => finished.has(key))}
               several={several}
@@ -410,7 +410,7 @@ export function BatchExportDialog({
                   : [
                       turn &&
                         turn.of > 1 &&
-                        `Video ${turn.number} of ${turn.of}`,
+                        `${isVideo ? "Video" : "Sound"} ${turn.number} of ${turn.of}`,
                       batch.stage,
                       turn?.left,
                     ]
@@ -440,25 +440,40 @@ export function BatchExportDialog({
         {work === "making" ? (
           <GoesOn
             recording={
-              engine === "capture" || !!project.demo || needsTab(batch.stage)
+              isVideo &&
+              (engine === "capture" || !!project.demo || needsTab(batch.stage))
             }
           />
         ) : (
           <Advice
-            source={!!(sourceBlob || sourceUrl || project.demo)}
+            missing={
+              sourceBlob || sourceUrl || project.demo
+                ? undefined
+                : sourceWord(project)
+            }
             choose={
-              !shapes.length
+              isVideo && !shapes.length
                 ? "shape"
-                : !languages.length
+                : isVideo && !languages.length
                   ? "language"
                   : undefined
             }
+            kind={kind}
             several={several}
-            tooLong={tooLong && { title: tooLong.title, minutes: longest / 60 }}
+            tooLong={
+              tooLong
+                ? { title: tooLong.title, minutes: longest / 60 }
+                : undefined
+            }
             tooMuch={tooMuch && !folder}
-            minutes={maxExportSeconds(resolution) / 60}
-            room={folder ? 0 : largest}
+            most={
+              isVideo
+                ? `${maxExportSeconds(resolution) / 60} minutes`
+                : fileSize(BATCH_ARCHIVE_MAX_BYTES)
+            }
+            room={folder ? 0 : bytes(waiting)}
             folders={folders}
+            onOnlySound={() => change({ kind: "sound" })}
           />
         )}
         {folder && !busy && !error && !waiting.length && (
@@ -472,7 +487,7 @@ export function BatchExportDialog({
             {folders && waiting.length > 0 && (
               <button
                 className={`button ${tooMuch && !folder ? "primary" : "secondary"}`}
-                title="Writes each video to your disk as soon as it is ready"
+                title={`Writes each ${kind} to your disk as soon as it is ready`}
                 disabled={!possible}
                 onClick={() => void runIntoFolder()}
               >
@@ -497,9 +512,7 @@ export function BatchExportDialog({
               <button
                 className={`button ${tooMuch && !folder ? "secondary" : "primary"}`}
                 disabled={!possible || (tooMuch && !folder)}
-                onClick={() =>
-                  void batch.run(videos, settings, several, folder)
-                }
+                onClick={() => void run(folder)}
               >
                 <Play size={15} />
                 {started ? "Continue batch" : "Export selected"}
@@ -521,56 +534,66 @@ export function BatchExportDialog({
 
 /** What is in the way of a batch, or might get there. */
 function Advice({
-  source,
+  missing,
   choose,
+  kind,
   several,
   tooLong,
   tooMuch,
-  minutes,
+  most,
   room,
   folders,
+  onOnlySound,
 }: {
-  /** Whether there is a video to make clips from. */
-  source: boolean;
+  /** What clips are made of, if it is not there. */
+  missing?: string;
   /** There are no videos without one of these. */
   choose?: "shape" | "language";
+  kind: ExportKind;
   several: Several;
   tooLong?: { title: string; minutes: number };
   tooMuch: boolean;
-  /** How much video fits into one ZIP. */
-  minutes: number;
-  /** Bytes that the videos can take until they are downloaded. */
+  /** How much of it fits into one ZIP. */
+  most: string;
+  /** Bytes that all of it can take until it is downloaded. */
   room: number;
   folders: boolean;
+  /** Sounds can be as long as anybody likes. */
+  onOnlySound: () => void;
 }) {
-  if (!source)
-    return <p className="error-text">Attach the source video to export it.</p>;
+  if (missing)
+    return (
+      <p className="error-text">Attach the source {missing} to export it.</p>
+    );
   if (choose)
     return <p className="error-text">Choose at least one {choose}.</p>;
   if (tooLong)
     return (
       <p className="error-text">
         “{tooLong.title}” is longer than {tooLong.minutes} minutes. Shorten it
-        or leave it out.
+        or leave it out.{" "}
+        <button className="text-link" onClick={onOnlySound}>
+          Export only the sounds
+        </button>
       </p>
     );
   if (tooMuch)
     return folders ? (
       <p className="hint">
-        One ZIP has room for {BATCH_MAX_CLIPS} clips and {minutes} minutes of
-        video. Save into a folder to make all of this at once.
+        One ZIP has room for {BATCH_MAX_CLIPS} clips and {most} of {kind}. Save
+        into a folder to make all of this at once.
       </p>
     ) : (
       <p className="error-text">
-        Choose up to {BATCH_MAX_CLIPS} clips and {minutes} minutes of video per
-        batch. {several.shapes && "Every shape counts."}{" "}
+        Choose up to {BATCH_MAX_CLIPS} clips and {most} of {kind} per batch.{" "}
+        {several.shapes && "Every shape counts."}{" "}
         {several.languages && "Every language counts."}
       </p>
     );
   if (room > WORTH_A_WORD_BYTES)
     return (
       <p className="hint">
-        These videos can take up to {fileSize(room)} of your device until you
+        These {kind}s can take up to {fileSize(room)} of your device until you
         have downloaded them.
       </p>
     );

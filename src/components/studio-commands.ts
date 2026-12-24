@@ -1,5 +1,6 @@
 import { languagesIn } from "@/lib/clip-languages";
 import type { Command } from "@/lib/commands";
+import { fitsOneClip } from "@/lib/export-settings";
 import { LANGUAGES } from "@/lib/languages";
 import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
 import { isOwnStyle, type Style } from "@/lib/style-templates";
@@ -213,6 +214,7 @@ export function editorCommands({
   onTab,
   onUseAll,
   onUseEach,
+  onOnlySound,
   onVideos,
   onAspect,
   styles,
@@ -246,10 +248,11 @@ export function editorCommands({
   canFind: boolean;
   run: (id: ShortcutId) => void;
   onTab: (tab: InspectorTab) => void;
-  /** Absent when all of the video is too long for one clip. */
-  onUseAll?: () => void;
+  onUseAll: () => void;
   /** For projects that were made of several videos. */
   onUseEach?: () => void;
+  /** Exports the selected clip without its picture. */
+  onOnlySound?: () => void;
   /** Absent without a source that others can be added to. */
   onVideos?: () => void;
   onAspect: (aspect: Aspect) => void;
@@ -302,14 +305,22 @@ export function editorCommands({
           run: () => run(item.id),
         })),
     ),
-    ...(onUseAll
+    {
+      id: "use-all",
+      label: `Use the entire ${sourceWord(project)} as one clip${fitsOneClip(project.duration) ? "" : ", for its sound"}`,
+      group: "Project",
+      keywords: "whole full complete episode everything create add",
+      run: onUseAll,
+    },
+    ...(onOnlySound
       ? [
           {
-            id: "use-all",
-            label: "Use the entire video as one clip",
+            id: "export-sound",
+            label: "Export only the sound",
             group: "Project",
-            keywords: "whole full complete episode everything create add",
-            run: onUseAll,
+            keywords:
+              "audio podcast episode mp3 m4a wav music save download render",
+            run: onOnlySound,
           },
         ]
       : []),

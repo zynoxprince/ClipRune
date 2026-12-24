@@ -190,7 +190,11 @@ export const talkedOverFileName = (
  * Those that are too long for a clip are there to find some in.
  */
 export const clipOfEach = (
-  { parts = [], duration }: Pick<Project, "parts" | "duration">,
+  {
+    parts = [],
+    duration,
+    audioOnly,
+  }: Pick<Project, "parts" | "duration" | "audioOnly">,
   titles: readonly (string | undefined)[] = [],
 ): Clip[] =>
   partRanges({ parts, duration }).flatMap((range, index) => {
@@ -203,5 +207,6 @@ export const clipOfEach = (
       ),
       ...range,
     };
-    return fitsOneClip(range.end - range.start) ? [clip] : [];
+    const fits = fitsOneClip(range.end - range.start, { audioOnly });
+    return fits ? [clip] : [];
   });

@@ -1,3 +1,5 @@
+import { graphemes } from "./caption-layout";
+
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -6,15 +8,22 @@ export function download(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+/** Disks have room for 255 bytes, and numbers, shapes and languages follow. */
+const NAME = { letters: 100, bytes: 180 };
 /** A name that every system takes, in any language but without signs. */
 export function safeName(name: string) {
-  return (
-    name
-      // The vowels of Hindi are marks, and so is what makes a sign an emoji.
-      .replace(/[^\p{L}\p{M}\p{N}\s._-]|[\uFE0E\uFE0F\u20E3]/gu, "")
-      .trim()
-      .slice(0, 100) || "cliprune"
-  );
+  const clean = name
+    // The vowels of Hindi are marks, and so is what makes a sign an emoji.
+    .replace(/[^\p{L}\p{M}\p{N}\s._-]|[\uFE0E\uFE0F\u20E3]/gu, "")
+    .replace(/\s+/g, " ");
+  const encoder = new TextEncoder();
+  let short = "";
+  for (const letter of graphemes(clean).slice(0, NAME.letters)) {
+    if (encoder.encode(short + letter).length > NAME.bytes) break;
+    short += letter;
+  }
+  // A dot in front hides a file, and one behind is there twice.
+  return short.replace(/^[\s.]+|[\s.]+$/g, "") || "cliprune";
 }
 /** Opens a file as a player would, and says what it finds there. */
 export function inspectMedia(file: Blob): Promise<{

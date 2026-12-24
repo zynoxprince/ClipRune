@@ -35,15 +35,22 @@ async function importVideo(page: Page, file: string) {
 }
 async function exportClip(
   page: Page,
-  format: "mp4" | "webm",
+  format: "mp4" | "webm" | "mp3",
   file: string,
   method = "auto",
 ) {
   await button(page, "Export clip").click();
-  await page.getByLabel("Video format", { exact: true }).selectOption(format);
-  await page.getByLabel("Export method", { exact: true }).selectOption(method);
+  const choose = (label: string, value: string) =>
+    page.getByLabel(label, { exact: true }).selectOption(value);
+  if (format === "mp3") {
+    await button(page, "Only the sound").click();
+    await choose("Sound format", format);
+  } else {
+    await choose("Video format", format);
+    await choose("Export method", method);
+  }
   const waiting = page.waitForEvent("download", { timeout: 90_000 });
-  await button(page, "Export video").click();
+  await button(page, /^Export (video|sound)$/).click();
   await (await waiting).saveAs(file);
   await button(page, "Close dialog").click();
   const answer = execFileSync("ffprobe", [
@@ -118,7 +125,7 @@ test("one click brings all tools, which then need no connection", async ({
   await button(page, "On your device").click();
   await expect(tools(page)).toHaveText([
     "Editing, previews and WebM exportsReady",
-    /^Exporting MP4\d+ MB$/,
+    /^Exporting MP4 and MP3\d+ MB$/,
     /^Keeping people in the picture\d+ MB$/,
     /^Transcribing with Whisper Tiny\d+ MB$/,
   ]);
@@ -144,6 +151,12 @@ test("one click brings all tools, which then need no connection", async ({
   expect(
     await exportClip(page, "mp4", testInfo.outputPath("offline.mp4")),
   ).toEqual(["h264"]);
+  await page.goto("/");
+  await importVideo(page, VIDEO);
+  await page.getByLabel("Clip end seconds").fill("2");
+  expect(
+    await exportClip(page, "mp3", testInfo.outputPath("offline.mp3")),
+  ).toEqual(["mp3"]);
 
   // They only make room again while something could bring them back.
   await page.goto("/");

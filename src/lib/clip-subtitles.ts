@@ -8,7 +8,7 @@ import {
 } from "./caption-languages";
 import { captionWords, secondLine } from "./caption-words";
 import { languagesIn } from "./clip-languages";
-import { normalizeCuts, outputClock, speedOf, type ClipRange } from "./cuts";
+import { cutsOf, outputClock, speedOf, type ClipRange } from "./cuts";
 import { languageCode, languageOf } from "./languages";
 import { serializeSubtitles } from "./transcript";
 import type { CaptionLanguage, Clip, Cue, Project } from "./types";
@@ -36,7 +36,7 @@ function heardCues(
   both = false,
 ): Cue[] {
   const written = asWritten(project);
-  const cuts = normalizeCuts(clip.cuts ?? [], clip);
+  const cuts = cutsOf(clip);
   const at = outputClock(clip);
   return written.cues.flatMap((cue, index) => {
     if (cue.end <= clip.start || cue.start >= clip.end) return [];
@@ -108,7 +108,7 @@ export function serializeClipSubtitles(
   const { cues, speakers } = project;
   const seen = seenIn(project, clip, language);
   if (
-    !normalizeCuts(clip.cuts ?? [], clip).length &&
+    !cutsOf(clip).length &&
     speedOf(clip) === 1 &&
     !leavesOut(seen) &&
     !isTranslated(seen)

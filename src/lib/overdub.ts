@@ -1,4 +1,4 @@
-import { MAX_CHUNK_FRAMES, type AudioReader } from "./audio-reader";
+import { MAX_CHUNK_FRAMES, readerOf, type AudioReader } from "./audio-reader";
 import { keptRanges, outputDuration, speedOf, type ClipRange } from "./cuts";
 import { createLimiter } from "./limiter";
 import { MIX_RATE } from "./mix-audio";
@@ -143,7 +143,7 @@ export function silence(gains: Gains, times: readonly Range[]) {
 /** The same voice for longer, so that it is as before in a faster clip. */
 async function slowed(samples: Float32Array, speed: number) {
   const longer = new Float32Array(Math.round(samples.length * speed));
-  await stretchAudio(readerOf(samples), 1 / speed).decode(
+  await stretchAudio(readerOf([samples], MIX_RATE), 1 / speed).decode(
     ({ planes: [plane], startFrame }) => {
       longer.set(plane.subarray(0, longer.length - startFrame), startFrame);
     },
@@ -164,22 +164,6 @@ export const readerOfSilence = (seconds: number): AudioReader => ({
         numberOfChannels: 1,
         numberOfFrames,
         planes: [new Float32Array(numberOfFrames)],
-      });
-    }
-  },
-});
-/** One channel at `MIX_RATE` that is there already, as if it was read. */
-export const readerOf = (samples: Float32Array): AudioReader => ({
-  metadata: { sampleRate: MIX_RATE, numberOfChannels: 1 },
-  async decode(consume) {
-    for (let from = 0; from < samples.length; from += MAX_CHUNK_FRAMES) {
-      const plane = samples.subarray(from, from + MAX_CHUNK_FRAMES);
-      await consume({
-        startFrame: from,
-        sampleRate: MIX_RATE,
-        numberOfChannels: 1,
-        numberOfFrames: plane.length,
-        planes: [plane],
       });
     }
   },

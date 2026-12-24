@@ -6,9 +6,10 @@ import {
   speedLabel,
   speedOf,
 } from "@/lib/cuts";
+import { formatLength } from "@/lib/transcript";
 import type { Clip } from "@/lib/types";
 import { Choice, Slider } from "./controls";
-import styles from "./tighten-panel.module.css";
+import styles from "./clip-speed.module.css";
 
 /** What people choose most, for a finger or a single click. */
 export const COMMON_SPEEDS = [0.75, 1, 1.1, 1.25, 1.5] as const;
@@ -53,7 +54,7 @@ export function ClipSpeed({
       <p className="hint">
         {speed === 1
           ? "Play it faster or slower. Voices stay as high as they are."
-          : `${keptSeconds(clip).toFixed(1)} s play in ${outputDuration(clip).toFixed(1)} s. Voices stay as high as they are, and music keeps its tempo.`}
+          : `${formatLength(keptSeconds(clip))} play in ${formatLength(outputDuration(clip))}. Voices stay as high as they are, and music keeps its tempo.`}
         {!alike && (
           <>
             {" "}

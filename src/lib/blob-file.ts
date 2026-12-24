@@ -5,15 +5,15 @@ export type FileWrite = {
 };
 type Piece = { start: number; blob: Blob };
 
-const NO_ROOM =
-  "This browser has no room left for a video of this size. Free some space on this device, choose 720p, or shorten the clip.";
-
 /**
  * Collects a file in pieces that live outside of the memory of this page.
  * Browsers move them to the disk when there are many. One buffer would have to
  * stay in memory as a whole, and be copied each time it grows.
  */
-export function createBlobFile() {
+export function createBlobFile(
+  /** What else helps if there is no room for all of it. */
+  advice = "choose 720p, or shorten the clip",
+) {
   let pieces: Piece[] = [];
 
   async function write({ data, position }: FileWrite) {
@@ -25,7 +25,11 @@ export function createBlobFile() {
       .slice(-1)
       .arrayBuffer()
       .catch((reason) => {
-        throw new Error(NO_ROOM, { cause: reason });
+        // Private windows keep everything in memory.
+        throw new Error(
+          `This browser has no room left for a file of this size. Free some space on this device, use a window that is not private, ${advice}.`,
+          { cause: reason },
+        );
       });
     pieces = [
       ...pieces.flatMap((piece) => outside(piece, position, end)),
@@ -41,7 +45,7 @@ export function createBlobFile() {
       let size = 0;
       for (const { start, blob } of pieces) {
         if (start !== size)
-          throw new Error("The browser encoder left out a part of the video.");
+          throw new Error("The browser encoder left out a part of the file.");
         size += blob.size;
       }
       return new Blob(

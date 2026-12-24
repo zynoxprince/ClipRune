@@ -27,6 +27,11 @@ export function formatTime(seconds: number, precise = false): string {
     (precise ? `.${tenth}` : "")
   );
 }
+/** How long something is, such as "8.4 s", or "1:02:03" from a minute on. */
+export const formatLength = (seconds: number, digits = 1) =>
+  Number(seconds.toFixed(digits)) < 60
+    ? `${seconds.toFixed(digits)} s`
+    : formatTime(Math.round(seconds));
 export function parseTime(value: string): number {
   if (!/^\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?$/.test(value.trim())) return NaN;
   const parts = value.trim().replace(",", ".").split(":").map(Number);

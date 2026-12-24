@@ -7,7 +7,6 @@ import type {
 } from "mediabunny";
 import type { AudioReader } from "./audio-reader";
 import { createBlobFile } from "./blob-file";
-import { createWindowedAudioPump } from "./export-audio-pump";
 import { fastStart } from "./fast-start";
 import {
   copied,
@@ -25,6 +24,8 @@ import { MIX_RATE } from "./mix-audio";
 import { NoAudioError } from "./no-audio-error";
 import { openSound, type OpenedSound } from "./open-sound";
 import { startsOf } from "./parts";
+import { inSteps } from "./progress";
+import { encodeSound } from "./sound-encoder";
 import type { SourceFile } from "./source-file";
 import { supervised, type Job } from "./supervised";
 
@@ -107,7 +108,8 @@ export async function joinSources(
   const inputs: Input[] = [];
   const outputs: Output[] = [];
   const sounds = new Set<OpenedSound>();
-  let pump: ReturnType<typeof createWindowedAudioPump> | undefined;
+  let pump: ReturnType<typeof encodeSound> | undefined;
+  const told = inSteps(onProgress);
 
   async function join({ check, touch }: Job): Promise<Blob> {
     const wanted = sources.map(wantedOf);
@@ -136,7 +138,7 @@ export async function joinSources(
 
     /** Everything up to a moment is done, and so much of all the work. */
     let share = { done: 0, rest: 1 };
-    const report = (part: number) => onProgress(share.done + part * share.rest);
+    const report = (part: number) => told(share.done + part * share.rest);
     const pictures = await picturesOf(films, facts);
     check();
     const joined = joinSound(
@@ -260,7 +262,7 @@ export async function joinSources(
       },
     ): Promise<Blob> {
       const asWebM = !!pictures && isWebM(pictures);
-      const file = createBlobFile();
+      const file = createBlobFile("then try again");
       const output = new bunny.Output({
         format: asWebM
           ? new bunny.WebMOutputFormat()
@@ -303,30 +305,13 @@ export async function joinSources(
       asWebM: boolean,
     ) {
       const { numberOfChannels } = sound.metadata;
-      const track = new bunny.AudioSampleSource({
-        codec: await soundCodec(bunny, numberOfChannels, asWebM),
-        quality: new bunny.Quality({ bitrate: SOUND_BITRATE }),
-      });
+      const codec = await soundCodec(bunny, numberOfChannels, asWebM);
       check();
-      output.addAudioTrack(track);
-      return createWindowedAudioPump({
-        source: sound,
-        startTime: 0,
-        endTime: seconds,
+      return encodeSound(bunny, output, sound, {
+        codec,
+        bitrate: SOUND_BITRATE,
+        seconds,
         signal,
-        makeSample({ planes, numberOfFrames }, timestamp) {
-          const data = new Float32Array(numberOfFrames * numberOfChannels);
-          for (const [channel, plane] of planes.entries())
-            data.set(plane, channel * numberOfFrames);
-          return new bunny.AudioSample({
-            data,
-            format: "f32-planar",
-            sampleRate: MIX_RATE,
-            numberOfChannels,
-            timestamp,
-          });
-        },
-        addSample: (sample) => track.add(sample),
         onActivity: touch,
       });
     }

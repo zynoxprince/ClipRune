@@ -21,6 +21,7 @@ import {
 import { hasOwnStyle, projectForClip } from "@/lib/appearance";
 import { canSplit } from "@/lib/clip-edits";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
+import { fitsOneClip } from "@/lib/export-settings";
 import { formatTime } from "@/lib/transcript";
 import { isDrawn, sourceWord, type Clip, type Project } from "@/lib/types";
 import { FrameThumb } from "./frame-thumb";
@@ -48,8 +49,7 @@ type Order = keyof typeof ORDERS;
 export type ClipActions = {
   onSelect: (clip: Clip) => void;
   onCreate: () => void;
-  /** Absent when all of the video is too long for one clip. */
-  onUseAll?: () => void;
+  onUseAll: () => void;
   /** For projects that were made of several videos. */
   onUseEach?: () => void;
   onDuplicate: () => void;
@@ -187,11 +187,10 @@ export function ClipList({
                 Or make a clip of each {sourceWord(project)}
               </button>
             )}
-            {actions.onUseAll && (
-              <button className="text-link" onClick={actions.onUseAll}>
-                Or use all of it as one clip
-              </button>
-            )}
+            <button className="text-link" onClick={actions.onUseAll}>
+              Or use all of it as one clip
+              {!fitsOneClip(project.duration) && ", for its sound"}
+            </button>
             {actions.onVideos && (
               <button className="text-link" onClick={actions.onVideos}>
                 Or add more {sourceWord(project)}s first
@@ -237,6 +236,7 @@ function ClipCard({
   const card = useRef<HTMLElement>(null);
   const styled = useMemo(() => projectForClip(project, clip), [project, clip]);
   const about = clip.reason ?? clip.hook;
+  const length = Math.round(outputDuration(clip));
   // Clips can be selected from the timeline or added at the end of the list.
   useEffect(() => {
     if (selected) showWithin(card.current);
@@ -280,7 +280,7 @@ function ClipCard({
           <span className={styles.time}>
             {formatTime(clip.start)} – {formatTime(clip.end)}
             <b>
-              {Math.round(outputDuration(clip))}s
+              {length < 60 ? `${length}s` : formatTime(length)}
               {speedOf(clip) !== 1 && ` · ${speedLabel(speedOf(clip))}`}
             </b>
           </span>

@@ -9,11 +9,12 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ChevronLeft, ChevronRight, UnfoldVertical } from "lucide-react";
+import { UnfoldVertical } from "lucide-react";
 import { speakerColor, speakerLabels } from "@/lib/speakers";
 import type { Piece as Said } from "@/lib/text-cuts";
 import type { Project } from "@/lib/types";
 import { followPointer } from "./follow-pointer";
+import { Pages } from "./pages";
 import styles from "./word-picker.module.css";
 
 /** More words at once are slow to draw and hard to find your way in. */
@@ -102,8 +103,7 @@ export function WordPicker({
   const shown = Math.min(follow, pages - 1);
   if (shown !== page) setPage(shown);
   const from = shown * PAGE;
-  const to = Math.min(visible.length, from + PAGE);
-  const here = visible.slice(from, to);
+  const here = visible.slice(from, from + PAGE);
 
   function apply({ from, to, on }: Stroke) {
     const first = Math.min(from, to);
@@ -282,29 +282,13 @@ export function WordPicker({
           );
         })}
       </div>
-      {pages > 1 && (
-        <div className={styles.pages}>
-          <button
-            className="icon-button"
-            aria-label="Previous words"
-            disabled={!shown}
-            onClick={() => setPage(shown - 1)}
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <span>
-            {from + 1}–{to} of {visible.length}
-          </span>
-          <button
-            className="icon-button"
-            aria-label="More words"
-            disabled={shown === pages - 1}
-            onClick={() => setPage(shown + 1)}
-          >
-            <ChevronRight size={16} />
-          </button>
-        </div>
-      )}
+      <Pages
+        what="words"
+        count={visible.length}
+        size={PAGE}
+        page={shown}
+        onPage={setPage}
+      />
     </>
   );
 }

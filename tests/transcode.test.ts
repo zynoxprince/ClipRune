@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const worker = vi.hoisted(() => ({
   on: vi.fn(),
   load: vi.fn(),
+  createDir: vi.fn(),
+  mount: vi.fn(),
   writeFile: vi.fn(),
   exec: vi.fn(),
   deleteFile: vi.fn(),
@@ -11,9 +13,12 @@ const worker = vi.hoisted(() => ({
   terminate: vi.fn(),
 }));
 vi.mock("@/vendor/ffmpeg/index.js", () => ({
+  FFFSType: { WORKERFS: "WORKERFS" },
   FFmpeg: class {
     on = worker.on;
     load = worker.load;
+    createDir = worker.createDir;
+    mount = worker.mount;
     writeFile = worker.writeFile;
     exec = worker.exec;
     deleteFile = worker.deleteFile;
@@ -22,11 +27,13 @@ vi.mock("@/vendor/ffmpeg/index.js", () => ({
   },
 }));
 
-import { toAac, toMp4 } from "../src/lib/transcode";
+import { fromWav, toAac, toMp4 } from "../src/lib/transcode";
 
 beforeEach(() => {
   vi.resetAllMocks();
   worker.load.mockResolvedValue(true);
+  worker.createDir.mockResolvedValue(true);
+  worker.mount.mockResolvedValue(true);
   worker.writeFile.mockResolvedValue(true);
   worker.exec.mockResolvedValue(0);
   worker.deleteFile.mockResolvedValue(true);
@@ -332,5 +339,94 @@ describe("local MP4 conversion", () => {
     ).rejects.toThrow("Worker file cleanup failed");
     expect(worker.readFile).not.toHaveBeenCalled();
     expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("files with only sound", () => {
+  const wav = new Blob(["an hour of samples"]);
+  const convert = (
+    options: Partial<Parameters<typeof fromWav>[1]> = {},
+    signal = new AbortController().signal,
+  ) =>
+    fromWav(
+      wav,
+      {
+        format: "mp3",
+        sides: 2,
+        tags: { title: "Q&A = fun" },
+        maxOutputBytes: 1_000,
+        ...options,
+      },
+      vi.fn(),
+      signal,
+    );
+
+  it("become an MP3 with its title, without a copy of the recording", async () => {
+    const { signal } = new AbortController();
+    const mp3 = await convert({}, signal);
+    expect(mp3.type).toBe("audio/mpeg");
+    expect(mp3.size).toBe(4);
+    // It is read from where it is, piece by piece.
+    expect(worker.createDir).toHaveBeenCalledWith("/source", { signal });
+    expect(worker.mount).toHaveBeenCalledWith(
+      "WORKERFS",
+      { blobs: [{ name: "input.wav", data: wav }] },
+      "/source",
+    );
+    expect(worker.writeFile).not.toHaveBeenCalled();
+    expect(worker.deleteFile).not.toHaveBeenCalled();
+    expect(worker.exec).toHaveBeenCalledWith(
+      [
+        ...["-i", "/source/input.wav", "-map", "0:a:0"],
+        ...["-c:a", "libmp3lame", "-b:a", "192000", "-id3v2_version", "3"],
+        ...["-metadata", "title=Q&A = fun", "output.mp3"],
+      ],
+      -1,
+      { signal },
+    );
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+
+  it("take a name and a cover along, as MP3 or M4A", async () => {
+    const cover = new Blob(["jpeg"], { type: "image/jpeg" });
+    const tags = { title: "Night people", artist: "@owls", cover };
+    const picture = [
+      ...["-map", "1:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"],
+      ...["-metadata:s:v:0", "comment=Cover (front)"],
+    ];
+    const names = [
+      ...["-metadata", "title=Night people"],
+      ...["-metadata", "artist=@owls"],
+    ];
+    const start = ["-i", "/source/input.wav", "-i", "cover", "-map", "0:a:0"];
+    await convert({ tags });
+    expect(worker.writeFile).toHaveBeenCalledOnce();
+    const [name, data] = worker.writeFile.mock.calls[0];
+    expect(name).toBe("cover");
+    expect(new TextDecoder().decode(data)).toBe("jpeg");
+    expect(worker.exec.mock.lastCall![0]).toEqual([
+      ...[...start, ...picture, "-c:a", "libmp3lame", "-b:a", "192000"],
+      ...["-id3v2_version", "3", ...names, "output.mp3"],
+    ]);
+    const m4a = await convert({ tags, format: "m4a", sides: 1 });
+    expect(m4a.type).toBe("audio/mp4");
+    expect(worker.exec.mock.lastCall![0]).toEqual([
+      ...[...start, ...picture, "-c:a", "aac", "-b:a", "96000"],
+      ...["-movflags", "+faststart", ...names, "output.m4a"],
+    ]);
+  });
+
+  it("say what went wrong with them, and what works instead", async () => {
+    worker.exec.mockResolvedValueOnce(1);
+    await expect(convert()).rejects.toThrow(
+      "MP3 conversion failed. Try a shorter clip or export WAV.",
+    );
+    worker.load.mockRejectedValueOnce(new Error("failed to import"));
+    await expect(convert({ format: "m4a" })).rejects.toThrow(
+      "The M4A converter could not load. Check your connection and try again. WAV needs no converter.",
+    );
+    await expect(convert({ maxOutputBytes: 3 })).rejects.toThrow(
+      "The converted MP3 exceeds the 1 MB output limit. Try a shorter clip.",
+    );
   });
 });

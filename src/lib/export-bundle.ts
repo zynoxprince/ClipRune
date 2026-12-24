@@ -5,6 +5,7 @@ import {
   shownLanguage,
   translationsOf,
 } from "./clip-languages";
+import { isExportFormat } from "./export-settings";
 import { numberedName } from "./export-shapes";
 import { postText } from "./post-copy";
 import {
@@ -131,8 +132,8 @@ export function prepareExportBundle(
   const described = new Set<string>();
   for (const result of results) {
     const { clip, blob, extension } = result;
-    if (extension !== "mp4" && extension !== "webm")
-      throw new Error("Unsupported batch video format.");
+    if (!isExportFormat(extension))
+      throw new Error("Unsupported batch file format.");
     entries.push({ name: nameOf(result), blob: blob ?? new Blob() });
     if (!described.has(clip.id)) {
       described.add(clip.id);

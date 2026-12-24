@@ -91,8 +91,10 @@ function Tools({
 }) {
   const { tools, done, error, getReady, remove, cancel } =
     useOfflineTools(speech);
+  // No browser writes MP3 files, but some of them write MP4 themselves.
+  const native = tools?.writesMp4;
   const names: Record<OfflineTool, string> = {
-    mp4: "Exporting MP4",
+    mp4: native ? "Exporting MP3" : "Exporting MP4 and MP3",
     faces: "Keeping people in the picture",
     speech: `Transcribing with ${getSpeechModel(speech).label}`,
   };
@@ -107,7 +109,7 @@ function Tools({
           ) : (
             <LoaderCircle size={16} className="spin" />
           )}
-          <span>Editing, previews and WebM exports</span>
+          <span>Editing, previews{native ? ", MP4" : ""} and WebM exports</span>
           <small>{tools ? "Ready" : "Getting ready…"}</small>
         </li>
         {tools &&

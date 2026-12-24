@@ -1,6 +1,7 @@
 import {
   MIN_CUT_SECONDS,
   MIN_KEPT_SECONDS,
+  cutsOf,
   keptSeconds,
   normalizeCuts,
   retighten,
@@ -164,8 +165,8 @@ function settle(pieces: Piece[], quiet: readonly QuietRange[] = []): Piece[] {
   return settled;
 }
 
-/** Whether one of some ordered, separate ranges contains a moment. */
-function isWithin(ranges: readonly Range[], time: number): boolean {
+/** Which of some ordered, separate ranges contains a moment, or else -1. */
+function placeOf(ranges: readonly Range[], time: number): number {
   let low = 0;
   let high = ranges.length;
   while (low < high) {
@@ -173,7 +174,7 @@ function isWithin(ranges: readonly Range[], time: number): boolean {
     if (ranges[middle].end <= time) low = middle + 1;
     else high = middle;
   }
-  return low < ranges.length && ranges[low].start <= time;
+  return low < ranges.length && ranges[low].start <= time ? low : -1;
 }
 
 /** For each piece, whether the clip leaves it out. */
@@ -181,9 +182,9 @@ export function removedPieces(
   { pieces, exact }: ClipText,
   clip: ClipRange,
 ): boolean[] {
-  const all = normalizeCuts(clip.cuts ?? [], clip);
+  const all = cutsOf(clip);
   if (exact)
-    return pieces.map(({ start, end }) => isWithin(all, (start + end) / 2));
+    return pieces.map(({ start, end }) => placeOf(all, (start + end) / 2) >= 0);
   // A shortened pause inside a sentence does not remove the sentence.
   const own = all.filter((cut) => cut.kind === "manual");
   return pieces.map(({ start, end }) => {
@@ -294,7 +295,7 @@ export function restorePieces(
     start -= missing / 2;
     end += missing / 2;
   }
-  const cuts = normalizeCuts(clip.cuts ?? [], clip).flatMap((cut) =>
+  const cuts = cutsOf(clip).flatMap((cut) =>
     cut.end <= first.start || cut.start >= last.end
       ? [cut]
       : [
@@ -314,13 +315,13 @@ export function restorePieces(
     : { cuts: again.cuts, tighten: clip.tighten };
 }
 
-/** What a cut takes out, to show in a list of cuts. */
-export function wordsInCut({ pieces }: ClipText, cut: Range): string {
-  return pieces
-    .filter(({ start, end }) => {
-      const middle = (start + end) / 2;
-      return middle >= cut.start && middle < cut.end;
-    })
-    .map(({ text }) => text)
-    .join(" ");
+/** What each of some cuts takes out, to show in a list of them. */
+export function wordsInCuts(
+  { pieces }: ClipText,
+  cuts: readonly Range[],
+): string[] {
+  const words = cuts.map((): string[] => []);
+  for (const { text, start, end } of pieces)
+    words[placeOf(cuts, (start + end) / 2)]?.push(text);
+  return words.map((some) => some.join(" "));
 }

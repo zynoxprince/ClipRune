@@ -23,6 +23,7 @@ export type CutOptions = {
   maxPause?: number;
 };
 type Range = { start: number; end: number };
+const seconds = ({ start, end }: Range) => end - start;
 /** What a clip shows of its video, and how fast. */
 export type ClipRange = Pick<Clip, "start" | "end" | "cuts" | "speed">;
 /** Beyond these, voices are hard to follow. */
@@ -77,6 +78,21 @@ export function normalizeCuts(cuts: readonly Cut[], range: Range): Cut[] {
     } else merged.push({ ...cut });
   }
   return merged.filter((cut) => cut.end - cut.start >= MIN_CUT_SECONDS);
+}
+
+type Tidied = Range & { cuts: readonly Cut[] };
+const tidied = new WeakMap<readonly Cut[], Tidied>();
+/**
+ * What a clip leaves out, in order. Every picture asks for that several times,
+ * and hours of a talk have thousands of cuts, so the answer is kept.
+ */
+export function cutsOf({ start, end, cuts }: ClipRange): readonly Cut[] {
+  if (!cuts?.length) return [];
+  const known = tidied.get(cuts);
+  if (known?.start === start && known.end === end) return known.cuts;
+  const tidy = { start, end, cuts: normalizeCuts(cuts, { start, end }) };
+  tidied.set(cuts, tidy);
+  return tidy.cuts;
 }
 
 /**
@@ -223,10 +239,9 @@ export function findCuts(
 }
 
 export function keptRanges(clip: ClipRange) {
-  const cuts = normalizeCuts(clip.cuts ?? [], clip);
   const kept: Array<[number, number]> = [];
   let cursor = clip.start;
-  for (const cut of cuts) {
+  for (const cut of cutsOf(clip)) {
     if (cut.start > cursor) kept.push([cursor, cut.start]);
     cursor = Math.max(cursor, cut.end);
   }
@@ -253,10 +268,7 @@ export function heardIn(clip: ClipRange) {
 }
 /** Seconds of the video that a clip leaves out. */
 export function removedSeconds(clip: ClipRange) {
-  return normalizeCuts(clip.cuts ?? [], clip).reduce(
-    (total, cut) => total + (cut.end - cut.start),
-    0,
-  );
+  return cutsOf(clip).reduce((total, cut) => total + seconds(cut), 0);
 }
 /** Seconds of the video that a clip shows. */
 export const keptSeconds = (clip: ClipRange) =>
@@ -269,7 +281,6 @@ export function cutAt(clip: ClipRange, time: number): Cut | undefined {
   return clip.cuts?.find((cut) => time >= cut.start && time < cut.end - 0.001);
 }
 
-const seconds = (cut: Range) => cut.end - cut.start;
 /** A person's own cuts together with freshly found automatic ones. */
 export function tightenedCuts(
   clip: ClipRange & Pick<Clip, "tighten">,
@@ -306,7 +317,7 @@ export function retighten(
 
 /** Tells where source times inside the clip are on its exported timeline. */
 export function outputClock(clip: ClipRange) {
-  const cuts = normalizeCuts(clip.cuts ?? [], clip);
+  const cuts = cutsOf(clip);
   const speed = speedOf(clip);
   return (time: number): number => {
     let removed = 0;

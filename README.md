@@ -60,6 +60,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 - An MP3, M4A or WAV file becomes a video: its cover art on a calm background, captions, and a **sound wave** that moves with the voice.
 - Everything finds its place by itself in every shape. In wide videos the words stand next to the cover.
+- **Or let it stay a podcast.** Cut out pauses and mistakes by reading, clean up the voices, and save the whole episode as an MP3 with its title and cover, hours long if you like.
 - All other tools work as well, from finding clips to batch exports.
 
 **Picture**
@@ -85,13 +86,14 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Publish**
 
 - MP4 or WebM in 720p or 1080p, up to 30 minutes long.
+- **Only the sound** of a clip or of a whole recording, as MP3, M4A or WAV, however long it is.
 - Up to 50 clips in one batch, each in up to four shapes and in all of its languages, as a ZIP or straight into a folder.
 - A title, caption and hashtags for each clip, drafted on the device or by an AI model, with a check of what fits on YouTube, Instagram, TikTok, LinkedIn and X.
 - Covers in full HD, captions as SRT and WebVTT, and the transcript as text.
 
 **And it is made to be used**
 
-- **Install it** like an app, and it works without a connection. One button brings the tools for MP4, faces and speech ahead of time. The installed app also opens videos from your files, and takes the ones that other apps share with it.
+- **Install it** like an app, and it works without a connection. One button brings the tools for MP4, MP3, faces and speech ahead of time. The installed app also opens videos from your files, and takes the ones that other apps share with it.
 - Projects are saved in the browser as you go. Backups are small files that open on other devices.
 - Works on phones, with a keyboard and with screen readers, in a light and a dark theme.
 
@@ -140,11 +142,12 @@ Installing copies the video converter, the speech engine and the face framing ru
 | Recording     | 8 GB, and what fits on the disk. Screens need a computer; a screen with a camera, Chrome or Edge   |
 | Voice-over    | 10 minutes at a time, or a file of up to 30 minutes                                                |
 | Transcription | 4 hours and 8 GB. Browsers without a streaming audio decoder: 20 minutes and 100 MiB on the device |
-| One export    | 30 minutes in 720p, 20 minutes in 1080p. Compatibility recording: 10 and 5 minutes                 |
+| One video     | 30 minutes in 720p, 20 minutes in 1080p. Compatibility recording: 10 and 5 minutes                 |
+| Only a sound  | 2 GB, which is 24 hours as MP3 or M4A, and 3 hours as WAV in stereo                                |
 | Batch         | 50 clips; a ZIP up to 2 GB; folders have no size limit, and need Chrome or Edge on a computer      |
 | Project       | 20,000,000 bytes of captions, clips, styles and AI history, without the video                      |
 
-- **Browsers.** Desktop Chromium is tested most. Exports use the browser's own encoder where it has one and fall back to recording in real time. Some browsers cannot write AAC sound; a converter (31 MB, once) then does that part. Exports go on while you use other tabs; only a recording waits until its tab is visible again.
+- **Browsers.** Desktop Chromium is tested most. Exports use the browser's own encoder where it has one and fall back to recording in real time. No browser writes MP3, and some cannot write AAC sound; a converter (31 MB, once) then does that part. Exports go on while you use other tabs; only a recording waits until its tab is visible again.
 - **Private windows** keep at most about 2 GB of files in memory, which limits long exports.
 - **Storage.** Browsers may clear their storage when space runs out, and there is no cloud sync. Safari also clears it when a page has not been used for a week, unless it is on the home screen. Keep your original video, and download backups. Own pictures and music are not part of a backup.
 - **Suggestions are suggestions.** Scores don't predict views, transcripts contain mistakes (and speech recognition invents words over noise), and faces can be missed or mixed up. Look at a clip before you post it.

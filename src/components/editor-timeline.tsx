@@ -117,6 +117,8 @@ const MAX_LABELS = 160;
 const MIN_EDGES_WIDTH = 28;
 /** Less of a word than fits in here says nothing. */
 const MIN_WORD_WIDTH = 46;
+/** Nobody sees less than that, and hours of a talk have thousands of cuts. */
+const MIN_CUT_WIDTH = 0.5;
 /** Texts at the same time have rows of their own, but not without an end. */
 const MAX_TEXT_ROWS = 3;
 /** The same for sounds. Most of them are over before the next one comes. */
@@ -842,9 +844,11 @@ export function EditorTimeline({
               {cue.text}
             </span>
           ))}
-          {shown?.cuts?.filter(inView).map((cut) => (
-            <i key={cut.start} className={styles.cut} style={place(cut)} />
-          ))}
+          {shown?.cuts
+            ?.filter((cut) => inView(cut) && !isNarrow(cut, MIN_CUT_WIDTH))
+            .map((cut) => (
+              <i key={cut.start} className={styles.cut} style={place(cut)} />
+            ))}
           {selected &&
             bleeps.hidden
               .map((item) => ({ item, key: bleepKey(item) }))

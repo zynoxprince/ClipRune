@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import words from "./fixtures/dialogue-words.json";
 import {
   cutAt,
+  cutsOf,
   detectCuts,
   findCuts,
   heardIn,
@@ -172,6 +173,38 @@ describe("cut ranges", () => {
     expect(cutAt(clip, 12.5)).toMatchObject({ end: 13 });
     expect(cutAt(clip, 13)).toBeUndefined();
     expect(keptRanges({ start: 0, end: 5 })).toEqual([[0, 5]]);
+  });
+});
+
+describe("the cuts of a clip", () => {
+  const cuts = [
+    { kind: "pause" as const, start: 6, end: 7 },
+    { kind: "manual" as const, start: 2, end: 3 },
+    { kind: "pause" as const, start: 9.5, end: 12 },
+  ];
+
+  it("are put in order once, however often a picture asks for them", () => {
+    const first = cutsOf({ start: 0, end: 10, cuts });
+    expect(first.map(({ start, end }) => [start, end])).toEqual([
+      [2, 3],
+      [6, 7],
+      [9.5, 10],
+    ]);
+    expect(cutsOf({ start: 0, end: 10, cuts, speed: 2 })).toBe(first);
+    // The project's own list stays as it is.
+    expect(cuts[0].start).toBe(6);
+  });
+
+  it("follow the edges of the clip", () => {
+    const whole = cutsOf({ start: 0, end: 20, cuts });
+    expect(whole.at(-1)).toMatchObject({ start: 9.5, end: 12 });
+    const later = cutsOf({ start: 2.5, end: 20, cuts });
+    expect(later[0]).toMatchObject({ start: 2.5, end: 3 });
+    const shorter = cutsOf({ start: 2.5, end: 6.5, cuts });
+    expect(shorter.map(({ end }) => end)).toEqual([3, 6.5]);
+    expect(cutsOf({ start: 0, end: 20, cuts })).toEqual(whole);
+    expect(cutsOf({ start: 0, end: 20, cuts: [] })).toEqual([]);
+    expect(cutsOf({ start: 0, end: 20 })).toEqual([]);
   });
 });
 

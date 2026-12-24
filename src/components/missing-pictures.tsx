@@ -8,9 +8,12 @@ import type { Broll, Clip, Project } from "@/lib/types";
 export function MissingPictures({
   project: { id, broll },
   clips,
+  onlyHeard = false,
 }: {
   project: Project;
   clips: readonly Clip[];
+  /** Nobody sees them, so only those matter that have a sound. */
+  onlyHeard?: boolean;
 }) {
   const [missing, setMissing] = useState<Broll[]>([]);
   useEffect(() => {
@@ -24,16 +27,22 @@ export function MissingPictures({
       current = false;
     };
   }, [id, broll]);
-  const needed = missing.filter((item) =>
-    clips.some((clip) => secondsOnScreen(clip, item) > 0),
+  const needed = missing.filter(
+    (item) =>
+      (!onlyHeard || !!item.film?.volume) &&
+      clips.some((clip) => secondsOnScreen(clip, item) > 0),
   );
   if (!needed.length) return null;
   const word = cutawayWord(needed);
+  const isOne = needed.length === 1;
   return (
     <p className="error-text">
-      {needed.length === 1
-        ? `One B-roll ${word} is missing on this device. Your video is shown instead of it.`
-        : `${needed.length} B-roll ${word} are missing on this device. Your video is shown instead of them.`}
+      {isOne
+        ? `One B-roll ${word} is missing on this device.`
+        : `${needed.length} B-roll ${word} are missing on this device.`}{" "}
+      {onlyHeard
+        ? `Nobody will hear ${isOne ? "it" : "them"}.`
+        : `Your video is shown instead of ${isOne ? "it" : "them"}.`}
     </p>
   );
 }

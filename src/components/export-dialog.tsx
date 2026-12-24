@@ -2,15 +2,18 @@
 import { clipIn, languagesIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration } from "@/lib/cuts";
 import { useMemo, useRef, useState, useEffect } from "react";
-import { Check, Download, Film, LoaderCircle, Shapes } from "lucide-react";
+import {
+  AudioLines,
+  Check,
+  Download,
+  Film,
+  LoaderCircle,
+  Shapes,
+} from "lucide-react";
 import { Dialog } from "./dialog";
 import type { Clip, PostCopy, Project } from "@/lib/types";
-import {
-  exportSize,
-  maxExportSeconds,
-  type ExportResolution,
-  type ExportEngine,
-} from "@/lib/export-settings";
+import { formatOf, keepExportChoices, suited } from "@/lib/export-choices";
+import { exportSize, maxExportSeconds } from "@/lib/export-settings";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
@@ -19,6 +22,15 @@ import { needsTab } from "@/lib/export-stages";
 import { hasSounds } from "@/lib/sound-mix";
 import { followShare } from "@/lib/time-left";
 import { CaptionFiles } from "./caption-files";
+import {
+  CONVERTERS,
+  KindChoice,
+  MethodField,
+  ResolutionField,
+  SoundFormatField,
+  useExportSettings,
+  VideoFormatField,
+} from "./export-fields";
 import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
@@ -40,6 +52,7 @@ export function ExportDialog({
   sourceUrl: currentSourceUrl,
   sourceBlob: currentSourceBlob,
   search,
+  onlySound = false,
   onEditPost,
   onMoreShapes,
   onClose,
@@ -50,6 +63,8 @@ export function ExportDialog({
   sourceBlob?: Blob;
   /** Faces are still looked for in this clip. */
   search?: ClipSearchStatus;
+  /** Begins with a file that has no picture. */
+  onlySound?: boolean;
   /** Opens the post, which may be a draft that is not saved yet. */
   onEditPost: (post: PostCopy) => void;
   /** Exports this clip in several shapes at once instead. */
@@ -77,16 +92,20 @@ export function ExportDialog({
   const [progress, setProgress] = useState<number | null>(null),
     [error, setError] = useState(""),
     [done, setDone] = useState<File>();
-  const [format, setFormat] = useState<"mp4" | "webm">("mp4");
-  const [resolution, setResolution] = useState<ExportResolution>(720);
-  const [engine, setEngine] = useState<ExportEngine>("auto");
+  const seconds = outputDuration(clip);
+  const [settings, change] = useExportSettings(() => ({
+    ...suited([seconds]),
+    ...(onlySound && { kind: "sound" }),
+  }));
+  const { kind, resolution, engine } = settings;
+  const isVideo = kind === "video";
+  const fields = { settings, disabled: progress !== null, onChange: change };
   const dimensions = exportSize(project.aspect, resolution);
   const longest = maxExportSeconds(
     resolution,
     project.demo ? "capture" : engine,
   );
-  const seconds = outputDuration(clip);
-  const tooLong = seconds > longest;
+  const tooLong = isVideo && seconds > longest;
   const [stage, setStage] = useState("Preparing your clip");
   const [left, setLeft] = useState<string>();
   useWakeLock(progress !== null);
@@ -114,6 +133,7 @@ export function ExportDialog({
     setDone(undefined);
     setProgress(0);
     setLeft(undefined);
+    keepExportChoices(settings);
     const timeLeft = followShare();
     const abort = new AbortController();
     controller.current = abort;
@@ -131,7 +151,7 @@ export function ExportDialog({
           setLeft(timeLeft(share));
         },
         abort.signal,
-        format,
+        formatOf(settings),
         setStage,
         resolution,
         sourceBlob,
@@ -141,14 +161,16 @@ export function ExportDialog({
       const name = `${safeName(clip.title)}.${result.extension}`;
       download(result.blob, name);
       setDone(new File([result.blob], name, { type: result.blob.type }));
-      tellOutside("Your video is ready", clip.title);
+      tellOutside(`Your ${kind} is ready`, clip.title);
     } catch (e) {
       // Only a person who cancels knows why nothing happens.
       if (!abort.signal.aborted) {
         setError(
           e instanceof Error && e.message
             ? e.message
-            : "The export stopped. Try again, or choose compatibility recording.",
+            : isVideo
+              ? "The export stopped. Try again, or choose compatibility recording."
+              : "The export stopped. Try again, or choose another format.",
         );
         tellOutside("The export stopped", clip.title);
       }
@@ -167,14 +189,15 @@ export function ExportDialog({
     >
       <div className="export-summary">
         <div className="feature-icon">
-          <Film size={22} />
+          {isVideo ? <Film size={22} /> : <AudioLines size={22} />}
         </div>
         <div>
           <h3>{clip.title}</h3>
           <span className="muted">
-            {formatTime(seconds)} · {project.aspect} · No watermark
+            {formatTime(seconds)} · {isVideo && `${project.aspect} · `}No
+            watermark
           </span>
-          {progress === null && (
+          {isVideo && progress === null && (
             <button className="text-link" onClick={onMoreShapes}>
               <Shapes size={13} aria-hidden="true" /> Get it in other shapes{" "}
               {hasLanguages && "and languages "}too
@@ -182,73 +205,52 @@ export function ExportDialog({
           )}
         </div>
       </div>
-      {!begun && search && <FollowBeforeExport {...search} />}
+      {!begun && isVideo && search && <FollowBeforeExport {...search} />}
       {begun && newerEdits && (
         <p className="hint" role="status">
           This export keeps its original captions and framing. Close and reopen
           to include newer edits.
         </p>
       )}
-      <MissingPictures project={project} clips={[clip]} />
+      <MissingPictures project={project} clips={[clip]} onlyHeard={!isVideo} />
       {done && (
-        <SharePost post={post} file={done} onEdit={() => onEditPost(post)} />
+        <SharePost
+          post={post}
+          file={done}
+          word={kind}
+          onEdit={() => onEditPost(post)}
+        />
       )}
-      <div className="two-columns">
-        <div>
-          <label className="field-label" htmlFor="export-format">
-            Video format
-          </label>
-          <select
-            id="export-format"
-            value={format}
-            disabled={progress !== null}
-            onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}
-          >
-            <option value="mp4">MP4 · to share</option>
-            <option value="webm">WebM · faster</option>
-          </select>
-        </div>
-        <div>
-          <label className="field-label" htmlFor="export-resolution">
-            Resolution
-          </label>
-          <select
-            id="export-resolution"
-            value={resolution}
-            disabled={progress !== null}
-            onChange={(e) =>
-              setResolution(Number(e.target.value) as ExportResolution)
-            }
-          >
-            <option value="720">720p · faster</option>
-            <option value="1080">1080p · full HD</option>
-          </select>
-        </div>
-      </div>
-      <p className="hint">
-        {dimensions.width} × {dimensions.height} pixels at 30 fps.{" "}
-        {format === "mp4" &&
-          "Browsers that cannot write MP4 themselves first load a converter (31 MB, once), and take longer."}
-      </p>
-      <label className="field-label" htmlFor="export-engine">
-        Export method
-      </label>
-      <select
-        id="export-engine"
-        value={engine}
-        disabled={progress !== null}
-        onChange={(event) => setEngine(event.target.value as ExportEngine)}
-      >
-        <option value="auto">Automatic</option>
-        <option value="capture">Compatibility recording</option>
-      </select>
-      <p className="hint">
-        {engine === "capture" || project.demo
-          ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(seconds)} seconds.`
-          : "Automatic is the fastest way your browser has. If something looks wrong, try compatibility recording."}{" "}
-        {project.demo &&
-          `The sample exports an animated visual with captions and ${heardOf(project, clip)}.`}
-      </p>
+      <KindChoice
+        {...fields}
+        onChange={(changes) => {
+          change(changes);
+          setDone(undefined);
+          setError("");
+        }}
+      />
+      {isVideo ? (
+        <>
+          <div className="two-columns">
+            <VideoFormatField {...fields} />
+            <ResolutionField {...fields} />
+          </div>
+          <p className="hint">
+            {dimensions.width} × {dimensions.height} pixels at 30 fps.{" "}
+            {CONVERTERS[settings.video]}
+          </p>
+          <MethodField {...fields} />
+          <p className="hint">
+            {engine === "capture" || project.demo
+              ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(seconds)} seconds.`
+              : "Automatic is the fastest way your browser has. If something looks wrong, try compatibility recording."}{" "}
+            {project.demo &&
+              `The sample exports an animated visual with captions and ${heardOf(project, clip)}.`}
+          </p>
+        </>
+      ) : (
+        <SoundFormatField {...fields} seconds={seconds} />
+      )}
       <div className="divider" />
       <CaptionFiles project={project} clip={clip} />
       <div className="dialog-footer">
@@ -260,7 +262,13 @@ export function ExportDialog({
               ? "Choose 720p or shorten this clip."
               : engine === "capture" && seconds <= maxExportSeconds(resolution)
                 ? "Choose the automatic method or shorten this clip."
-                : "Shorten this clip."}
+                : "Shorten this clip."}{" "}
+            <button
+              className="text-link"
+              onClick={() => change({ kind: "sound" })}
+            >
+              Export only its sound
+            </button>
           </p>
         )}
         {error && (
@@ -270,7 +278,7 @@ export function ExportDialog({
         )}
         {done && (
           <p className="success-text" role="status">
-            Your video is ready. Check your browser’s downloads.
+            Your {kind} is ready. Check your browser’s downloads.
           </p>
         )}
         {progress !== null ? (
@@ -294,7 +302,8 @@ export function ExportDialog({
             </div>
             <GoesOn
               recording={
-                engine === "capture" || !!project.demo || needsTab(stage)
+                isVideo &&
+                (engine === "capture" || !!project.demo || needsTab(stage))
               }
             />
           </>
@@ -307,7 +316,7 @@ export function ExportDialog({
             }
           >
             {done ? <Check size={18} /> : <Download size={18} />}{" "}
-            {done ? "Export again" : "Export video"}
+            {done ? "Export again" : `Export ${kind}`}
           </button>
         )}
       </div>

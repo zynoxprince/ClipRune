@@ -7,12 +7,9 @@ import {
   ExportSizeLimitError,
 } from "@/lib/export-budget";
 import type { ExportedClip } from "@/lib/export-bundle";
+import { formatOf, type ExportSettings } from "@/lib/export-choices";
 import { saveInto } from "@/lib/export-folder";
-import {
-  exportSize,
-  type ExportEngine,
-  type ExportResolution,
-} from "@/lib/export-settings";
+import { exportSize } from "@/lib/export-settings";
 import {
   numberedName,
   tellApart,
@@ -26,11 +23,6 @@ import type { Project } from "@/lib/types";
 import { useWakeLock } from "./use-wake-lock";
 import { useExportTitle } from "./use-work-title";
 
-export type BatchSettings = {
-  format: "mp4" | "webm";
-  resolution: ExportResolution;
-  engine: ExportEngine;
-};
 export type FinishedVideo = BatchVideo &
   Omit<ExportedClip, "clip" | "shape" | "language" | "blob"> & {
     /** Absent once the video is safe in a folder. */
@@ -114,11 +106,13 @@ export function useBatchExport({
 
   async function run(
     videos: BatchVideo[],
-    { format, resolution, engine }: BatchSettings,
+    settings: ExportSettings,
     several: Several,
     folder?: FileSystemDirectoryHandle,
   ) {
     if (controller.current) return;
+    const { kind, resolution, engine } = settings;
+    const format = formatOf(settings);
     setError("");
     setWork("making");
     const operation = new AbortController();
@@ -138,7 +132,8 @@ export function useBatchExport({
           project,
           videos.flatMap((video) => {
             const result = finished.get(video.key);
-            const size = exportSize(video.aspect, resolution);
+            const size =
+              kind === "video" && exportSize(video.aspect, resolution);
             if (result && !result.blob) return [];
             return [
               forBundle(
@@ -242,8 +237,8 @@ export function useBatchExport({
       if (!signal.aborted && alive.current)
         tellOutside(
           waiting.length === 1
-            ? "Your video is ready"
-            : `${waiting.length} videos are ready`,
+            ? `Your ${kind} is ready`
+            : `${waiting.length} ${kind}s are ready`,
           project.name,
         );
     } catch (e) {

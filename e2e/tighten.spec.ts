@@ -117,6 +117,136 @@ test("pauses are heard on the device and gone from the exported video", async ({
   await expect(page.getByText("2 pauses, silent edges included")).toBeVisible();
 });
 
+/** Hears everything, but keeps it until `window.__tell()`. */
+const keepsWhatIsHeard = (page: Page) =>
+  page.addInitScript(() => {
+    const kept: (() => void)[] = [];
+    let isTold = false;
+    const descriptor = Object.getOwnPropertyDescriptor(
+      Worker.prototype,
+      "onmessage",
+    )!;
+    Object.defineProperty(Worker.prototype, "onmessage", {
+      ...descriptor,
+      set(this: Worker, listener: (event: MessageEvent) => void) {
+        descriptor.set!.call(this, (event: MessageEvent) => {
+          if (isTold || event.data?.type !== "heard") listener(event);
+          else kept.push(() => listener(event));
+        });
+      },
+    });
+    Object.assign(window, {
+      __tell() {
+        isTold = true;
+        for (const tell of kept.splice(0)) tell();
+      },
+    });
+  });
+const tell = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __tell(): void }).__tell());
+
+test("work on a clip goes on while its pauses are looked for", async ({
+  page,
+}) => {
+  await keepsWhatIsHeard(page);
+  const { clips } = spokenProject();
+  const project = createProject("Quiet", 12, "tone-with-pauses.mp4", 320, 180);
+  await restore(page, { ...project, clips, evenLoudness: true });
+  await openTool(page);
+  const pauses = page.getByRole("checkbox", { name: /Shorten long pauses/ });
+  await expect(pauses).toBeDisabled();
+  await page
+    .getByLabel("Reattach source video", { exact: true })
+    .setInputFiles(VIDEO);
+  // Something else needs to know what is heard, which says nothing about cuts.
+  await expect(page.getByText(/^Listening for silence…/)).toBeVisible();
+  await expect(pauses).toBeEnabled();
+  await expect(pauses).not.toBeChecked();
+
+  await pauses.click();
+  await expect(pauses).toBeChecked();
+  await expect(pauses).toBeDisabled();
+  await expect(summary(page)).toHaveCount(0);
+  await page.getByLabel("Clip end seconds").fill("7");
+  await page.getByLabel("Clip end seconds").press("Enter");
+  await tell(page);
+  // Only the first of its pauses is in there by now.
+  await expect(page.getByText("1 pause, silent edges included")).toBeVisible();
+  await expect(summary(page)).toContainText(/^1 cut · 7\.0 s → 5\.7 s/);
+  await expect(pauses).toBeChecked();
+  await expect(pauses).toBeEnabled();
+  await button(page, "Undo").click();
+  await expect(pauses).not.toBeChecked();
+  await expect(page.getByLabel("Clip end seconds")).toHaveValue("7");
+});
+
+test("pauses between known words need no listening", async ({ page }) => {
+  await keepsWhatIsHeard(page);
+  const project = spokenProject();
+  project.words = project.words!.map((word, index) =>
+    index < 6 ? word : { ...word, start: word.start + 1, end: word.end + 1 },
+  );
+  await restore(page, { ...project, evenLoudness: true });
+  await openTool(page);
+  await page
+    .getByLabel("Reattach source video", { exact: true })
+    .setInputFiles(VIDEO);
+  await expect(page.getByText(/^Reading audio on this device/)).toBeVisible();
+  const pauses = page.getByRole("checkbox", { name: /Shorten long pauses/ });
+  await expect(pauses).not.toBeChecked();
+  await pauses.click();
+  await expect(pauses).toBeChecked();
+  await expect(summary(page)).toContainText("2 cuts");
+  await pauses.click();
+  await expect(pauses).not.toBeChecked();
+  await expect(summary(page)).toHaveCount(0);
+});
+
+test("thousands of cuts are quick to look through", async ({ page }) => {
+  const minutes = 100;
+  const project = createProject("Hours", minutes * 60, "talk.mp4", 320, 180);
+  const words = Array.from({ length: minutes * 60 }, (_, index) => ({
+    text: `word${index}`,
+    start: index,
+    end: index + 0.8,
+  }));
+  const cues = [{ id: "cue", start: 0, end: 7, text: "Not all of it" }];
+  const cuts = words
+    .filter((_, index) => index % 4 === 2)
+    .map(({ start, end }) => ({ kind: "manual" as const, start, end }));
+  await restore(page, {
+    ...{ ...project, words, cues },
+    clips: [{ id: "all", title: "All", start: 0, end: 6000, cuts }],
+  });
+  await openTool(page);
+  await expect(summary(page)).toHaveText(
+    "1,500 cuts · 1:40:00 → 1:20:00saves 20:00",
+  );
+  // Nobody wants to begin with the first of them.
+  await page.getByLabel("Video playhead").fill("4004");
+  await page.locator("summary").click();
+  const list = page.getByRole("list", { name: "Cuts in this clip" });
+  await expect(list.getByRole("listitem")).toHaveCount(100);
+  await expect(page.getByText("1,001–1,100 of 1,500")).toBeVisible();
+  const here = list.getByRole("listitem").filter({ hasText: "word4002" });
+  await expect(here).toBeInViewport({ ratio: 1 });
+  await button(page, "Previous cuts").click();
+  await expect(list).toContainText("word3602");
+  await button(page, "More cuts").click();
+
+  // The keyboard goes on with the next one.
+  const restoreOf = (word: string) =>
+    list
+      .getByRole("listitem")
+      .filter({ hasText: word })
+      .getByRole("button", { name: "Restore" });
+  await restoreOf("word4002").focus();
+  await page.keyboard.press("Enter");
+  await expect(summary(page)).toContainText("1,499 cuts");
+  await expect(restoreOf("word4006")).toBeFocused();
+  await expect(restoreOf("word4002")).toHaveCount(0);
+});
+
 test("cutting words with mouse and keyboard cuts them from the video", async ({
   page,
 }) => {

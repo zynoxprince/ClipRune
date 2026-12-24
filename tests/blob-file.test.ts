@@ -73,14 +73,14 @@ describe("a file made of pieces", () => {
   });
 
   it("says so as soon as the browser has no room for a piece", async () => {
-    const file = createBlobFile();
+    const file = createBlobFile("or be brief");
     const writer = file.stream().getWriter();
     await writer.write({ data: bytes(1), position: 0 });
     vi.spyOn(Blob.prototype, "arrayBuffer").mockRejectedValue(
       new DOMException("The file could not be read.", "NotReadableError"),
     );
     await expect(writer.write({ data: bytes(2), position: 1 })).rejects.toThrow(
-      "no room left for a video of this size",
+      "no room left for a file of this size. Free some space on this device, use a window that is not private, or be brief.",
     );
     // An encoder that goes on anyway cannot finish without that part.
     await expect(writer.close()).rejects.toThrow();

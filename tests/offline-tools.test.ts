@@ -56,9 +56,14 @@ describe("what works offline", () => {
     expect(speech.kept).toBe(tiny.modelDownloadBytes);
   });
 
-  it("needs no converter where the browser writes MP4", async () => {
+  it("needs the converter for MP3 even where the browser writes MP4", async () => {
+    expect(await lookAtTools("tiny")).toMatchObject({
+      ...{ writesMp4: false, mp4: { missing: 30 } },
+    });
     device.writesMp4.mockResolvedValue(true);
-    expect((await lookAtTools("tiny"))?.mp4.missing).toBe(0);
+    expect(await lookAtTools("tiny")).toMatchObject({
+      ...{ writesMp4: true, mp4: { missing: 30 } },
+    });
   });
 
   it("is nothing before the studio itself is here", async () => {

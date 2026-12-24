@@ -37,7 +37,7 @@ test("transcript range selection crosses pages and search, creates a timed clip,
     name: "Transcript clip selection",
   });
   await expect(selection).toContainText("71 captions");
-  await expect(selection).toContainText("71s selected");
+  await expect(selection).toContainText("01:11 selected");
   await selection
     .getByRole("button", { name: "Create clip", exact: true })
     .click();
@@ -58,7 +58,7 @@ test("transcript range selection crosses pages and search, creates a timed clip,
   await page
     .getByRole("button", { name: "End clip at caption 2", exact: true })
     .click();
-  await expect(selection).toContainText("9s selected");
+  await expect(selection).toContainText("9.0 s selected");
   expect(
     (
       await new AxeBuilder({ page })

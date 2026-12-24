@@ -5,7 +5,8 @@ import { MAX_SCENES, movementError } from "./split-view";
 export const PROJECT_LIMITS = {
   cues: 20_000,
   words: 250_000,
-  cutsPerClip: 2_000,
+  /** Half a day of talking has about as many pauses. */
+  cutsPerClip: 10_000,
   broll: 200,
   filmSeconds: 86_400,
   captionCharacters: 20_000,

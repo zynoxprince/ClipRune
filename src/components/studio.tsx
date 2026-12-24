@@ -67,7 +67,7 @@ import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
-import { JoinDialog, type Joined } from "./join-dialog";
+import { CLIP_LIMIT, JoinDialog, type Joined } from "./join-dialog";
 import { RecordDialog } from "./record-dialog";
 import { SettingsDialog, type Settings } from "./settings";
 import {
@@ -145,6 +145,7 @@ import {
   type FinderOptions,
   type FinderPlace,
 } from "@/lib/clip-finder";
+import type { ExportKind } from "@/lib/export-choices";
 import { fitsOneClip } from "@/lib/export-settings";
 import { clipOfAll, recordedProject } from "@/lib/recorded-project";
 import type { Take } from "@/lib/recording-session";
@@ -206,6 +207,7 @@ import { useFaceFraming } from "./use-face-framing";
 import { useCameraWork } from "./use-camera-work";
 import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
+import { usePauses } from "./use-pauses";
 import { usePolish } from "./use-polish";
 import { useStyles } from "./use-styles";
 import { useSound, useSoundPlayer } from "./use-sound";
@@ -322,6 +324,8 @@ export function Studio() {
       imageQuality: DEFAULT_IMAGE_QUALITY,
     });
   const [batchClip, setBatchClip] = useState<string>();
+  /** The next export begins with a file that has no picture. */
+  const [onlySound, setOnlySound] = useState(false);
   const [toast, setToast] = useState<Notice | null>(null),
     [busy, setBusy] = useState(false),
     /** Files that somebody wants to have in one project. */
@@ -422,10 +426,11 @@ export function Studio() {
       ? transcriptIn.language
       : "original";
   const canFind = !!project?.cues.length || !!media;
-  const allFits = !!project && fitsOneClip(project.duration);
   const anyPartFits =
     !!project?.parts &&
-    partRanges(project).some(({ start, end }) => fitsOneClip(end - start));
+    partRanges(project).some(({ start, end }) =>
+      fitsOneClip(end - start, project),
+    );
   const [emphasisBusy, setEmphasisBusy] = useState(false);
   const [linkProgress, setLinkProgress] = useState<{
     loaded: number;
@@ -778,6 +783,7 @@ export function Studio() {
     duration: project?.duration ?? 0,
     onHeard: storeWaveform,
   });
+  const pauses = usePauses({ projectRef, listening, update: updateAlone });
   const transcription = useTranscription({
     projectRef,
     sourceRef: mediaRef,
@@ -1757,6 +1763,10 @@ export function Studio() {
     if (!update({ clips: [...current.clips, clip] })) return;
     selectClip(clip);
     setTab("clips");
+    if (!fitsOneClip(current.duration))
+      notify(
+        `A video can only have ${CLIP_LIMIT}, but the sound of this clip can be exported as a whole.`,
+      );
   }
   function clipOfEveryPart() {
     const current = projectRef.current;
@@ -2136,9 +2146,10 @@ export function Studio() {
           notify("This browser cannot show the preview in full screen."),
         );
   }
-  function openExport() {
+  function openExport(kind: ExportKind = "video") {
     if (!selected) return;
     stopPlayback();
+    setOnlySound(kind === "sound");
     setModal("export");
   }
   function openDialog(dialog: StudioDialog) {
@@ -3037,7 +3048,7 @@ export function Studio() {
               onHistory={() => setModal("history")}
               onBackup={backupProject}
               onBatch={() => openBatchExport()}
-              onExport={openExport}
+              onExport={() => openExport()}
             />
             {transcribing && !isAboutCaptions(modal) && (
               <TranscriptionStatus
@@ -3144,7 +3155,7 @@ export function Studio() {
                     setMobilePane("preview");
                   },
                   onCreate: newClip,
-                  onUseAll: allFits ? clipOfEverything : undefined,
+                  onUseAll: clipOfEverything,
                   onUseEach: anyPartFits ? clipOfEveryPart : undefined,
                   onVideos: media ? () => openVideos() : undefined,
                   onDuplicate: duplicateSelectedClip,
@@ -3317,6 +3328,7 @@ export function Studio() {
                   ...listening,
                   available: !!media,
                   blocked: listeningBlocked,
+                  pauses,
                 }}
                 sound={{
                   ...sound,
@@ -3640,6 +3652,7 @@ export function Studio() {
           sourceUrl={sourceUrl}
           sourceBlob={media}
           search={search?.ids.includes(selected.id) ? search : undefined}
+          onlySound={onlySound}
           onEditPost={(post) => {
             setModal(null);
             showTool("post");
@@ -3716,13 +3729,14 @@ export function Studio() {
                   onTab: (tab) => {
                     showTool(tab);
                   },
-                  onUseAll: allFits ? clipOfEverything : undefined,
+                  onUseAll: clipOfEverything,
                   onUseEach: anyPartFits ? clipOfEveryPart : undefined,
                   onVideos: media ? () => openVideos() : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   styles: styles.all,
                   onStyle: restyle,
                   onSaveStyle: nameStyle,
+                  onOnlySound: selected && (() => openExport("sound")),
                   onPolish: selected && (() => void polish([selected.id])),
                   onPolishAll: () => void polish(),
                   onSuggestFraming: noFraming ? undefined : suggestFaceFraming,

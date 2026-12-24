@@ -3,6 +3,7 @@ import { PLAIN_ARTWORK } from "./artwork";
 import { createBlobFile } from "./blob-file";
 import { fastStart } from "./fast-start";
 import { inspectMedia } from "./media";
+import { indexedMp3 } from "./mp3-index";
 import { readArtwork } from "./picture-file";
 import { PROJECT_LIMITS } from "./project-limits";
 import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
@@ -83,12 +84,12 @@ export async function readSourceFile(file: Blob): Promise<SourceFile> {
         "This browser can play the sound of this video, but not its picture. Save it as an H.264 MP4 file and import that.",
       );
     let source = { media: file, ...seen };
-    if (
-      readable &&
-      (!known(seen.duration) || UNINDEXED.has((await input.getFormat()).name))
-    ) {
+    const format = readable && (await input.getFormat()).name;
+    if (format && (!known(seen.duration) || UNINDEXED.has(format))) {
       // Where that fails, a recording still plays, only less exactly.
-      const media = await indexed(bunny, input);
+      const media =
+        (format === "MP3" && (await indexedMp3(file))) ||
+        (await indexed(bunny, input));
       const better = media && (await inspectMedia(media).catch(() => null));
       if (better && known(better.duration)) source = { media, ...better };
     }

@@ -29,7 +29,7 @@ Choose or drop several files together, or share them with the installed app. Cli
 - **One clip of all** plays them one after the other. Move them with the arrows or drag them, and leave out what you don't need. A flash, fade, zoom or slide can lead from one to the next, with a whoosh if you like; **Between moments** in **Effects** changes it later.
 - **A project for each** keeps them apart, which is best for long ones such as the episodes of a podcast.
 
-For the first two, they become one file on your device. Videos that were made in the same way, by one camera for example, are joined within seconds and stay exactly as they are. Others are encoded anew, in the shape that is seen the longest; those of another shape are shown as a whole, on a blurred copy of themselves. Up to 100 files fit into a project, with 8 GB and 24 hours together. A clip has at most 30 minutes, so longer videos are there to find clips in.
+For the first two, they become one file on your device. Videos that were made in the same way, by one camera for example, are joined within seconds and stay exactly as they are. Others are encoded anew, in the shape that is seen the longest; those of another shape are shown as a whole, on a blurred copy of themselves. Up to 100 files fit into a project, with 8 GB and 24 hours together. A video has at most 30 minutes in the end, so longer files are there to find clips in. For recordings without a picture there is no such limit, since their sound can be exported at any length.
 
 The timeline shows where each file begins, and what it is called. Captions, suggested clips and playback stop where a file ends. Edges of clips snap to that place, but can go beyond it. **Or make a clip of each video**, in the empty list of clips or in the command menu, does that later.
 
@@ -64,7 +64,7 @@ Both take a length, a number of clips and what you are looking for. **Ready to p
 
 **Make a highlight reel** joins whole clips, or only their strongest lines, up to a length you choose. The reel is an ordinary clip whose cuts leave out everything else, so every tool below works on it. Flash, fade, zoom or slide join its moments; they appear only where at least two seconds were left out, or where another video begins.
 
-**Clips by hand:** press `N` at the playhead, or choose **Start** and **End** beside two captions of the transcript and then **Create clip**. **Or use all of it as one clip** takes the whole video.
+**Clips by hand:** press `N` at the playhead, or choose **Start** and **End** beside two captions of the transcript and then **Create clip**. **Or use all of it as one clip** takes the whole video. If that is too long for one, there is still its sound.
 
 ## Podcasts without video
 
@@ -74,7 +74,9 @@ Import a sound file like a video: MP3, M4A, AAC, WAV, FLAC, OGG, Opus or WebM. C
 - The **sound wave** (in **Effects**) follows the finished sound of the clip. **Bars** jump with every syllable, **Memo** passes by like a voice message, **Ribbon** swells softly, and **Blocks** stack up as on an old stereo. Size and color can be changed. The color is the accent color until you choose another one. Videos can have a sound wave as well.
 - Tools that look for faces are not there, since a picture that stands still has nothing to follow. Slow push and punch-ins do bring some movement into it.
 
-Files that don't say where each moment is, such as most MP3 files, are written anew when they are imported, without encoding the sound again. Otherwise a long recording would play something else than its captions say.
+Files that don't say where each moment is, such as most MP3 files, get a table with these places when they are imported. The sound stays as it is, and even hours of it are ready within a second or two. Otherwise a long recording would play something else than its captions say.
+
+**An episode can stay a podcast.** **Or use all of it as one clip** takes everything, however long it is. **Shorten long pauses**, cut out what went wrong by pressing words, remove the noise, even out the voices, and put music under it. Then **Export clip** and **Only the sound** make an MP3 of it that has the title, your name or @handle, and the cover art. The same project has the clips that tell people about it.
 
 ## Tighten
 
@@ -83,7 +85,7 @@ Files that don't say where each moment is, such as most MP3 files, are written a
 - **Remove filler words** cuts "um", "uh", "er" and the like, and also "euh", "ähm", "ehm", "えーと" or "음". Words that can mean something, such as "like", are never touched. Neither is what only sounds like one: "um" is a word in German and Portuguese, and "er" in Dutch and Danish, so they stay where those are spoken. This needs the timing of words from a cloud transcription.
 - **Clip speed** plays a clip at 0.5× to 2×. A little faster, such as 1.1×, makes a slow talk livelier without anybody noticing. Voices stay as high as they are, captions, pictures and subtitle files follow, and music, titles and transitions keep their own tempo. The speed next to the play button is another one: it is only for you, while you watch.
 
-Every cut is listed, can be listened to and restored. Cuts are kept in the time of the source, so captions, crop and pictures stay where they belong. At each joint the sound crossfades for 10 ms, so it neither clicks nor drops.
+Every cut is listed, can be listened to and restored. In a long talk with thousands of them, the list begins where the playhead is. Cuts are kept in the time of the source, so captions, crop and pictures stay where they belong. At each joint the sound crossfades for 10 ms, so it neither clicks nor drops.
 
 ## Captions
 
@@ -355,13 +357,14 @@ The title, caption and hashtags to publish a clip with. **Draft it** uses the wo
 ## Export
 
 - **One clip:** MP4 (H.264 and AAC) or WebM, in 720p or 1080p. Your post is ready to copy next to the result, and phones can hand the video to another app.
+- **Only the sound:** everything that is heard in the video, with its cuts, music and effects, as a file of its own. **MP3** plays everywhere, **M4A** is as clear at the same size, and **WAV** is for going on in another program. There is no limit but 2 GB for a file: a whole episode is fine, and the edited sound of a video can become a podcast. MP3 and M4A files carry the title of the clip, your name or @handle, and your cover art. Every browser needs the converter (31 MB, once) for MP3. Search for “mp3” in the command menu to get there directly.
 - **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more, and in every [language](#other-languages) of the project. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
 - **Save into a folder** writes each video to the disk as soon as it is ready. It needs Chrome or Edge on a computer. No file is ever replaced, and a batch that was cancelled goes on where it stopped.
-- **Download as ZIP** has the videos, captions, posts and a manifest, up to 2 GB.
+- **Download as ZIP** has the videos or sounds, captions, posts and a manifest, up to 2 GB.
 - **Export method:** Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. It waits while its tab is hidden.
 - **Meanwhile, use other tabs.** The title of the tab shows how far the work is. Press **Notify me at the end** once, and a notification tells you when a video, captions or clips are ready. On a phone, stay in the browser.
 
-An export uses the state from the moment it started, whatever you go on editing. An export that has not started always shows the newest state.
+An export uses the state from the moment it started, whatever you go on editing. An export that has not started always shows the newest state. ClipRune remembers which formats and resolution you like.
 
 ## Timeline and keyboard
 
@@ -380,7 +383,7 @@ The timeline has pictures from the video, the waveform, captions, your texts and
 ClipRune stays on your device after the first visit. It opens without a connection, with all your projects.
 
 - **On your device**, at the top of the start page, shows what works offline. On phones it is **Install or use offline** at the bottom.
-- **Get everything ready** brings the converter for MP4, what finds faces, and the speech model that you have chosen: about 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
+- **Get everything ready** brings the converter for MP4 and MP3, what finds faces, and the speech model that you have chosen: about 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
 - **Install ClipRune** is there when the browser offers it. In others, look for “Install” or “Add to Home Screen” in the menu, or in the share menu of an iPhone or iPad.
 - An installed ClipRune can be chosen to open video and sound files, and takes those that another app shares with it. They go straight to the studio and not to a server. Which of this works depends on the browser and the system; Chrome and Edge do the most.
 - AI models that use your key and link imports always need a connection. ClipRune says so when there is none, and loses nothing.

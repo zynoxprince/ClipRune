@@ -278,7 +278,7 @@ export function rearranged(
   if (as === "clips")
     for (const { name, title, place } of files) {
       // Those that are too long for a clip are there to find some in.
-      if (!fitsOneClip(lengthOf(place))) continue;
+      if (!fitsOneClip(lengthOf(place), project)) continue;
       const called = title ?? titleOf(name) ?? `Clip ${clips.length + 1}`;
       clips.push({
         id: uid(),

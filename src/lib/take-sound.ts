@@ -1,3 +1,4 @@
+import { readerOf } from "./audio-reader";
 import { cleanAudio } from "./clean-audio";
 import { noiseUnder } from "./clip-noise";
 import { channelsOf, decodeAudio, readSeconds } from "./decode-audio";
@@ -5,7 +6,6 @@ import { fitsOneClip } from "./export-settings";
 import { decibels, measureLoudness } from "./loudness";
 import { MIX_RATE } from "./mix-audio";
 import { NoAudioError } from "./no-audio-error";
-import { readerOf } from "./overdub";
 import { createQuietDetector } from "./quiet";
 import { NOISE_LEFT, type Range } from "./sound-mix";
 import { placePhrases, type VoiceTake } from "./voice-takes";
@@ -132,10 +132,11 @@ async function takeOf(
 }
 
 async function withoutNoise({ recorded, seconds }: Voice) {
-  const noise = await noiseUnder(readerOf(recorded), [[0, seconds]]);
+  const reader = readerOf([recorded], MIX_RATE);
+  const noise = await noiseUnder(reader, [[0, seconds]]);
   const quieted = new Float32Array(recorded.length);
   let since = performance.now();
-  await cleanAudio(readerOf(recorded), {
+  await cleanAudio(reader, {
     least: NOISE_LEFT.reduce,
     noise,
   }).decode(async ({ planes: [plane], startFrame }) => {

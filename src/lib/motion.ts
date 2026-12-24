@@ -1,5 +1,5 @@
 import {
-  normalizeCuts,
+  cutsOf,
   outputClock,
   outputDuration,
   outputTimeAt,
@@ -31,7 +31,7 @@ export function shotStarts(cues: readonly Cue[], clip: ClipRange): number[] {
       sentences.push(cue.start);
     previous = cue;
   }
-  const jumps = normalizeCuts(clip.cuts ?? [], clip).map((cut) => cut.end);
+  const jumps = cutsOf(clip).map((cut) => cut.end);
   const gap = punctuated ? MIN_SHOT_SECONDS : UNPUNCTUATED_SHOT_SECONDS;
   const starts = [clip.start];
   const timeOf = outputClock(clip);

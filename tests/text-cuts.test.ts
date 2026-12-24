@@ -13,7 +13,7 @@ import {
   foldRemoved,
   removedPieces,
   restorePieces,
-  wordsInCut,
+  wordsInCuts,
 } from "@/lib/text-cuts";
 import type { Clip, Cue, Word } from "@/lib/types";
 
@@ -170,7 +170,30 @@ describe("cutting words", () => {
     const once = { ...clip, cuts: cutPieces(clip, text, first, first)! };
     const twice = cutPieces(once, text, first + 1, first + 2)!;
     expect(twice).toHaveLength(1);
-    expect(wordsInCut(text, twice[0])).toBe("way too big,");
+    expect(wordsInCuts(text, twice)).toEqual(["way too big,"]);
+  });
+
+  it("tells what every single cut takes out", () => {
+    const at = (word: string, seconds = 0.2) => {
+      const { start, end } = text.pieces[indexOf(word)];
+      const middle = (start + end) / 2;
+      return { start: middle - seconds / 2, end: middle + seconds / 2 };
+    };
+    const [so, way, big] = [at("So,"), at("way"), at("big,")];
+    const quiet = { start: big.end, end: big.end + 0.01 };
+    const both = { start: way.start, end: big.end };
+    expect(wordsInCuts(text, [so, both, quiet])).toEqual([
+      ...["So,", "way too big,", ""],
+    ]);
+    // A word belongs to what holds its middle, and to nothing else.
+    const middle = (way.start + way.end) / 2;
+    expect(
+      wordsInCuts(text, [
+        { start: way.start, end: middle },
+        { start: middle, end: way.end },
+      ]),
+    ).toEqual(["", "way"]);
+    expect(wordsInCuts(text, [])).toEqual([]);
   });
 
   it("keeps long silent stretches, where something may be happening", () => {

@@ -3,12 +3,12 @@ import type { AacSound, SoundTrack } from "./aac-sound";
 import { openAudioReader, type AudioReader } from "./audio-reader";
 import { createBlobFile } from "./blob-file";
 import type { NativeAudioSource } from "./native-audio-source";
-import { createWindowedAudioPump } from "./export-audio-pump";
 import { boundedExportBytes, ExportSizeLimitError } from "./export-budget";
 import { AUDIO_BITRATE, FRAME_RATE } from "./export-settings";
 import { fastStart } from "./fast-start";
 import { fileSize } from "./file-size";
 import { addsSound, finishedSound, type LoadedMix } from "./mix-audio";
+import { encodeSound } from "./sound-encoder";
 import { MAX_SOURCE_PIXELS, openFilm } from "./source-film";
 import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
 import { createWatchdog } from "./watchdog";
@@ -131,7 +131,7 @@ export async function exportWithWebCodecs(
   let nativeAudio: NativeAudioSource | undefined;
   let soundFile: Output | undefined;
   let aac: AacSound | undefined;
-  let audioPump: ReturnType<typeof createWindowedAudioPump> | undefined;
+  let encoding: ReturnType<typeof encodeSound> | undefined;
   const nativeAudioController = new AbortController();
   let canvas: HTMLCanvasElement | undefined;
   let stopReason: Error | undefined;
@@ -145,7 +145,7 @@ export async function exportWithWebCodecs(
 
   function release() {
     nativeAudioController.abort(stopReason ?? cancelled());
-    audioPump?.cancel(stopReason ?? cancelled());
+    encoding?.cancel(stopReason ?? cancelled());
     nativeAudio?.dispose();
     aac?.dispose();
     if (input && !input.disposed) input.dispose();
@@ -314,51 +314,20 @@ export async function exportWithWebCodecs(
       );
       onProgress(progress);
     };
-    /** Encodes sound into a file, as far as that is needed at a time. */
-    const encodeSound = (
+    const encode = (
       source: AudioReader,
       into: Output,
       codec: "aac" | "opus",
-      onShare: (share: number) => void,
-    ): SoundTrack => {
-      const track = new bunny.AudioSampleSource({
+      onProgress: (share: number) => void,
+    ): SoundTrack =>
+      (encoding = encodeSound(bunny, into, source, {
         codec,
-        quality: audioQuality,
-      });
-      into.addAudioTrack(track);
-      const pump = createWindowedAudioPump({
-        source,
-        startTime: 0,
-        endTime: duration,
+        bitrate: AUDIO_BITRATE,
+        seconds: duration,
         signal,
-        makeSample(chunk, timestamp) {
-          const data = new Float32Array(
-            chunk.numberOfFrames * chunk.numberOfChannels,
-          );
-          for (let channel = 0; channel < chunk.numberOfChannels; channel++)
-            data.set(chunk.planes[channel], channel * chunk.numberOfFrames);
-          return new bunny.AudioSample({
-            data,
-            format: "f32-planar",
-            sampleRate: chunk.sampleRate,
-            numberOfChannels: chunk.numberOfChannels,
-            timestamp,
-          });
-        },
-        addSample: (sample) => track.add(sample),
-        onProgress: onShare,
+        onProgress,
         onActivity: touch,
-      });
-      audioPump = pump;
-      return {
-        advanceUntil: (until) => pump.advanceUntil(until),
-        async finish() {
-          await pump.finish();
-          checkRunning();
-          track.close();
-        },
-      };
-    };
+      }));
     /**
      * Gives the video a sound in AAC although this browser cannot encode it.
      * That comes first, so that the video only has to be written once.
@@ -373,7 +342,7 @@ export async function exportWithWebCodecs(
         format: new bunny.WebMOutputFormat(),
         target: buffer,
       });
-      const opus = encodeSound(source, soundFile, "opus", (share) =>
+      const opus = encode(source, soundFile, "opus", (share) =>
         onShare(share * 0.5),
       );
       await soundFile.start();
@@ -412,7 +381,7 @@ export async function exportWithWebCodecs(
       track = await convertSound(sound, follow(0, soundFirst));
     else if (sound) {
       audioProgress = 0;
-      track = encodeSound(sound, output, audioCodec, (share) => {
+      track = encode(sound, output, audioCodec, (share) => {
         audioProgress = share;
         reportProgress();
       });

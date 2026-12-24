@@ -11,10 +11,13 @@ import styles from "./post-panel.module.css";
 export function SharePost({
   post,
   file,
+  word = "video",
   onEdit,
 }: {
   post: PostCopy;
   file?: File;
+  /** What the file is. */
+  word?: string;
   onEdit?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
@@ -49,7 +52,7 @@ export function SharePost({
               )
             }
           >
-            <Share2 size={15} /> Share video
+            <Share2 size={15} /> Share {word}
           </button>
         )}
         {post.title && <CopyButton text={post.title} label="Copy title" />}
@@ -57,7 +60,7 @@ export function SharePost({
       </div>
       {failed && (
         <p className="error-text">
-          Sharing did not work here. The video is in your downloads.
+          Sharing did not work here. The {word} is in your downloads.
         </p>
       )}
       {onEdit && (

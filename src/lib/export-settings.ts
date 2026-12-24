@@ -1,4 +1,17 @@
-import { ASPECTS, type Aspect } from "./types";
+import { ASPECTS, type Aspect, type Project } from "./types";
+export type VideoFormat = "mp4" | "webm";
+/** Files with nothing but the sound of a clip, as browsers call them. */
+export const SOUND_TYPES = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+} as const;
+export type SoundFormat = keyof typeof SOUND_TYPES;
+export const isSoundFormat = (format: string): format is SoundFormat =>
+  Object.hasOwn(SOUND_TYPES, format);
+export type ExportFormat = VideoFormat | SoundFormat;
+export const isExportFormat = (format: string): format is ExportFormat =>
+  format === "mp4" || format === "webm" || isSoundFormat(format);
 export type ExportResolution = 720 | 1080;
 export type ExportEngine = "auto" | "capture";
 /**
@@ -13,11 +26,25 @@ export function maxExportSeconds(
     engine === "capture" ? { 720: 10, 1080: 5 } : { 720: 30, 1080: 20 };
   return minutes[resolution] * 60;
 }
-/** Longer videos cannot be exported as they are, only in parts. */
-export const fitsOneClip = (seconds: number) =>
-  seconds <= maxExportSeconds(720);
+/**
+ * Longer videos cannot be exported as they are, only in parts. A recording that
+ * has no picture of its own is there to be heard, which has no such limit.
+ */
+export const fitsOneClip = (
+  seconds: number,
+  { audioOnly }: Pick<Project, "audioOnly"> = {},
+) => !!audioOnly || seconds <= maxExportSeconds(720);
 /** What encoders aim for, in bits per second. */
 export const AUDIO_BITRATE = 192_000;
+/**
+ * The same for a file with only sound, which gets half of that for every side.
+ * WAV leaves nothing out: 16 bits for each of 48,000 samples in a second.
+ */
+export const soundBitrate = (format: SoundFormat, sides = 2) =>
+  sides * (format === "wav" ? 16 * 48_000 : AUDIO_BITRATE / 2);
+/** How large a file with so many seconds of sound gets. */
+export const soundBytes = (seconds: number, format: SoundFormat, sides = 2) =>
+  (seconds * soundBitrate(format, sides)) / 8;
 /** Pictures per second of every finished video. */
 export const FRAME_RATE = 30;
 export const videoBitrate = (resolution: ExportResolution) =>

@@ -230,7 +230,8 @@ export function BatchClip({
   clip: Clip;
   /** What it becomes, or would become if it was chosen. */
   videos: BatchVideo[];
-  resolution: ExportResolution;
+  /** Absent for files without a picture. */
+  resolution?: ExportResolution;
   checked: boolean;
   disabled: boolean;
   /** Where a clip becomes several videos, each of them says which it is. */
@@ -247,7 +248,7 @@ export function BatchClip({
   const done =
     states.length > 0 &&
     states.every(({ onDownload, saved }) => onDownload || saved);
-  const size = only && exportSize(only.aspect, resolution);
+  const size = only && resolution && exportSize(only.aspect, resolution);
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (active) void row.current?.scrollIntoView({ block: "nearest" });

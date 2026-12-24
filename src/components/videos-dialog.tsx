@@ -84,7 +84,7 @@ export function VideosDialog({
       label: added.length === 1 ? "A clip of its own" : "A clip for each",
     },
     // A clip that is too long could not be exported.
-    ...(clip && fitsOneClip(clip.end - clip.start + seconds)
+    ...(clip && fitsOneClip(clip.end - clip.start + seconds, project)
       ? [{ value: "part" as const, label: "Part of the clip" }]
       : []),
     { value: "nothing" as const, label: "No clip yet" },
@@ -116,7 +116,7 @@ export function VideosDialog({
   }
 
   const hints = [
-    added.length > 0 && explainNew(added, chosenAnswer, clip, word),
+    added.length > 0 && explainNew(added, chosenAnswer, clip, project),
     describeLoss(project, order),
     ...(isSame ? [] : explainWork(entries, project)),
   ].filter(Boolean);
@@ -222,15 +222,15 @@ function explainNew(
   added: readonly Chosen[],
   answer: Answer,
   clip: Clip | undefined,
-  word: string,
+  project: Project,
 ): string {
   const isOne = added.length === 1;
   if (answer === "part" && clip)
     return `“${clip.title}” gets longer by ${isOne ? "it" : "them"}, at ${isOne ? "its" : "their"} place in this order.`;
   if (answer === "nothing")
     return `${isOne ? "It is" : "They are"} there for clips that you make or find later.`;
-  if (added.every((entry) => fitsOneClip(lengthOf(entry)))) return "";
+  if (added.every((entry) => fitsOneClip(lengthOf(entry), project))) return "";
   return isOne
-    ? `It is longer than ${CLIP_LIMIT}, which is too much for one clip, so find some in it.`
-    : `Find clips in each ${word} that is longer than ${CLIP_LIMIT}.`;
+    ? `It is longer than ${CLIP_LIMIT}, which is too much for one video, so find clips in it.`
+    : `Find clips in each video that is longer than ${CLIP_LIMIT}.`;
 }

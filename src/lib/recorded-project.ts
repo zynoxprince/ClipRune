@@ -70,7 +70,7 @@ export function recordedProject(
     }),
   };
   // Whoever just said something wants all of it, not a part.
-  return fitsOneClip(project.duration)
+  return fitsOneClip(project.duration, project)
     ? { ...project, clips: [clipOfAll(project)] }
     : project;
 }

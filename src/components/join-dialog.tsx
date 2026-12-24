@@ -181,7 +181,7 @@ export function explainWork(
       : "Those of another shape are seen as a whole, on a blurred copy of themselves. Putting them together takes a while.",
   ];
 }
-/** How long a clip can be, in words. */
+/** How long the video of a clip can be, in words. */
 export const CLIP_LIMIT = `${maxExportSeconds(720) / 60} minutes`;
 
 /** What the answer means for them. */
@@ -193,7 +193,10 @@ function explain(
   if (answer === "apart")
     return "Each of them gets captions and a look of its own. That is best for long ones, like the episodes of a podcast.";
   const found = entries.filter(({ facts, problem }) => facts && !problem);
-  const long = found.some((entry) => !fitsOneClip(lengthOf(entry)));
+  const audioOnly = found.every(({ source }) => source?.audioOnly);
+  const long = found.some(
+    (entry) => !fitsOneClip(lengthOf(entry), { audioOnly }),
+  );
   const sentences =
     answer === "each"
       ? [
@@ -204,10 +207,10 @@ function explain(
         ]
       : [
           "They play one after the other, in this order.",
-          ...(fitsOneClip(seconds)
+          ...(fitsOneClip(seconds, { audioOnly })
             ? []
             : [
-                `Together they are longer than ${CLIP_LIMIT}, which is too much for one clip, so find some in them.`,
+                `Together they are longer than ${CLIP_LIMIT}, which is too much for one video, so find clips in them.`,
               ]),
         ];
   return [...sentences, ...explainWork(entries)].join(" ");

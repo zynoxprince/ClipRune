@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   BATCH_ARCHIVE_MAX_BYTES,
   CAPTURE_MAX_OUTPUT_BYTES,
+  SOUND_MAX_OUTPUT_BYTES,
 } from "../src/lib/export-budget";
 import {
   AUDIO_BITRATE,
+  fitsOneClip,
+  isExportFormat,
+  isSoundFormat,
   largestBytes,
   maxExportSeconds,
   recordingBitrate,
+  soundBitrate,
+  soundBytes,
   videoBitrate,
 } from "../src/lib/export-settings";
 import { WEBCODECS_MAX_OUTPUT_BYTES } from "../src/lib/export-webcodecs";
@@ -47,6 +53,44 @@ describe("how long a video can get", () => {
     );
     expect(recordingBitrate(720, 30, CAPTURE_MAX_OUTPUT_BYTES)).toBe(6_000_000);
     expect(recordingBitrate(720, 30, 17)).toBe(1_000_000);
+  });
+});
+
+describe("files without a picture", () => {
+  it("are told from those with one, and from everything else", () => {
+    for (const format of ["mp3", "m4a", "wav"]) {
+      expect(isSoundFormat(format)).toBe(true);
+      expect(isExportFormat(format)).toBe(true);
+    }
+    for (const format of ["mp4", "webm"]) {
+      expect(isSoundFormat(format)).toBe(false);
+      expect(isExportFormat(format)).toBe(true);
+    }
+    for (const format of ["", "ogg", "MP3", "toString", "constructor"]) {
+      expect(isSoundFormat(format)).toBe(false);
+      expect(isExportFormat(format)).toBe(false);
+    }
+  });
+
+  it("need as much room for each side", () => {
+    expect(soundBitrate("mp3")).toBe(192_000);
+    expect(soundBitrate("m4a", 1)).toBe(96_000);
+    // Two bytes for every moment of each side.
+    expect(soundBitrate("wav")).toBe(48_000 * 2 * 16);
+    expect(soundBitrate("wav", 1)).toBe(48_000 * 16);
+    const hour = 3_600;
+    expect(fileSize(soundBytes(hour, "mp3", 1))).toBe("41.2 MB");
+    expect(fileSize(soundBytes(hour, "wav"))).toBe("659.2 MB");
+  });
+
+  it("can be as long as anybody likes", () => {
+    const [half, more] = [30 * 60, 30 * 60 + 1];
+    expect(fitsOneClip(half)).toBe(true);
+    expect(fitsOneClip(more)).toBe(false);
+    expect(fitsOneClip(more, { audioOnly: false })).toBe(false);
+    // A whole day is no problem for something that is only heard.
+    expect(fitsOneClip(86_400, { audioOnly: true })).toBe(true);
+    expect(soundBytes(86_400, "mp3")).toBeLessThan(SOUND_MAX_OUTPUT_BYTES);
   });
 });
 

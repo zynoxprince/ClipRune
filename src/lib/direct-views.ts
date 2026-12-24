@@ -1,11 +1,5 @@
 import { applyAppearance, projectForClip } from "./appearance";
-import {
-  heardIn,
-  momentsOf,
-  normalizeCuts,
-  outputClock,
-  sourceClock,
-} from "./cuts";
+import { heardIn, momentsOf, cutsOf, outputClock, sourceClock } from "./cuts";
 import { directScreen, type ScreenMoment } from "./direct-screen";
 import { directTalk } from "./direct-talk";
 import { followAgain, followFaces, seenIn } from "./follow-faces";
@@ -439,7 +433,7 @@ function withoutCuts<T extends { time: number; changed?: readonly number[] }>(
   clip: Clip,
   looks: readonly T[],
 ): T[] {
-  const cuts = normalizeCuts(clip.cuts ?? [], clip);
+  const cuts = cutsOf(clip);
   const kept: T[] = [];
   const missed = new Set<number>();
   let next = 0;

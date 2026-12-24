@@ -3,6 +3,7 @@ import {
   readSubtitles,
   serializeSubtitles,
   parseTime,
+  formatLength,
   formatTime,
   plainTextCues,
   activeCue,
@@ -111,6 +112,14 @@ describe("subtitle imports", () => {
     expect(formatTime(8.999, true)).toBe("00:09.0");
     expect(formatTime(8.999)).toBe("00:09");
     expect(formatTime(8.998, true)).toBe("00:08.9");
+    expect(formatLength(8.44)).toBe("8.4 s");
+    expect(formatLength(42.6, 0)).toBe("43 s");
+    // Nothing is sixty seconds long.
+    expect(formatLength(59.94)).toBe("59.9 s");
+    expect(formatLength(59.98)).toBe("01:00");
+    expect(formatLength(60)).toBe("01:00");
+    expect(formatLength(89.7)).toBe("01:30");
+    expect(formatLength(10_575.4)).toBe("2:56:15");
     expect(parseTime("01:02:03,250")).toBe(3723.25);
     expect(parseTime("-1")).toBeNaN();
   });

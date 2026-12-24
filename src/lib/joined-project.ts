@@ -57,7 +57,9 @@ export function joinedProject(
       ...project,
       ...(transition !== "none" && { transition }),
       ...(sound && { soundFor: soundsFor([], "jumps", true) }),
-      ...(fitsOneClip(project.duration) && { clips: [clipOfAll(project)] }),
+      ...(fitsOneClip(project.duration, project) && {
+        clips: [clipOfAll(project)],
+      }),
     };
   const titles = files.map(({ title }) => title);
   return { ...project, clips: clipOfEach(project, titles) };

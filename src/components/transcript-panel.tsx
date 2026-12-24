@@ -25,6 +25,7 @@ import { nameStretches } from "@/lib/project-videos";
 import { countMatches, replaceInCues } from "@/lib/replace-text";
 import { wordsOf } from "@/lib/sentences";
 import {
+  formatLength,
   formatTime,
   reflowCues,
   serializeSubtitles,
@@ -425,9 +426,7 @@ export function TranscriptPanel({
                 <p>Includes every caption between the boundaries.</p>
               )}
               <div className={selectionStyles.selectionActions}>
-                <span>
-                  {Number((range.end - range.start).toFixed(1))}s selected
-                </span>
+                <span>{formatLength(range.end - range.start)} selected</span>
                 <button
                   onClick={() => {
                     if (

@@ -106,6 +106,39 @@ export async function openAudioReader(
   };
 }
 
+/** Sound that is in memory already, as if it was read from a track. */
+export const readerOf = (
+  planes: readonly Float32Array[],
+  sampleRate: number,
+): AudioReader => ({
+  metadata: { sampleRate, numberOfChannels: planes.length },
+  async decode(consume, { startTime = 0, endTime = Infinity, skip = [] } = {}) {
+    const range = [
+      Math.round(startTime * sampleRate),
+      Number.isFinite(endTime)
+        ? Math.round(endTime * sampleRate)
+        : planes[0].length,
+    ] as const;
+    for (const [start, end] of framesToRead(range, skip, sampleRate))
+      for (let from = start; from < end; from += MAX_CHUNK_FRAMES) {
+        const numberOfFrames = Math.min(MAX_CHUNK_FRAMES, end - from);
+        await consume({
+          startFrame: from,
+          sampleRate,
+          numberOfChannels: planes.length,
+          numberOfFrames,
+          planes: planes.map((plane) => {
+            const piece = plane.subarray(from, from + numberOfFrames);
+            if (piece.length === numberOfFrames) return piece;
+            const filled = new Float32Array(numberOfFrames);
+            filled.set(piece);
+            return filled;
+          }),
+        });
+      }
+  },
+});
+
 /** Timestamps place the sound; within their rounding, samples just follow. */
 export async function readDense(
   samples: AsyncIterable<AudioSample>,
