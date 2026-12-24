@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LANGUAGES } from "./translation";
+import { LANGUAGES } from "./languages";
 import type { Scene } from "./types";
 import { CLIP_SPEED } from "./cuts";
 import { EFFECTS } from "./effect-sounds";
@@ -32,6 +32,12 @@ const cue = z
     speaker: speaker.optional(),
     keywords: z.array(z.string().max(60)).max(4).optional(),
     emoji: z.string().max(16).optional(),
+    translated: z
+      .partialRecord(
+        z.enum(LANGUAGES),
+        z.string().min(1).max(PROJECT_LIMITS.captionCharacters),
+      )
+      .optional(),
   })
   .refine((c) => c.end > c.start);
 const word = z
@@ -191,6 +197,10 @@ const visualSchema = z.object({
   captionColor: hexColor.optional(),
   captionSpeakers: z.boolean().optional(),
   captionNames: z.boolean().optional(),
+  captionLanguage: z.enum(["original", ...LANGUAGES]).optional(),
+  captionSecond: z.enum(["none", "original", ...LANGUAGES]).optional(),
+  captionSecondSize: z.number().min(20).max(100).optional(),
+  captionSecondColor: hexColor.or(z.enum(["text", "accent"])).optional(),
   accent: hexColor,
   captionPosition: z.number().min(10).max(90),
   fontSize: z.number().min(3).max(12),
@@ -410,15 +420,19 @@ export const projectSchema = z
             createdAt: seconds,
             model: z.string().max(150),
             language: z.enum(LANGUAGES),
-            source: z.array(cue).min(1).max(500),
+            source: z.array(cue).min(1).max(PROJECT_LIMITS.translationCaptions),
             translated: z
               .array(
                 z.object({
                   id: z.string(),
-                  text: z.string().trim().min(1).max(4000),
+                  text: z
+                    .string()
+                    .trim()
+                    .min(1)
+                    .max(PROJECT_LIMITS.translatedCharacters),
                 }),
               )
-              .max(500),
+              .max(PROJECT_LIMITS.translationCaptions),
             status: z.enum(["pending", "complete", "error", "cancelled"]),
             error: z.string().optional(),
             cost: seconds.optional(),
@@ -430,9 +444,12 @@ export const projectSchema = z
                 r.translated.length &&
               r.translated.every((c) => r.source.some((s) => s.id === c.id)) &&
               r.source.every(
-                (c) => c.text.trim().length > 0 && c.text.length <= 4000,
+                (c) =>
+                  c.text.trim().length > 0 &&
+                  c.text.length <= PROJECT_LIMITS.translatedCharacters,
               ) &&
-              r.source.reduce((n, c) => n + c.text.length, 0) <= 50000,
+              r.source.reduce((n, c) => n + c.text.length, 0) <=
+                PROJECT_LIMITS.translationCharacters,
             "Invalid translation history",
           ),
       )

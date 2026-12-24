@@ -92,6 +92,53 @@ describe("batch export packaging", () => {
       prepareExportBundle(project, videos([...many, { ...first, id: "51" }])),
     ).toThrow("50 clips");
   });
+  it("has captions in every language, each in a file of its own", async () => {
+    const project = demoProject();
+    const [clip] = project.clips;
+    const cues = project.cues.map((cue) => ({
+      ...cue,
+      translated: { Spanish: `ES ${cue.text}`, Hinglish: `HI ${cue.text}` },
+    }));
+    const filesOf = async (changes: Partial<typeof project>) => {
+      const { entries } = prepareExportBundle(
+        { ...project, cues, ...changes },
+        [{ clip: { ...clip, title: "One" }, extension: "mp4" }],
+      );
+      const captions = entries.filter(({ name }) => name.endsWith(".srt"));
+      return new Map(
+        await Promise.all(
+          captions.map(
+            async ({ name, blob }) =>
+              [name, (await blob.text()).split("\n").slice(2, 4)] as const,
+          ),
+        ),
+      );
+    };
+    const { text } = project.cues.find(({ end }) => end > clip.start)!;
+    // The one of the video needs no second file.
+    expect(await filesOf({})).toEqual(
+      new Map([
+        ["01 - One.srt", [text, ""]],
+        ["01 - One.hi-Latn.srt", [`HI ${text}`, ""]],
+        ["01 - One.es.srt", [`ES ${text}`, ""]],
+      ]),
+    );
+    expect(await filesOf({ captionLanguage: "Spanish" })).toEqual(
+      new Map([
+        ["01 - One.srt", [`ES ${text}`, ""]],
+        ["01 - One.en.srt", [text, ""]],
+        ["01 - One.hi-Latn.srt", [`HI ${text}`, ""]],
+      ]),
+    );
+    const both = await filesOf({ captionSecond: "Spanish" });
+    expect(both.get("01 - One.srt")).toEqual([text, `ES ${text}`]);
+    expect([...both.keys()].sort()).toEqual([
+      "01 - One.en.srt",
+      "01 - One.es.srt",
+      "01 - One.hi-Latn.srt",
+      "01 - One.srt",
+    ]);
+  });
   it("refuses an empty bundle and honors cancellation before packing", async () => {
     const project = demoProject();
     await expect(bundleExports(project, [])).rejects.toThrow("No completed");

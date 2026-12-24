@@ -1,487 +1,315 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Download, Languages, LoaderCircle, Trash2 } from "lucide-react";
-import { Dialog } from "./dialog";
-import { reach } from "@/lib/connection";
-import { inOtherWords } from "@/lib/speakers";
+import { useEffect, useMemo, useState } from "react";
+import { Eye } from "lucide-react";
+import { asWritten, secondLanguage } from "@/lib/caption-languages";
+import { hasTranslator, isRespelling } from "@/lib/device-translator";
+import { tellOutside } from "@/lib/done-notice";
+import { languageOf, type LanguageName } from "@/lib/languages";
+import { leftOf, saidIn } from "@/lib/translate-captions";
+import { saidByRun } from "@/lib/translation";
 import {
-  LANGUAGES,
-  nextTranslationBatch,
-  parseTranslation,
-  sameCaptionSource,
-} from "@/lib/translation";
-import { uid, type Cue, type Project, type TranslationRun } from "@/lib/types";
-import { download, safeName } from "@/lib/media";
+  keepTranslationChoices,
+  readTranslationChoices,
+  usualTarget,
+  type TranslationChoices,
+  type TranslatorKind,
+} from "@/lib/translation-choices";
+import type { RunKeeper } from "@/lib/translation-run";
+import type { Cue, Project, TranslationRun } from "@/lib/types";
+import { Choice } from "./controls";
+import { Dialog } from "./dialog";
+import { SavedTranslations } from "./saved-translations";
+import { TranslateByHand } from "./translate-by-hand";
+import { TranslateHere } from "./translate-here";
+import { TranslateWithAi } from "./translate-with-ai";
+import {
+  captionCount,
+  Footer,
+  LanguageField,
+  type TranslationTask,
+} from "./translation-parts";
+import styles from "./translation-dialog.module.css";
+import { useWakeLock } from "./use-wake-lock";
+
+/** What captions say in one more language, and how they are seen from now on. */
+export type Translated = {
+  language: LanguageName;
+  /** By the ids of the captions. */
+  texts: ReadonlyMap<string, string>;
+  /** Along with what was said. */
+  both: boolean;
+};
+
 export function TranslationDialog({
   project,
+  language,
+  runId,
   apiKey,
-  initialRunId,
   model,
-  onClose,
-  onSettings,
-  onSave,
-  onReserve,
-  onRelease,
+  keeper,
   onApply,
+  onRestore,
   onDelete,
+  onWrite,
+  onSettings,
+  onClose,
 }: {
   project: Project;
+  /** The one that somebody asked for, if there is any. */
+  language?: LanguageName;
+  /** A saved translation that somebody has opened by its link. */
+  runId?: string;
   apiKey: string;
-  initialRunId?: string;
   model: string;
-  onClose: () => void;
-  onSettings: () => void;
-  onSave: (run: TranslationRun) => Promise<void>;
-  onReserve: (runId: string, bytes: number) => void;
-  onRelease: (runId: string) => void;
-  onApply: (cues: Cue[]) => void;
+  keeper: RunKeeper;
+  /** Says what went wrong, if anything did. */
+  onApply: (translated: Translated) => string | undefined;
+  onRestore: (run: TranslationRun) => string | undefined;
   onDelete: (id: string) => Promise<void>;
+  /** Somebody wants to write every caption themselves. */
+  onWrite: (language: LanguageName) => void;
+  /** Comes back to this language afterwards. */
+  onSettings: (language: LanguageName) => void;
+  onClose: () => void;
 }) {
-  const [language, setLanguage] = useState<string>("Spanish");
-  const [selected, setSelected] = useState<string | undefined>(
-    project.translations?.find((r) => r.id === initialRunId)?.id ??
-      project.translations?.at(-1)?.id,
+  const { cues, clips } = project;
+  const spoken = useMemo(() => languageOf(cues), [cues]);
+  const [from, setFrom] = useState(spoken ?? "English");
+  const [{ by, into, both }, setChoices] = useState(() => {
+    const kept = readTranslationChoices();
+    const linked = project.translations?.find(({ id }) => id === runId);
+    // What is seen already says more than what somebody chose for another one.
+    const isShown = secondLanguage(project)
+      ? true
+      : asWritten(project).language
+        ? false
+        : kept.both;
+    const into = language ?? linked?.language ?? usualTarget(spoken, kept);
+    const usual: TranslatorKind =
+      hasTranslator() || (spoken && isRespelling(spoken, into))
+        ? "device"
+        : apiKey
+          ? "ai"
+          : "hand";
+    return {
+      ...{ by: linked ? "ai" : (kept.by ?? usual), into },
+      both: isShown,
+    };
+  });
+  const [onlyClips, setOnlyClips] = useState(true);
+  const [isAgain, setAgain] = useState(false);
+  /** Captions that somebody has translated here just now. */
+  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  const [work, setWork] = useState<AbortController>();
+  const [problem, setProblem] = useState<string>();
+  /** Somebody looks at the saved ones. They have their place in two views. */
+  const [isReviewing, setReviewing] = useState(!!runId);
+  const isBusy = !!work;
+  useWakeLock(isBusy);
+  useEffect(() => () => work?.abort(), [work]);
+
+  const said = useMemo(
+    () => saidIn({ cues, clips }, { onlyClips }),
+    [cues, clips, onlyClips],
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [linkStatus, setLinkStatus] = useState("");
-  const [volatileRun, setVolatileRun] = useState<TranslationRun>();
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const controller = useRef<AbortController | null>(null);
-  const active = useRef(false);
-  const reservedRunId = useRef<string | null>(null);
-  const releaseOnUnmount = useRef(onRelease);
-  const run =
-    volatileRun?.id === selected
-      ? volatileRun
-      : project.translations?.find((r) => r.id === selected);
-  useEffect(() => {
-    releaseOnUnmount.current = onRelease;
-  }, [onRelease]);
-  useEffect(
-    () => () => {
-      controller.current?.abort();
-      if (reservedRunId.current) {
-        releaseOnUnmount.current(reservedRunId.current);
-        reservedRunId.current = null;
-      }
+  const isMissing = (cue: Cue) => !cue.translated?.[into];
+  const { passages, captions } = useMemo(
+    () =>
+      leftOf(
+        said,
+        ({ id, translated }) =>
+          (isAgain || !translated?.[into]) && !done.has(id),
+      ),
+    [said, isAgain, into, done],
+  );
+  const missing = said.captions.filter(isMissing).length;
+  const { all, inClips } = said.count;
+
+  function choose(changes: Partial<TranslationChoices>) {
+    setChoices((before) => ({ ...before, ...changes }));
+    keepTranslationChoices({ ...readTranslationChoices(), ...changes });
+    setProblem(undefined);
+    if (!changes.into) return;
+    // Nobody needs another way for what every device can do at once.
+    if (isRespelling(from, changes.into))
+      setChoices((before) => ({ ...before, by: "device" }));
+    setAgain(false);
+    setDone(new Set());
+  }
+  function apply(texts: Translated["texts"]) {
+    const failure = onApply({ language: into, texts, both });
+    setProblem(failure);
+    return !failure;
+  }
+  const task: TranslationTask = {
+    ...{ into, passages, captions, isAgain, isBusy },
+    begin() {
+      const next = new AbortController();
+      setWork(next);
+      setProblem(undefined);
+      return next.signal;
     },
-    [],
-  );
-  async function translate(existing?: TranslationRun) {
-    if (active.current || deleting) return;
-    setConfirmDeleteId(null);
-    setError("");
-    if (!apiKey) {
-      onSettings();
-      return;
-    }
-    if (
-      !existing &&
-      (!project.cues.length ||
-        project.cues.length > 500 ||
-        project.cues.some((c) => !c.text.trim() || c.text.length > 4000) ||
-        project.cues.reduce((n, c) => n + c.text.length, 0) > 50000 ||
-        new Set(project.cues.map((c) => c.id)).size !== project.cues.length)
-    ) {
-      setError(
-        "Use 1–500 nonempty captions, up to 4,000 characters each and 50,000 characters total. Shorten long captions first.",
-      );
-      return;
-    }
-    let current: TranslationRun = existing
-      ? { ...existing, status: "pending", error: undefined }
-      : {
-          id: uid(),
-          createdAt: Date.now(),
-          model,
-          language,
-          source: project.cues.map((c) => ({ ...c })),
-          translated: [],
-          status: "pending",
-        };
-    const abort = new AbortController();
-    controller.current = abort;
-    active.current = true;
-    setBusy(true);
-    setSelected(current.id);
-    setVolatileRun(current);
-    try {
-      await onSave(current);
-      while (current.translated.length < current.source.length) {
-        abort.signal.throwIfAborted();
-        const cues = nextTranslationBatch(current.source, current.translated);
-        if (!cues.length)
-          throw new Error(
-            "A caption is too long to translate. Shorten it and start a new translation.",
-          );
-        // Reserve the largest valid response before a paid request starts.
-        // 4,000 UTF-16 characters can occupy 24,000 escaped JSON bytes; IDs,
-        // structure, status and bounded errors fit in the remaining allowance.
-        onReserve(current.id, cues.length * 25_000 + 16 * 1024);
-        reservedRunId.current = current.id;
-        const answer = fetch("/api/translate", {
-          method: "POST",
-          signal: abort.signal,
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            model: current.model,
-            language: current.language,
-            cues,
-          }),
-        });
-        const response = await reach(answer, "the server of this studio");
-        const result = await response.json();
-        if (!response.ok)
-          throw new Error(result.error || "Translation failed.");
-        const translated = parseTranslation(
-          JSON.stringify({ cues: result.cues }),
-          cues,
-        );
-        current = {
-          ...current,
-          translated: [...current.translated, ...translated],
-          cost:
-            typeof result.cost === "number" &&
-            Number.isFinite(result.cost) &&
-            result.cost >= 0
-              ? (current.cost ?? 0) + result.cost
-              : current.cost,
-        };
-        setVolatileRun(current);
-        await onSave(current);
-        // Keep the final batch's reservation until its complete status is saved.
-        if (current.translated.length < current.source.length) {
-          onRelease(current.id);
-          reservedRunId.current = null;
-        }
-      }
-      abort.signal.throwIfAborted();
-      current = { ...current, status: "complete" };
-      setVolatileRun(current);
-      await onSave(current);
-    } catch (e) {
-      const message = (
-        e instanceof Error ? e.message : "Translation could not finish."
-      ).slice(0, 2000);
-      current = {
-        ...current,
-        status: abort.signal.aborted ? "cancelled" : "error",
-        error: abort.signal.aborted ? undefined : message,
-      };
-      setVolatileRun(current);
-      try {
-        await onSave(current);
-      } catch {
-        setError(
-          "Could not save translation on this device. Download this translation JSON before leaving or selecting another result to keep every completed caption.",
-        );
-      }
-    } finally {
-      if (reservedRunId.current === current.id) {
-        onRelease(current.id);
-        reservedRunId.current = null;
-      }
-      if (controller.current === abort) controller.current = null;
-      active.current = false;
-      setBusy(false);
-    }
-  }
-  function downloadResult(result: TranslationRun) {
-    try {
-      const archive = {
-        application: "ClipRune",
-        version: 1,
-        kind: "translation-result",
-        exportedAt: new Date().toISOString(),
-        project: {
-          name: project.name,
-          duration: project.duration,
-          fileName: project.fileName,
-        },
-        run: result,
-      };
-      download(
-        new Blob([JSON.stringify(archive, null, 2)], {
-          type: "application/json",
+    stop: () => work?.abort(),
+    end: () => setWork(undefined),
+    finish(texts, tried) {
+      const open = cues.filter((cue) => isAgain || isMissing(cue));
+      const wanted = new Map(
+        open.flatMap(({ id }) => {
+          const text = texts.get(id);
+          return text ? [[id, text] as const] : [];
         }),
-        `${safeName(project.name)}.${safeName(result.language)}-${safeName(result.id)}.translation.json`,
       );
-    } catch {
-      setError(
-        "Could not download this translation. Keep this dialog open and try again.",
-      );
-    }
-  }
-  async function deleteResult(id: string) {
-    if (active.current || deleting) return;
-    setDeleting(true);
-    try {
-      await onDelete(id);
-      setVolatileRun(undefined);
-      setSelected(
-        project.translations?.filter((saved) => saved.id !== id).at(-1)?.id,
-      );
-      setConfirmDeleteId(null);
-      setError("");
-      setLinkStatus("");
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Could not delete this translation.",
-      );
-    } finally {
-      setDeleting(false);
-    }
-  }
-  const translatedCues = run?.source.map((c) => ({
-    ...c,
-    text: run.translated.find((t) => t.id === c.id)?.text ?? c.text,
-  }));
-  const matchesOriginal = !!run && sameCaptionSource(project.cues, run.source);
-  const matchesTranslated =
-    !!translatedCues && sameCaptionSource(project.cues, translatedCues);
+      if (!apply(wanted)) return;
+      const next = new Set(done);
+      for (const { id } of tried ?? []) next.add(id);
+      for (const id of texts.keys()) next.add(id);
+      setDone(next);
+      if (!captions.every(({ id }) => next.has(id))) return;
+      tellOutside("Your captions are translated", project.name);
+      onClose();
+    },
+  };
+  const saved = {
+    ...{ project, isBusy, onDelete },
+    first: runId,
+    isOpen: isReviewing,
+    onOpen: setReviewing,
+    language: into,
+    onLanguage: (into: LanguageName) => choose({ into }),
+    onUse(run: TranslationRun) {
+      if (apply(saidByRun(run, cues))) onClose();
+    },
+    onRestore: (run: TranslationRun) => setProblem(onRestore(run)),
+  };
   return (
     <Dialog
       title="Translate captions"
       wide
       onClose={() => {
-        if (active.current) {
-          controller.current?.abort();
-          return;
-        }
-        onClose();
+        // Closing it only stops what goes on, so that nothing is lost.
+        if (work && !work.signal.aborted) work.abort();
+        else onClose();
       }}
     >
       <p className="muted">
-        Translate the words while keeping their timing. Your caption text is
-        sent to OpenRouter using your key. Review the result before applying;
-        voice audio stays unchanged.
+        What was said stays as it is. Your captions get one more language, and
+        you choose what people see.
       </p>
-      <div className="translation-controls">
+      <div className={styles.choices}>
         <div>
-          <label className="field-label" htmlFor="translation-language">
-            Translate into
-          </label>
-          <select
-            id="translation-language"
-            disabled={busy || deleting}
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-          >
-            {LANGUAGES.map((l) => (
-              <option key={l} value={l}>
-                {l === "Hinglish" ? "Hinglish (Hindi in Latin letters)" : l}
-              </option>
-            ))}
-          </select>
+          <LanguageField
+            label="Translate into"
+            value={into}
+            disabled={isBusy}
+            onChange={(into) => choose({ into })}
+          />
         </div>
-        <button
-          className="button primary"
-          disabled={busy || deleting}
-          onClick={() => void translate()}
-        >
-          <Languages size={16} />
-          New translation
-        </button>
+        <div>
+          <span className="field-label">People see</span>
+          <Choice
+            label="People see"
+            value={both ? "both" : "one"}
+            disabled={isBusy}
+            options={[
+              { value: "one", label: "Only this language" },
+              { value: "both", label: "Both languages" },
+            ]}
+            onChange={(value) => choose({ both: value === "both" })}
+          />
+        </div>
       </div>
-      <p className="hint">
-        Using {model}. Completed batches are saved locally. Up to 500 captions
-        per translation; the latest 10 translations are retained.
-      </p>
-      {!!project.translations?.length && (
-        <>
-          <label className="field-label" htmlFor="translation-history">
-            Saved translations
+      <div className={styles.checks}>
+        {inClips > 0 && inClips < all && (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={onlyClips}
+              disabled={isBusy}
+              onChange={(event) => setOnlyClips(event.target.checked)}
+            />
+            <span>
+              Only what your clips say
+              <small>
+                {inClips.toLocaleString("en-US")} of {captionCount(all)}. The
+                others can follow at any time.
+              </small>
+            </span>
           </label>
-          <select
-            id="translation-history"
-            disabled={busy || deleting}
-            value={selected ?? ""}
-            onChange={(e) => {
-              setSelected(e.target.value);
-              setVolatileRun(undefined);
-              setError("");
-              setConfirmDeleteId(null);
-              setLinkStatus("");
-            }}
-          >
-            {[...project.translations].reverse().map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.language} · {new Date(r.createdAt).toLocaleString()} ·{" "}
-                {r.translated.length}/{r.source.length}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
-      {error && (
+        )}
+        {missing < said.captions.length && (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={isAgain}
+              disabled={isBusy}
+              onChange={(event) => {
+                setAgain(event.target.checked);
+                setDone(new Set());
+              }}
+            />
+            <span>
+              Translate everything again
+              <small>
+                {missing
+                  ? `${captionCount(said.captions.length - missing)} have ${into} already, and keep it otherwise.`
+                  : `All of them have ${into} already.`}
+              </small>
+            </span>
+          </label>
+        )}
+      </div>
+      {problem && (
         <p className="error-text" role="alert">
-          {error}
+          {problem}
         </p>
       )}
-      {run && (
+      {captions.length ? (
+        <div className={styles.ways}>
+          <span className="field-label">Who translates</span>
+          <Choice
+            label="Who translates"
+            value={by}
+            disabled={isBusy}
+            options={[
+              { value: "device", label: "This device" },
+              { value: "ai", label: "AI" },
+              { value: "hand", label: "Copy and paste" },
+            ]}
+            onChange={(by) => choose({ by })}
+          />
+          {by === "device" ? (
+            <TranslateHere task={task} from={from} onFrom={setFrom} />
+          ) : by === "ai" ? (
+            <TranslateWithAi
+              {...{ task, project, saved, apiKey, model, keeper }}
+              onSettings={() => onSettings(into)}
+            />
+          ) : (
+            <TranslateByHand
+              task={task}
+              cues={cues}
+              onWrite={() => onWrite(into)}
+            />
+          )}
+        </div>
+      ) : (
         <>
-          <div className="translation-status" role="status">
-            {busy && <LoaderCircle size={16} className="spin" />}
-            {run.translated.length} of {run.source.length} captions translated
-            into {run.language}
-            {run.cost !== undefined &&
-              ` · $${run.cost.toFixed(4)} reported cost`}
-          </div>
-          {run.error && (
-            <p className="error-text" role="alert">
-              {run.error}
-            </p>
-          )}
-          <p className="hint">
-            {run.model} · Completed requests may incur charges, including
-            interrupted requests. Resuming only requests captions without saved
-            results.
-          </p>
-          <button
-            className="text-link"
-            onClick={() => {
-              const url = new URL(window.location.href);
-              url.searchParams.set("project", project.id);
-              url.searchParams.delete("run");
-              url.searchParams.set("translation", run.id);
-              navigator.clipboard
-                .writeText(url.href)
-                .then(() =>
-                  setLinkStatus(
-                    "Link copied. It opens in this browser on this device.",
-                  ),
-                )
-                .catch(() => setLinkStatus("Could not copy the link."));
-            }}
-          >
-            Copy local translation link
-          </button>
-          {linkStatus && (
-            <p className="hint" role="status">
-              {linkStatus}
-            </p>
-          )}
-          <div className="button-row">
-            <button className="text-link" onClick={() => downloadResult(run)}>
-              <Download size={13} />
-              Download translation JSON
-            </button>
-            {project.translations?.some((saved) => saved.id === run.id) && (
-              <button
-                className="text-link"
-                disabled={busy || deleting}
-                onClick={() => setConfirmDeleteId(run.id)}
-              >
-                <Trash2 size={13} />
-                Delete saved result
-              </button>
-            )}
-          </div>
-          <p className="hint">
-            Translation JSON includes the original captions and every completed
-            translation for reading outside ClipRune. Use project Backup to
-            restore editable projects.
-          </p>
-          {confirmDeleteId === run.id && (
-            <div
-              className="storage-confirm"
-              role="group"
-              aria-label="Confirm deleting saved translation"
-            >
-              <p className="hint">
-                Delete this saved translation? Captions already applied to your
-                project will remain. Download its JSON first if you need the
-                originals or translated results. This cannot be undone.
-              </p>
-              <div className="button-row">
-                <button
-                  className="button danger compact"
-                  disabled={busy || deleting}
-                  onClick={() => void deleteResult(run.id)}
-                >
-                  {deleting ? "Deleting…" : "Confirm delete"}
-                </button>
-                <button
-                  className="button secondary compact"
-                  disabled={deleting}
-                  onClick={() => setConfirmDeleteId(null)}
-                >
-                  Keep result
-                </button>
-              </div>
+          {!!project.translations?.length && (
+            <div className={styles.ways}>
+              <SavedTranslations {...saved} runs={project.translations} />
             </div>
           )}
-          <div className="translation-review">
-            {run.source.map((c) => (
-              <div className="translation-row" key={c.id}>
-                <p dir="auto">{c.text}</p>
-                <p dir="auto">
-                  {run.translated.find((t) => t.id === c.id)?.text ??
-                    "Waiting for translation…"}
-                </p>
-              </div>
-            ))}
-          </div>
-          {!matchesOriginal && !matchesTranslated && (
-            <p className="hint">
-              Your captions have changed since this translation started. Undo
-              those edits before applying this version, or start a new
-              translation.
-            </p>
-          )}
-          <div className="dialog-actions">
-            {busy ? (
-              <button
-                className="button secondary"
-                disabled={deleting}
-                onClick={() => controller.current?.abort()}
-              >
-                Stop translation
-              </button>
-            ) : (
-              <>
-                {run.translated.length < run.source.length && (
-                  <button
-                    className="button secondary"
-                    disabled={deleting}
-                    onClick={() => void translate(run)}
-                  >
-                    Resume translation
-                  </button>
-                )}
-                {matchesTranslated && !matchesOriginal && (
-                  <button
-                    className="button secondary"
-                    disabled={deleting}
-                    onClick={() =>
-                      onApply(inOtherWords(project.cues, run.source))
-                    }
-                  >
-                    Restore original captions
-                  </button>
-                )}
-                <button
-                  className="button primary"
-                  disabled={
-                    deleting ||
-                    !matchesOriginal ||
-                    run.translated.length !== run.source.length
-                  }
-                  onClick={() =>
-                    translatedCues &&
-                    onApply(inOtherWords(project.cues, translatedCues))
-                  }
-                >
-                  Apply translated captions
-                </button>
-              </>
-            )}
-          </div>
+          <Footer>
+            <button
+              className="button primary"
+              onClick={() => {
+                if (apply(new Map())) onClose();
+              }}
+            >
+              <Eye size={16} aria-hidden="true" />{" "}
+              {both ? "Show both languages" : `Show ${into}`}
+            </button>
+          </Footer>
         </>
       )}
     </Dialog>

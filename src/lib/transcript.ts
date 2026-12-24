@@ -1,4 +1,5 @@
 import { decodeHTML, decodeHTMLStrict } from "entities/decode";
+import { translationsOfParts } from "./caption-languages";
 import { PROJECT_LIMITS } from "./project-limits";
 import { wordsOf } from "./sentences";
 import { givenName, nameFrom, speakerLabels } from "./speakers";
@@ -438,13 +439,13 @@ export function splitCue(cue: Cue, at: number): [Cue, Cue] | null {
       Math.round((words.length * (at - cue.start)) / (cue.end - cue.start)),
     ),
   );
+  const texts = [words.slice(0, pivot).join(" "), words.slice(pivot).join(" ")];
+  const [first, second] = translationsOfParts(cue, texts);
   return [
-    { ...cue, end: at, text: words.slice(0, pivot).join(" ") },
+    { ...cue, end: at, text: texts[0], ...first },
     {
-      ...cue,
-      id: `${cue.id}-split`,
-      start: at,
-      text: words.slice(pivot).join(" "),
+      ...{ ...cue, id: `${cue.id}-split`, start: at },
+      ...{ text: texts[1], ...second },
     },
   ];
 }
@@ -465,6 +466,10 @@ export function reflowCues(cues: Cue[], maxWords = 6): Cue[] {
         text: words.slice(i, end).join(" "),
       });
     }
-    return result;
+    const others = translationsOfParts(
+      cue,
+      result.map(({ text }) => text),
+    );
+    return result.map((part, at) => ({ ...part, ...others[at] }));
   });
 }

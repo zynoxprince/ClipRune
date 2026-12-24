@@ -1,3 +1,4 @@
+import { translationOf } from "./caption-languages";
 import { wordsOf } from "./sentences";
 import { languagesIn, type Said } from "./spoken-language";
 import {
@@ -182,7 +183,8 @@ function decided(project: Captioned, cue: Cue, places: Place[]): Place[] {
   if (!near.length) return places;
   const written = wordsOf(cue.text);
   const exact = wordTimes(project, cue, written);
-  if (!exact && wordsDuring(words, cue).length)
+  // Nobody has said the words of a translation.
+  if (translationOf(cue) || (!exact && wordsDuring(words, cue).length))
     return inOrder([...places, ...namesIn(cue.text, near, words)]);
   const times =
     exact ?? spreadSpeech(cue.start, cue.end, written, waveform?.quiet);
@@ -219,9 +221,10 @@ function decided(project: Captioned, cue: Cue, places: Place[]): Place[] {
 function namesIn(text: string, chosen: readonly Bleep[], words?: Word[]) {
   const names = chosen
     .filter(({ off }) => !off)
-    .flatMap(({ start, end, of: [from, to] = [start, end] }) =>
-      wordsDuring(words, { start: from, end: to }).map(({ text }) => text),
-    )
+    .flatMap(({ start, end, of: [from, to] = [start, end], text = "" }) => {
+      const heard = wordsDuring(words, { start: from, end: to });
+      return heard.length ? heard.map(({ text }) => text) : wordsOf(text);
+    })
     .filter((text) => /^\P{L}*\p{Lu}\p{L}{2}/u.test(text));
   return names.length
     ? placesIn(text, { swearing: undefined, own: names, languages: [] })

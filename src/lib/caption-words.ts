@@ -1,5 +1,14 @@
 import { shownCaption, type Captioned } from "./bleeps";
+import {
+  asWritten,
+  cueIn,
+  inLanguage,
+  secondLanguage,
+  translationOf,
+} from "./caption-languages";
+import { leftOfTranslation } from "./cut-translations";
 import { hesitationsIn } from "./hesitations";
+import type { LanguageName } from "./languages";
 import { wordsOf } from "./sentences";
 import { languagesIn } from "./spoken-language";
 import type { Cue, Cut } from "./types";
@@ -26,25 +35,33 @@ export function captionWords(
   cue: Cue,
   cuts?: readonly Cut[],
 ): CaptionWords {
-  const said = wordsOf(cue.text);
+  const all = wordsOf(cue.text);
   const shown = shownCaption(project, cue);
-  const tokens = shown === cue.text ? said : wordsOf(shown);
-  const spoken = spokenWords(project, cue, said);
+  const whole = {
+    said: all,
+    tokens: shown === cue.text ? all : wordsOf(shown),
+  };
+  const isTranslation = !!translationOf(cue);
+  // Nobody can tell when words are said that somebody else has translated.
+  const spoken = isTranslation ? null : spokenWords(project, cue, all);
   const exact: Array<[number, number]> | null =
     spoken?.map((word) => [word.start, word.end]) ?? null;
   const touching = cuts?.filter(
     (cut) => cut.end > cue.start && cut.start < cue.end,
   );
-  if (!touching?.length)
-    return { tokens, said, timings: exact, trimmed: false };
-  const times = exact ?? estimatedWordTimes(cue, said.length);
+  if (!cuts || !touching?.length)
+    return { ...whole, timings: exact, trimmed: false };
+  const left = leftOfTranslation(project, cue, cuts, whole);
+  const { said, tokens, times } = left ?? {
+    ...{ ...whole, times: exact ?? estimatedWordTimes(cue, all.length) },
+  };
   // Captions can be a translation of what is heard.
   const written = hesitationsIn(languagesIn(project.cues ?? [cue]));
   const heard = hesitationsIn(languagesIn(project.words ?? []));
   const removed = (index: number) => {
     const middle = (times[index][0] + times[index][1]) / 2;
     const cut = touching.find((c) => middle >= c.start && middle < c.end);
-    if (cut?.kind === "manual") return true;
+    if (cut?.kind === "manual" && !isTranslation) return true;
     const filler = written(said[index], said[index - 1]);
     // A corrected caption can hold a real word where a hesitation was heard.
     if (spoken)
@@ -58,10 +75,10 @@ export function captionWords(
   const kept = tokens
     .map((text, index) => ({ text, said: said[index], time: times[index] }))
     .filter((_, index) => !removed(index));
-  if (kept.length === tokens.length)
-    return { tokens, said, timings: exact, trimmed: false };
+  if (!left && kept.length === tokens.length)
+    return { ...whole, timings: exact, trimmed: false };
   // "Um, so we…" becomes "So we…" when its capitalized opener is removed.
-  if (kept.length && kept[0].said !== said[0] && /^\p{Lu}/u.test(said[0]))
+  if (kept.length && kept[0].said !== all[0] && /^\p{Lu}/u.test(all[0]))
     kept[0] = {
       ...kept[0],
       text: kept[0].text.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()),
@@ -72,6 +89,25 @@ export function captionWords(
     timings: kept.map((word) => word.time),
     trimmed: true,
   };
+}
+
+/** What a caption says in the language that is seen below it, if it differs. */
+export function secondLine(
+  project: Captioned & Parameters<typeof asWritten>[0],
+  cue: Cue,
+  cuts?: readonly Cut[],
+): { text: string; language?: LanguageName } | undefined {
+  const second = secondLanguage(project);
+  if (!second) return;
+  const other = inLanguage(project, second);
+  const { language } = other;
+  const below = cueIn(cue, language);
+  // Nobody has translated this one…
+  if (language && !translationOf(below)) return;
+  // …or there is only one thing to say.
+  if (below.text === cueIn(cue, asWritten(project).language).text) return;
+  const { tokens } = captionWords(other, below, cuts);
+  if (tokens.length) return { text: tokens.join(" "), language };
 }
 
 export type CaptionGroup = {

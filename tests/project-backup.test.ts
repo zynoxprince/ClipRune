@@ -321,6 +321,59 @@ describe("portable project backups", () => {
       await expect(back({ ...project, ...changes })).rejects.toThrow();
   });
 
+  it("keeps what captions say in other languages, and how that looks", async () => {
+    const [clip, ...others] = demoProject().clips;
+    const [first, ...rest] = demoProject().cues;
+    const project: Project = {
+      ...demoProject(),
+      captionLanguage: "Hinglish",
+      captionSecond: "original",
+      captionSecondSize: 75,
+      captionSecondColor: "accent",
+      cues: [
+        { ...first, translated: { Hinglish: "Namaste", Spanish: "Hola " } },
+        ...rest,
+      ],
+      clips: [
+        {
+          ...clip,
+          appearance: {
+            ...{ captionLanguage: "original", captionSecond: "none" },
+            captionSecondColor: "#ffd166",
+          },
+        },
+        ...others,
+      ],
+    };
+    const back = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    expect(await back(project)).toEqual(project);
+    expect("translated" in (await back(demoProject())).cues[0]).toBe(false);
+    const wrong: Record<string, unknown>[] = [
+      { Klingon: "nuqneH" },
+      { Spanish: "" },
+      { Spanish: 5 },
+      { original: "Hello" },
+    ];
+    for (const translated of wrong)
+      await expect(
+        back({ ...project, cues: [{ ...first, translated }] }),
+        JSON.stringify(translated),
+      ).rejects.toThrow();
+    for (const changes of [
+      { captionLanguage: "none" },
+      { captionLanguage: "Klingon" },
+      { captionSecond: "" },
+      { captionSecondSize: 19 },
+      { captionSecondSize: 101 },
+      { captionSecondColor: "red" },
+    ])
+      await expect(
+        back({ ...project, ...changes }),
+        JSON.stringify(changes),
+      ).rejects.toThrow();
+  });
+
   it("keeps how two views divide the frame, for all clips and for one", async () => {
     const [clip, ...others] = demoProject().clips;
     const project: Project = {

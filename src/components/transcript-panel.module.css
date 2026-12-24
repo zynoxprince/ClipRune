@@ -67,6 +67,49 @@
   accent-color: var(--control);
 }
 
+.language {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 7px 10px 7px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.language > svg {
+  flex: none;
+}
+
+.language > select {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.language > p {
+  flex-basis: 100%;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.language p button {
+  display: inline;
+  font: inherit;
+  font-weight: 700;
+}
+
+.said {
+  margin: 5px 7px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .reflow,
 .waiting {
   padding: 9px 14px;
@@ -216,6 +259,7 @@
   }
 
   .replace > input,
+  .language > select,
   .cue textarea,
   .controls input[type="number"] {
     font-size: 16px;

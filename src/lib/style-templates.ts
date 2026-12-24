@@ -1,3 +1,4 @@
+import { SECOND_SIZE } from "./caption-render";
 import { HEADLINE_DEFAULTS } from "./overlay-render";
 import { sizesIn, UPRIGHT } from "./text-sizes";
 import type { Aspect, BrandPreset, VisualSettings } from "./types";
@@ -13,6 +14,8 @@ type StyleKey =
   | "captionWordLimit"
   | "captionOutline"
   | "captionColor"
+  | "captionSecondSize"
+  | "captionSecondColor"
   | "accent"
   | "captionPosition"
   | "fontSize"
@@ -43,6 +46,8 @@ export const DEFAULT_STYLE: StyleSettings = {
   captionWordLimit: 0,
   captionOutline: 100,
   captionColor: "#ffffff",
+  captionSecondSize: SECOND_SIZE,
+  captionSecondColor: "text",
   accent: "#d4f77d",
   captionPosition: 76,
   fontSize: 6,

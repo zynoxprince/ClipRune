@@ -48,6 +48,31 @@ export function wrapCaption(
   flush();
   return lines;
 }
+/**
+ * The same in lines of about the same width, so that no word is left alone on
+ * the last one. There are as many of them, and no word is broken for it.
+ */
+export function wrapEvenly(
+  text: string,
+  maxWidth: number,
+  measure: (text: string) => number,
+): CaptionLine[] {
+  let lines = wrapCaption(text, maxWidth, measure);
+  const { length } = lines;
+  if (length < 2) return lines;
+  const words = wordsOf(text).map(measure);
+  /** One needs more lines than there are, and the other does not. */
+  let narrow = Math.max(0, ...words.filter((width) => width <= maxWidth));
+  let wide = maxWidth;
+  // A line does not have to be even to the pixel.
+  while (wide - narrow > maxWidth / 100) {
+    const middle = (narrow + wide) / 2;
+    const tried = wrapCaption(text, middle, measure);
+    if (tried.length > length) narrow = middle;
+    else [wide, lines] = [middle, tried];
+  }
+  return lines;
+}
 
 export function captionDirection(text: string): "rtl" | "ltr" {
   for (const character of text) {

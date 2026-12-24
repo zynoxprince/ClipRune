@@ -53,6 +53,13 @@ export function countWords(text: string): number {
   return Math.max(words.length, Math.round(letters));
 }
 
+/** Between these, a space would be a mistake. */
+const NO_SPACE =
+  /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
+/** What captions say one after the other, as one line of text. */
+export const joinCaptions = (texts: readonly string[]) =>
+  texts.join(" ").replace(/\s+/g, " ").trim().replace(NO_SPACE, "");
+
 /** Automatic captions often come without any punctuation to go by. */
 export const isPunctuated = (cues: readonly Cue[]) =>
   cues.filter((cue) => ENDS_SENTENCE.test(cue.text)).length > cues.length * 0.1;

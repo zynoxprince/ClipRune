@@ -676,4 +676,25 @@ describe("caption splitting", () => {
     expect(splitCue(cue, 2)).toBeNull();
     expect(splitCue({ ...cue, text: "One" }, 3)).toBeNull();
   });
+
+  it("divides what a caption says in other languages, too", async () => {
+    const { reflowCues, splitCue } = await import("../src/lib/transcript");
+    const cue = {
+      ...{ id: "a", start: 2, end: 6, text: "One two three four" },
+      translated: { Spanish: "uno dos tres cuatro", French: "oui" },
+    };
+    const translated = [
+      { Spanish: "uno dos", French: "oui" },
+      { Spanish: "tres cuatro", French: "oui" },
+    ];
+    expect(splitCue(cue, 4)).toMatchObject([
+      { text: "One two", translated: translated[0] },
+      { text: "three four", translated: translated[1] },
+    ]);
+    expect(reflowCues([cue], 2)).toMatchObject([
+      { text: "One two", translated: translated[0] },
+      { text: "three four", translated: translated[1] },
+    ]);
+    expect(reflowCues([cue], 6)).toEqual([cue]);
+  });
 });

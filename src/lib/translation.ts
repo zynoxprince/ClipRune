@@ -1,31 +1,18 @@
 import { z } from "zod";
-import type { Cue } from "./types";
-export const LANGUAGES = [
-  "English",
-  "Spanish",
-  "French",
-  "German",
-  "Hindi",
-  "Hinglish",
-  "Portuguese",
-  "Italian",
-  "Japanese",
-  "Chinese",
-  "Arabic",
-  "Russian",
-  "Korean",
-  "Dutch",
-] as const;
-export type Language = (typeof LANGUAGES)[number];
+import { LANGUAGES, type LanguageName } from "./languages";
+import { translate } from "./caption-languages";
+import { PROJECT_LIMITS } from "./project-limits";
+import type { Cue, TranslationRun } from "./types";
+
 /** What people call Hinglish is written in more than one way. */
 const HINGLISH =
   "Hinglish: everyday spoken Hindi in Latin letters, spelled the way people write it in chats (such as “kya aap jante hain”), with common English words kept in English, and without any Devanagari letters";
 /** A language as a model has to be asked for it. */
-export const inWords = (language: Language) =>
+export const inWords = (language: LanguageName) =>
   language === "Hinglish" ? HINGLISH : language;
 const lineSchema = z.object({
   id: z.string().min(1).max(150),
-  text: z.string().trim().min(1).max(4000),
+  text: z.string().trim().min(1).max(PROJECT_LIMITS.translatedCharacters),
 });
 export const translationSchema = z
   .object({
@@ -74,15 +61,38 @@ export function nextTranslationBatch(
   }
   return batch;
 }
-export function sameCaptionSource(a: Cue[], b: Cue[]) {
-  return (
-    a.length === b.length &&
-    a.every(
-      (c, i) =>
-        c.id === b[i].id &&
-        c.text === b[i].text &&
-        c.start === b[i].start &&
-        c.end === b[i].end,
-    )
+/** What a saved translation says of captions that are still the same. */
+export function saidByRun(
+  { source, translated }: Pick<TranslationRun, "source" | "translated">,
+  cues: readonly Cue[],
+): Map<string, string> {
+  const texts = new Map(translated.map(({ id, text }) => [id, text]));
+  const before = new Map(source.map(({ id, text }) => [id, text]));
+  return new Map(
+    cues.flatMap(({ id, text }) => {
+      const said = before.get(id) === text && texts.get(id);
+      return said ? [[id, said] as const] : [];
+    }),
   );
+}
+/**
+ * Translations once took the place of what was said. Captions get their own
+ * words back, and keep the others as what they say in that language.
+ */
+export function withOriginals(
+  cues: readonly Cue[],
+  { source, translated, language }: TranslationRun,
+): Cue[] {
+  const texts = new Map(translated.map(({ id, text }) => [id, text]));
+  const before = new Map(source.map((cue) => [cue.id, cue]));
+  return cues.map((cue) => {
+    const said = before.get(cue.id);
+    return !said || said.text === cue.text || texts.get(cue.id) !== cue.text
+      ? cue
+      : translate(
+          { ...cue, text: said.text, keywords: said.keywords },
+          language,
+          cue.text,
+        );
+  });
 }

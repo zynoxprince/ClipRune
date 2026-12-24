@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { correctClips } from "@/lib/correct-clips";
+import { correctClips, correctTranslations } from "@/lib/correct-clips";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { replaceWords } from "@/lib/replace-text";
 import type { Clip, Cue } from "@/lib/types";
@@ -105,6 +105,36 @@ describe("texts of clips after their captions were corrected", () => {
       { said: "ai", written: "artificial intelligence" },
     ]);
     expect(found.title).toBe(title);
+  });
+});
+
+describe("translations after their captions were corrected", () => {
+  it("get the right names, too", () => {
+    const [one, two] = cues("ClipRune is free", "Nothing here");
+    const before = [
+      { ...one, translated: { Spanish: "Clip rune es gratis" } },
+      { ...two, translated: { Spanish: "Aquí no hay nada" } },
+    ];
+    const after = correctTranslations(before, [NAME]);
+    expect(after[0].translated).toEqual({ Spanish: "ClipRune es gratis" });
+    expect(after[0].text).toBe("ClipRune is free");
+    expect(after[1]).toBe(before[1]);
+  });
+
+  it("keep a word that is right in other captions", () => {
+    const [one, two] = cues("ClipRune is free", "The clip rune is old");
+    const before = [{ ...one, translated: { French: "Clip rune, oui" } }, two];
+    expect(correctTranslations(before, [NAME])[0]).toBe(before[0]);
+    // What a translation says does not make it right.
+    const only = [before[0]];
+    expect(correctTranslations(only, [NAME])[0].translated).toEqual({
+      French: "ClipRune, oui",
+    });
+  });
+
+  it("are left alone where there are none", () => {
+    const before = cues("ClipRune is free");
+    expect(correctTranslations(before, [NAME])).toBe(before);
   });
 });
 

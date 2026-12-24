@@ -116,4 +116,27 @@ describe("plain transcripts", () => {
       "This *****. This ***** too.\n",
     );
   });
+
+  it("is in the language of the video, or in any other one", () => {
+    const said = (start: number, text: string, spanish?: string) => ({
+      ...cue(start, start + 2, text),
+      ...(spanish && { translated: { Spanish: spanish } }),
+    });
+    const project = {
+      cues: [said(0, "We open", "Abrimos"), said(2, "at nine.")],
+      captionLanguage: "Spanish" as const,
+    };
+    const clip = { start: 0, end: 4 };
+    expect(clipTranscript(project, clip)).toBe("Abrimos at nine.\n");
+    expect(clipTranscript(project, clip, "original")).toBe(
+      "We open at nine.\n",
+    );
+    expect(
+      clipTranscript(
+        { ...project, captionLanguage: undefined },
+        clip,
+        "Spanish",
+      ),
+    ).toBe("Abrimos at nine.\n");
+  });
 });

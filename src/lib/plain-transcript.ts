@@ -1,8 +1,13 @@
 import { clipCues, type Subtitled } from "./clip-subtitles";
-import { ENDS_SENTENCE, joinSentences, wordsOf } from "./sentences";
+import {
+  ENDS_SENTENCE,
+  joinCaptions,
+  joinSentences,
+  wordsOf,
+} from "./sentences";
 import { speakerLabels } from "./speakers";
 import { formatTime } from "./transcript";
-import type { Cue, Project, SpeakerInfo } from "./types";
+import type { CaptionLanguage, Cue, Project, SpeakerInfo } from "./types";
 
 /** Readers expect a new paragraph after a silence of this many seconds… */
 const PARAGRAPH_PAUSE = 2;
@@ -10,9 +15,6 @@ const PARAGRAPH_PAUSE = 2;
 const PARAGRAPH_WORDS = 90;
 /** Some captions have no sentences to go by. */
 const LONGEST_PARAGRAPH = 140;
-/** These are written without spaces, so joining captions must not add any. */
-const UNSPACED =
-  /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
 
 type Paragraph = { start: number; speaker?: number; text: string };
 
@@ -57,7 +59,7 @@ export function plainTranscript(
       [
         ...(times ? [`[${formatTime(start)}]`] : []),
         ...(label(speaker) ? [`${label(speaker)}:`] : []),
-        `${text.replace(UNSPACED, "")}\n`,
+        `${joinCaptions([text])}\n`,
       ].join(" "),
     )
     .join("\n");
@@ -67,4 +69,8 @@ export function plainTranscript(
 export const clipTranscript = (
   project: Subtitled & Pick<Project, "speakers">,
   clip: Parameters<typeof clipCues>[1],
-) => plainTranscript(clipCues(project, clip), { speakers: project.speakers });
+  language?: CaptionLanguage,
+) =>
+  plainTranscript(clipCues(project, clip, language), {
+    speakers: project.speakers,
+  });

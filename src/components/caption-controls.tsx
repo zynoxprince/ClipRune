@@ -1,7 +1,9 @@
 "use client";
 import { BookmarkPlus, Check, Sparkles, Wand2 } from "lucide-react";
+import type { LanguageName } from "@/lib/languages";
 import type { CaptionStyle, Project, VisualSettings } from "@/lib/types";
 import { CaptionDetails } from "./caption-details";
+import { CaptionLanguages } from "./caption-languages";
 import { CaptionSample } from "./caption-sample";
 import { CaptionSpeakers } from "./caption-speakers";
 import { ColorRow } from "./controls";
@@ -35,6 +37,7 @@ export function CaptionControls({
   update,
   onSaveStyle,
   onSpeakers,
+  onTranslate,
   emphasis,
 }: {
   project: Project;
@@ -42,6 +45,8 @@ export function CaptionControls({
   onSaveStyle: () => void;
   /** Goes to the names and colors of those who talk. */
   onSpeakers: () => void;
+  /** Adds a language, or what is missing of it. */
+  onTranslate: (language?: LanguageName) => void;
   emphasis?: EmphasisControls;
 }) {
   /** These styles already mark the spoken word, so key words would compete. */
@@ -195,11 +200,18 @@ export function CaptionControls({
         </div>
       )}
       {!!project.cues.length && project.captionStyle !== "none" && (
-        <CaptionSpeakers
-          project={project}
-          update={update}
-          onSpeakers={onSpeakers}
-        />
+        <>
+          <CaptionLanguages
+            project={project}
+            update={update}
+            onTranslate={onTranslate}
+          />
+          <CaptionSpeakers
+            project={project}
+            update={update}
+            onSpeakers={onSpeakers}
+          />
+        </>
       )}
       <button className="text-link" onClick={onSaveStyle}>
         <BookmarkPlus size={14} aria-hidden="true" /> Save this style for other

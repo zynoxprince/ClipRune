@@ -58,6 +58,39 @@ describe("find and replace in captions", () => {
     ).cues;
     expect(changed.keywords).toEqual(["cliprune", "today"]);
   });
+  it("only changes the language that somebody sees", () => {
+    const cues = [
+      cue("a", "The car is red", {
+        translated: { French: "Oui, car il est rouge", Spanish: "Es rojo" },
+      }),
+      cue("b", "Car", { translated: { French: "Car" } }),
+      cue("c", "No car", { keywords: ["car"] }),
+    ];
+    expect(countMatches(cues, "car")).toBe(3);
+    expect(countMatches(cues, "car", { language: "French" })).toBe(2);
+    expect(countMatches(cues, "car", { language: "German" })).toBe(0);
+    const own = replaceInCues(cues, "car", "truck").cues;
+    expect(own[0]).toEqual({ ...cues[0], text: "The truck is red" });
+    expect(own[2].keywords).toEqual(["truck"]);
+    const { cues: french, count } = replaceInCues(cues, "car", "parce que", {
+      language: "French",
+    });
+    expect(count).toBe(2);
+    expect(french[0]).toEqual({
+      ...cues[0],
+      translated: { French: "Oui, parce que il est rouge", Spanish: "Es rojo" },
+    });
+    expect(french[1].text).toBe("Car");
+    expect(french[2]).toBe(cues[2]);
+    // A caption without a word is gone, but one without a translation is not.
+    expect(replaceInCues(cues, "Car", "", { matchCase: true }).cues).toEqual([
+      ...[cues[0], cues[2]],
+    ]);
+    expect(
+      replaceInCues(cues, "Car", "", { matchCase: true, language: "French" })
+        .cues,
+    ).toEqual([cues[0], cue("b", "Car"), cues[2]]);
+  });
   it("does nothing for blank searches", () => {
     const cues = [cue("a", "one two")];
     expect(replaceInCues(cues, "  ", "x")).toEqual({ cues, count: 0 });

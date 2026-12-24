@@ -1,12 +1,20 @@
 import {
   wrapCaption,
+  wrapEvenly,
   captionDirection,
   type CaptionLine,
 } from "./caption-layout";
 import { captionFontSpec } from "./caption-fonts";
-import { captionGroup, captionWords } from "./caption-words";
+import {
+  asWritten,
+  cueIn,
+  secondLanguage,
+  translationOf,
+} from "./caption-languages";
+import { captionGroup, captionWords, secondLine } from "./caption-words";
 import { speedOf } from "./cuts";
-import { isKeyword } from "./emphasis";
+import { isKeyword, keywordsOf } from "./emphasis";
+import { languageCode, type LanguageName } from "./languages";
 import {
   contrastInk,
   roundedRect,
@@ -44,17 +52,36 @@ const LOUDER: Partial<Record<Project["captionStyle"], number>> = {
   // One word at a time.
   wordpop: 1.55,
 };
-/** Captions with two lines, or one loud word, in percent of the height. */
+/** A second language is that large, in percent of the captions… */
+export const SECOND_SIZE = 60;
+/** …and that far below them, in its own letters. */
+const SECOND_GAP = 0.18;
+const secondShare = ({ captionSecondSize = SECOND_SIZE }: Partial<Project>) =>
+  captionSecondSize / 100;
+
+/**
+ * Captions with two lines, or one loud word, in percent of the height. What
+ * they say in a second language has two lines of its own.
+ */
 function usualSpan(
-  {
-    captionPosition,
-    captionStyle,
-  }: Pick<Project, "captionPosition" | "captionStyle">,
+  project: Pick<
+    Project,
+    | "captionLanguage"
+    | "captionPosition"
+    | "captionSecond"
+    | "captionSecondSize"
+    | "captionStyle"
+    | "cues"
+  >,
   letters: number,
 ): Span {
+  const { captionPosition, captionStyle } = project;
   const lines = captionStyle === "wordpop" ? 1 : 2;
   const loud = letters * (LOUDER[captionStyle] ?? 1);
-  return spanAround(captionPosition, loud * LINE * lines, 4);
+  const below = secondLanguage(project)
+    ? letters * secondShare(project) * (LINE * 2 + SECOND_GAP)
+    : 0;
+  return spanAround(captionPosition, loud * LINE * lines + below, 4);
 }
 
 /** A tag with the name of whoever talks, in letters of the captions. */
@@ -69,15 +96,8 @@ function nameSpan([top, bottom]: Span, letters: number): Span {
 
 /** The place of captions, and of the names that belong to them. */
 export function captionSpan(
-  project: Pick<
-    Project,
-    | "aspect"
-    | "captionNames"
-    | "captionPosition"
-    | "captionStyle"
-    | "fontSize"
-    | "speakers"
-  >,
+  project: Parameters<typeof usualSpan>[0] &
+    Pick<Project, "aspect" | "captionNames" | "fontSize" | "speakers">,
 ): Span | undefined {
   if (project.captionStyle === "none") return;
   const letters = project.fontSize * ASPECTS[project.aspect];
@@ -140,16 +160,148 @@ export function captionEntrance(
   };
 }
 
-function applyCase(text: string, project: Project) {
-  const style = project.captionStyle;
-  const casing = project.captionCase ?? "auto";
-  if (casing === "lower") return text.toLowerCase();
-  if (
-    casing === "upper" ||
-    (casing === "auto" && (style === "impact" || style === "wordpop"))
-  )
-    return text.toUpperCase();
+/** Some languages have capitals of their own, such as the Turkish "İ". */
+function applyCase(
+  text: string,
+  casing: Project["captionCase"],
+  language?: LanguageName,
+) {
+  const code = language && languageCode(language);
+  if (casing === "lower")
+    return code ? text.toLocaleLowerCase(code) : text.toLowerCase();
+  if (casing === "upper")
+    return code ? text.toLocaleUpperCase(code) : text.toUpperCase();
   return text;
+}
+const casingOf = ({ captionCase = "auto", captionStyle: style }: Project) =>
+  captionCase === "auto" && (style === "impact" || style === "wordpop")
+    ? "upper"
+    : captionCase;
+
+/** Paints a line in its style, without what is special about its words. */
+function paintLine(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  { x, y, size }: { x: number; y: number; size: number },
+  look: {
+    style: Project["captionStyle"];
+    /** How strong its outline is, where 1 is that of the style. */
+    outline: number;
+    color: string;
+    accent: string;
+  },
+) {
+  const { style, outline, color, accent } = look;
+  if (style === "boxed") {
+    const measured = ctx.measureText(text).width;
+    ctx.fillStyle = "#101510e8";
+    ctx.fillRect(
+      x - measured / 2 - size * 0.3,
+      y - size * LINE * 0.5,
+      measured + size * 0.6,
+      size * LINE,
+    );
+  }
+  if (style === "glow") {
+    ctx.save();
+    ctx.shadowColor = accent;
+    ctx.fillStyle = accent;
+    for (const blur of [0.9, 0.45, 0.2]) {
+      ctx.shadowBlur = size * blur;
+      ctx.fillText(text, x, y);
+    }
+    ctx.restore();
+  } else if (outline > 0) {
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#000000bb";
+    ctx.lineWidth = size * (style === "impact" ? 0.2 : 0.12) * outline;
+    ctx.strokeText(text, x, y);
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+/** What captions say in a second language, in lines of its own below them. */
+type Below = { lines: string[]; size: number; height: number };
+/** A loud font of a style is for the captions alone. */
+const secondFont = (
+  { captionFont, captionStyle }: Project,
+  size: number,
+): string =>
+  fontFor(
+    { captionFont, captionStyle: captionStyle === "serif" ? "serif" : "clean" },
+    size,
+  );
+function layBelow(
+  ctx: CanvasRenderingContext2D,
+  project: Project,
+  text: string,
+  /** The size of letters that are neither loud nor small. */
+  letters: number,
+  width: number,
+): Below {
+  const size = letters * secondShare(project);
+  ctx.font = secondFont(project, size);
+  const lines = wrapEvenly(
+    text,
+    width * 0.85,
+    (text) => ctx.measureText(text).width,
+  ).map(({ text }) => text);
+  return { lines, size, height: (lines.length * LINE + SECOND_GAP) * size };
+}
+/** It is not split into short bursts like the captions, so it stays calm. */
+function drawBelow(
+  ctx: CanvasRenderingContext2D,
+  project: Project,
+  { lines, size, height }: Below,
+  { text, accent }: { text: string; accent: string },
+  top: number,
+  width: number,
+  /** Seconds that the caption has been there in the finished clip. */
+  elapsed: number,
+): number {
+  const { captionStyle: style, captionOutline = 100 } = project;
+  const { captionSecondColor: own = "text" } = project;
+  const color = own === "text" ? text : own === "accent" ? accent : own;
+  const [x, middle] = [width / 2, top + height / 2];
+  const arrives = arrive(ctx, project, elapsed, x, middle, size * LINE);
+  ctx.save();
+  ctx.font = secondFont(project, size);
+  let widest = 0;
+  lines.forEach((line, at) => {
+    ctx.direction = captionDirection(line);
+    widest = Math.max(widest, ctx.measureText(line).width);
+    paintLine(
+      ctx,
+      line,
+      { x, y: top + size * (SECOND_GAP + LINE * (at + 0.5)), size },
+      {
+        ...{ color, accent, outline: captionOutline / 100 },
+        style: style === "boxed" || style === "glow" ? style : "clean",
+      },
+    );
+  });
+  ctx.restore();
+  if (arrives) ctx.restore();
+  return widest;
+}
+/** Moves what follows by how far it still has to go. Says if it has to. */
+function arrive(
+  ctx: CanvasRenderingContext2D,
+  { captionAnimation }: Project,
+  elapsed: number,
+  x: number,
+  middle: number,
+  lineHeight: number,
+): boolean {
+  const entrance = captionEntrance(captionAnimation, elapsed);
+  if (!entrance) return false;
+  ctx.save();
+  ctx.globalAlpha = entrance.alpha;
+  ctx.translate(x, middle + entrance.rise * lineHeight);
+  ctx.scale(entrance.scale, entrance.scale);
+  ctx.translate(-x, -middle);
+  return true;
 }
 
 function drawEmoji(
@@ -230,42 +382,74 @@ export function drawCaption(
   height: number,
   clip?: Pick<Clip, "cuts" | "speed">,
 ): OverlayBox | undefined {
-  const cue = activeCue(project.cues, time);
-  if (!cue || project.captionStyle === "none") return;
+  const original = activeCue(project.cues, time);
+  if (!original || project.captionStyle === "none") return;
   // Things move as fast as ever, however fast the clip plays.
   const speed = clip ? speedOf(clip) : 1;
   const since = (start: number) => (time - start) / speed;
   const style = project.captionStyle;
-  const words = captionWords(project, cue, clip?.cuts);
+  const written = asWritten(project);
+  const cue = cueIn(original, written.language);
+  const language = translationOf(cue)?.language;
+  const words = captionWords(written, cue, clip?.cuts);
   if (!words.tokens.length) return;
   const spoken = activeWordIndex(time, cue, words.tokens.length, words.timings);
   const group = captionGroup(words, cue, spoken, project.captionWordLimit);
   const { tokens } = group;
   const active = spoken - group.from;
-  let size = ((width * project.fontSize) / 100) * (LOUDER[style] ?? 1);
+  const loud = LOUDER[style] ?? 1;
+  let size = ((width * project.fontSize) / 100) * loud;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const outline = (project.captionOutline ?? 100) / 100;
   const ink = inkOf(project, cue);
   const keywordOn =
     !!project.captionKeywords && style !== "karaoke" && style !== "highlight";
+  // Somebody has picked words of what was said. In another language, they are
+  // the ones that would be picked there.
+  const keywords =
+    cue === original || !original.keywords?.length
+      ? cue.keywords
+      : keywordsOf(cue, written.cues);
   // Whatever everybody can read of it, a word is as important as it was said.
   const isKey = (index: number) =>
-    keywordOn && isKeyword(cue, words.said[group.from + index]);
+    keywordOn && isKeyword({ keywords }, words.said[group.from + index]);
   const direction = captionDirection(cue.text);
+  const casing = casingOf(project);
+  const second = secondLine(project, original, clip?.cuts);
+  const secondText =
+    second && applyCase(second.text, project.captionCase, second.language);
+  /** The second language below captions of this size. */
+  const layOut = () =>
+    secondText
+      ? layBelow(ctx, project, secondText, size / loud, width)
+      : undefined;
   /** Returns how much higher everything has to be that is above the words. */
   const nameAt = (top: number, bottom: number) => {
     const words: Span = [(top / height) * 100, (bottom / height) * 100];
     return (drawName(ctx, project, cue, words, width, height) * height) / 100;
   };
+  /** Where a block of this height begins, within the frame in any case. */
+  const topOf = (blockHeight: number) =>
+    Math.max(
+      height * 0.04,
+      Math.min(
+        (height * project.captionPosition) / 100 - blockHeight / 2,
+        height * 0.96 - blockHeight,
+      ),
+    );
 
   if (style === "wordpop") {
     // One word at a time, big, with a quick pop as each word lands.
     const raw = tokens[active] ?? "";
     const text = applyCase(
       raw.replace(/\s*[-–—.,;:!?…]+$/u, "") || raw,
-      project,
+      casing,
+      language,
     );
+    const below = layOut();
+    /** Room for a word that fits, so that the others do not move with it. */
+    const room = size * 0.62;
     ctx.direction = direction;
     ctx.font = fontFor(project, size);
     while (ctx.measureText(text).width > width * 0.9 && size > width * 0.03) {
@@ -278,10 +462,16 @@ export function drawCaption(
       : cue.start + ((cue.end - cue.start) * spoken) / count;
     const pop = 1 + 0.3 * Math.max(0, 1 - Math.max(0, since(wordStart)) / 0.16);
     const half = size * 0.62;
-    const y = Math.max(
-      height * 0.04 + half,
-      Math.min((height * project.captionPosition) / 100, height * 0.96 - half),
-    );
+    const y = below
+      ? topOf(room * 2 + below.height) + room
+      : Math.max(
+          height * 0.04 + half,
+          Math.min(
+            (height * project.captionPosition) / 100,
+            height * 0.96 - half,
+          ),
+        );
+    const bottom = below ? y + room + below.height : y + half;
     ctx.save();
     ctx.translate(width / 2, y);
     ctx.scale(pop, pop);
@@ -294,59 +484,61 @@ export function drawCaption(
     ctx.fillStyle = isKey(active) ? ink.key : ink.text;
     ctx.fillText(text, 0, 0);
     ctx.restore();
-    const measured = ctx.measureText(text).width;
+    const measured = Math.max(
+      ctx.measureText(text).width,
+      below
+        ? drawBelow(ctx, project, below, ink, y + room, width, since(cue.start))
+        : 0,
+    );
     drawEmoji(
       ctx,
       project,
       cue,
       since(cue.start),
       width,
-      y - size * 1.25 - nameAt(y - half, y + half),
+      y - size * 1.25 - nameAt(y - half, bottom),
       size * 0.7,
     );
     return {
       x: (width - measured) / 2,
       y: y - half,
       width: measured,
-      height: half * 2,
+      height: bottom - (y - half),
     };
   }
 
-  const impact = style === "impact";
-  const shown = applyCase(tokens.join(" "), project);
-  ctx.font = fontFor(project, size);
-  ctx.direction = direction;
-  const wrap = () =>
-    wrapCaption(shown, width * 0.85, (text) => ctx.measureText(text).width);
-  let lines = wrap();
-  // Fit unusually long imported captions and keep their block inside the frame.
-  while (lines.length * size * LINE > height * 0.75 && size > width * 0.015) {
-    size *= 0.9;
+  const shown = applyCase(tokens.join(" "), casing, language);
+  const wrap = () => {
+    const below = layOut();
     ctx.font = fontFor(project, size);
-    lines = wrap();
+    ctx.direction = direction;
+    const lines = wrapCaption(
+      shown,
+      width * 0.85,
+      (text) => ctx.measureText(text).width,
+    );
+    const own = lines.length * size * LINE;
+    return { lines, below, own, all: own + (below?.height ?? 0) };
+  };
+  let block = wrap();
+  // Fit unusually long imported captions and keep their block inside the frame.
+  while (block.all > height * 0.75 && size > width * 0.015) {
+    size *= 0.9;
+    block = wrap();
   }
+  const { lines, below } = block;
   const lineHeight = size * LINE;
-  const blockHeight = lines.length * lineHeight;
-  const top = Math.max(
-    height * 0.04,
-    Math.min(
-      (height * project.captionPosition) / 100 - blockHeight / 2,
-      height * 0.96 - blockHeight,
-    ),
-  );
+  const top = topOf(block.all);
   const startY = top + lineHeight / 2;
-  const entrance = captionEntrance(
-    project.captionAnimation,
+  const middle = top + block.own / 2;
+  const arrives = arrive(
+    ctx,
+    project,
     since(group.start),
+    width / 2,
+    middle,
+    lineHeight,
   );
-  if (entrance) {
-    const middle = top + blockHeight / 2;
-    ctx.save();
-    ctx.globalAlpha = entrance.alpha;
-    ctx.translate(width / 2, middle + entrance.rise * lineHeight);
-    ctx.scale(entrance.scale, entrance.scale);
-    ctx.translate(-width / 2, -middle);
-  }
   /** Horizontal extent of some words of a line, in reading direction. */
   const wordBox = (
     line: CaptionLine,
@@ -420,32 +612,15 @@ export function drawCaption(
         ctx.clip();
       }
     }
-    if (style === "boxed") {
-      ctx.fillStyle = "#101510e8";
-      ctx.fillRect(
-        (width - measured) / 2 - size * 0.3,
-        y - lineHeight * 0.5,
-        measured + size * 0.6,
-        lineHeight,
-      );
-    }
-    if (style === "glow") {
-      ctx.save();
-      ctx.shadowColor = ink.accent;
-      ctx.fillStyle = ink.accent;
-      for (const blur of [0.9, 0.45, 0.2]) {
-        ctx.shadowBlur = size * blur;
-        ctx.fillText(text, width / 2, y);
-      }
-      ctx.restore();
-    } else if (outline > 0) {
-      ctx.lineJoin = "round";
-      ctx.strokeStyle = "#000000bb";
-      ctx.lineWidth = size * (impact ? 0.2 : 0.12) * outline;
-      ctx.strokeText(text, width / 2, y);
-    }
-    ctx.fillStyle = style === "pop" ? ink.accent : ink.text;
-    ctx.fillText(text, width / 2, y);
+    paintLine(
+      ctx,
+      text,
+      { x: width / 2, y, size },
+      {
+        ...{ style, outline, accent: ink.accent },
+        color: style === "pop" ? ink.accent : ink.text,
+      },
+    );
     // Shape the full line once so cursive scripts and bidi text keep their order.
     line.words.forEach((word, position) => {
       if (style === "karaoke") {
@@ -475,20 +650,33 @@ export function drawCaption(
     });
     if (revealed) ctx.restore();
   }
-  if (entrance) ctx.restore();
+  if (arrives) ctx.restore();
+  if (below)
+    widest = Math.max(
+      widest,
+      drawBelow(
+        ctx,
+        project,
+        below,
+        ink,
+        top + block.own,
+        width,
+        since(cue.start),
+      ),
+    );
   drawEmoji(
     ctx,
     project,
     cue,
     since(cue.start),
     width,
-    top - size * 0.95 - nameAt(top, top + blockHeight),
+    top - size * 0.95 - nameAt(top, top + block.all),
     size,
   );
   return {
     x: (width - widest) / 2,
     y: top,
     width: widest,
-    height: blockHeight,
+    height: block.all,
   };
 }

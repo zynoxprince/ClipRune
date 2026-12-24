@@ -1,8 +1,18 @@
+import { translate } from "./caption-languages";
 import { normalizeToken } from "./emphasis";
+import type { LanguageName } from "./languages";
 import { wordsOf } from "./sentences";
 import type { Cue } from "./types";
 
-export type FindOptions = { matchCase?: boolean; wholeWords?: boolean };
+export type FindOptions = {
+  matchCase?: boolean;
+  wholeWords?: boolean;
+  /**
+   * Looks into what captions say in this language, and nowhere else: a word can
+   * mean something different in the others, where nobody sees that it changes.
+   */
+  language?: LanguageName;
+};
 
 /** Finds the typed text literally, whatever script it is written in. */
 function pattern(find: string, { matchCase, wholeWords }: FindOptions): RegExp {
@@ -16,15 +26,21 @@ function pattern(find: string, { matchCase, wholeWords }: FindOptions): RegExp {
   );
 }
 
+const textOf = (
+  { text, translated }: Pick<Cue, "text" | "translated">,
+  language: LanguageName | undefined,
+) => (language ? (translated?.[language] ?? "") : text);
+
 export function countMatches(
-  cues: readonly Pick<Cue, "text">[],
+  cues: readonly Pick<Cue, "text" | "translated">[],
   find: string,
   options: FindOptions = {},
 ): number {
   if (!find.trim()) return 0;
   const matcher = pattern(find, options);
   return cues.reduce(
-    (total, cue) => total + (cue.text.match(matcher)?.length ?? 0),
+    (total, cue) =>
+      total + (textOf(cue, options.language).match(matcher)?.length ?? 0),
     0,
   );
 }
@@ -42,7 +58,8 @@ export const replaceWords = (text: string, find: string, words: string) =>
 
 /**
  * Replace text in every caption. Captions left with nothing to say are
- * dropped, and highlighted words follow their new spelling.
+ * dropped, and highlighted words follow their new spelling. A translation with
+ * nothing to say is dropped alone.
  */
 export function replaceInCues(
   cues: readonly Cue[],
@@ -54,12 +71,15 @@ export function replaceInCues(
   if (!count) return { cues: [...cues], count };
   const matcher = pattern(find, options);
   const swap = (text: string) => text.replace(matcher, () => replacement);
+  const { language } = options;
   return {
     count,
     cues: cues.flatMap((cue) => {
-      const swapped = swap(cue.text);
-      if (swapped === cue.text) return [cue];
+      const before = textOf(cue, language);
+      const swapped = swap(before);
+      if (swapped === before) return [cue];
       const text = swapped.replace(/ {2,}/g, " ").trim();
+      if (language) return [translate(cue, language, text)];
       if (!text) return [];
       if (!cue.keywords) return [{ ...cue, text }];
       const present = new Set(wordsOf(text).map(normalizeToken));

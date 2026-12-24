@@ -25,6 +25,7 @@ import {
   type Project,
   type VisualSettings,
 } from "@/lib/types";
+import type { LanguageName } from "@/lib/languages";
 import { BrollPanel } from "./broll-panel";
 import { CaptionControls, type EmphasisControls } from "./caption-controls";
 import { CoverMaker } from "./cover-maker";
@@ -107,6 +108,7 @@ export function Inspector({
   onDeleteClip,
   onTranscribe,
   onSpeakers,
+  onTranslate,
 }: {
   tab: InspectorTab;
   onTab: (tab: InspectorTab) => void;
@@ -152,6 +154,8 @@ export function Inspector({
   onTranscribe: () => void;
   /** Goes to the names and colors of those who talk. */
   onSpeakers: () => void;
+  /** Adds a language to captions, or what is missing of it. */
+  onTranslate: (language?: LanguageName) => void;
 }) {
   const styling = STYLING.has(tab);
   const layout = scope === "clip" && clip ? styled : project;
@@ -255,6 +259,7 @@ export function Inspector({
             update={updateStyle}
             onSaveStyle={onSaveStyle}
             onSpeakers={onSpeakers}
+            onTranslate={onTranslate}
             emphasis={emphasis}
           />
         )}

@@ -284,24 +284,40 @@ test("whoever talks still does in another language", async ({
     translated: cues.map(({ id }, index) => ({ id, text: `Línea ${index}` })),
     status: "complete",
   };
+  const french: TranslationRun = {
+    ...{ ...translation, id: "french", language: "French" },
+    translated: cues.map(({ id }, index) => ({ id, text: `Ligne ${index}` })),
+  };
   await openTalk(page, testInfo, {
-    cues,
     ...rest,
-    translations: [translation],
+    // In older projects, a translation took the place of what was said.
+    cues: cues.map((cue, index) => ({ ...cue, text: `Línea ${index}` })),
+    translations: [french, translation],
   });
   await openPeople(page);
   await talksAt(page, "00:00.0").selectOption("turn:new");
   await talksAt(page, "00:01.5").selectOption("turn:new");
   const twoPeople = ["Speaker 1", ...Array(4).fill("Speaker 2")];
   await expect.poll(() => tags(page)).toEqual(twoPeople);
+  await expect(page.getByLabel("Caption 2", { exact: true })).toHaveValue(
+    "Línea 1",
+  );
   await button(page, "Translate captions").click();
-  await button(page, "Apply translated captions").click();
-  const caption = page.getByLabel("Caption 2", { exact: true });
-  await expect(caption).toHaveValue("Línea 1");
-  expect(await tags(page)).toEqual(twoPeople);
+  await button(page, "AI").click();
+  await page.getByLabel("Translate into").selectOption("Spanish");
+  await page.getByText("Saved translations (2)").click();
   await button(page, "Restore original captions").click();
-  await expect(caption).toHaveValue(LINES[1][3]);
+  await expect(button(page, "Restore original captions")).toBeHidden();
+  await page.getByLabel("Translate into").selectOption("French");
+  await button(page, "Use this translation").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
   expect(await tags(page)).toEqual(twoPeople);
+  // Now they are next to each other, and all of them can be seen.
+  const { cues: kept } = await backup(page);
+  expect(kept[1]).toMatchObject({
+    text: LINES[1][3],
+    translated: { French: "Ligne 1", Spanish: "Línea 1" },
+  });
 });
 
 test("a caption file brings the names of those who talk", async ({ page }) => {

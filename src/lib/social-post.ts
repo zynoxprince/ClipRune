@@ -2,7 +2,7 @@ import { z } from "zod";
 import { projectForClip } from "./appearance";
 import { leavesOut, shownText } from "./bleeps";
 import { graphemes } from "./caption-layout";
-import { clipCues, type Subtitled } from "./clip-subtitles";
+import { asClipSays, clipCues, type Subtitled } from "./clip-subtitles";
 import { normalizeToken } from "./emphasis";
 import { idiomOf } from "./idiom";
 import { openingAppeal, shorten, titleFrom } from "./local-suggestions";
@@ -50,7 +50,8 @@ const plain = (text: string) =>
  * nothing is claimed that is not said in the video.
  */
 export function draftPost(project: Subtitled, clip: Clip): PostCopy {
-  const idiom = idiomOf(project.cues);
+  const { cues, language } = asClipSays(project, clip);
+  const idiom = idiomOf(cues);
   const sentences = clipSentences(project, clip);
   // Nobody gets to read what nobody gets to hear.
   const shown = (text: string) =>
@@ -76,8 +77,10 @@ export function draftPost(project: Subtitled, clip: Clip): PostCopy {
       return line;
     }
   };
+  // An opening that AI found is in the language that people speak in it.
+  const { hook = "" } = language ? {} : clip;
   const opening = pick([
-    ...(clip.hook && !idiom.isSmallTalk(clip.hook) ? [shown(clip.hook)] : []),
+    ...(hook && !idiom.isSmallTalk(hook) ? [shown(hook)] : []),
     ...sentences
       .slice(0, 5)
       .map((text, index) => ({

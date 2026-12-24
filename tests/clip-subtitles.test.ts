@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { captionGroup, captionWords } from "../src/lib/caption-words";
-import { clipCues, serializeClipSubtitles } from "../src/lib/clip-subtitles";
+import {
+  clipCues,
+  clipLanguages,
+  fileLanguage,
+  serializeClipSubtitles,
+} from "../src/lib/clip-subtitles";
 import { outputDuration } from "../src/lib/cuts";
 import { readSubtitles, serializeSubtitles } from "../src/lib/transcript";
-import type { Clip, Cue, Word } from "../src/lib/types";
+import type {
+  CaptionLanguage,
+  Clip,
+  Cue,
+  Project,
+  Word,
+} from "../src/lib/types";
 
 const say = (text: string, from: number, step = 0.5): Word[] =>
   text.split(" ").map((word, index) => ({
@@ -213,5 +224,113 @@ describe("subtitles for a faster clip", () => {
     expect(serializeClipSubtitles(project, { ...fast, cuts })).toContain(
       "00:00:02,000 --> 00:00:04,000\nGoodbye",
     );
+  });
+});
+
+describe("subtitles in other languages", () => {
+  const project = {
+    cues: [
+      {
+        ...cue("a", 10, 12, "Um, so here we go"),
+        translated: { Spanish: "Pues aquí vamos", French: "Alors on y va" },
+      },
+      cue("b", 12, 14, "Only in English"),
+    ],
+    words: say("Um, so here we go", 10, 0.4),
+  };
+  const textsIn = (file: string) =>
+    file
+      .trim()
+      .split("\n\n")
+      .map((entry) => entry.split("\n").slice(2));
+
+  it("say what is seen in the video", () => {
+    const file = (changes: Partial<Project>) =>
+      textsIn(serializeClipSubtitles({ ...project, ...changes }, clip()));
+    expect(file({})).toEqual([["Um, so here we go"], ["Only in English"]]);
+    expect(file({ captionSecond: "Spanish" })).toEqual([
+      ["Um, so here we go", "Pues aquí vamos"],
+      ["Only in English"],
+    ]);
+    expect(
+      file({ captionLanguage: "Spanish", captionSecond: "original" }),
+    ).toEqual([["Pues aquí vamos", "Um, so here we go"], ["Only in English"]]);
+    expect(file({ captionLanguage: "French" })).toEqual([
+      ["Alors on y va"],
+      ["Only in English"],
+    ]);
+  });
+
+  it("go by a clip's own settings", () => {
+    const own = clip({ appearance: { captionSecond: "French" } });
+    expect(textsIn(serializeClipSubtitles(project, own))[0]).toEqual([
+      ...["Um, so here we go", "Alors on y va"],
+    ]);
+    expect(
+      clipCues(project, clip({ appearance: { captionLanguage: "Spanish" } })),
+    ).toMatchObject([
+      { text: "Pues aquí vamos", start: 0, end: 2 },
+      { text: "Only in English", start: 2, end: 4 },
+    ]);
+    // Everything that reads the words of a clip only wants the large ones.
+    expect(clipCues(project, own)[0].text).toBe("Um, so here we go");
+  });
+
+  it("can be in any one language, whatever is seen", () => {
+    const both = { ...project, captionSecond: "Spanish" as const };
+    const file = (language: CaptionLanguage) =>
+      textsIn(serializeClipSubtitles(both, clip(), true, language).slice(6));
+    expect(file("original")).toEqual([
+      ...[["Um, so here we go"], ["Only in English"]],
+    ]);
+    expect(file("Spanish")).toEqual([["Pues aquí vamos"], ["Only in English"]]);
+    expect(file("French")).toEqual([["Alors on y va"], ["Only in English"]]);
+    expect(file("German")).toEqual(file("original"));
+  });
+
+  it("are offered in every language that a clip has", () => {
+    expect(clipLanguages(project, clip())).toEqual([
+      ...["original", "French", "Spanish"],
+    ]);
+    // Nobody has to choose where there is only one.
+    expect(clipLanguages(project, clip({ start: 12 }))).toEqual([]);
+    expect(clipLanguages({ cues: [project.cues[1]] }, clip())).toEqual([]);
+  });
+
+  it("have names that tell them apart", () => {
+    const said = (text: string, translated: Cue["translated"]) => ({
+      cues: [{ ...cue("a", 0, 2, text), translated }],
+    });
+    const english = "This is what we have been talking about with all of you";
+    const talk = said(english, { Spanish: "Hola" });
+    expect(fileLanguage(talk, "Spanish")).toBe("es");
+    expect(fileLanguage(talk, "Chinese (Traditional)")).toBe("zh-Hant");
+    expect(fileLanguage(talk, "original")).toBe("en");
+    // Two files with the same name would be one.
+    expect(fileLanguage(said(english, { English: "Hi" }), "original")).toBe(
+      "original",
+    );
+    expect(fileLanguage(said("Hmm", undefined), "original")).toBe("original");
+  });
+
+  it("keep all of a translation where only words of the original are cut", () => {
+    const cuts = [{ start: 10, end: 10.35, kind: "filler" as const }];
+    expect(
+      textsIn(
+        serializeClipSubtitles(
+          { ...project, captionSecond: "Spanish" },
+          clip({ cuts }),
+        ),
+      )[0],
+    ).toEqual(["So here we go", "Pues aquí vamos"]);
+  });
+
+  it("have stars in both languages, for whatever a list has", () => {
+    const list = { ...project, bleepList: ["vamos", "here"] };
+    expect(
+      textsIn(
+        serializeClipSubtitles({ ...list, captionSecond: "Spanish" }, clip()),
+      )[0],
+    ).toEqual(["Um, so **** we go", "Pues aquí *****"]);
   });
 });

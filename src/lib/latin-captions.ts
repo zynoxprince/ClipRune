@@ -115,6 +115,10 @@ export const latinScript = (text: string): string =>
     .map((part) => withCapitals(inLatinLetters(part)))
     .join("");
 
+/** What somebody has translated into Hindi, with a capital where it began. */
+export const latinTranslation = (hindi: string, original: string): string =>
+  withCapitals(inLatinLetters(hindi), !/^\P{L}*\p{Ll}/u.test(original));
+
 /** Changes a text only if it has something in Hindi letters. */
 const rewrite = (
   text: string,

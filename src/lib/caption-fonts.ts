@@ -92,8 +92,10 @@ export function captionFontText(
   const add = (text: string | undefined) => {
     for (const character of text ?? "") characters.add(character);
   };
-  for (const cue of project.cues)
-    if (!clip || (cue.end > clip.start && cue.start < clip.end)) add(cue.text);
+  for (const { start, end, text, translated } of project.cues)
+    if (!clip || (end > clip.start && start < clip.end))
+      // Whichever language is chosen next, it can be seen at once.
+      [text, ...Object.values(translated ?? {})].forEach(add);
   add(clip?.headline);
   add(project.handle);
   if (project.captionNames)

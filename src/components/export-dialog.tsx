@@ -1,14 +1,7 @@
 "use client";
 import { outputDuration } from "@/lib/cuts";
-import { useMemo, useRef, useState, useEffect, type ReactNode } from "react";
-import {
-  Check,
-  Download,
-  FileText,
-  Film,
-  LoaderCircle,
-  Shapes,
-} from "lucide-react";
+import { useMemo, useRef, useState, useEffect } from "react";
+import { Check, Download, Film, LoaderCircle, Shapes } from "lucide-react";
 import { Dialog } from "./dialog";
 import type { Clip, PostCopy, Project } from "@/lib/types";
 import {
@@ -17,8 +10,6 @@ import {
   type ExportResolution,
   type ExportEngine,
 } from "@/lib/export-settings";
-import { serializeClipSubtitles } from "@/lib/clip-subtitles";
-import { clipTranscript } from "@/lib/plain-transcript";
 import { formatTime } from "@/lib/transcript";
 import { download, safeName } from "@/lib/media";
 import { draftPost } from "@/lib/social-post";
@@ -26,11 +17,11 @@ import { tellOutside } from "@/lib/done-notice";
 import { needsTab } from "@/lib/export-stages";
 import { hasSounds } from "@/lib/sound-mix";
 import { followShare } from "@/lib/time-left";
+import { CaptionFiles } from "./caption-files";
 import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
 import { SharePost } from "./share-post";
-import styles from "./export-dialog.module.css";
 import { useWakeLock } from "./use-wake-lock";
 import { useExportTitle } from "./use-work-title";
 
@@ -256,33 +247,7 @@ export function ExportDialog({
           `The sample exports an animated visual with captions and ${heardOf(project, clip)}.`}
       </p>
       <div className="divider" />
-      <h4>Take your captions with you</h4>
-      <div className={styles.files}>
-        <CaptionFile
-          clip={clip}
-          type="srt"
-          content={() => serializeClipSubtitles(project, clip)}
-          disabled={!project.cues.length}
-        >
-          SRT captions
-        </CaptionFile>
-        <CaptionFile
-          clip={clip}
-          type="vtt"
-          content={() => serializeClipSubtitles(project, clip, true)}
-          disabled={!project.cues.length}
-        >
-          VTT captions
-        </CaptionFile>
-        <CaptionFile
-          clip={clip}
-          type="txt"
-          content={() => clipTranscript(project, clip)}
-          disabled={!project.cues.length}
-        >
-          Text
-        </CaptionFile>
-      </div>
+      <CaptionFiles project={project} clip={clip} />
       <div className="dialog-footer">
         {tooLong && (
           <p className="error-text">
@@ -344,35 +309,5 @@ export function ExportDialog({
         )}
       </div>
     </Dialog>
-  );
-}
-
-function CaptionFile({
-  clip,
-  type,
-  content,
-  disabled,
-  children,
-}: {
-  clip: Clip;
-  type: string;
-  content: () => string;
-  disabled: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      disabled={disabled}
-      className="button secondary"
-      onClick={() =>
-        download(
-          new Blob([content()], { type: "text/plain;charset=utf-8" }),
-          `${safeName(clip.title)}.${type}`,
-        )
-      }
-    >
-      <FileText size={15} aria-hidden="true" />
-      {children}
-    </button>
   );
 }

@@ -17,6 +17,7 @@ function canvas() {
     color: unknown;
     alpha: number;
     y: number;
+    font: string;
   }> = [];
   const states: Array<{ alpha: number }> = [];
   const context = {
@@ -32,6 +33,7 @@ function canvas() {
         color: context.fillStyle,
         alpha: context.globalAlpha,
         y,
+        font: context.font,
       }),
     save: () => states.push({ alpha: context.globalAlpha }),
     restore: () => {
@@ -49,6 +51,8 @@ function canvas() {
   };
   return {
     calls,
+    /** How often a state was saved that is not restored yet. */
+    unrestored: () => states.length,
     context: context as unknown as CanvasRenderingContext2D & typeof context,
   };
 }
@@ -67,8 +71,10 @@ const project = (changes: Partial<Project> = {}): Project => ({
   ...changes,
 });
 const draw = (p: Project, time: number, clip?: Pick<Clip, "cuts">) => {
-  const { calls, context } = canvas();
+  const { calls, context, unrestored } = canvas();
   const box = drawCaption(context, p, time, 1000, 1000, clip);
+  // Whatever is drawn next must not move or fade along with it.
+  expect(unrestored()).toBe(0);
   return { calls, context, box, shown: calls.map((call) => call.text) };
 };
 
@@ -398,5 +404,267 @@ describe("clip titles", () => {
     const styled = project({ captionStyle: "none", ...appearance });
     drawFrame(context, null, styled, 1, 1000, 1000, clip);
     expect(calls.map((call) => call.text)).toEqual(["Wait *** **"]);
+  });
+});
+
+describe("captions in two languages", () => {
+  const translated = { Spanish: "esto es muy bueno", Turkish: "bu iyi" };
+  const cues = [
+    { id: "a", start: 0, end: 5, text, translated },
+    { id: "b", start: 5, end: 10, text: "Nobody translated this" },
+  ];
+  const both = (changes: Partial<Project> = {}) =>
+    project({ cues, aspect: "1:1", captionSecond: "Spanish", ...changes });
+  /** Letters are 60 pixels high in a picture of 1,000 pixels. */
+  const sizeOf = ({ font }: { font: string }) =>
+    Number(/([\d.]+)px/u.exec(font)![1]);
+
+  it("have the second one below, in smaller letters", () => {
+    const { calls, box } = draw(both(), 2.5);
+    const [own, below] = calls;
+    expect(calls.map((call) => call.text)).toEqual([text, "esto es muy bueno"]);
+    expect(sizeOf(own)).toBe(60);
+    expect(sizeOf(below)).toBeCloseTo(36);
+    expect(below.y).toBeGreaterThan(own.y + 30);
+    expect(below.color).toBe("#eeeeee");
+    // Both of them together are where captions are.
+    const alone = draw(both({ captionSecond: "none" }), 2.5).box!;
+    expect(box!.y + box!.height / 2).toBeCloseTo(alone.y + alone.height / 2);
+    expect(box!.height).toBeGreaterThan(alone.height + 36);
+    expect(own.y - box!.y).toBeCloseTo(alone.height / 2);
+    expect(box!.y + box!.height - below.y).toBeLessThan(36);
+    const large = draw(both({ captionSecondSize: 100 }), 2.5);
+    expect(sizeOf(large.calls[1])).toBe(60);
+    expect(large.box!.height).toBeGreaterThan(box!.height + 24);
+  });
+
+  it("share a long one evenly among its lines", () => {
+    const long = {
+      ...cues[0],
+      translated: {
+        Spanish:
+          "esto es muy bueno y todos lo quieren ver ya mismo, aunque cueste un poco más que todo lo demás",
+      },
+    };
+    const { shown } = draw(both({ cues: [long] }), 2.5);
+    expect(shown).toEqual([
+      text,
+      "esto es muy bueno y todos lo quieren ver ya mismo,",
+      "aunque cueste un poco más que todo lo demás",
+    ]);
+  });
+
+  it("can have the original below, or no original at all", () => {
+    const shown = (changes: Partial<Project>, time = 2.5) =>
+      draw(both(changes), time).shown;
+    const captionLanguage = "Spanish" as const;
+    expect(shown({ captionLanguage, captionSecond: "original" })).toEqual([
+      ...["esto es muy bueno", text],
+    ]);
+    expect(shown({ captionLanguage, captionSecond: "none" })).toEqual([
+      "esto es muy bueno",
+    ]);
+    expect(shown({ captionLanguage, captionSecond: "Turkish" })).toEqual([
+      ...["esto es muy bueno", "bu iyi"],
+    ]);
+    // Nothing is said twice.
+    expect(shown({ captionLanguage })).toEqual(["esto es muy bueno"]);
+    // And nobody goes without captions.
+    for (const captionSecond of ["none", "original", "Turkish"] as const)
+      expect(shown({ captionLanguage, captionSecond }, 7)).toEqual([
+        "Nobody translated this",
+      ]);
+    expect(shown({}, 7)).toEqual(["Nobody translated this"]);
+  });
+
+  it("have the colors that somebody chose", () => {
+    const colorOf = (changes: Partial<Project>) =>
+      draw(both(changes), 2.5).calls.at(-1)!.color;
+    expect(colorOf({ captionSecondColor: "accent" })).toBe("#d4f77d");
+    expect(colorOf({ captionSecondColor: "#abcdef" })).toBe("#abcdef");
+    // Captions of this style are in the accent color, translations are calm.
+    expect(colorOf({ captionStyle: "pop" })).toBe("#eeeeee");
+    expect(draw(both({ captionStyle: "pop" }), 2.5).calls[0].color).toBe(
+      "#d4f77d",
+    );
+  });
+
+  it("have the letters of their style, but nothing loud", () => {
+    const calls = (changes: Partial<Project>) => draw(both(changes), 2.5).calls;
+    const [own, below] = calls({ captionStyle: "impact" });
+    expect(own.text).toBe(text.toUpperCase());
+    expect(below.text).toBe("esto es muy bueno");
+    expect(below.font).toBe(calls({})[1].font);
+    expect(sizeOf(below)).toBeCloseTo(36);
+    expect(sizeOf(own)).toBeGreaterThan(60);
+    const serif = calls({ captionStyle: "serif" });
+    expect(serif[1].font).toContain("Georgia");
+    // Capitals that somebody wants are for all of it, as each language has it.
+    const loud = calls({ captionCase: "upper", captionSecond: "Turkish" });
+    expect(loud.map((call) => call.text)).toEqual([
+      text.toUpperCase(),
+      "BU İYİ",
+    ]);
+    const [large] = calls({
+      ...{ captionStyle: "impact", captionLanguage: "Turkish" },
+    });
+    expect(large.text).toBe("BU İYİ");
+  });
+
+  it("have boxes of their own, and glow like captions", () => {
+    const boxed = draw(both({ captionStyle: "boxed" }), 2.5).context;
+    expect(boxed.fillRect).toHaveBeenCalledTimes(2);
+    const [[, ownY, , ownHeight], [, belowY, width]] =
+      boxed.fillRect.mock.calls;
+    expect(ownY + ownHeight).toBeLessThan(belowY);
+    expect(width).toBeGreaterThan(170);
+    // Three times for the light, and once more for the letters.
+    expect(draw(both({ captionStyle: "glow" }), 2.5).shown).toEqual([
+      ...[text, text, text, text],
+      ...Array(4).fill("esto es muy bueno"),
+    ]);
+  });
+
+  it("follow the voice in the large one only", () => {
+    const lit = (changes: Partial<Project>, time: number) => {
+      const { context } = draw(both(changes), time);
+      expect(context.rect).toHaveBeenCalledTimes(1);
+      return context.rect.mock.calls[0][0] as number;
+    };
+    const captionStyle = "karaoke" as const;
+    expect(lit({ captionStyle }, 0.5)).toBeLessThan(lit({ captionStyle }, 4.5));
+    // Nobody has said the words of a translation, so they share the time.
+    const spanish = { captionStyle, captionLanguage: "Spanish" as const };
+    const places = [0.2, 1.8, 2.6, 4.8].map((time) => lit(spanish, time));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(new Set(places).size).toBe(4);
+  });
+
+  it("stay still while words come one after the other", () => {
+    for (const changes of [
+      { captionStyle: "wordpop" },
+      { captionWordLimit: 2 },
+      { captionStyle: "typewriter" },
+    ] as Array<Partial<Project>>) {
+      const seen = [0.5, 2.5, 4.5].map((time) =>
+        draw(both(changes), time).calls.at(-1),
+      );
+      expect(seen[0]!.text).toBe("esto es muy bueno");
+      expect(seen[1]).toEqual(seen[0]);
+      expect(seen[2]).toEqual(seen[0]);
+      const { box } = draw(both(changes), 0.5);
+      expect(box!.y + box!.height).toBeGreaterThan(seen[0]!.y);
+    }
+  });
+
+  it("arrive once, however often the words above them change", () => {
+    const fade = { captionAnimation: "fade", captionWordLimit: 2 } as const;
+    const alphas = (time: number) =>
+      draw(both(fade), time).calls.map(({ alpha }) => alpha < 1);
+    expect(alphas(0.05)).toEqual([true, true]);
+    expect(alphas(1)).toEqual([false, false]);
+    // "is really" begins here.
+    expect(alphas(2.05)).toEqual([true, false]);
+  });
+
+  it("show the words that matter in the language they are in", () => {
+    const said = "The plan was 300 people";
+    const cue = { ...cues[0], text: said, keywords: ["plan"] };
+    cue.translated = { ...translated, Spanish: "El plan era 300 personas" };
+    const marked = (changes: Partial<Project>) => {
+      const styled = both({ cues: [cue], words: [], captionKeywords: true });
+      const { context } = draw({ ...styled, ...changes }, 2.5);
+      return context.rect.mock.calls.length;
+    };
+    expect(marked({})).toBe(1);
+    expect(marked({ captionLanguage: "Spanish" })).toBeGreaterThan(0);
+    // Somebody may not want any.
+    const none = [{ ...cue, keywords: undefined }];
+    expect(marked({ captionLanguage: "Spanish", cues: none })).toBe(0);
+    const { keywords, ...plain } = cue;
+    void keywords;
+    expect(marked({ captionLanguage: "Spanish", cues: [plain] })).toBe(0);
+  });
+
+  it("have names and emoji above both", () => {
+    const own = [{ ...cues[0], speaker: 0, emoji: "🎬" }];
+    const styled = (changes: Partial<Project> = {}) =>
+      both({
+        ...{ cues: own, speakers: [{ name: "Anna" }] },
+        ...{ captionNames: true, captionEmoji: true, ...changes },
+      });
+    const { calls, context, box } = draw(styled(), 2.5);
+    const name = calls.find((call) => call.text === "Anna")!;
+    expect(name.y).toBeLessThan(box!.y);
+    expect(context.translate.mock.calls.at(-1)![1]).toBeLessThan(name.y);
+    // At the very top, a name goes below both of them.
+    const top = draw(styled({ captionPosition: 10 }), 2.5);
+    const below = top.calls.find((call) => call.text === "Anna")!;
+    expect(below.y).toBeGreaterThan(top.box!.y + top.box!.height);
+  });
+
+  it("have a color for each speaker, whatever is above or below", () => {
+    const speakers = [{ name: "Anna", color: "#ff8800" }];
+    const own = [{ ...cues[0], speaker: 0 }];
+    const { calls } = draw(
+      both({ cues: own, speakers, captionSpeakers: true }),
+      2.5,
+    );
+    expect(calls.map(({ color }) => color)).toEqual(["#ff8800", "#ff8800"]);
+  });
+
+  it("stay in the picture, however much they say", () => {
+    const long = Array(120).fill("palabra").join(" ");
+    const cue = { ...cues[0], text: "Word ".repeat(120).trim() };
+    cue.translated = { ...translated, Spanish: long };
+    for (const captionStyle of ["clean", "impact", "wordpop"] as const)
+      for (const captionPosition of [10, 50, 90]) {
+        const styled = both({ captionStyle, captionPosition, words: [] });
+        const { box } = draw({ ...styled, cues: [cue] }, 1);
+        const what = `${captionStyle} at ${captionPosition}`;
+        expect(box!.y, what).toBeGreaterThanOrEqual(39);
+        if (captionStyle !== "wordpop")
+          expect(box!.y + box!.height, what).toBeLessThanOrEqual(961);
+      }
+  });
+
+  it("need more room, which everything else knows about", () => {
+    const spanOf = (changes: Partial<Project>) => {
+      const [from, to] = captionSpan(both(changes))!;
+      return to - from;
+    };
+    const alone = spanOf({ captionSecond: "none" });
+    expect(spanOf({})).toBeGreaterThan(alone * 1.4);
+    expect(spanOf({ captionSecondSize: 100 })).toBeGreaterThan(alone * 1.9);
+    // Nobody has translated anything into French.
+    expect(spanOf({ captionSecond: "French" })).toBe(alone);
+    for (const captionStyle of ["clean", "impact", "wordpop"] as const)
+      for (const captionPosition of [10, 45, 90]) {
+        const what = `${captionStyle} at ${captionPosition}`;
+        const word = "x".repeat(60);
+        const cue = { ...cues[0], text: `${word} ${word}` };
+        cue.translated = { ...translated, Spanish: `y${cue.text}` };
+        const styled = both({ captionStyle, captionPosition, cues: [cue] });
+        const { box } = draw({ ...styled, words: [] }, 1);
+        const [from, to] = captionSpan(styled)!;
+        expect(box!.y / 10, what).toBeGreaterThan(from - 0.6);
+        expect((box!.y + box!.height) / 10, what).toBeLessThan(to + 0.6);
+        expect(box!.height / 10 / (to - from), what).toBeGreaterThan(0.85);
+      }
+  });
+
+  it("leave out of both what a clip leaves out", () => {
+    const cuts: Clip["cuts"] = [{ start: 0, end: 5, kind: "manual" }];
+    expect(draw(both(), 2.5, { cuts }).shown).toEqual([]);
+  });
+
+  it("are right to left where a language is", () => {
+    const directions: string[] = [];
+    const cue = { ...cues[0], translated: { Arabic: "هذا جيد جدا" } };
+    const { context } = canvas();
+    context.fillText = () => directions.push(context.direction);
+    const styled = both({ cues: [cue], captionSecond: "Arabic" });
+    drawCaption(context, styled, 2.5, 1000, 1000);
+    expect(directions).toEqual(["ltr", "rtl"]);
   });
 });

@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/translate/route";
+import { LANGUAGES } from "../src/lib/languages";
 import {
-  LANGUAGES,
   nextTranslationBatch,
   parseTranslation,
-  sameCaptionSource,
+  saidByRun,
   translationSchema,
+  withOriginals,
 } from "../src/lib/translation";
+import type { Cue, TranslationRun } from "../src/lib/types";
 const source = [
   { id: "a", start: 0, end: 2, text: "Hello" },
   { id: "b", start: 2, end: 4, text: "World" },
@@ -67,12 +69,6 @@ describe("caption translation", () => {
     expect(
       translationSchema.safeParse({ ...body, cues: [source[0], source[0]] })
         .success,
-    ).toBe(false);
-    expect(
-      sameCaptionSource(
-        source,
-        source.map((c) => ({ ...c, start: c.start + 1 })),
-      ),
     ).toBe(false);
   });
   it("enforces auth, origin and streamed payload limits before calling upstream", async () => {
@@ -143,5 +139,58 @@ describe("caption translation", () => {
           ? "into Hinglish: everyday spoken Hindi in Latin letters"
           : `into ${language}. `,
       );
+  });
+});
+
+describe("a saved translation", () => {
+  const run: TranslationRun = {
+    ...{ id: "run", createdAt: 1, model: "test/model", language: "Spanish" },
+    status: "complete",
+    source: [
+      { ...source[0], keywords: ["hello"] },
+      source[1],
+      { id: "c", start: 4, end: 5, text: "OK" },
+    ],
+    translated: [
+      { id: "a", text: "Hola" },
+      { id: "b", text: "Mundo" },
+      { id: "c", text: "OK" },
+    ],
+  };
+
+  it("is for the captions that still say the same", () => {
+    expect([...saidByRun(run, run.source)]).toEqual([
+      ...[
+        ["a", "Hola"],
+        ["b", "Mundo"],
+        ["c", "OK"],
+      ],
+    ]);
+    const now: Cue[] = [
+      { ...source[0], start: 1 },
+      { ...source[1], text: "World!" },
+      { id: "new", start: 5, end: 6, text: "Hello" },
+    ];
+    // When somebody says them does not matter.
+    expect([...saidByRun(run, now)]).toEqual([["a", "Hola"]]);
+    const begun = { ...run, translated: run.translated.slice(0, 1) };
+    expect([...saidByRun(begun, run.source)]).toEqual([["a", "Hola"]]);
+  });
+
+  it("gives captions back what they said before it took their place", () => {
+    const replaced: Cue[] = [
+      { ...source[0], text: "Hola", speaker: 2 },
+      { ...source[1], text: "Mundo mundial" },
+      run.source[2],
+      { id: "new", start: 5, end: 6, text: "Hola" },
+    ];
+    const [first, ...others] = withOriginals(replaced, run);
+    expect(first).toEqual({
+      ...{ ...source[0], text: "Hello", speaker: 2, keywords: ["hello"] },
+      translated: { Spanish: "Hola" },
+    });
+    expect(others).toEqual(replaced.slice(1));
+    expect(others.every((cue, at) => cue === replaced[at + 1])).toBe(true);
+    expect(withOriginals(run.source, run)).toEqual(run.source);
   });
 });

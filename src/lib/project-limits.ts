@@ -18,6 +18,11 @@ export const PROJECT_LIMITS = {
   fileNameCharacters: 300,
   analysisRuns: 1_000,
   translationRuns: 10,
+  /** In one of these runs. */
+  translationCaptions: 500,
+  translationCharacters: 50_000,
+  /** In one caption that a model translates. */
+  translatedCharacters: 4_000,
   projectNameCharacters: 300,
   clipTitleCharacters: 300,
   headlineCharacters: 160,
@@ -46,11 +51,15 @@ export const PROJECT_LIMITS = {
 export function transcriptLimitError(cues: readonly Cue[]): string | undefined {
   if (cues.length > PROJECT_LIMITS.cues)
     return `A project can contain up to ${PROJECT_LIMITS.cues.toLocaleString("en-US")} captions. Use a shorter transcript or remove some captions first.`;
-  const oversized = cues.findIndex(
-    (cue) => cue.text.length > PROJECT_LIMITS.captionCharacters,
-  );
-  if (oversized >= 0)
-    return `Caption ${oversized + 1} exceeds ${PROJECT_LIMITS.captionCharacters.toLocaleString("en-US")} characters. Split or shorten it before continuing.`;
+  const isLong = (text: string) =>
+    text.length > PROJECT_LIMITS.captionCharacters;
+  for (const [index, { text, translated = {} }] of cues.entries()) {
+    const language = Object.entries(translated).find(([, text]) =>
+      isLong(text),
+    )?.[0];
+    if (isLong(text) || language)
+      return `Caption ${index + 1}${isLong(text) ? "" : ` in ${language}`} exceeds ${PROJECT_LIMITS.captionCharacters.toLocaleString("en-US")} characters. Split or shorten it before continuing.`;
+  }
 }
 
 export function projectLimitError(

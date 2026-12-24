@@ -8,6 +8,7 @@ import {
   shownText,
   type Captioned,
 } from "@/lib/bleeps";
+import { cueIn } from "@/lib/caption-languages";
 import { captionWords } from "@/lib/caption-words";
 import { wordsOf } from "@/lib/sentences";
 import type { Bleep, Project } from "@/lib/types";
@@ -148,6 +149,25 @@ describe("captions of what nobody gets to hear", () => {
     // Nobody hides a name that may be heard after all.
     const off = [during(2, 2, { off: true })];
     expect(read({ words: heard, bleeps: off }, german)).toBe(german);
+  });
+
+  it("of a language somebody has chosen hide names that are the same", () => {
+    // As many words as were heard, so only the language tells them apart.
+    const heard = spoken("I saw Anna dance today");
+    const translated = "Ayer vi bailar a Anna";
+    const said = { ...caption("I saw Anna dance today") };
+    const cue = cueIn(
+      { ...said, translated: { Spanish: translated } },
+      "Spanish",
+    );
+    const other = (settings: Partial<Project>) =>
+      shownCaption({ words: heard, cues: [cue], ...settings }, cue);
+    expect(other({ bleeps: [during(2)] })).toBe("Ayer vi bailar a ****");
+    expect(other({ bleeps: [during(3)] })).toBe(translated);
+    // Without words that were heard, there is what somebody has chosen.
+    const bleeps = [during(2, 2, { text: "Anna" })];
+    expect(other({ words: undefined, bleeps })).toBe("Ayer vi bailar a ****");
+    expect(other({ words: undefined, bleeps: [during(2)] })).toBe(translated);
   });
 
   it("are looked at again as soon as anything changes", () => {

@@ -1,4 +1,4 @@
-import { clipCues, type Subtitled } from "./clip-subtitles";
+import { asClipSays, clipCues, type Subtitled } from "./clip-subtitles";
 import { idiomOf, type Idiom } from "./idiom";
 import { bareWord, joinSentences, spokenSentences, wordsOf } from "./sentences";
 import type { Clip, Cue } from "./types";
@@ -181,7 +181,9 @@ export function topicTags(
   clip: Clip,
   title = clip.title,
 ): string[] {
-  const { terms, windows, idiom, capitals } = vocabularyOf(project.cues);
+  const { terms, windows, idiom, capitals } = vocabularyOf(
+    asClipSays(project, clip).cues,
+  );
   const keysIn = (text: string) =>
     sentencesIn(text, idiom).flatMap((sentence) =>
       termsIn(sentence, idiom, capitals).map(({ key }) => key),

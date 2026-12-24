@@ -8,6 +8,7 @@ import {
   type Clip,
   type ClipSound,
   type CropKeyframe,
+  type Cue,
   type Project,
   type SpeakerInfo,
   type SplitKeyframe,
@@ -111,6 +112,8 @@ const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "captionColor",
   "captionOutline",
   "captionPosition",
+  "captionSecondColor",
+  "captionSecondSize",
   "captionWordLimit",
   "cardPosition",
   "cardSize",
@@ -152,7 +155,12 @@ const CONTINUOUS_CLIP: ReadonlySet<string> = new Set<keyof Clip>([
   "start",
   "title",
 ]);
-const CONTINUOUS_CUE: ReadonlySet<string> = new Set(["end", "start", "text"]);
+const CONTINUOUS_CUE: ReadonlySet<string> = new Set<keyof Cue>([
+  "end",
+  "start",
+  "text",
+  "translated",
+]);
 const CONTINUOUS_BROLL: ReadonlySet<string> = new Set<keyof Broll>([
   "end",
   "film",

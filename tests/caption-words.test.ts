@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { captionWords } from "@/lib/caption-words";
+import { cueIn } from "@/lib/caption-languages";
+import { captionWords, secondLine } from "@/lib/caption-words";
 import { spokenWords } from "@/lib/word-times";
 import { wordsOf } from "@/lib/sentences";
 import { speechChunksToCues } from "@/lib/transcript";
@@ -227,5 +228,76 @@ describe("the words behind a caption", () => {
     expect(captionWords({ words }, cue, [cut]).tokens.join(" ")).toBe(
       "so learned in the",
     );
+  });
+});
+
+describe("the line below a caption", () => {
+  const words = fluently(0);
+  const [first, second, third] = captionsOf(words);
+  const cue: Cue = {
+    ...first,
+    translated: { Spanish: "lo que aprendí", French: first.text },
+  };
+  const french: Cue = { ...third, translated: { French: "En français" } };
+  const project = { words, cues: [cue, second, french] };
+  const below = (captionLanguage?: string, captionSecond?: string, at = 0) =>
+    secondLine(
+      { ...project, captionLanguage, captionSecond } as typeof project,
+      project.cues[at],
+    );
+
+  it("says the same in another language", () => {
+    expect(below(undefined, "Spanish")).toEqual({
+      ...{ text: "lo que aprendí", language: "Spanish" },
+    });
+    expect(below("Spanish", "original")).toEqual({
+      ...{ text: first.text, language: undefined },
+    });
+    expect(below("original", "none")).toBeUndefined();
+  });
+
+  it("is not there where it would say the very same", () => {
+    // Nobody has translated this one…
+    expect(below(undefined, "Spanish", 1)).toBeUndefined();
+    expect(below("Spanish", "original", 1)).toBeUndefined();
+    expect(below("French", "Spanish", 1)).toBeUndefined();
+    expect(below("French", "Spanish", 2)).toBeUndefined();
+    expect(below("French", "original", 2)?.text).toBe(third.text);
+    // …and this one is the same in both.
+    expect(below(undefined, "French")).toBeUndefined();
+  });
+
+  it("leaves out what a clip leaves out of the original", () => {
+    const [so, what, , learned] = words;
+    const cut = { kind: "manual" as const, start: so.start, end: what.end };
+    const cut2 = { ...cut, start: first.start, end: first.end };
+    const shown = (captionLanguage: "Spanish" | "original", cuts: Cut[]) =>
+      secondLine(
+        {
+          ...{ ...project, captionLanguage },
+          captionSecond: captionLanguage === "Spanish" ? "original" : "Spanish",
+        },
+        cue,
+        cuts,
+      )?.text;
+    expect(learned.text).toBe("learned");
+    expect(shown("Spanish", [cut])).toBe("I learned in the");
+    // A translation is left without its share of them.
+    expect(shown("original", [cut])).toBe("aprendí");
+    expect(shown("original", [cut2])).toBeUndefined();
+  });
+});
+
+describe("captions that somebody has translated", () => {
+  it("never have the times of words that nobody has said", () => {
+    const words = fluently(0);
+    const [cue] = captionsOf(words);
+    // As many words as were heard, some of them even the same.
+    const text = "so lo que aprendí in the";
+    expect(captionWords({ words }, { ...cue, text }).timings).not.toBeNull();
+    const other = cueIn({ ...cue, translated: { Spanish: text } }, "Spanish");
+    expect(captionWords({ words }, other)).toMatchObject({
+      ...{ timings: null, trimmed: false, tokens: text.split(" ") },
+    });
   });
 });

@@ -1,20 +1,16 @@
+import { mapTranslations } from "./caption-languages";
 import { PROJECT_LIMITS } from "./project-limits";
 import { countMatches, replaceWords } from "./replace-text";
 import type { Clip, Cue } from "./types";
 import { lettersOf } from "./word-likeness";
 
+type Corrected = readonly { said: string; written: string }[];
 /**
- * Titles and posts are drafted from captions, so they have the same misheard
- * words. These are corrected along with the captions, unless somebody still
- * says them elsewhere: "there" can be right in a title where it was "their" in
- * one of the captions.
+ * What is made from captions has the same misheard words. These are corrected
+ * along with the captions, unless somebody still says them elsewhere: "there"
+ * can be right in a title where it was "their" in one of the captions.
  */
-export function correctClips(
-  clips: readonly Clip[],
-  /** The captions as they are now. */
-  cues: readonly Cue[],
-  corrected: readonly { said: string; written: string }[],
-): Clip[] {
+function correctorFor(cues: readonly Cue[], corrected: Corrected) {
   const wrong = corrected
     .filter(
       ({ said, written }) =>
@@ -39,6 +35,17 @@ export function correctClips(
     const next = found ? lettersOf(found.written) : letters;
     return next === letters ? tag : next;
   };
+  return { right, rightTag };
+}
+
+/** Titles and posts are drafted from captions. */
+export function correctClips(
+  clips: readonly Clip[],
+  /** The captions as they are now. */
+  cues: readonly Cue[],
+  corrected: Corrected,
+): Clip[] {
+  const { right, rightTag } = correctorFor(cues, corrected);
   return clips.map((clip) => {
     const { title, headline, post, texts } = clip;
     const next: Clip = {
@@ -63,4 +70,14 @@ export function correctClips(
     };
     return JSON.stringify(next) === JSON.stringify(clip) ? clip : next;
   });
+}
+/** Names are the same in other languages, and were misheard there, too. */
+export function correctTranslations(cues: Cue[], corrected: Corrected): Cue[] {
+  if (!cues.some(({ translated }) => translated)) return cues;
+  const { right } = correctorFor(cues, corrected);
+  return cues.map((cue) =>
+    mapTranslations(cue, (text) =>
+      right(text, PROJECT_LIMITS.captionCharacters),
+    ),
+  );
 }

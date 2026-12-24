@@ -91,7 +91,7 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 - **Styles**, 9 fonts, letter case, entrances, outline, colors and the number of words on screen. **Vertical position** can also be dragged on the picture, where it snaps to the middle and the safe area.
 - **Highlight key words** colors the most important word of a caption, and **Add emoji** places a fitting one now and then. **Quick pick** decides on the device, in the same languages as [the search for clips](#find-clips); **Pick with AI** asks your model, and only words that really occur are accepted.
 - Word by word styles follow the real timing of each word where a cloud model has measured it, and an even split otherwise.
-- **Translate captions** into 13 languages or into Hinglish, one batch at a time, so that a failure loses nothing. The originals are kept.
+- Captions can be seen in [another language, or in two](#other-languages), for all clips or for one.
 - Captions in Hindi can have [Latin letters](#hindi-in-latin-letters).
 - **Save this style for other videos** keeps all of it for the next ones, see [your styles](#templates-and-effects).
 
@@ -122,6 +122,25 @@ A script also works while transcribing. **Follow a script** in **Transcribe audi
 
 Both comparisons happen on your device. The list of names stays in this browser, and a script is a part of its project. Languages that put no spaces between words, such as Chinese, Japanese and Thai, cannot be compared yet.
 
+### Other languages
+
+**Translate captions**, above the transcript, or **Add a language** in **Captions**. What was said is never replaced: a translation is a second layer on every caption, and goes with it wherever it moves. Choose one of 49 languages, whether people see only this one or both, and who translates:
+
+- **This device** is the translator of your browser. It is free, and nobody else reads your captions. The first time, the browser may download a language pack; after that, it also works without a connection. Chrome and Edge on a computer have one, other browsers do not yet. Writing Hindi with Latin letters works in all of them.
+- **AI** asks your model with your own key. It works for every language, and its answers are saved: what has been paid for can be used again, also after a failure in the middle.
+- **Copy and paste** works with any translator, chat or person you like. Every sentence is a line. Copy them, paste what comes back, and ClipRune shares it out among your captions. If there is a line too few or too many, it says so. A subtitle file in the other language is read by its times.
+
+Whole sentences are translated and then shared among their captions, so that nobody has to guess what half a sentence means. Usually only what your clips say is translated, and the rest can follow at any time. Stop whenever you want: what is there stays. Everything is one step, and **Take it back** undoes it.
+
+Afterwards, **Languages** in **Captions** says what is seen:
+
+- **Captions in** is the large line, and **Below them** a second one, with a size and a color of its own. Set it for **All clips**, or let one clip have another language with **This clip**.
+- Bleeped words, names of speakers and highlighted key words work in every language. A caption without a translation shows what was said.
+- **Language of the transcript** shows and edits the translation next to the original. You can write all of it by hand there. **Find and replace** then changes only what you see, and the search finds both.
+- What you cut from a clip by its text also goes from the translation, as well as that can be told. Have a look at these captions afterwards.
+
+**Files:** subtitles and text can be saved in any of the languages next to an export. Archives and folders have one more SRT file for each of them, such as `My clip.es.srt`, which you can add to a video on YouTube.
+
 ### Hindi in Latin letters
 
 Speech models write Hindi with its own letters. Many people who watch short videos would rather read it the way they chat: "Kya aapko pata hai?" instead of "क्या आपको पता है?". ClipRune can write it like that, on your device and without a key.
@@ -132,7 +151,7 @@ Speech models write Hindi with its own letters. Many people who watch short vide
 - **Your own spelling comes from your script.** Not everybody writes "mein"; some write "me", others "main". If you follow a script in Latin letters, captions get them by themselves, and every word is spelled like in the script, even if that says "pta h" for "पता है".
 - **Bleep words** finds swear words in both letters, and words from your list stay hidden after the change.
 
-Translating into **Hinglish** is something else. An AI model says it in other words, and it works for captions in every language.
+To have both letters in a video, [translate](#other-languages) your captions into **Hinglish** instead, and choose **Both languages**. Hindi captions get it by the same rules, on your device and in any browser. Captions in other languages are translated first.
 
 ### Who is talking
 
@@ -142,7 +161,7 @@ The button with two people above the transcript lists everybody who talks. Give 
 - For captions from anywhere else, you say who talks. In an interview, that is one choice for each change of speaker.
 - **A color for each speaker** and **Show their names**, in **Captions**, show it in the video, for all clips or for one. Both work with every caption style: one that marks the word that is being said marks it in the color of whoever talks, and in all others their words have it. The first person has the accent color until you choose another one.
 - **Names in files.** WebVTT files keep them as voices (`<v Anna>`), and text begins each paragraph with them. Both are understood when they are imported, as are transcripts in which every caption begins with a name and a colon.
-- Who talks when belongs to the recording. It stays when captions are translated or replaced by others, the timeline shows it below the captions, and face framing turns to whoever talks with its help.
+- Who talks when belongs to the recording. It stays when captions are replaced by others, the timeline shows it below the captions, and face framing turns to whoever talks with its help.
 
 Names are a part of the project and its backups. They are not sent to AI models.
 

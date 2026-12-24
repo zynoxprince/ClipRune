@@ -6,10 +6,12 @@ export function download(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+/** A name that every system takes, in any language but without signs. */
 export function safeName(name: string) {
   return (
     name
-      .replace(/[^\p{L}\p{N}\s._-]/gu, "")
+      // The vowels of Hindi are marks, and so is what makes a sign an emoji.
+      .replace(/[^\p{L}\p{M}\p{N}\s._-]|[\uFE0E\uFE0F\u20E3]/gu, "")
       .trim()
       .slice(0, 100) || "cliprune"
   );

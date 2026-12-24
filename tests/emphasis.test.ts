@@ -4,6 +4,7 @@ import {
   applyEmphasis,
   heuristicEmphasis,
   isKeyword,
+  keywordsOf,
   normalizeToken,
   parseEmphasisResponse,
 } from "@/lib/emphasis";
@@ -50,6 +51,22 @@ describe("heuristic emphasis", () => {
     expect(picked.get("2")?.emoji).toBeUndefined();
     expect(picked.get("3")?.emoji).toBeUndefined();
     expect(picked.get("4")?.emoji).toBeDefined();
+  });
+
+  it("finds the words that carry a caption that nobody picked any for", () => {
+    const cues = [
+      cue("1", "Perdimos 300 clientes en una semana."),
+      cue("2", "Y eso fue todo lo que pasó."),
+    ];
+    expect(keywordsOf(cues[0], cues)).toEqual(["300"]);
+    expect(keywordsOf(cues[1], cues)).toEqual([]);
+    // It only looks once at each of them.
+    expect(keywordsOf(cues[0], [])).toBe(keywordsOf(cues[0], cues));
+    // These are the ones that it would pick for the original as well.
+    const said = [cue("1", "This was the biggest mistake of my life.")];
+    expect(keywordsOf(said[0], said)).toEqual(
+      heuristicEmphasis(said).get("1")?.keywords,
+    );
   });
 
   it("matches highlights by word text so edited captions stay safe", () => {

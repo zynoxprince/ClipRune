@@ -71,6 +71,20 @@ describe("undo grouping", () => {
       `cue:${project.cues[1].id}:text`,
     );
   });
+  it("keeps typing a translation together, and trying how it looks", () => {
+    const id = project.cues[1].id;
+    const typed = withCue({ translated: { Spanish: "H" } });
+    const more = withCue({ translated: { Spanish: "Ho" } }, typed);
+    expect(editSignature(project, typed)).toBe(`cue:${id}:translated`);
+    expect(editSignature(typed, more)).toBe(`cue:${id}:translated`);
+    const smaller = applyAppearance(project, { captionSecondSize: 50 });
+    expect(editSignature(project, smaller)).toBe("captionSecondSize");
+    const own = applyAppearance(project, { captionSecondColor: "#ffffff" });
+    expect(editSignature(project, own)).toBe("captionSecondColor");
+    // Choosing a language is a step of its own.
+    const spanish = applyAppearance(project, { captionSecond: "Spanish" });
+    expect(editSignature(project, spanish)).toBeNull();
+  });
   it("treats automatic cuts as part of moving a clip's edge", () => {
     const moved = withClip({ start: 1 });
     const cut = withClip({

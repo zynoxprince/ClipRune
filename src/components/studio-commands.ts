@@ -1,10 +1,20 @@
+import { languagesOf } from "@/lib/caption-languages";
 import type { Command } from "@/lib/commands";
+import { LANGUAGES } from "@/lib/languages";
 import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
 import { isOwnStyle, type Style } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
 import { speedLabel } from "@/lib/cuts";
 import { EFFECTS, type EffectId } from "@/lib/effect-sounds";
-import { sourceWord, type Aspect, type Clip, type Project } from "@/lib/types";
+import { captionsIn } from "@/lib/translation-edits";
+import {
+  sourceWord,
+  type Aspect,
+  type CaptionLanguage,
+  type Clip,
+  type Project,
+  type VisualSettings,
+} from "@/lib/types";
 import type { ViewName } from "@/lib/view-names";
 import { COMMON_SPEEDS } from "./clip-speed";
 import { INSPECTOR_TABS, type InspectorTab } from "./inspector";
@@ -153,6 +163,46 @@ const everywhere = ({ open, theme }: Everywhere): Command[] => [
   dialogCommand(open, "help", "How ClipRune works", "help guide tour"),
 ];
 
+/** Shows captions in the languages that they are there in. */
+function languageCommands(
+  project: Project,
+  onLanguages: (changes: Partial<VisualSettings>) => void,
+): Command[] {
+  const translated = languagesOf(project.cues);
+  if (!translated.length) return [];
+  const shared = {
+    group: "Caption languages",
+    keywords: "subtitles language translation bilingual dual second two",
+  };
+  const large = project.captionLanguage ?? "original";
+  const all: CaptionLanguage[] = ["original", ...translated];
+  return [
+    ...all.map((language) => ({
+      ...shared,
+      id: `captions-in-${language}`,
+      label:
+        language === "original"
+          ? "Show captions as they were said"
+          : `Show captions in ${language}`,
+      run: () => onLanguages(captionsIn(project, language)),
+    })),
+    ...all
+      .filter((language) => language !== large)
+      .map((language) => ({
+        ...shared,
+        id: `captions-below-${language}`,
+        label: `Show ${language === "original" ? "what was said" : language} below the captions`,
+        run: () => onLanguages({ captionSecond: language }),
+      })),
+    {
+      ...shared,
+      id: "captions-alone",
+      label: "Show nothing below the captions",
+      run: () => onLanguages({ captionSecond: "none" }),
+    },
+  ];
+}
+
 /** Everything the editor can do, for the command menu. */
 export function editorCommands({
   project,
@@ -181,12 +231,14 @@ export function editorCommands({
   onSpeed,
   onClip,
   onTranscriptTab,
+  onLanguages,
   onLatin,
   onSpeakers,
   onBackup,
   onHome,
   theme,
 }: Everywhere & {
+  /** With the settings of the selected clip. */
   project: Project;
   /** Both views of the selected clip, if it has a split screen. */
   views?: readonly ViewName[];
@@ -225,6 +277,8 @@ export function editorCommands({
   onSpeed?: (speed: number) => void;
   onClip: (clip: Clip) => void;
   onTranscriptTab: () => void;
+  /** Changes which languages of captions are seen. */
+  onLanguages: (changes: Partial<VisualSettings>) => void;
   /** Absent for captions without any Hindi letters. */
   onLatin?: () => void;
   onSpeakers: () => void;
@@ -335,9 +389,10 @@ export function editorCommands({
             open,
             "translate",
             "Translate captions",
-            "language",
+            `languages translation bilingual dual second two subtitles ${LANGUAGES.join(" ")}`,
             "Project",
           ),
+          ...languageCommands(project, onLanguages),
           ...(onLatin
             ? [
                 {
@@ -562,10 +617,12 @@ export function captionCommands(
   const wanted = query.toLowerCase();
   const found: Command[] = [];
   for (const cue of project.cues) {
-    if (!cue.text.toLowerCase().includes(wanted)) continue;
+    const says = [cue.text, ...Object.values(cue.translated ?? {})];
+    const text = says.find((text) => text.toLowerCase().includes(wanted));
+    if (text === undefined) continue;
     found.push({
       id: `cue-${cue.id}`,
-      label: `“${cue.text}”`,
+      label: `“${text}”`,
       group: "Transcript",
       detail: formatTime(cue.start),
       run: () => seek(cue.start),

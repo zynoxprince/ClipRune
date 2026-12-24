@@ -328,3 +328,59 @@ describe("posts from an AI model", () => {
     ).rejects.toThrow("gave no usable post");
   });
 });
+
+describe("posts for captions in another language", () => {
+  const translated = (index: number, Spanish: string) => ({
+    ...interview().cues[index],
+    translated: { Spanish },
+  });
+  const project: Project = {
+    ...interview(),
+    captionLanguage: "Spanish",
+    cues: interview()
+      .cues.slice(0, 6)
+      .map((_, index) =>
+        translated(
+          index,
+          [
+            "Entonces, ¿cómo conseguiste tus primeros diez clientes?",
+            "Fui a cuarenta tiendas en una sola semana.",
+            "La mayoría me dijo que no, enseguida.",
+            "Pero la panadería de la esquina me dio una respuesta de verdad.",
+            "Me dijo que nuestros precios no eran para una tienda pequeña.",
+            "Por eso les digo a todos los fundadores que empiecen por los vecinos.",
+          ][index],
+        ),
+      ),
+  };
+
+  it("are drafted in the language that people read in the video", () => {
+    const post = draftPost(project, clip());
+    expect(post.title).toBe("¿Cómo conseguiste tus primeros diez clientes?");
+    expect(post.caption).toMatch(/^La mayoría me dijo que no/u);
+    expect(post.hashtags.join(" ")).toMatch(/clientes|tienda/u);
+    expect(JSON.stringify(post)).not.toMatch(/customers|shop/u);
+    // A second line below the captions is only that.
+    const second = {
+      ...project,
+      ...{ captionLanguage: undefined, captionSecond: "Spanish" as const },
+    };
+    expect(draftPost(second, clip()).title).toBe(
+      "How did you get your first ten customers?",
+    );
+  });
+
+  it("do not open with a line that AI has found in the original", () => {
+    const hook = "Forty shops, one yes.";
+    expect(draftPost(project, clip({ hook })).caption).not.toContain(hook);
+    const original = { ...project, captionLanguage: "original" as const };
+    expect(draftPost(original, clip({ hook })).caption).toContain(hook);
+  });
+
+  it("go by a clip's own language", () => {
+    const own = clip({ appearance: { captionLanguage: "original" } });
+    expect(draftPost(project, own).title).toBe(
+      "How did you get your first ten customers?",
+    );
+  });
+});

@@ -17,7 +17,9 @@ import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { download, safeName } from "@/lib/media";
 import { plainTranscript } from "@/lib/plain-transcript";
 import { uncaptioned } from "@/lib/excerpts";
+import { cuesIn, languagesOf, translate } from "@/lib/caption-languages";
 import { hasHindiLetters } from "@/lib/hindi";
+import { languageCode, type LanguageName } from "@/lib/languages";
 import { nameStretches } from "@/lib/project-videos";
 import { countMatches, replaceInCues } from "@/lib/replace-text";
 import { wordsOf } from "@/lib/sentences";
@@ -32,11 +34,12 @@ import {
   resolveTranscriptSelection,
   type TranscriptSelection,
 } from "@/lib/transcript-selection";
-import { uid, type Cue, type Project } from "@/lib/types";
+import { uid, type CaptionLanguage, type Cue, type Project } from "@/lib/types";
 import { SecondsField } from "./controls";
 import { goOnAt } from "./go-on-at";
 import { SpeakerList, SPEAKERS_ID, speakerNameId } from "./speaker-list";
 import { SpeakerMenu, useSpeakerMenus } from "./speaker-menu";
+import { TranscriptLanguage } from "./transcript-language";
 import type { Suggestion } from "./use-corrections";
 import { useMedia } from "./use-media";
 import selectionStyles from "./transcript-selection.module.css";
@@ -56,6 +59,9 @@ export function TranscriptPanel({
   playing,
   listsSpeakers,
   onListSpeakers,
+  language: shown,
+  onLanguage,
+  onRemoveLanguage,
   seek,
   onPlayFrom,
   update,
@@ -76,6 +82,10 @@ export function TranscriptPanel({
   /** Shows who talks, to give them names and colors. */
   listsSpeakers: boolean;
   onListSpeakers: (shown: boolean) => void;
+  /** What captions say here, and in what language they are changed. */
+  language: CaptionLanguage;
+  onLanguage: (language: CaptionLanguage) => void;
+  onRemoveLanguage: (language: LanguageName) => void;
   seek: (time: number) => void;
   onPlayFrom: (start: number, end: number) => void;
   update: (changes: Partial<Project>) => void;
@@ -91,7 +101,8 @@ export function TranscriptPanel({
   onListen?: () => void;
   /** Looks for clips in the captions, or gets those from the video first. */
   onFindClips?: () => void;
-  onTranslate: () => void;
+  /** Adds a language, or what is missing of it. */
+  onTranslate: (language?: LanguageName) => void;
   /** Writes Hindi with Latin letters. */
   onLatin: () => void;
   /** Compares the captions with names, or with what was read. */
@@ -101,6 +112,7 @@ export function TranscriptPanel({
   onCaptions: () => void;
 }) {
   const { cues, duration } = project;
+  const language = shown === "original" ? undefined : shown;
   const speakers = useSpeakerMenus(project, update, (speaker) => {
     onListSpeakers(true);
     goOnAt(speaker === undefined ? SPEAKERS_ID : speakerNameId(speaker));
@@ -134,13 +146,17 @@ export function TranscriptPanel({
   );
   const matches = useMemo(() => {
     const query = search.trim().toLowerCase();
+    const says = (text = "") => text.toLowerCase().includes(query);
     return cues
       .map((cue, index) => ({ cue, index }))
       .filter(
         ({ cue }) =>
-          !query || kept.has(cue.id) || cue.text.toLowerCase().includes(query),
+          !query ||
+          kept.has(cue.id) ||
+          says(cue.text) ||
+          (!!language && says(cue.translated?.[language])),
       );
-  }, [cues, search, kept]);
+  }, [cues, search, kept, language]);
   const pageCount = Math.max(1, Math.ceil(matches.length / PAGE));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = matches.slice(currentPage * PAGE, (currentPage + 1) * PAGE);
@@ -167,6 +183,20 @@ export function TranscriptPanel({
     const problem = transcriptLimitError(next);
     setError(problem ?? "");
     if (!problem) update({ cues: next });
+  }
+  /** Changes what a caption says, in the language that is seen here. */
+  function write(id: string, text: string) {
+    // What somebody types in stays, even if the search finds it no more.
+    if (search.trim() && !kept.has(id)) setKept(new Set([...kept, id]));
+    updateCues(
+      cues.map((cue) =>
+        cue.id !== id
+          ? cue
+          : language
+            ? translate(cue, language, text)
+            : { ...cue, text },
+      ),
+    );
   }
   const changeCue = (id: string, changes: Partial<Cue>) =>
     cues.map((cue) => (cue.id === id ? { ...cue, ...changes } : cue));
@@ -220,7 +250,7 @@ export function TranscriptPanel({
           <button
             className="text-link"
             aria-label="Translate captions"
-            onClick={onTranslate}
+            onClick={() => onTranslate()}
           >
             <Languages size={13} aria-hidden="true" /> Translate
           </button>
@@ -293,11 +323,15 @@ export function TranscriptPanel({
       {replacing && (
         <ReplaceBar
           cues={cues}
+          language={language}
           find={search}
           onReplace={(next, count, replacement) => {
             updateCues(next);
-            const { message, offer } = suggest(search, replacement) ?? {
+            // Only what was said can be a name that was misheard.
+            const { message, offer } = (!language &&
+              suggest(search, replacement)) || {
               message: "Undo to go back.",
+              offer: undefined,
             };
             notify(
               `Replaced ${count} ${count === 1 ? "match" : "matches"}. ${message}`,
@@ -305,6 +339,15 @@ export function TranscriptPanel({
               offer,
             );
           }}
+        />
+      )}
+      {(!!language || !!languagesOf(cues).length) && !!cues.length && (
+        <TranscriptLanguage
+          cues={cues}
+          language={shown}
+          onChange={onLanguage}
+          onTranslate={onTranslate}
+          onRemove={onRemoveLanguage}
         />
       )}
       {!short && speakerList}
@@ -316,7 +359,7 @@ export function TranscriptPanel({
           </button>
         </p>
       )}
-      {isHindi && !brief && (
+      {isHindi && !language && !brief && (
         <button className={`text-link ${styles.reflow}`} onClick={onLatin}>
           Write it in Latin letters (Hinglish)
         </button>
@@ -428,6 +471,9 @@ export function TranscriptPanel({
           visible.map(({ cue, index }) => {
             const active = time >= cue.start && time < cue.end;
             const name = `caption ${index + 1}`;
+            const says = language
+              ? (cue.translated?.[language] ?? "")
+              : cue.text;
             return (
               <div
                 key={cue.id}
@@ -481,18 +527,29 @@ export function TranscriptPanel({
                     </div>
                   )}
                 </div>
+                {language && !brief && (
+                  <p className={styles.said} dir="auto">
+                    {cue.text}
+                  </p>
+                )}
                 <textarea
                   dir="auto"
-                  aria-label={`Caption ${index + 1}`}
-                  value={cue.text}
+                  aria-label={
+                    language
+                      ? `Caption ${index + 1} in ${language}`
+                      : `Caption ${index + 1}`
+                  }
+                  value={says}
+                  placeholder={language && `Not in ${language} yet`}
                   maxLength={PROJECT_LIMITS.captionCharacters}
                   rows={Math.min(
                     8,
-                    Math.max(brief ? 1 : 2, Math.ceil(cue.text.length / 32)),
+                    Math.max(brief ? 1 : 2, Math.ceil(says.length / 32)),
                   )}
                   onFocus={() => {
                     // It can also be the whole window that is back.
-                    if (typed.current?.id !== cue.id) typed.current = cue;
+                    if (!language && typed.current?.id !== cue.id)
+                      typed.current = cue;
                   }}
                   onBlur={({ target }) => {
                     const before = typed.current;
@@ -502,11 +559,7 @@ export function TranscriptPanel({
                       suggest(before.text, cue.text) ?? {};
                     if (message) notify(message, undefined, offer);
                   }}
-                  onChange={(event) => {
-                    if (search.trim() && !kept.has(cue.id))
-                      setKept(new Set([...kept, cue.id]));
-                    updateCues(changeCue(cue.id, { text: event.target.value }));
-                  }}
+                  onChange={(event) => write(cue.id, event.target.value)}
                 />
                 {!brief && (
                   <div className={styles.controls}>
@@ -600,7 +653,7 @@ export function TranscriptPanel({
           </button>
         </div>
       )}
-      {!!cues.length && <Downloads project={project} />}
+      {!!cues.length && <Downloads project={project} language={language} />}
     </>
   );
 }
@@ -610,10 +663,13 @@ const plainText = (text: string) =>
 
 /** The words of the whole video; an export has those of its clip. */
 function Downloads({
-  project: { name, cues, speakers },
+  project: { name, speakers, ...project },
+  language,
 }: {
   project: Pick<Project, "name" | "cues" | "speakers">;
+  language?: LanguageName;
 }) {
+  const cues = cuesIn(project.cues, language);
   const files = {
     TXT: () => plainTranscript(cues, { times: true, speakers }),
     SRT: () => serializeSubtitles(cues),
@@ -630,7 +686,11 @@ function Downloads({
           onClick={() =>
             download(
               plainText(content()),
-              `${safeName(name)}.${type.toLowerCase()}`,
+              [
+                safeName(name),
+                ...(language ? [languageCode(language)] : []),
+                type.toLowerCase(),
+              ].join("."),
             )
           }
         >
@@ -644,20 +704,26 @@ function Downloads({
 /** Changes the searched words everywhere at once. */
 function ReplaceBar({
   cues,
+  language,
   find,
   onReplace,
 }: {
   cues: readonly Cue[];
+  /** Only what captions say in this one changes. */
+  language?: LanguageName;
   find: string;
   onReplace: (cues: Cue[], count: number, replacement: string) => void;
 }) {
   const [replacement, setReplacement] = useState("");
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWords, setWholeWords] = useState(false);
-  const options = { matchCase, wholeWords };
+  const options = useMemo(
+    () => ({ matchCase, wholeWords, language }),
+    [matchCase, wholeWords, language],
+  );
   const count = useMemo(
-    () => countMatches(cues, find, { matchCase, wholeWords }),
-    [cues, find, matchCase, wholeWords],
+    () => countMatches(cues, find, options),
+    [cues, find, options],
   );
   return (
     <form

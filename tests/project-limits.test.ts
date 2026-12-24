@@ -65,6 +65,24 @@ describe("editor and backup limits", () => {
       true,
     );
   });
+  it("says which translation is too long", () => {
+    const [first, second] = demoProject().cues;
+    const long = "x".repeat(PROJECT_LIMITS.captionCharacters + 1);
+    const cues = [first, { ...second, translated: { Spanish: long } }];
+    const problem = transcriptLimitError(cues);
+    expect(problem).toContain("Caption 2 in Spanish exceeds 20,000 characters");
+    expect(projectSchema.safeParse({ ...demoProject(), cues }).success).toBe(
+      false,
+    );
+    expect(transcriptLimitError([{ ...first, text: long }, second])).toMatch(
+      /^Caption 1 exceeds/u,
+    );
+    expect(
+      transcriptLimitError([
+        { ...first, translated: { Spanish: long.slice(1), French: "Oui" } },
+      ]),
+    ).toBeUndefined();
+  });
   it("restores an empty project name accepted by the editor", () => {
     const project = { ...demoProject(), name: "" };
     expect(projectSchema.parse(JSON.parse(JSON.stringify(project)))).toEqual(

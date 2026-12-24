@@ -53,6 +53,31 @@ function score(
   return value;
 }
 
+/** The words that carry a line: one of them, or two of a longer one. */
+function strongest(tokens: readonly string[], idiom: Idiom): string[] {
+  const ranked = tokens
+    .map((token, index) => ({
+      word: normalizeToken(token),
+      value: score(token, index, tokens.length, idiom),
+    }))
+    .filter((entry) => entry.value >= 1.5)
+    .sort((a, b) => b.value - a.value);
+  return [...new Set(ranked.map(({ word }) => word))].slice(
+    0,
+    tokens.length >= 8 ? 2 : 1,
+  );
+}
+const carrying = new WeakMap<Cue, string[]>();
+/** The same for a caption that nobody could pick any words of. */
+export function keywordsOf(cue: Cue, cues: readonly Cue[]): string[] {
+  let words = carrying.get(cue);
+  if (!words) {
+    words = strongest(wordsOf(cue.text), idiomOf(cues));
+    carrying.set(cue, words);
+  }
+  return words;
+}
+
 /** Offline picker: no network, no cost. Tasteful: ~1 keyword per caption. */
 export function heuristicEmphasis(
   cues: readonly Cue[],
@@ -62,19 +87,7 @@ export function heuristicEmphasis(
   let sinceEmoji = 3;
   for (const cue of cues) {
     const tokens = wordsOf(cue.text);
-    const ranked = tokens
-      .map((token, index) => ({
-        word: normalizeToken(token),
-        value: score(token, index, tokens.length, idiom),
-      }))
-      .filter((entry) => entry.value >= 1.5)
-      .sort((a, b) => b.value - a.value);
-    const keywords: string[] = [];
-    for (const entry of ranked) {
-      if (keywords.includes(entry.word)) continue;
-      if (keywords.length >= (tokens.length >= 8 ? 2 : 1)) break;
-      keywords.push(entry.word);
-    }
+    const keywords = strongest(tokens, idiom);
     // Spread emoji out so captions do not turn into confetti.
     const emoji =
       sinceEmoji >= 2 && keywords.length

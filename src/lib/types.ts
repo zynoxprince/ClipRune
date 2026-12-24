@@ -1,4 +1,5 @@
 import type { EffectId } from "./effect-sounds";
+import type { LanguageName } from "./languages";
 import type { Waveform } from "./waveform";
 
 /**
@@ -60,7 +61,11 @@ export type Cue = {
   keywords?: string[];
   /** One emoji shown with this caption when emoji captions are on. */
   emoji?: string;
+  /** What it says in other languages. */
+  translated?: Partial<Record<LanguageName, string>>;
 };
+/** What captions are written in: the words that were said, or others. */
+export type CaptionLanguage = "original" | LanguageName;
 /** Somebody who talks. Captions and words know them by their number. */
 export type SpeakerInfo = {
   name?: string;
@@ -245,7 +250,7 @@ export type TranslationRun = {
   id: string;
   createdAt: number;
   model: string;
-  language: string;
+  language: LanguageName;
   source: Cue[];
   translated: { id: string; text: string }[];
   status: "pending" | "complete" | "error" | "cancelled";
@@ -311,6 +316,14 @@ export type VisualSettings = SoundSettings & {
   captionSpeakers?: boolean;
   /** The name of whoever talks above their captions. */
   captionNames?: boolean;
+  /** What the captions are written in. */
+  captionLanguage?: CaptionLanguage;
+  /** Another language that is seen below them. */
+  captionSecond?: "none" | CaptionLanguage;
+  /** Its size in percent of theirs. */
+  captionSecondSize?: number;
+  /** A color of its own, or "text" or "accent" for one of theirs. */
+  captionSecondColor?: string;
   accent: string;
   captionPosition: number;
   fontSize: number;

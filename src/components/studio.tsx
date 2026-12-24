@@ -25,6 +25,7 @@ import {
   type Project,
   type AnalysisRun,
   type Broll,
+  type CaptionLanguage,
   type Clip,
   type ClipSound,
   type Cue,
@@ -32,6 +33,7 @@ import {
   type SpeakerInfo,
   type Scene,
   type TextOverlay,
+  type TranslationRun,
   type VisualSettings,
   revise,
   sourceWord,
@@ -90,7 +92,11 @@ import {
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
-import { correctClips } from "@/lib/correct-clips";
+import { languagesOf } from "@/lib/caption-languages";
+import { correctClips, correctTranslations } from "@/lib/correct-clips";
+import type { LanguageName } from "@/lib/languages";
+import { withOriginals } from "@/lib/translation";
+import { showTranslation, withoutTranslation } from "@/lib/translation-edits";
 import type { Captions } from "@/lib/correct-captions";
 import { readNames } from "@/lib/known-names";
 import { hasHindiLetters, keepLatinHindi, wantsLatinHindi } from "@/lib/hindi";
@@ -262,7 +268,8 @@ import { ReelDialog } from "./reel-dialog";
 import type { SpeechChoice } from "./speech-options";
 import { CorrectDialog, type Correction } from "./correct-dialog";
 import { alsoInClips, useCorrections, type Corrected } from "./use-corrections";
-import { TranslationDialog } from "./translation-dialog";
+import { TranslationDialog, type Translated } from "./translation-dialog";
+import { TRANSCRIPT_LANGUAGE_ID } from "./transcript-language";
 import { AnalysisHistory } from "./analysis-history";
 import { directorName } from "./view-director";
 /** A moment, if a clip shows it. Otherwise that where the clip begins. */
@@ -275,6 +282,7 @@ const isAboutCaptions = (modal: string | null) =>
   modal === "transcript" || modal === "listen";
 const misheard = (count: number) =>
   count === 1 ? "one misheard word" : `${count} misheard words`;
+const NO_CUES: Cue[] = [];
 /** The tools for what somebody clicks on the picture. */
 const TOOL_OF: Record<TextId, InspectorTab> = {
   headline: "text",
@@ -328,6 +336,15 @@ export function Studio() {
     );
   useScrollPlaces(project?.id ?? "", mobilePane);
   const [styleScope, setStyleScope] = useState<StyleScope>("all");
+  /** The language of the transcript, also if nobody has written in it yet. */
+  const [transcriptIn, setTranscriptIn] = useState<{
+    language: CaptionLanguage;
+    isNew?: boolean;
+  }>({ language: "original" });
+  /** The one that somebody wants to have more captions in. */
+  const [translateInto, setTranslateInto] = useState<LanguageName>();
+  /** Whoever adds a key wants to go on with what needed it. */
+  const [afterSettings, setAfterSettings] = useState<StudioDialog | null>(null);
   // Selected by the app because the chosen clip is gone. Style changes meant
   // for that clip must not land on this one, so they apply to all clips until
   // somebody picks a clip again.
@@ -388,6 +405,14 @@ export function Studio() {
     [replaceProject],
   );
   const selected = project?.clips.find((c) => c.id === selectedId);
+  // One that is gone again, such as by undoing it, is not shown anymore.
+  const transcriptLanguage =
+    transcriptIn.isNew ||
+    languagesOf(project?.cues ?? NO_CUES).some(
+      (language) => language === transcriptIn.language,
+    )
+      ? transcriptIn.language
+      : "original";
   const canFind = !!project?.cues.length || !!media;
   const allFits = !!project && fitsOneClip(project.duration);
   const anyPartFits =
@@ -711,6 +736,10 @@ export function Studio() {
     setListsSpeakers(true);
     showTranscript();
     goOnAt(SPEAKERS_ID);
+  }
+  function leaveSettings() {
+    setModal(afterSettings);
+    setAfterSettings(null);
   }
   function changeScope(next: StyleScope) {
     setStyleScope(next);
@@ -1168,6 +1197,7 @@ export function Studio() {
     setStyleScope("all");
     styles.setNaming(false);
     setListsSpeakers(false);
+    setTranscriptIn({ language: "original" });
     replaceProject(p);
     setSaveState("Saved on this device");
     setProjects((previous) => [
@@ -2434,12 +2464,99 @@ export function Studio() {
     else commit(next);
     return !error;
   }
+  function openTranslation(language?: LanguageName) {
+    setTranslateInto(language);
+    setModal("translate");
+  }
+  /** A link leads to a saved translation once, and not every time after it. */
+  function closeTranslation() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("translation")) {
+      url.searchParams.delete("translation");
+      window.history.replaceState(null, "", url);
+    }
+    setModal(null);
+  }
+  /** Changes a project from a dialog, which has to say what is in the way. */
+  function change(from: (current: Project) => Partial<Project>) {
+    const current = projectRef.current;
+    if (
+      !current ||
+      current.id !== project?.id ||
+      editorEpoch.current !== editorVersion
+    )
+      return "This project is not open anymore.";
+    const changes = from(current);
+    const error = mutationError(revise(current, changes));
+    if (!error) updateAlone(changes);
+    return error;
+  }
+  function addTranslation({ language, texts, both }: Translated) {
+    const error = change((current) =>
+      showTranslation(current, language, texts, { both }),
+    );
+    if (error) return error;
+    setTranscriptIn({ language });
+    notify(
+      both
+        ? `Your captions are in two languages now, with ${language} below.`
+        : `Your captions are in ${language} now.`,
+      "Take it back",
+    );
+  }
+  function removeTranslation(language: LanguageName) {
+    const error = change((current) => withoutTranslation(current, language));
+    if (error) return notify(error);
+    setTranscriptIn({ language: "original" });
+    notify(`${language} is gone from your captions.`, "Take it back");
+  }
+  /** Translations took the place of what was said, before they had their own. */
+  function restoreOriginals(run: TranslationRun) {
+    return change(({ cues }) => ({ cues: withOriginals(cues, run) }));
+  }
+  /** Somebody writes a translation, next to what was said. */
+  function writeTranslation(language: LanguageName) {
+    setTranscriptIn({ language, isNew: true });
+    closeTranslation();
+    showTranscript();
+    goOnAt(TRANSCRIPT_LANGUAGE_ID);
+  }
+  async function saveTranslation(run: TranslationRun) {
+    const current = projectRef.current;
+    if (
+      !current ||
+      current.id !== project?.id ||
+      editorEpoch.current !== editorVersion
+    )
+      throw new Error("Project changed. Open the original project to resume.");
+    const translations = current.translations ?? [];
+    const next = revise(current, {
+      translations: (translations.some(({ id }) => id === run.id)
+        ? translations.map((saved) => (saved.id === run.id ? run : saved))
+        : [...translations, run]
+      ).slice(-PROJECT_LIMITS.translationRuns),
+    });
+    const error = mutationError(next, run.id);
+    if (error) throw new Error(error);
+    commit(next);
+    try {
+      await saveProject(next);
+    } catch (error) {
+      reportStorageError(
+        error,
+        next.id,
+        "Could not save the translation. Download it before closing.",
+      );
+      throw error;
+    }
+  }
   /** Corrects captions along with the titles and posts made from them. */
   function correct({ captions, corrected }: Corrected) {
     const current = projectRef.current;
     if (!current) return;
     const clips = correctClips(current.clips, captions.cues, corrected);
-    if (!updateAlone({ ...captions, clips })) return;
+    const cues = correctTranslations(captions.cues, corrected);
+    if (!updateAlone({ ...captions, cues, clips })) return;
     return clips.filter((clip, at) => clip !== current.clips[at]).length;
   }
   function correctCaptions({ script, count, ...rest }: Correction) {
@@ -3006,6 +3123,9 @@ export function Studio() {
                 transcript={{
                   listsSpeakers,
                   onListSpeakers: setListsSpeakers,
+                  language: transcriptLanguage,
+                  onLanguage: (language) => setTranscriptIn({ language }),
+                  onRemoveLanguage: removeTranslation,
                   seek,
                   onPlayFrom: playback.playFrom,
                   update,
@@ -3014,7 +3134,7 @@ export function Studio() {
                   onTranscript: () => setModal("transcript"),
                   onListen: media ? () => setModal("listen") : undefined,
                   onFindClips: canFind ? () => setModal("analyze") : undefined,
-                  onTranslate: () => setModal("translate"),
+                  onTranslate: openTranslation,
                   onLatin: () => void writeLatin(),
                   onCorrect: () => setModal("correct"),
                   onCreateClip: clipFromTranscript,
@@ -3204,6 +3324,7 @@ export function Studio() {
                 onDeleteClip={deleteSelectedClip}
                 onTranscribe={() => setModal("transcript")}
                 onSpeakers={showSpeakers}
+                onTranslate={openTranslation}
               />
             </div>
             <nav className="mobile-tabs" aria-label="Editor sections">
@@ -3335,7 +3456,7 @@ export function Studio() {
       {modal === "settings" && (
         <SettingsDialog
           settings={settings}
-          onClose={() => setModal(null)}
+          onClose={leaveSettings}
           onSave={(s) => {
             setSettings(s);
             try {
@@ -3348,7 +3469,7 @@ export function Studio() {
             } catch {
               /* The API key is deliberately never persisted. */
             }
-            setModal(null);
+            leaveSettings();
             notify("AI settings saved for this tab.");
           }}
         />
@@ -3433,55 +3554,28 @@ export function Studio() {
       {modal === "translate" && project && (
         <TranslationDialog
           project={project}
-          initialRunId={
-            typeof window !== "undefined"
-              ? (new URL(window.location.href).searchParams.get(
-                  "translation",
-                ) ?? undefined)
-              : undefined
+          language={translateInto}
+          runId={
+            new URL(window.location.href).searchParams.get("translation") ??
+            undefined
           }
           apiKey={settings.key}
           model={settings.model}
-          onReserve={reserveGeneration}
-          onRelease={releaseGeneration}
+          keeper={{
+            save: saveTranslation,
+            reserve: reserveGeneration,
+            release: releaseGeneration,
+          }}
+          onApply={addTranslation}
+          onRestore={restoreOriginals}
           onDelete={(id) => deleteSavedResult("translations", id)}
-          onClose={() => setModal(null)}
-          onSettings={() => setModal("settings")}
-          onApply={(cues) => {
-            if (update({ cues }))
-              notify("Captions updated. You can undo this change.");
+          onWrite={writeTranslation}
+          onSettings={(language) => {
+            setTranslateInto(language);
+            setAfterSettings("translate");
+            setModal("settings");
           }}
-          onSave={async (run) => {
-            const current = projectRef.current;
-            if (
-              !current ||
-              current.id !== project.id ||
-              editorEpoch.current !== editorVersion
-            )
-              throw new Error(
-                "Project changed. Open the original project to resume.",
-              );
-            const translations = current.translations ?? [];
-            const next = revise(current, {
-              translations: (translations.some((r) => r.id === run.id)
-                ? translations.map((r) => (r.id === run.id ? run : r))
-                : [...translations, run]
-              ).slice(-PROJECT_LIMITS.translationRuns),
-            });
-            const error = mutationError(next, run.id);
-            if (error) throw new Error(error);
-            commit(next);
-            try {
-              await saveProject(next);
-            } catch (error) {
-              reportStorageError(
-                error,
-                next.id,
-                "Could not save the translation. Download its result JSON before closing.",
-              );
-              throw error;
-            }
-          }}
+          onClose={closeTranslation}
         />
       )}
       {modal === "batch" && project && (
@@ -3568,7 +3662,7 @@ export function Studio() {
           commands={() =>
             project
               ? editorCommands({
-                  project,
+                  project: visualProject ?? project,
                   views:
                     selected &&
                     !project.demo &&
@@ -3629,6 +3723,10 @@ export function Studio() {
                     }),
                   onClip: selectClip,
                   onTranscriptTab: showTranscript,
+                  onLanguages: (changes) => {
+                    updateAppearance(changes);
+                    showTool("captions");
+                  },
                   onLatin: project.cues.some(({ text }) =>
                     hasHindiLetters(text),
                   )

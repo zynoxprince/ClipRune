@@ -6,7 +6,7 @@
 
 ![A conversation in the ClipRune editor: clips on the left, the upright picture in the middle, layout tools on the right and the timeline below](docs/assets/studio-editor.png)
 
-Your video never leaves your device. Everything you need to make a clip works without an account or a key: transcribing, finding clips, following faces, editing and exporting. An [OpenRouter](https://openrouter.ai) key of your own adds AI models for transcription, clip finding, translation, posts and pictures. See [what leaves your device](#what-leaves-your-device).
+Your video never leaves your device. Everything you need to make a clip works without an account or a key: transcribing, finding clips, following faces, editing and exporting. An [OpenRouter](https://openrouter.ai) key of your own adds AI models for transcription, clip finding, posts, translations and pictures. See [what leaves your device](#what-leaves-your-device).
 
 ## From an idea to a post
 
@@ -42,7 +42,8 @@ There is a sample to explore first, which needs neither a video nor a key.
 - **Names and terms that are always right.** List your product, your guests and your jargon once, and every new transcript gets them right, also where a speech model has never heard of them. Correct one by hand, and ClipRune offers to do the same everywhere else.
 - **Correct misheard words** by comparing them with the text that was read. Names, terms and punctuation become right; what was said in other words is up to you.
 - **Hindi the way people type it.** One click writes captions in Hindi letters with Latin ones, “kya aapko pata hai” instead of “क्या आपको पता है”, along with titles and posts. With a script, they get its spelling.
-- Imports SRT, WebVTT and plain text, finds and replaces words, and translates captions into 13 languages and Hinglish.
+- **Captions in two languages.** Show them in one of 49 languages, or in two at once, with the second one smaller below. The translator of your browser does it for free and on your device; an AI model, any other translator by copy and paste, a subtitle file, or your own words do as well. What was said is always kept, and every clip can have its own language.
+- Imports SRT, WebVTT and plain text, and finds and replaces words.
 - 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. **Save your own style**, with your handle and logo, and let new projects start with it.
 
 **Cut and arrange**
@@ -100,13 +101,14 @@ More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face fram
 | What you do                                                                                              | Where it happens                                                                |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Recording, editing, previews, finding clips on the device, pauses, face framing, drafts, covers, exports | In your browser                                                                 |
+| Translating with **This device**                                                                         | In your browser, which may download a language pack the first time              |
 | Transcribing with Whisper                                                                                | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
 | Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                     | The **sound** goes to OpenRouter and the model's provider                       |
-| Finding clips, writing posts, picking key words and planning B-roll with AI, translating                 | The **text** goes to OpenRouter and the model's provider                        |
+| Finding clips, writing posts, picking key words, planning B-roll and translating with AI                 | The **text** goes to OpenRouter and the model's provider                        |
 | Drawing pictures with AI                                                                                 | The **description** of the picture goes there                                   |
 | Importing a link                                                                                         | Your browser downloads the file from that address                               |
 
-The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips with AI and translating pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
+The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips and translating with AI pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
 
 ## Run it yourself
 

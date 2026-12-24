@@ -1,7 +1,11 @@
 import type { Aspect, Clip, Project } from "./types";
 import { numberedName } from "./export-shapes";
 import { postText } from "./social-post";
-import { serializeClipSubtitles } from "./clip-subtitles";
+import {
+  clipLanguages,
+  fileLanguage,
+  serializeClipSubtitles,
+} from "./clip-subtitles";
 import {
   BATCH_ARCHIVE_MAX_BYTES,
   BATCH_MAX_CLIPS,
@@ -36,8 +40,15 @@ export function companions(
   name: string,
 ): ZipBlobEntry[] {
   const captions = serializeClipSubtitles(project, clip);
+  // Those of the video first, and then each language that says something else.
+  const others = clipLanguages(project, clip).flatMap((language) => {
+    const text = serializeClipSubtitles(project, clip, false, language);
+    const file = `${name}.${fileLanguage(project, language)}.srt`;
+    return text === captions ? [] : [{ name: file, blob: new Blob([text]) }];
+  });
   return [
     { name: `${name}.srt`, blob: new Blob([captions]) },
+    ...others,
     ...(clip.post
       ? [
           {

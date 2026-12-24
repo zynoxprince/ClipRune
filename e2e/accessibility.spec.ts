@@ -38,6 +38,10 @@ for (const colorScheme of ["light", "dark"] as const)
         .getByRole("button", { name: "Translate captions", exact: true })
         .click();
       await audit("translation");
+      for (const way of ["AI", "Copy and paste"]) {
+        await page.getByRole("button", { name: way, exact: true }).click();
+        await audit(`translation: ${way}`);
+      }
       await page.getByRole("button", { name: "Close dialog" }).click();
       await page.getByRole("button", { name: "Export clip" }).click();
       await audit("export");

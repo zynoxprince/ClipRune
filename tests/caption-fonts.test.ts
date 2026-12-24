@@ -43,6 +43,38 @@ describe("the fonts that a clip is drawn with", () => {
     expect(lettersOf(true)).toContain("Ł");
     expect(lettersOf(false)).not.toContain("Ł");
   });
+  it("have the letters of every language that captions are there in", () => {
+    const [[, letters]] = neededFonts({
+      cues: [
+        { ...cues[0], translated: { Polish: "Źle", Czech: "Ěřů" } },
+        {
+          id: "late",
+          start: 9,
+          end: 10,
+          text: "Late",
+          translated: { Polish: "Ł" },
+        },
+      ],
+      captionFont: "rubik",
+    });
+    for (const letter of "ÇŹźŁĚŘŮ") expect(letters, letter).toContain(letter);
+    const [[, inClip]] = neededFonts(
+      {
+        cues: [
+          {
+            id: "late",
+            start: 9,
+            end: 10,
+            text: "Late",
+            translated: { Polish: "Ł" },
+          },
+        ],
+        captionFont: "rubik",
+      },
+      { start: 0, end: 5 },
+    );
+    expect(inClip).toBe("");
+  });
   it("are known without a clip, too", () => {
     const [[font, letters]] = neededFonts({ cues, captionFont: "rubik" });
     expect(font).toBe("rubik");
