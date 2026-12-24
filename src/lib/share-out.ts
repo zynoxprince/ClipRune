@@ -1,40 +1,10 @@
 import { graphemes } from "./caption-layout";
 import { idiomFor } from "./idiom";
 import { languageCode, type LanguageName } from "./languages";
-import { bareWord, wordsOf } from "./sentences";
+import { bareWord } from "./sentences";
 import type { Language } from "./spoken-language";
-import { hasUnspacedWords } from "./word-likeness";
+import { piecesOf, type Piece } from "./word-pieces";
 
-/** A piece of a text that stays together. */
-type Piece = {
-  text: string;
-  /** Whether a space comes before it. */
-  isApart: boolean;
-};
-
-const OPENS = /^[\p{Ps}\p{Pi}¿¡]+$/u;
-/** The words of a text, also where no spaces are between them. */
-function piecesOf(text: string, language?: string): Piece[] {
-  let segmenter: Intl.Segmenter | undefined;
-  return wordsOf(text).flatMap((word) => {
-    if (!hasUnspacedWords(word)) return [{ text: word, isApart: true }];
-    segmenter ??= new Intl.Segmenter(language, { granularity: "word" });
-    const pieces: Piece[] = [];
-    let opening = "";
-    for (const { segment } of segmenter.segment(word)) {
-      const last = pieces[pieces.length - 1];
-      if (/[\p{L}\p{N}]/u.test(segment)) {
-        pieces.push({ text: opening + segment, isApart: !last });
-        opening = "";
-      } else if (OPENS.test(segment) || !last) opening += segment;
-      else last.text += segment;
-    }
-    // Something has been opened, and nothing follows.
-    if (pieces.length) pieces[pieces.length - 1].text += opening;
-    else pieces.push({ text: opening, isApart: true });
-    return pieces;
-  });
-}
 const joined = (pieces: readonly Piece[]) =>
   pieces
     .map(({ text, isApart }, at) => (at && isApart ? ` ${text}` : text))

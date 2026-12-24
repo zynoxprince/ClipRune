@@ -25,6 +25,8 @@ describe("hashtags", () => {
     expect(cleanHashtag("#हिन्दी")).toBe("हिन्दी");
     expect(cleanHashtag("می‌خواهم")).toBe("می‌خواهم");
     expect(cleanHashtag("🔥")).toBe("");
+    // The same letter can be written as one sign or as two.
+    expect(cleanHashtag("cafe\u0301")).toBe("caf\u00e9");
   });
 
   it("stays within what a project may hold", () => {

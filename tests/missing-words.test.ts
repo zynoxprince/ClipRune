@@ -61,6 +61,15 @@ describe("what is not translated yet", () => {
     expect(missingIn(project, [])).toEqual([]);
   });
 
+  it("is nothing once all of it is translated", () => {
+    const cues = project.cues.map((cue) => ({
+      ...cue,
+      translated: { Spanish: "Ya" },
+    }));
+    const done = { ...first, texts: [textIn("fire", "🔥")] };
+    expect(missing([done, second], ["Spanish"], { cues })).toEqual([]);
+  });
+
   it("goes by what is seen in a clip as it was edited", () => {
     expect(missing([first], ["own"], { captionLanguage: "Spanish" })).toEqual([
       ["Spanish", ["Two", "Look"]],

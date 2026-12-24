@@ -289,6 +289,14 @@ describe("where a text is", () => {
       "word ".repeat(59).trim(),
     );
   });
+  it("leaves no word alone on the last line", () => {
+    const { drawn } = draw(
+      [text({ size: 10, text: "So this is what I do" })],
+      13,
+    );
+    const lines = drawn.filter(({ what }) => what === "letters");
+    expect(lines.map((line) => line.text)).toEqual(["So this is", "what I do"]);
+  });
   it("keeps the lines that somebody wrote, on the side they chose", () => {
     const lines = (align?: TextOverlay["align"]) =>
       draw([text({ text: "One\nand two", align })], 13).drawn.filter(

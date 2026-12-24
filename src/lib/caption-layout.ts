@@ -1,4 +1,5 @@
 import { wordsOf } from "./sentences";
+import { phrasesOf, piecesOf } from "./word-pieces";
 
 const segmenter =
   typeof Intl.Segmenter === "function"
@@ -11,43 +12,69 @@ export const graphemes = (text: string): string[] =>
     : Array.from(text);
 export type CaptionWord = { text: string; index: number };
 export type CaptionLine = { text: string; words: CaptionWord[] };
-/** Wrap at words, and at characters for long URLs or scripts without spaces. */
-export function wrapCaption(
-  text: string,
+
+/** Where a word can end on one row and go on in the next, from best to worst. */
+const DIVISIONS = [
+  // Hyphens and addresses: "example.com/" and then "recipes".
+  (word: string) => word.split(/(?<=[-–—/?&])(?=[^-–—/?&])/u),
+  phrasesOf,
+  (word: string) => piecesOf(word).map(({ text }) => text),
+  graphemes,
+];
+/** Parts of a word that fit into a row. Most words have only one. */
+const partsOf = (
+  word: string,
+  fits: (text: string) => boolean,
+  [divide, ...worse] = DIVISIONS,
+): string[] =>
+  !divide || fits(word)
+    ? [word]
+    : divide(word).flatMap((part) => partsOf(part, fits, worse));
+type Measure = (text: string) => number;
+/** The parts of each word that go into rows of this width. */
+const dividedFor = (text: string, maxWidth: number, measure: Measure) =>
+  wordsOf(text).map((word) =>
+    partsOf(word, (part) => measure(part) <= maxWidth),
+  );
+function fillRows(
+  divided: readonly string[][],
   maxWidth: number,
-  measure: (text: string) => number,
+  measure: Measure,
 ): CaptionLine[] {
   const lines: CaptionLine[] = [];
   let words: CaptionWord[] = [];
+  const textOf = (words: readonly CaptionWord[]) =>
+    words.map(({ text }) => text).join(" ");
   const flush = () => {
-    if (words.length)
-      lines.push({ text: words.map((w) => w.text).join(" "), words });
+    if (words.length) lines.push({ text: textOf(words), words });
     words = [];
   };
-  wordsOf(text).forEach((token, index) => {
-    if (measure(token) > maxWidth) {
-      flush();
-      let part = "";
-      for (const char of graphemes(token)) {
-        if (part && measure(part + char) > maxWidth) {
-          words = [{ text: part, index }];
-          flush();
-          part = char;
-        } else part += char;
-      }
-      if (part) words = [{ text: part, index }];
-    } else {
-      if (
-        words.length &&
-        measure([...words.map((w) => w.text), token].join(" ")) > maxWidth
-      )
-        flush();
-      words.push({ text: token, index });
-    }
+  divided.forEach((parts, index) => {
+    // A word that needs several rows begins on one of its own.
+    if (parts.length > 1) flush();
+    parts.forEach((part, at) => {
+      const alone = { text: part, index };
+      const more = at
+        ? [{ text: words[0].text + part, index }]
+        : [...words, alone];
+      const isFull = measure(textOf(more)) > maxWidth;
+      if (isFull) flush();
+      words = isFull ? [alone] : more;
+    });
   });
   flush();
   return lines;
 }
+/**
+ * Wraps at words. Only one that is wider than a row is divided, such as a long
+ * address, or a sentence in a script that has no spaces.
+ */
+export const wrapCaption = (
+  text: string,
+  maxWidth: number,
+  measure: Measure,
+): CaptionLine[] =>
+  fillRows(dividedFor(text, maxWidth, measure), maxWidth, measure);
 /**
  * The same in lines of about the same width, so that no word is left alone on
  * the last one. There are as many of them, and no word is broken for it.
@@ -55,19 +82,18 @@ export function wrapCaption(
 export function wrapEvenly(
   text: string,
   maxWidth: number,
-  measure: (text: string) => number,
+  measure: Measure,
 ): CaptionLine[] {
-  let lines = wrapCaption(text, maxWidth, measure);
+  const divided = dividedFor(text, maxWidth, measure);
+  let lines = fillRows(divided, maxWidth, measure);
   const { length } = lines;
   if (length < 2) return lines;
-  const words = wordsOf(text).map(measure);
   /** One needs more lines than there are, and the other does not. */
-  let narrow = Math.max(0, ...words.filter((width) => width <= maxWidth));
-  let wide = maxWidth;
+  let [narrow, wide] = [0, maxWidth];
   // A line does not have to be even to the pixel.
   while (wide - narrow > maxWidth / 100) {
     const middle = (narrow + wide) / 2;
-    const tried = wrapCaption(text, middle, measure);
+    const tried = fillRows(divided, middle, measure);
     if (tried.length > length) narrow = middle;
     else [wide, lines] = [middle, tried];
   }

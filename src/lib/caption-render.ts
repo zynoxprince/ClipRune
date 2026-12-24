@@ -508,17 +508,13 @@ export function drawCaption(
   }
 
   const shown = applyCase(tokens.join(" "), casing, language);
+  const measure = (text: string) => ctx.measureText(text).width;
   const wrap = () => {
     const below = layOut();
     ctx.font = fontFor(project, size);
     ctx.direction = direction;
-    const lines = wrapCaption(
-      shown,
-      width * 0.85,
-      (text) => ctx.measureText(text).width,
-    );
-    const own = lines.length * size * LINE;
-    return { lines, below, own, all: own + (below?.height ?? 0) };
+    const own = wrapCaption(shown, width * 0.85, measure).length * size * LINE;
+    return { below, own, all: own + (below?.height ?? 0) };
   };
   let block = wrap();
   // Fit unusually long imported captions and keep their block inside the frame.
@@ -526,7 +522,8 @@ export function drawCaption(
     size *= 0.9;
     block = wrap();
   }
-  const { lines, below } = block;
+  const { below } = block;
+  const lines = wrapEvenly(shown, width * 0.85, measure);
   const lineHeight = size * LINE;
   const top = topOf(block.all);
   const startY = top + lineHeight / 2;

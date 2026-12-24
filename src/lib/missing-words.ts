@@ -14,8 +14,8 @@ export function missingIn(
   videos: readonly BatchVideo[],
 ): Missing[] {
   const clips = new Map<LanguageName, Map<string, Clip>>();
-  for (const { clip, language } of videos)
-    for (const name of language ? [language] : ownLanguages(project, clip))
+  for (const { clip } of videos)
+    for (const name of ownLanguages(project, clip))
       if (name !== "original")
         clips.set(name, (clips.get(name) ?? new Map()).set(clip.id, clip));
   return [...clips].flatMap(([language, byId]) => {

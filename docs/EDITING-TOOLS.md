@@ -91,6 +91,7 @@ Every cut is listed, can be listened to and restored. Cuts are kept in the time 
 - **Styles**, 9 fonts, letter case, entrances, outline, colors and the number of words on screen. **Vertical position** can also be dragged on the picture, where it snaps to the middle and the safe area.
 - **Highlight key words** colors the most important word of a caption, and **Add emoji** places a fitting one now and then. **Quick pick** decides on the device, in the same languages as [the search for clips](#find-clips); **Pick with AI** asks your model, and only words that really occur are accepted.
 - Word by word styles follow the real timing of each word where a cloud model has measured it, and an even split otherwise.
+- What needs several rows gets rows of about the same width, so that no word is left alone on the last one. In languages without spaces, such as Japanese, Chinese and Thai, a row ends between phrases and not inside of a word.
 - Captions can be seen in [another language, or in two](#other-languages), for all clips or for one.
 - Captions in Hindi can have [Latin letters](#hindi-in-latin-letters).
 - **Save this style for other videos** keeps all of it for the next ones, see [your styles](#templates-and-effects).
@@ -172,7 +173,7 @@ Names are a part of the project and its backups. They are not sent to AI models.
 
 Everything that is written on the picture, apart from what is said.
 
-- The **title** is what people read first. It can stay for the first seconds or for the whole clip.
+- The **title** is what people read first. It can stay for the first seconds or for the whole clip. `Enter` begins a new row, here and in every other text.
 - **Add text**, or `T`, puts your own words at the playhead, and a press on an emoji adds that. Drag it on the picture to move it, use its corners to size and turn it, and press it twice to write. It snaps to the middle and to the safe area.
 - Six **looks** decide on letters, color and entrance together. **Font, place and motion** has every setting by itself; **Type** writes a text letter by letter. A new text looks like the one before, so that they go together.
 - Every text has a row on the timeline, where it can be moved and stretched. **Show it in the whole clip** is for names and labels. **Add it to every clip** puts it at the same moment of all others: as long after the start, or before the end.

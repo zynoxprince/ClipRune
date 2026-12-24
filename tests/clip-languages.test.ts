@@ -85,14 +85,15 @@ describe("the language for a new post", () => {
     { id: "1", start: 0, end: 5, text: "Hi", translated: { Spanish: "Hola" } },
     { id: "2", start: 5, end: 10, text: "Bye", translated: { German: "" } },
     { id: "3", start: 10, end: 15, text: " " },
+    { id: "4", start: 20, end: 25, text: "Yes", translated: { Spanish: "Sí" } },
   ];
   const from = (start: number, end: number) => ({ start, end });
 
   it("is one in which something is said in the clip", () => {
     expect(isSaidIn({ cues }, from(0, 5), "Spanish")).toBe(true);
     expect(isSaidIn({ cues }, from(4.9, 9), "Spanish")).toBe(true);
-    // Another caption is translated, but that is not in this clip.
-    expect(isSaidIn({ cues }, from(5, 10), "Spanish")).toBe(false);
+    // Others are translated, but they end or begin next to this clip.
+    expect(isSaidIn({ cues }, from(5, 20), "Spanish")).toBe(false);
     expect(isSaidIn({ cues }, from(5, 10), "German")).toBe(false);
     expect(isSaidIn({ cues }, from(5, 10), "original")).toBe(true);
     expect(isSaidIn({ cues }, from(10, 15), "original")).toBe(false);
@@ -254,7 +255,7 @@ describe("writing on a clip", () => {
         {
           headline: "  ",
           texts: { hours: "" },
-          post: { title: "\n", hashtags: [] },
+          post: { title: "\n", caption: " ", hashtags: [] },
         },
         "Spanish",
       ).translated,
@@ -276,9 +277,9 @@ describe("writing on a clip", () => {
     expect(next.headline).toBeUndefined();
     expect(next.post).toBeUndefined();
     // A text is still there without words, until somebody removes it.
-    expect(
-      withWords(clip(), { texts: { hours: "" } }).texts?.map(({ id }) => id),
-    ).toEqual(["hours", "fire"]);
+    expect(withWords(clip(), { texts: { hours: "" } }).texts).toEqual([
+      ...[textIn("hours", ""), textIn("fire", "🔥")],
+    ]);
   });
 
   it("begins a post with any of its parts", () => {

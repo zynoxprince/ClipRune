@@ -1,6 +1,11 @@
 import { shownText, type Bleeping } from "./bleeps";
 import { captionFontSpec } from "./caption-fonts";
-import { captionDirection, graphemes, wrapCaption } from "./caption-layout";
+import {
+  captionDirection,
+  graphemes,
+  wrapCaption,
+  wrapEvenly,
+} from "./caption-layout";
 import { captionEntrance, EMOJI_FONT } from "./caption-render";
 import { outputClock, type ClipRange } from "./cuts";
 import { contrastInk, roundedRect, type OverlayBox } from "./overlay-render";
@@ -159,7 +164,7 @@ function drawText(
   const measure = (text: string) => ctx.measureText(text).width;
   let size = (width * letterSize(item.size, project.aspect)) / 100;
   const padding = () => size * (style === "box" ? BOX_PAD : PLAIN_PAD);
-  const layout = () => {
+  const layout = (wrap = wrapCaption) => {
     const room = width * WIDEST - 2 * padding();
     ctx.font = sticker
       ? `${size}px ${EMOJI_FONT}`
@@ -168,9 +173,7 @@ function drawText(
     return words
       .split("\n")
       .flatMap((part) =>
-        part.trim()
-          ? wrapCaption(part, room, measure).map(({ text }) => text)
-          : [""],
+        part.trim() ? wrap(part, room, measure).map(({ text }) => text) : [""],
       );
   };
   let lines = layout();
@@ -181,6 +184,7 @@ function drawText(
     size *= 0.92;
     lines = layout();
   }
+  lines = layout(wrapEvenly);
   const pad = padding();
   const reaches = lines.map((line) => (line ? measure(line) / 2 + pad : 0));
   // Emoji fill more or less of their line, depending on who made them.

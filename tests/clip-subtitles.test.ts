@@ -311,6 +311,9 @@ describe("subtitles in other languages", () => {
       "original",
     );
     expect(fileLanguage(said("Hmm", undefined), "original")).toBe("original");
+    // A title in English has files of its own.
+    const clips = [clip({ translated: { English: { headline: "Hi" } } })];
+    expect(fileLanguage({ ...talk, clips }, "original")).toBe("original");
   });
 
   it("keep all of a translation where only words of the original are cut", () => {

@@ -114,6 +114,19 @@ describe("caption drawing", () => {
     expect(draw(short, 2.5).shown).toEqual(["is really"]);
     expect(draw(short, 4.5).shown).toEqual(["good"]);
   });
+  it("has rows of about the same width", () => {
+    const said = "So you quit your job, just like that?";
+    const cues = [{ id: "cue", start: 0, end: 5, text: said }];
+    const rows = (width: number) => {
+      const { calls, context } = canvas();
+      const styled = project({ cues, words: [] });
+      drawCaption(context, styled, 1, width, 1000);
+      return calls.map((call) => call.text);
+    };
+    expect(rows(1000)).toEqual([said]);
+    // 27 letters would fit into the first one: "So you quit your job, just".
+    expect(rows(320)).toEqual(["So you quit your", "job, just like that?"]);
+  });
   it("leaves words out of the picture when the clip cuts them out", () => {
     const cuts: Clip["cuts"] = [{ start: 0, end: 0.95, kind: "filler" }];
     expect(draw(project(), 1.5, { cuts }).shown).toEqual([
@@ -399,6 +412,31 @@ describe("clip titles", () => {
     expect(paint(3).shown).toEqual([]);
     expect(paint(1, { headline: "  " }).shown).toEqual([]);
     expect(paint(1, { headline: undefined }).boxes.headline).toBeUndefined();
+  });
+  it("have the rows that somebody has typed", () => {
+    const shown = (headline: string) => paint(1, { headline }).shown;
+    expect(shown("She quit her job\nto bake bread")).toEqual([
+      "She quit her job",
+      "to bake bread",
+    ]);
+    // An empty one would only be a hole between the others.
+    expect(shown("One\n\n two \n")).toEqual(["One", "two"]);
+    const { boxes } = paint(1, { headline: "One\ntwo" });
+    const one = paint(1, { headline: "One two" }).boxes.headline!;
+    expect(boxes.headline!.height).toBeCloseTo(one.height * 2);
+  });
+  it("have rows of about the same width where one is not enough", () => {
+    const headline =
+      "Nobody tells you how much money a bakery needs before it has sold even a single loaf of bread";
+    const { shown } = paint(1, { headline });
+    expect(shown).toEqual([
+      "Nobody tells you how much money a bakery needs",
+      "before it has sold even a single loaf of bread",
+    ]);
+    // Those that somebody has typed stay what they are.
+    expect(paint(1, { headline: `Wait\n${headline}` }).shown).toEqual([
+      ...["Wait", ...shown],
+    ]);
   });
   it("are seen in the language of the captions", () => {
     const texts = [textIn("note", "Look here"), textIn("fire", "🔥")];

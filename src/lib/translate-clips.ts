@@ -56,7 +56,7 @@ function linesOn(clip: Clip): Line[] {
     {
       id: idOf(clip, "post", "tags"),
       text: formatHashtags(post?.hashtags ?? []),
-      said: ({ post }) => post?.hashtags && formatHashtags(post.hashtags),
+      said: ({ post }) => formatHashtags(post?.hashtags ?? []),
     },
   ];
   return lines.filter(hasWords);
@@ -131,7 +131,6 @@ export function outOf(done: number, lines: Lines): string {
 
 /** Machines do not know how long a title can be. */
 function within(text: string, most: number): string {
-  if (text.length <= most) return text;
   let short = "";
   for (const letter of graphemes(text)) {
     if (short.length + letter.length > most) break;
@@ -142,9 +141,8 @@ function within(text: string, most: number): string {
 const signsOf = (text: string) => text.replace(/\s/gu, "");
 /** What had several lines has them again, although a translator gave one. */
 function inRows(text: string, before: string, language: LanguageName): string {
-  const rows = linesOf(before);
-  if (rows.length < 2 || linesOf(text).length > 1) return text;
-  const shared = shareOut(text, rows, language);
+  if (linesOf(text).length > 1) return text;
+  const shared = shareOut(text, linesOf(before), language);
   // Where there are too few words for that, it says some of them twice.
   return signsOf(shared.join("")) === signsOf(text) ? shared.join("\n") : text;
 }

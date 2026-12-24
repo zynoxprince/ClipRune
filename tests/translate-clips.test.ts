@@ -133,6 +133,13 @@ describe("what is written on clips, for a translator", () => {
       expect(Object.keys(translated!)).toEqual(["Spanish"]);
     for (const line of clipLines([clip()]))
       expect(line).not.toHaveProperty("translated");
+    // Ids can be anything, also the name of something that every object has.
+    const other = clip({
+      texts: [textIn("constructor", "Open daily")],
+      translated: { Spanish: { texts: { hours: "Abierto" } } },
+    });
+    for (const line of clipLines([other]))
+      expect(line).not.toHaveProperty("translated");
   });
 
   it("is there in a language however somebody has divided a post", () => {
@@ -197,6 +204,25 @@ describe("a translation of what is written on clips", () => {
     expect(withTranslatedLines(clips, "Spanish", lines)).toBe(clips);
   });
 
+  it("has as many rows on the picture as there were", () => {
+    const before = [clip({ texts: [textIn("hours", "Open\ndaily")] })];
+    const lines = translated(before, inSpanish);
+    const [next] = withTranslatedLines(before, "Spanish", lines);
+    expect(next.translated?.Spanish?.texts).toEqual({
+      hours: "Abierto\na diario",
+    });
+  });
+
+  it("knows a post that was written on another system", () => {
+    const caption = "Try it.\r\n\r\nIt is good.\rTry it.";
+    const before = [clip({ post: { title: "", caption, hashtags: [] } })];
+    const lines = translated(before, inSpanish);
+    const [next] = withTranslatedLines(before, "Spanish", lines);
+    expect(next.translated?.Spanish?.post).toEqual({
+      caption: "Pruébalo.\n\nEstá bueno.\nPruébalo.",
+    });
+  });
+
   it("does not divide what somebody else has divided already", () => {
     const [next] = withTranslatedLines(
       [clip()],
@@ -256,7 +282,7 @@ describe("a translation of what is written on clips", () => {
     ["# pan # tiendas pequeñas", ["pan", "tiendaspequeñas"]],
     ["pan, tiendas", ["pan", "tiendas"]],
     ["#pan tiendas", ["pan", "tiendas"]],
-    ["＃パン ＃店", ["パン", "店"]],
+    ["＃パン ＃小さな 店", ["パン", "小さな店"]],
   ])("makes hashtags of “%s”", (said, hashtags) => {
     const [next] = withTranslatedLines(
       [clip()],

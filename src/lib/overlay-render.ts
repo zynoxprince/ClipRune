@@ -1,6 +1,6 @@
 import { shownText } from "./bleeps";
 import { captionFontSpec } from "./caption-fonts";
-import { captionDirection, wrapCaption } from "./caption-layout";
+import { captionDirection, wrapCaption, wrapEvenly } from "./caption-layout";
 import { outputDuration, outputTimeAt, type ClipRange } from "./cuts";
 import { CORNER_MARGIN } from "./framing";
 import { ASPECTS, type Clip, type Corner, type Project } from "./types";
@@ -150,13 +150,14 @@ export function drawHeadline(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.direction = captionDirection(text);
-  const layout = () => {
+  const layout = (wrap = wrapCaption) => {
     ctx.font = font(size);
-    return wrapCaption(
-      text,
-      width * 0.8,
-      (part) => ctx.measureText(part).width,
-    );
+    // Whoever writes it can decide where a row ends.
+    return text
+      .split("\n")
+      .flatMap((row) =>
+        wrap(row, width * 0.8, (part) => ctx.measureText(part).width),
+      );
   };
   let lines = layout();
   while (
@@ -166,6 +167,7 @@ export function drawHeadline(
     size *= 0.92;
     lines = layout();
   }
+  lines = layout(wrapEvenly);
   const lineHeight = size * HEADLINE_LINE;
   const block = lines.length * lineHeight;
   const center =

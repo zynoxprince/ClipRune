@@ -143,7 +143,7 @@ export function videosOf(
     const { aspect, language } = video;
     const said = language ? clipInLanguage(clip, language) : clip;
     const shaped = alone(clipInShape(project, said, aspect));
-    return { ...video, clip: planAgain(alone(said), shaped, seen).clips[0] };
+    return { ...video, clip: planAgain(alone(clip), shaped, seen).clips[0] };
   });
 }
 
@@ -152,11 +152,12 @@ export type Several = { shapes: boolean; languages: boolean };
 /** What tells one of them from the others. */
 export function tellApart(
   project: Project,
-  { clip, aspect, language }: BatchVideo,
+  { clip, aspect }: Pick<BatchVideo, "clip" | "aspect">,
   { shapes, languages }: Several,
 ): string[] {
-  const seen = language ? [language] : ownLanguages(project, clip);
-  const names = seen.map((name) => nameIn(project, name)).join(" + ");
+  const names = ownLanguages(project, clip)
+    .map((name) => nameIn(project, name))
+    .join(" + ");
   return [...(shapes ? [aspect] : []), ...(languages ? [names] : [])];
 }
 /** The language of those who talk has a name, too, as far as it is known. */
