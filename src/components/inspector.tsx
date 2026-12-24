@@ -21,7 +21,9 @@ import {
 import type { Style } from "@/lib/style-templates";
 import {
   isDrawn,
+  type CaptionLanguage,
   type Clip,
+  type ClipWords,
   type Project,
   type VisualSettings,
 } from "@/lib/types";
@@ -100,6 +102,7 @@ export function Inspector({
   scenes,
   director,
   updateClip,
+  onWrite,
   styles: saved,
   onStyle,
   onSaveStyle,
@@ -142,6 +145,8 @@ export function Inspector({
   scenes: SceneTools;
   director: DirectorControls;
   updateClip: (changes: Partial<Clip>) => void;
+  /** Writes on the clip or its post, in one of its languages. */
+  onWrite: (words: ClipWords, language?: CaptionLanguage) => void;
   /** Styles of one's own, and what new projects start with. */
   styles: StyleTools;
   onStyle: (style: Style) => void;
@@ -154,7 +159,7 @@ export function Inspector({
   onTranscribe: () => void;
   /** Goes to the names and colors of those who talk. */
   onSpeakers: () => void;
-  /** Adds a language to captions, or what is missing of it. */
+  /** Adds a language to all that is written, or what is missing of it. */
   onTranslate: (language?: LanguageName) => void;
 }) {
   const styling = STYLING.has(tab);
@@ -217,8 +222,9 @@ export function Inspector({
             project={project}
             clip={clip}
             tools={posts}
-            onChange={updateClip}
+            onWrite={onWrite}
             onTranscribe={onTranscribe}
+            onTranslate={onTranslate}
           />
         )}
         {tab === "post" && clip && (
@@ -237,8 +243,9 @@ export function Inspector({
             time={source.time}
             tools={texts}
             update={updateStyle}
-            updateClip={updateClip}
+            onWrite={onWrite}
             onShow={onShowText}
+            onTranslate={onTranslate}
             notify={notify}
             scope={scopePicker}
           />

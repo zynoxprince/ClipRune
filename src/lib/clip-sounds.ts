@@ -1,3 +1,4 @@
+import { clipIn, shownLanguage } from "./clip-languages";
 import {
   heardIn,
   outputClock,
@@ -28,7 +29,7 @@ export type HeardSound<Sound = AnySound> = {
 };
 /** What happens in the picture that can have a sound, best with its settings. */
 type Pictured = Partial<Project> & Pick<Project, "cues">;
-type Heard = ClipRange & Pick<Clip, "texts" | "sounds">;
+type Heard = ClipRange & Pick<Clip, "texts" | "sounds" | "translated">;
 type ClipSounds = HeardSound<SoundChoice>[];
 
 /** In the order in which they are heard, or nothing for an empty list. */
@@ -169,18 +170,20 @@ const soundsFor: Record<
         time: clock(start) + 0.05,
         gain: 1,
       })),
-  texts: (_, clip, clock) =>
-    visibleTexts(clip).map((item) => {
-      const time = clock(item.start);
-      return isTyped(item)
-        ? {
-            sound: "typing",
-            time,
-            gain: 1,
-            seconds: typingSeconds(item.text, clock(item.end) - time),
-          }
-        : { sound: "pop", time, gain: 1 };
-    }),
+  texts: (project, clip, clock) =>
+    visibleTexts(clipIn(clip, shownLanguage(project)))
+      .filter(({ text }) => text.trim())
+      .map((item) => {
+        const time = clock(item.start);
+        return isTyped(item)
+          ? {
+              sound: "typing",
+              time,
+              gain: 1,
+              seconds: typingSeconds(item.text, clock(item.end) - time),
+            }
+          : { sound: "pop", time, gain: 1 };
+      }),
   emoji({ captionEmoji, captionStyle, cues }, clip, clock) {
     if (!captionEmoji || captionStyle === "none") return [];
     const isHeard = heardIn(clip);

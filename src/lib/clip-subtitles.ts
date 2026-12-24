@@ -7,6 +7,7 @@ import {
   type InLanguage,
 } from "./caption-languages";
 import { captionWords, secondLine } from "./caption-words";
+import { languagesIn } from "./clip-languages";
 import { normalizeCuts, outputClock, speedOf, type ClipRange } from "./cuts";
 import { languageCode, languageOf } from "./languages";
 import { serializeSubtitles } from "./transcript";
@@ -84,14 +85,14 @@ export function clipLanguages(
   return others.length ? ["original", ...others] : [];
 }
 
-/** Tells files with the same captions in several languages apart. */
+/** Tells files that say the same in several languages apart. */
 export function fileLanguage(
-  { cues }: Pick<Project, "cues">,
+  project: Pick<Project, "cues"> & Partial<Pick<Project, "clips">>,
   language: CaptionLanguage,
 ): string {
   if (language !== "original") return languageCode(language);
-  const spoken = languageOf(cues);
-  return spoken && !languagesOf(cues).includes(spoken)
+  const spoken = languageOf(project.cues);
+  return spoken && !languagesIn(project).includes(spoken)
     ? languageCode(spoken)
     : language;
 }

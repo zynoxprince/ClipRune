@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { draftPost, writePosts } from "@/lib/social-post";
-import type { PostCopy, Project } from "@/lib/types";
+import type { CaptionLanguage, PostCopy, Project } from "@/lib/types";
 
 export type PostTools = ReturnType<typeof usePosts>;
 type Posts = Map<string, PostCopy>;
@@ -22,8 +22,8 @@ export function usePosts({
   apiKey: string;
   model: string;
   notify: (message: string, undo?: string) => void;
-  /** Saves them; returns whether that worked. */
-  onPosts: (posts: Posts) => boolean;
+  /** Saves them in a language; returns whether that worked. */
+  onPosts: (posts: Posts, language: CaptionLanguage) => boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const running = useRef<AbortController | null>(null);
@@ -32,17 +32,24 @@ export function usePosts({
   const chosen = (project: Project, ids: readonly string[]) =>
     project.clips.filter((clip) => ids.includes(clip.id));
 
-  function draft(ids: readonly string[]) {
+  function draft(ids: readonly string[], language: CaptionLanguage) {
     const project = projectRef.current;
     if (!project) return;
     const posts: Posts = new Map(
-      chosen(project, ids).map((clip) => [clip.id, draftPost(project, clip)]),
+      chosen(project, ids).map((clip) => [
+        clip.id,
+        draftPost(project, clip, language),
+      ]),
     );
-    if (posts.size && onPosts(posts))
+    if (posts.size && onPosts(posts, language))
       notify(`Drafted ${count(posts.size)} on your device.`, "Undo");
   }
 
-  async function write(ids: readonly string[], wishes: string) {
+  async function write(
+    ids: readonly string[],
+    wishes: string,
+    language: CaptionLanguage,
+  ) {
     const project = projectRef.current;
     if (!project || running.current) return;
     const controller = new AbortController();
@@ -54,12 +61,14 @@ export function usePosts({
       await writePosts({
         project,
         clips: chosen(project, ids),
+        language,
         wishes,
         key: apiKey,
         model,
         signal,
         onPosts: (posts) => {
-          if (!signal.aborted && onPosts(posts)) written += posts.size;
+          if (!signal.aborted && onPosts(posts, language))
+            written += posts.size;
         },
       });
       if (written) notify(`Wrote ${count(written)}. Read before you publish.`);

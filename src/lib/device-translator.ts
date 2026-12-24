@@ -1,4 +1,5 @@
 import { languageCode, type LanguageName } from "./languages";
+import { isClipLine } from "./translate-clips";
 import type { Cue } from "./types";
 
 /**
@@ -31,13 +32,19 @@ export const hasTranslator = () =>
 /** The same words in other letters need no translator, whatever the browser. */
 export const isRespelling = (from: LanguageName, into: LanguageName) =>
   from === "Hindi" && into === "Hinglish";
-/** What captions say once they are written like that, by their ids. */
+/** What captions and lines of clips say if they are written like that. */
 export async function respell(
-  captions: readonly Cue[],
+  lines: readonly Cue[],
 ): Promise<Map<string, string>> {
-  const { latinCaptions } = await import("./latin-captions");
-  const { cues } = latinCaptions({ cues: [...captions] });
-  return new Map(cues.map(({ id, text }) => [id, text]));
+  const { latinCaptions, latinLine } = await import("./latin-captions");
+  const written = lines.filter(isClipLine);
+  const { cues } = latinCaptions({
+    cues: lines.filter((line) => !isClipLine(line)),
+  });
+  return new Map([
+    ...written.map(({ id, text }) => [id, latinLine(text)] as const),
+    ...cues.map(({ id, text }) => [id, text] as const),
+  ]);
 }
 
 /** Hinglish is Hindi for a translator, and gets its letters here. */

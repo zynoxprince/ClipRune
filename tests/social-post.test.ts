@@ -1,15 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  captionText,
-  cleanHashtag,
   clipSentences,
   describeFit,
   draftPost,
-  formatHashtags,
-  isEmptyPost,
   lengthOnX,
-  parseHashtags,
-  postText,
   readPosts,
   writePosts,
 } from "@/lib/social-post";
@@ -125,44 +119,8 @@ describe("drafting a post on the device", () => {
   });
 });
 
-describe("hashtags", () => {
-  it("reads whatever somebody types", () => {
-    expect(parseHashtags("#one, two  #Three;four #TWO # 2025 a-b")).toEqual([
-      "one",
-      "two",
-      "Three",
-      "four",
-      "ab",
-    ]);
-    expect(parseHashtags("a ".repeat(3) + "b")).toEqual(["a", "b"]);
-    expect(parseHashtags("")).toEqual([]);
-  });
-
-  it("keeps what other scripts need inside a word", () => {
-    expect(cleanHashtag("#हिन्दी")).toBe("हिन्दी");
-    expect(cleanHashtag("می‌خواهم")).toBe("می‌خواهم");
-    expect(cleanHashtag("🔥")).toBe("");
-  });
-
-  it("stays within what a project may hold", () => {
-    const many = Array.from({ length: 50 }, (_, index) => `tag${index}`);
-    expect(parseHashtags(many.join(" "))).toHaveLength(30);
-    expect(cleanHashtag("x".repeat(500))).toHaveLength(100);
-  });
-});
-
 describe("post text", () => {
   const post = { title: "Title", caption: "Line", hashtags: ["a", "b"] };
-
-  it("puts the parts where they are pasted", () => {
-    expect(captionText(post)).toBe("Line\n\n#a #b");
-    expect(postText(post)).toBe("Title\n\nLine\n\n#a #b");
-    expect(postText({ title: " ", caption: "Line", hashtags: [] })).toBe(
-      "Line",
-    );
-    expect(formatHashtags([])).toBe("");
-    expect(isEmptyPost({ title: " ", caption: "\n", hashtags: [] })).toBe(true);
-  });
 
   it("tells where it fits", () => {
     expect(describeFit(post)).toBe(
@@ -187,19 +145,19 @@ describe("post text", () => {
   });
 });
 
-describe("posts from an AI model", () => {
-  const answer = (posts: unknown) =>
-    new Response(
-      JSON.stringify({
-        choices: [{ message: { content: JSON.stringify({ posts }) } }],
-      }),
-    );
-  const request = {
-    key: "sk-test",
-    model: "some/model",
-    signal: new AbortController().signal,
-  };
+const answer = (posts: unknown) =>
+  new Response(
+    JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ posts }) } }],
+    }),
+  );
+const request = {
+  key: "sk-test",
+  model: "some/model",
+  signal: new AbortController().signal,
+};
 
+describe("posts from an AI model", () => {
   it("cleans what models like to add", () => {
     expect(
       readPosts(
@@ -375,6 +333,63 @@ describe("posts for captions in another language", () => {
     expect(draftPost(project, clip({ hook })).caption).not.toContain(hook);
     const original = { ...project, captionLanguage: "original" as const };
     expect(draftPost(original, clip({ hook })).caption).toContain(hook);
+  });
+
+  it("can be in a language that is not the one that people see", () => {
+    expect(draftPost(project, clip(), "original").title).toBe(
+      "How did you get your first ten customers?",
+    );
+    const original = { ...project, captionLanguage: undefined };
+    const post = draftPost(original, clip(), "Spanish");
+    expect(post.title).toBe("¿Cómo conseguiste tus primeros diez clientes?");
+    expect(post.hashtags.join(" ")).toMatch(/clientes|tienda/u);
+  });
+
+  it("have the title that somebody has translated", () => {
+    const titled = clip({
+      ...{ title: "My first customers", headline: "First customers" },
+      translated: { Spanish: { headline: "Mis primeros\nclientes" } },
+    });
+    expect(draftPost(project, titled).title).toBe("Mis primeros clientes");
+    expect(draftPost(project, titled, "original").title).toBe(
+      "My first customers",
+    );
+    // The name of the clip is in another language, so it is no title here.
+    expect(
+      draftPost(project, clip({ title: "My first customers" })).title,
+    ).toBe("¿Cómo conseguiste tus primeros diez clientes?");
+    // Without anything said in it, its name is better than nothing.
+    const silent = clip({ title: "My first customers", start: 28, end: 32 });
+    expect(draftPost(project, silent, "Spanish").title).toBe(
+      "My first customers",
+    );
+  });
+
+  it("are asked for in that language, with what is said in it", async () => {
+    const fetchImpl = vi.fn(async (..._call: Parameters<typeof fetch>) => {
+      void _call;
+      return answer([{ i: 0, title: "Uno", caption: "", hashtags: [] }]);
+    });
+    const ask = async (language?: "Spanish" | "Hindi" | "original") => {
+      await writePosts({
+        ...{ ...request, project, clips: [clip()], language },
+        ...{ onPosts: () => {}, fetchImpl },
+      });
+      return String(fetchImpl.mock.lastCall![1]?.body);
+    };
+    const spanish = await ask("Spanish");
+    expect(spanish).toContain("Write in Spanish");
+    expect(spanish).toContain("cuarenta tiendas");
+    expect(spanish).not.toContain("forty shops");
+    // A model can write in any language, whether or not captions have it.
+    const hindi = await ask("Hindi");
+    expect(hindi).toContain("Write in Hindi");
+    expect(hindi).toContain("also where the transcript is in another language");
+    expect(hindi).toContain("forty shops");
+    const original = await ask();
+    expect(original).toContain("Write in the language of the transcript");
+    expect(original).toContain("forty shops");
+    expect(original).not.toMatch(/LANGUAGE|undefined/u);
   });
 
   it("go by a clip's own language", () => {

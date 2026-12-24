@@ -1,6 +1,7 @@
 "use client";
 import { useId, useState } from "react";
 import { FileText } from "lucide-react";
+import { nameOfLanguage } from "@/lib/caption-languages";
 import {
   clipLanguages,
   fileLanguage,
@@ -9,7 +10,6 @@ import {
 import { download, safeName } from "@/lib/media";
 import { clipTranscript } from "@/lib/plain-transcript";
 import type { CaptionLanguage, Clip, Project } from "@/lib/types";
-import { nameOfLanguage } from "./caption-languages";
 import styles from "./caption-files.module.css";
 
 /** Captions of a clip as files, in every language that they are there in. */

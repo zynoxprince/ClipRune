@@ -4,20 +4,18 @@ import { Languages } from "lucide-react";
 import { SECOND_SIZE } from "@/lib/caption-render";
 import {
   languagesInUse,
-  languagesOf,
+  nameOfLanguage,
   untranslated,
 } from "@/lib/caption-languages";
-import { languageLabel, type LanguageName } from "@/lib/languages";
+import { languagesIn } from "@/lib/clip-languages";
+import type { LanguageName } from "@/lib/languages";
 import { wordsIn } from "@/lib/translate-captions";
 import { captionsIn } from "@/lib/translation-edits";
 import type { CaptionLanguage, Project, VisualSettings } from "@/lib/types";
 import { Choice, Slider } from "./controls";
-import { captionCount } from "./translation-parts";
+import { NotTranslated } from "./translation-parts";
 
 const OWN = "#ffffff";
-/** What captions are called in a language, or in the one of those who talk. */
-export const nameOfLanguage = (language: CaptionLanguage) =>
-  language === "original" ? "As it was said" : languageLabel(language);
 
 /** Lets people choose which languages of their captions are seen, and how. */
 export function CaptionLanguages({
@@ -42,10 +40,10 @@ export function CaptionLanguages({
     () => wordsIn({ cues, clips }, { onlyClips: true }).captions,
     [cues, clips],
   );
-  // One that is chosen has to be there, even if no caption has it anymore.
+  // One that is chosen has to be there, even if nothing is in it anymore.
   const known = [
     ...new Set([
-      ...languagesOf(cues),
+      ...languagesIn({ cues, clips }),
       ...languagesInUse({ ...project, clips: [] }),
     ]),
   ].sort();
@@ -60,8 +58,8 @@ export function CaptionLanguages({
     );
   const missing = ([first, second] as const).flatMap((language) => {
     if (language === "original" || language === "none") return [];
-    const count = untranslated(said, language).length;
-    return count ? [{ language, count }] : [];
+    const lines = untranslated(said, language);
+    return lines.length ? [{ language, lines }] : [];
   });
   const all: CaptionLanguage[] = ["original", ...known];
   return (
@@ -144,13 +142,13 @@ export function CaptionLanguages({
           )}
         </div>
       )}
-      {missing.map(({ language, count }) => (
-        <p className="hint" key={language}>
-          {captionCount(count)} in your clips {count === 1 ? "has" : "have"} no{" "}
-          {language} yet.{" "}
-          <button className="text-link" onClick={() => onTranslate(language)}>
-            Translate {count === 1 ? "it" : "them"}
-          </button>
+      {missing.map((which) => (
+        <p className="hint" key={which.language}>
+          <NotTranslated
+            {...which}
+            where="in your clips"
+            onTranslate={onTranslate}
+          />
         </p>
       ))}
       <button className="text-link" onClick={() => onTranslate()}>

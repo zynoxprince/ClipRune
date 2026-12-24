@@ -6,6 +6,12 @@ import { hasTranslator, isRespelling } from "@/lib/device-translator";
 import { tellOutside } from "@/lib/done-notice";
 import { languageOf, type LanguageName } from "@/lib/languages";
 import { leftOf, saidIn } from "@/lib/translate-captions";
+import {
+  alongWith,
+  amountOf,
+  clipLines,
+  isClipLine,
+} from "@/lib/translate-clips";
 import { saidByRun } from "@/lib/translation";
 import {
   keepTranslationChoices,
@@ -14,6 +20,7 @@ import {
   type TranslationChoices,
   type TranslatorKind,
 } from "@/lib/translation-choices";
+import { allLines } from "@/lib/translation-edits";
 import type { RunKeeper } from "@/lib/translation-run";
 import type { Cue, Project, TranslationRun } from "@/lib/types";
 import { Choice } from "./controls";
@@ -31,14 +38,16 @@ import {
 import styles from "./translation-dialog.module.css";
 import { useWakeLock } from "./use-wake-lock";
 
-/** What captions say in one more language, and how they are seen from now on. */
+/** What a project says in one more language, and how it is seen from now on. */
 export type Translated = {
   language: LanguageName;
-  /** By the ids of the captions. */
+  /** By the ids of captions, and of the lines that are written on clips. */
   texts: ReadonlyMap<string, string>;
   /** Along with what was said. */
   both: boolean;
 };
+
+type Done = ReadonlyMap<string, string | undefined>;
 
 export function TranslationDialog({
   project,
@@ -73,7 +82,11 @@ export function TranslationDialog({
   onClose: () => void;
 }) {
   const { cues, clips } = project;
-  const spoken = useMemo(() => languageOf(cues), [cues]);
+  const written = useMemo(() => clipLines(clips), [clips]);
+  const spoken = useMemo(
+    () => languageOf(cues) ?? languageOf(written),
+    [cues, written],
+  );
   const [from, setFrom] = useState(spoken ?? "English");
   const [{ by, into, both }, setChoices] = useState(() => {
     const kept = readTranslationChoices();
@@ -97,9 +110,10 @@ export function TranslationDialog({
     };
   });
   const [onlyClips, setOnlyClips] = useState(true);
+  const [alsoTexts, setAlsoTexts] = useState(true);
   const [isAgain, setAgain] = useState(false);
-  /** Captions that somebody has translated here just now. */
-  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  /** What somebody has translated here just now, or has tried to. */
+  const [done, setDone] = useState<Done>(new Map());
   const [work, setWork] = useState<AbortController>();
   const [problem, setProblem] = useState<string>();
   /** Somebody looks at the saved ones. They have their place in two views. */
@@ -109,11 +123,15 @@ export function TranslationDialog({
   useEffect(() => () => work?.abort(), [work]);
 
   const said = useMemo(
-    () => saidIn({ cues, clips }, { onlyClips }),
-    [cues, clips, onlyClips],
+    () =>
+      alongWith(
+        alsoTexts ? written : [],
+        saidIn({ cues, clips }, { onlyClips }),
+      ),
+    [cues, clips, written, onlyClips, alsoTexts],
   );
   const isMissing = (cue: Cue) => !cue.translated?.[into];
-  const { passages, captions } = useMemo(
+  const { passages, captions: lines } = useMemo(
     () =>
       leftOf(
         said,
@@ -122,7 +140,7 @@ export function TranslationDialog({
       ),
     [said, isAgain, into, done],
   );
-  const missing = said.captions.filter(isMissing).length;
+  const translated = said.captions.filter((cue) => !isMissing(cue));
   const { all, inClips } = said.count;
 
   function choose(changes: Partial<TranslationChoices>) {
@@ -134,7 +152,7 @@ export function TranslationDialog({
     if (isRespelling(from, changes.into))
       setChoices((before) => ({ ...before, by: "device" }));
     setAgain(false);
-    setDone(new Set());
+    setDone(new Map());
   }
   function apply(texts: Translated["texts"]) {
     const failure = onApply({ language: into, texts, both });
@@ -142,7 +160,7 @@ export function TranslationDialog({
     return !failure;
   }
   const task: TranslationTask = {
-    ...{ into, passages, captions, isAgain, isBusy },
+    ...{ into, passages, lines, isAgain, isBusy },
     begin() {
       const next = new AbortController();
       setWork(next);
@@ -151,20 +169,20 @@ export function TranslationDialog({
     },
     stop: () => work?.abort(),
     end: () => setWork(undefined),
-    finish(texts, tried) {
-      const open = cues.filter((cue) => isAgain || isMissing(cue));
-      const wanted = new Map(
-        open.flatMap(({ id }) => {
-          const text = texts.get(id);
-          return text ? [[id, text] as const] : [];
-        }),
-      );
-      if (!apply(wanted)) return;
-      const next = new Set(done);
-      for (const { id } of tried ?? []) next.add(id);
-      for (const id of texts.keys()) next.add(id);
+    finish(texts, tried = []) {
+      const next = new Map(done);
+      for (const { id } of tried) if (!next.has(id)) next.set(id, undefined);
+      for (const [id, text] of texts) next.set(id, text);
+      // A post needs all of its lines, and some may have been there before.
+      const wanted = allLines(project).flatMap((line) => {
+        const text = isClipLine(line) ? next.get(line.id) : texts.get(line.id);
+        return text && (isAgain || isMissing(line))
+          ? [[line.id, text] as const]
+          : [];
+      });
+      if (!apply(new Map(wanted))) return;
       setDone(next);
-      if (!captions.every(({ id }) => next.has(id))) return;
+      if (!lines.every(({ id }) => next.has(id))) return;
       tellOutside("Your captions are translated", project.name);
       onClose();
     },
@@ -177,7 +195,7 @@ export function TranslationDialog({
     language: into,
     onLanguage: (into: LanguageName) => choose({ into }),
     onUse(run: TranslationRun) {
-      if (apply(saidByRun(run, cues))) onClose();
+      if (apply(saidByRun(run, allLines(project)))) onClose();
     },
     onRestore: (run: TranslationRun) => setProblem(onRestore(run)),
   };
@@ -192,8 +210,9 @@ export function TranslationDialog({
       }}
     >
       <p className="muted">
-        What was said stays as it is. Your captions get one more language, and
-        you choose what people see.
+        What was said stays as it is. Your{" "}
+        {written.length ? "clips" : "captions"} get one more language, and you
+        choose what people see.
       </p>
       <div className={styles.choices}>
         <div>
@@ -236,7 +255,24 @@ export function TranslationDialog({
             </span>
           </label>
         )}
-        {missing < said.captions.length && (
+        {written.length > 0 && cues.length > 0 && (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={alsoTexts}
+              disabled={isBusy}
+              onChange={(event) => setAlsoTexts(event.target.checked)}
+            />
+            <span>
+              Titles, texts and posts, too
+              <small>
+                {amountOf(written)} on your clips, so that people see one
+                language throughout.
+              </small>
+            </span>
+          </label>
+        )}
+        {translated.length > 0 && (
           <label className="check-row">
             <input
               type="checkbox"
@@ -244,14 +280,14 @@ export function TranslationDialog({
               disabled={isBusy}
               onChange={(event) => {
                 setAgain(event.target.checked);
-                setDone(new Set());
+                setDone(new Map());
               }}
             />
             <span>
               Translate everything again
               <small>
-                {missing
-                  ? `${captionCount(said.captions.length - missing)} have ${into} already, and keep it otherwise.`
+                {translated.length < said.captions.length
+                  ? `${amountOf(translated)} have ${into} already, and keep it otherwise.`
                   : `All of them have ${into} already.`}
               </small>
             </span>
@@ -263,7 +299,7 @@ export function TranslationDialog({
           {problem}
         </p>
       )}
-      {captions.length ? (
+      {lines.length ? (
         <div className={styles.ways}>
           <span className="field-label">Who translates</span>
           <Choice
@@ -282,6 +318,7 @@ export function TranslationDialog({
           ) : by === "ai" ? (
             <TranslateWithAi
               {...{ task, project, saved, apiKey, model, keeper }}
+              all={[...written, ...cues]}
               onSettings={() => onSettings(into)}
             />
           ) : (

@@ -85,6 +85,46 @@ describe("undo grouping", () => {
     const spanish = applyAppearance(project, { captionSecond: "Spanish" });
     expect(editSignature(project, spanish)).toBeNull();
   });
+  it("keeps typing one title, text or post in another language together", () => {
+    const { id } = project.clips[0];
+    const written = (translated: Clip["translated"], from = project) =>
+      withClip({ translated }, from);
+    const post = { title: "Lee", caption: "Ya", hashtags: ["uno"] };
+    const before = written({
+      Spanish: { headline: "Hola", texts: { note: "Mira", other: "Ya" }, post },
+      German: { headline: "Hallo" },
+    });
+    const { Spanish, German } = before.clips[0].translated!;
+    const edit = (words: Clip["translated"]) =>
+      editSignature(before, written(words, before));
+    const texts = { ...Spanish!.texts, note: "Mira aquí" };
+    expect(edit({ Spanish: { ...Spanish, headline: "Hola " }, German })).toBe(
+      `clip:${id}:Spanish:headline`,
+    );
+    expect(edit({ Spanish, German: { headline: "Hall" } })).toBe(
+      `clip:${id}:German:headline`,
+    );
+    expect(edit({ Spanish: { ...Spanish, texts }, German })).toBe(
+      `clip:${id}:Spanish:text:note`,
+    );
+    const caption = { ...post, caption: "Ya mismo" };
+    expect(edit({ Spanish: { ...Spanish, post: caption }, German })).toBe(
+      `clip:${id}:Spanish:post:caption`,
+    );
+    // The first letter and the last one belong to it.
+    expect(editSignature(project, written({ Hindi: { headline: "न" } }))).toBe(
+      `clip:${id}:Hindi:headline`,
+    );
+    expect(edit({ Spanish })).toBe(`clip:${id}:German:headline`);
+    // Whatever changes several of them is a step of its own.
+    expect(
+      edit({ Spanish: { ...Spanish, texts, headline: "Ay" }, German }),
+    ).toBeNull();
+    expect(edit(undefined)).toBeNull();
+    expect(edit({ German })).toBeNull();
+    // The very same words are no edit of any of them.
+    expect(edit({ Spanish: { ...Spanish }, German })).toBeNull();
+  });
   it("treats automatic cuts as part of moving a clip's edge", () => {
     const moved = withClip({ start: 1 });
     const cut = withClip({

@@ -1,4 +1,5 @@
 import { movementIn, projectForClip } from "./appearance";
+import { withTextsFrom } from "./clip-languages";
 import { soundsIn, sortSounds } from "./clip-sounds";
 import { cropFocusAtTime, MAX_CROP_KEYFRAMES } from "./crop-motion";
 import {
@@ -212,7 +213,7 @@ export function makeReel(
   const names = new Set(project.clips.map(({ title }) => title));
   let title = "Highlights";
   for (let count = 2; names.has(title); count++) title = `Highlights ${count}`;
-  return {
+  const reel: Clip = {
     id,
     title,
     reason: parts.some(({ line }) => line)
@@ -225,6 +226,8 @@ export function makeReel(
     ...(sounds && { sounds }),
     ...(Object.keys(appearance).length > 0 && { appearance }),
   };
+  const ids = new Map(texts?.map(({ id }) => [id, id]));
+  return parts.reduce((next, { clip }) => withTextsFrom(next, clip, ids), reel);
 }
 
 /**

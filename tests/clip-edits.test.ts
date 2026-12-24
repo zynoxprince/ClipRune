@@ -91,6 +91,34 @@ describe("splitClip", () => {
     )!;
     expect(bare.texts).toBeUndefined();
   });
+  it("gives each half its texts in every language, but one title", () => {
+    const texts = [text("early", 0, 2), text("over", 3, 5), text("late", 6, 8)];
+    const translated: Clip["translated"] = {
+      Spanish: {
+        headline: "Espera",
+        texts: { early: "Pronto", over: "Sobre", late: "Tarde" },
+        post: { title: "Mira" },
+      },
+      German: { texts: { late: "Spät" } },
+      French: { headline: "Attends" },
+    };
+    const split = (own: Clip) => splitClip(own, 4, {}, "b")!;
+    const [first, second] = split({ ...clip, texts, translated });
+    expect(first.translated).toEqual({
+      Spanish: {
+        headline: "Espera",
+        texts: { early: "Pronto", over: "Sobre" },
+        post: { title: "Mira" },
+      },
+      French: { headline: "Attends" },
+    });
+    expect(second.translated).toEqual({
+      Spanish: { texts: { over: "Sobre", late: "Tarde" } },
+      German: { texts: { late: "Spät" } },
+    });
+    for (const half of split({ ...clip, texts }))
+      expect(half).not.toHaveProperty("translated");
+  });
   it("gives each half the sounds that are heard in it", () => {
     const sounds = [1, 4, 7].map((time) => ({
       ...{ id: `${time}`, time, sound: "ding" as const },

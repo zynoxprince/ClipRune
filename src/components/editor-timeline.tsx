@@ -25,6 +25,7 @@ import { projectForClip } from "@/lib/appearance";
 import { dragHidden } from "@/lib/bleep-edits";
 import type { Hidden } from "@/lib/bleep-times";
 import { canSplit } from "@/lib/clip-edits";
+import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration, speedLabel, speedOf } from "@/lib/cuts";
 import { beginAt, dragCutaway } from "@/lib/cutaways";
 import { extentOf, soundName } from "@/lib/effect-sounds";
@@ -663,6 +664,13 @@ export function EditorTimeline({
       texts: followEdges(selected.texts, selected, { ...selected, ...drag }),
     }),
   };
+  /** What its texts say in the language in which it is seen. */
+  const said = new Map(
+    shown &&
+      clipIn(shown, shownLanguage(project, shown)).texts?.map(
+        ({ id, text }) => [id, text.trim()],
+      ),
+  );
   const inView = ({ start, end }: ClipRange) =>
     end > view.start && start < view.end;
   /** Position of a time range, cut off at the edges of the view. */
@@ -1021,13 +1029,13 @@ export function EditorTimeline({
                       ),
                     } as CSSProperties
                   }
-                  title={`${item.text}: drag to move, click to change`}
+                  title={`${said.get(item.id) || "No words yet"}: drag to move, click to change`}
                   onPointerDown={(event) =>
                     dragWords(event, item, "whole", selected)
                   }
                   onDoubleClick={() => texts.onWrite(item.id)}
                 >
-                  <span dir="auto">{item.text}</span>
+                  <span dir="auto">{said.get(item.id)}</span>
                   {(["start", "end"] as const).map((edge) => (
                     <i
                       key={edge}

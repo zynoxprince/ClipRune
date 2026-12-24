@@ -1,10 +1,10 @@
-.shapes {
+.choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
   gap: 8px;
 }
 
-.shapes button {
+.choices button {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -18,25 +18,25 @@
   text-align: left;
 }
 
-.shapes button[aria-pressed="true"] {
+.choices button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--tint);
   color: var(--tint-ink);
 }
 
-.shapes button:disabled {
+.choices button:disabled {
   opacity: 1;
   cursor: default;
 }
 
-.shapes strong {
+.choices strong {
   display: block;
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 600;
 }
 
-.shapes i {
+.choices i {
   flex: none;
   height: 22px;
   max-width: 30px;

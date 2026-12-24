@@ -3,6 +3,7 @@ import { correctClips, correctTranslations } from "@/lib/correct-clips";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { replaceWords } from "@/lib/replace-text";
 import type { Clip, Cue } from "@/lib/types";
+import { textIn } from "./helpers/texts";
 
 const cues = (...texts: string[]): Cue[] =>
   texts.map((text, at) => ({ id: `${at}`, start: at, end: at + 1, text }));
@@ -45,6 +46,35 @@ describe("texts of clips after their captions were corrected", () => {
     });
     expect(found.texts?.map(({ text }) => text)).toEqual(["ClipRune", "🔥"]);
   });
+  it("get them in every language, with their other words as they are", () => {
+    const [found] = correctClips(
+      [
+        clip({
+          texts: [textIn("note", "clip room now")],
+          translated: {
+            Spanish: {
+              headline: "Prueba clip room",
+              texts: { note: "clip room ya" },
+              post: { caption: "Con clip room.", hashtags: ["cliproom"] },
+            },
+            German: { headline: "Nichts" },
+          },
+        }),
+      ],
+      cues("Try ClipRune"),
+      [{ said: "clip room", written: "ClipRune" }],
+    );
+    expect(found.texts?.[0].text).toBe("ClipRune now");
+    expect(found.translated).toEqual({
+      Spanish: {
+        headline: "Prueba ClipRune",
+        texts: { note: "ClipRune ya" },
+        post: { caption: "Con ClipRune.", hashtags: ["cliprune"] },
+      },
+      German: { headline: "Nichts" },
+    });
+  });
+
   it("get the right tags", () => {
     const post = { title: "", caption: "", hashtags: ["cliproom", "clip"] };
     const [found] = correctClips([clip({ post })], cues("ClipRune is free"), [

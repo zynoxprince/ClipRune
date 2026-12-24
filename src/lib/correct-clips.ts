@@ -1,4 +1,5 @@
 import { mapTranslations } from "./caption-languages";
+import { rewriteClip } from "./clip-languages";
 import { PROJECT_LIMITS } from "./project-limits";
 import { countMatches, replaceWords } from "./replace-text";
 import type { Clip, Cue } from "./types";
@@ -47,26 +48,9 @@ export function correctClips(
 ): Clip[] {
   const { right, rightTag } = correctorFor(cues, corrected);
   return clips.map((clip) => {
-    const { title, headline, post, texts } = clip;
     const next: Clip = {
-      ...clip,
-      title: right(title, PROJECT_LIMITS.clipTitleCharacters),
-      ...(headline && {
-        headline: right(headline, PROJECT_LIMITS.headlineCharacters),
-      }),
-      ...(post && {
-        post: {
-          title: right(post.title, PROJECT_LIMITS.postTitleCharacters),
-          caption: right(post.caption, PROJECT_LIMITS.postCaptionCharacters),
-          hashtags: post.hashtags.map(rightTag),
-        },
-      }),
-      ...(texts && {
-        texts: texts.map((item) => ({
-          ...item,
-          text: right(item.text, PROJECT_LIMITS.textCharacters),
-        })),
-      }),
+      ...rewriteClip(clip, { text: right, tag: rightTag }),
+      title: right(clip.title, PROJECT_LIMITS.clipTitleCharacters),
     };
     return JSON.stringify(next) === JSON.stringify(clip) ? clip : next;
   });

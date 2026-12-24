@@ -1,6 +1,12 @@
-import type { Aspect, Clip, Project } from "./types";
+import type { Aspect, CaptionLanguage, Clip, Project } from "./types";
+import {
+  clipIn,
+  postIn,
+  shownLanguage,
+  translationsOf,
+} from "./clip-languages";
 import { numberedName } from "./export-shapes";
-import { postText } from "./social-post";
+import { postText } from "./post-copy";
 import {
   clipLanguages,
   fileLanguage,
@@ -20,8 +26,9 @@ import {
 
 export type ExportedClip = {
   clip: Clip;
-  /** Tells several videos of one clip apart, and names them. */
+  /** These tell several videos of one clip apart, and name them. */
   shape?: Aspect;
+  language?: CaptionLanguage;
   blob: Blob;
   extension: string;
   width?: number;
@@ -33,31 +40,48 @@ export type PlannedExport = Omit<ExportedClip, "blob"> & { blob?: Blob };
 const withoutPictures = (key: string, value: unknown) =>
   key === "logo" ? undefined : value;
 
+type Named = { name: string; text: string };
+/** Its captions as they are seen, then each language that says something else. */
+function subtitlesOf(project: Project, clip: Clip, name: string): Named[] {
+  const seen = serializeClipSubtitles(project, clip);
+  const others = clipLanguages(project, clip).map((language) => ({
+    name: `${name}.${fileLanguage(project, language)}.srt`,
+    text: serializeClipSubtitles(project, clip, false, language),
+  }));
+  return [
+    { name: `${name}.srt`, text: seen },
+    ...others.filter(({ text }) => text !== seen),
+  ];
+}
+/** The same for what somebody can post with it. */
+function postsOf(project: Project, clip: Clip, name: string): Named[] {
+  const inFile = (name: string, language: CaptionLanguage) => {
+    const { post } = clipIn(clip, language);
+    return post ? [{ name: `${name}.txt`, text: `${postText(post)}\n` }] : [];
+  };
+  const shown = shownLanguage(project, clip) ?? "original";
+  const others = [
+    "original" as const,
+    ...translationsOf(clip).map(([language]) => language),
+  ].filter((language) => language !== shown && postIn(clip, language));
+  return [
+    ...inFile(name, shown),
+    ...others.flatMap((language) =>
+      inFile(`${name}.${fileLanguage(project, language)}`, language),
+    ),
+  ];
+}
 /** What goes with a clip: every shape has the same words at the same time. */
 export function companions(
   project: Project,
-  clip: Clip,
+  { clip, language }: Pick<ExportedClip, "clip" | "language">,
   name: string,
 ): ZipBlobEntry[] {
-  const captions = serializeClipSubtitles(project, clip);
-  // Those of the video first, and then each language that says something else.
-  const others = clipLanguages(project, clip).flatMap((language) => {
-    const text = serializeClipSubtitles(project, clip, false, language);
-    const file = `${name}.${fileLanguage(project, language)}.srt`;
-    return text === captions ? [] : [{ name: file, blob: new Blob([text]) }];
-  });
-  return [
-    { name: `${name}.srt`, blob: new Blob([captions]) },
-    ...others,
-    ...(clip.post
-      ? [
-          {
-            name: `${name}.txt`,
-            blob: new Blob([`${postText(clip.post)}\n`]),
-          },
-        ]
-      : []),
-  ];
+  // Files without a language in their name are about the clip as it was edited.
+  const edited = language && project.clips.find(({ id }) => id === clip.id);
+  return [subtitlesOf, postsOf]
+    .flatMap((files) => files(project, edited || clip, name))
+    .map(({ name, text }) => ({ name, blob: new Blob([text]) }));
 }
 
 /** Reserve all selected sidecars/metadata before rendering unfinished videos. */
@@ -71,8 +95,9 @@ export function prepareExportBundle(
     if (!numbers.has(clip.id)) numbers.set(clip.id, numbers.size + 1);
   if (numbers.size > BATCH_MAX_CLIPS)
     throw new Error(`Choose up to ${BATCH_MAX_CLIPS} clips per batch.`);
-  const nameOf = ({ clip, shape, extension }: PlannedExport) =>
-    `${numberedName(numbers.get(clip.id)!, clip, shape)}.${extension}`;
+  const numberOf = ({ id }: Clip) => numbers.get(id)!;
+  const nameOf = (video: PlannedExport) =>
+    `${numberedName(numberOf(video.clip), project, video, video.shape)}.${video.extension}`;
   // Refuse an oversized existing aggregate before serializing more metadata.
   const videoBytes = results.reduce(
     (sum, result) => sum + (result.blob?.size ?? 0),
@@ -90,6 +115,7 @@ export function prepareExportBundle(
     clips: results.map((r) => ({
       ...r.clip,
       file: nameOf(r),
+      language: r.language && fileLanguage(project, r.language),
       width: r.width,
       height: r.height,
       format: r.extension,
@@ -110,8 +136,8 @@ export function prepareExportBundle(
     entries.push({ name: nameOf(result), blob: blob ?? new Blob() });
     if (!described.has(clip.id)) {
       described.add(clip.id);
-      const name = numberedName(numbers.get(clip.id)!, clip);
-      entries.push(...companions(project, clip, name));
+      const name = numberedName(numberOf(clip), project, { clip });
+      entries.push(...companions(project, result, name));
     }
     // Stop before serializing later sidecars when their predecessors exhaust
     // the cap. Every payload, UTF-8 name, header and descriptor is counted.

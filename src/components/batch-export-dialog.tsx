@@ -8,6 +8,7 @@ import {
   Play,
   X,
 } from "lucide-react";
+import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration } from "@/lib/cuts";
 import { BATCH_MAX_CLIPS } from "@/lib/export-budget";
 import { canPickFolder, pickFolder } from "@/lib/export-folder";
@@ -21,21 +22,32 @@ import {
 import {
   videoName,
   videosOf,
+  wantedOf,
   type BatchVideo,
+  type LanguageChoice,
+  type Several,
   type ShapeChoice,
 } from "@/lib/export-shapes";
 import { fileSize } from "@/lib/file-size";
 import { download } from "@/lib/media";
 import type { Seen } from "@/lib/direct-views";
+import type { LanguageName } from "@/lib/languages";
+import { missingIn } from "@/lib/missing-words";
 import { canShare, shareVideo } from "@/lib/share";
-import { captionText } from "@/lib/social-post";
+import { captionText } from "@/lib/post-copy";
 import { formatTime } from "@/lib/transcript";
 import { isDrawn, type Project } from "@/lib/types";
-import { BatchClip, ShapePicker, type VideoState } from "./batch-videos";
+import {
+  BatchClip,
+  LanguagePicker,
+  ShapePicker,
+  type VideoState,
+} from "./batch-videos";
 import { Dialog } from "./dialog";
 import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
+import { NotTranslated } from "./translation-parts";
 import { useBatchExport } from "./use-batch-export";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
 import styles from "./batch-export-dialog.module.css";
@@ -50,6 +62,7 @@ export function BatchExportDialog({
   seen: currentSeen,
   search,
   only,
+  onTranslate,
   onClose,
 }: {
   project: Project;
@@ -61,6 +74,7 @@ export function BatchExportDialog({
   search?: ClipSearchStatus;
   /** Starts with this clip instead of all of them. */
   only?: string;
+  onTranslate: (language: LanguageName) => void;
   onClose: () => void;
 }) {
   // A batch owns its render inputs until this dialog closes. Background speech
@@ -83,6 +97,7 @@ export function BatchExportDialog({
     only ? [only] : project.clips.slice(0, BATCH_MAX_CLIPS).map(({ id }) => id),
   );
   const [shapes, setShapes] = useState<ShapeChoice[]>(["own"]);
+  const [languages, setLanguages] = useState<LanguageChoice[]>(["own"]);
   const [format, setFormat] = useState<"mp4" | "webm">("mp4");
   const [resolution, setResolution] = useState<ExportResolution>(720);
   const [engine, setEngine] = useState<ExportEngine>("auto");
@@ -94,7 +109,10 @@ export function BatchExportDialog({
   const busy = !!work;
   if (busy && !begun) setBegun(true);
   const started = finished.size > 0;
-  const several = shapes.length > 1;
+  const several = {
+    shapes: shapes.length > 1,
+    languages: languages.length > 1,
+  };
 
   /** What each clip becomes, whether it is chosen or not. */
   const made = useMemo(
@@ -102,10 +120,10 @@ export function BatchExportDialog({
       new Map(
         project.clips.map((clip) => [
           clip.id,
-          videosOf(project, clip, shapes, seen),
+          videosOf(project, clip, shapes, seen, languages),
         ]),
       ),
-    [project, shapes, seen],
+    [project, shapes, languages, seen],
   );
   const clips = project.clips.filter(({ id }) => selection.includes(id));
   const videos = clips.flatMap(({ id }) => made.get(id) ?? []);
@@ -140,23 +158,34 @@ export function BatchExportDialog({
     moments,
     busy,
   );
-  const nameOf = ({ clip, aspect }: BatchVideo, extension: string) =>
-    `${videoName(clip, several ? aspect : undefined)}.${extension}`;
+  const missing = useMemo(
+    () =>
+      begun
+        ? []
+        : missingIn(
+            project,
+            selection.flatMap((id) => made.get(id) ?? []),
+          ),
+    [begun, project, selection, made],
+  );
+  const nameOf = (video: BatchVideo, extension: string) =>
+    `${videoName(project, video, several.shapes ? video.aspect : undefined)}.${extension}`;
   // Phones hand a video straight to the app it is meant for.
   const files = useMemo(
     () =>
       new Map(
         kept.flatMap(({ key, clip, blob, extension }) => {
-          const name = `${videoName(clip)}.${extension}`;
+          const name = `${videoName(project, { clip })}.${extension}`;
           const file = new File([blob!], name, { type: blob!.type });
           return canShare(file) ? [[key, file] as const] : [];
         }),
       ),
-    [kept],
+    [project, kept],
   );
   async function share({ key, clip }: BatchVideo, file: File) {
-    const text = clip.post ? captionText(clip.post) : "";
-    const title = clip.post?.title || clip.title;
+    const { post } = clipIn(clip, shownLanguage(project, clip));
+    const text = post ? captionText(post) : "";
+    const title = post?.title || clip.title;
     const outcome = await shareVideo(file, { title, text });
     if (outcome === "shared") batch.markSaved([key]);
     setError(
@@ -181,12 +210,11 @@ export function BatchExportDialog({
       onShare: file && (() => void share(video, file)),
     };
   }
-  /** Whether a finished video would have no place without this shape. */
-  function needed(shape: ShapeChoice) {
-    const others = shapes.filter((other) => other !== shape);
+  /** Whether finished videos would have no place in a batch of only these. */
+  function loses(shapes: ShapeChoice[], languages: LanguageChoice[]) {
     const rest = new Set(
       clips.flatMap((clip) =>
-        videosOf(project, clip, others).map(({ key }) => key),
+        wantedOf(project, clip, shapes, languages).map(({ key }) => key),
       ),
     );
     return [...finished.keys()].some((key) => !rest.has(key));
@@ -248,14 +276,25 @@ export function BatchExportDialog({
         </p>
       )}
       <MissingPictures project={project} clips={clips} />
-      <span className="field-label">Shapes</span>
       <ShapePicker
         project={project}
-        shapes={shapes}
+        chosen={shapes}
         disabled={busy}
-        needed={needed}
+        loses={(rest) => loses(rest, languages)}
         onChange={setShapes}
       />
+      <LanguagePicker
+        project={project}
+        chosen={languages}
+        disabled={busy}
+        loses={(rest) => loses(shapes, rest)}
+        onChange={setLanguages}
+      />
+      {missing.map((which) => (
+        <p className="hint" key={which.language}>
+          <NotTranslated {...which} onTranslate={onTranslate} />
+        </p>
+      ))}
       <div className={styles.settings}>
         <div>
           <label className="field-label" htmlFor="batch-format">
@@ -407,7 +446,14 @@ export function BatchExportDialog({
         ) : (
           <Advice
             source={!!(sourceBlob || sourceUrl || project.demo)}
-            shapes={shapes.length}
+            choose={
+              !shapes.length
+                ? "shape"
+                : !languages.length
+                  ? "language"
+                  : undefined
+            }
+            several={several}
             tooLong={tooLong && { title: tooLong.title, minutes: longest / 60 }}
             tooMuch={tooMuch && !folder}
             minutes={maxExportSeconds(resolution) / 60}
@@ -476,7 +522,8 @@ export function BatchExportDialog({
 /** What is in the way of a batch, or might get there. */
 function Advice({
   source,
-  shapes,
+  choose,
+  several,
   tooLong,
   tooMuch,
   minutes,
@@ -485,7 +532,9 @@ function Advice({
 }: {
   /** Whether there is a video to make clips from. */
   source: boolean;
-  shapes: number;
+  /** There are no videos without one of these. */
+  choose?: "shape" | "language";
+  several: Several;
   tooLong?: { title: string; minutes: number };
   tooMuch: boolean;
   /** How much video fits into one ZIP. */
@@ -496,7 +545,8 @@ function Advice({
 }) {
   if (!source)
     return <p className="error-text">Attach the source video to export it.</p>;
-  if (!shapes) return <p className="error-text">Choose at least one shape.</p>;
+  if (choose)
+    return <p className="error-text">Choose at least one {choose}.</p>;
   if (tooLong)
     return (
       <p className="error-text">
@@ -513,7 +563,8 @@ function Advice({
     ) : (
       <p className="error-text">
         Choose up to {BATCH_MAX_CLIPS} clips and {minutes} minutes of video per
-        batch. {shapes > 1 && "Every shape counts."}
+        batch. {several.shapes && "Every shape counts."}{" "}
+        {several.languages && "Every language counts."}
       </p>
     );
   if (room > WORTH_A_WORD_BYTES)

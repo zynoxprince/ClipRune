@@ -2,24 +2,25 @@
 import { useId, type ReactNode } from "react";
 import { LANGUAGES, languageLabel, type LanguageName } from "@/lib/languages";
 import type { Passage } from "@/lib/translate-captions";
+import { amountOf, countOf } from "@/lib/translate-clips";
 import type { Cue } from "@/lib/types";
 import { useWorkTitle } from "./use-work-title";
 
 /** What there is to do, for whoever translates. */
 export type TranslationTask = {
   into: LanguageName;
-  /** Whole sentences with captions that nobody has translated yet. */
+  /** Whole sentences with something that nobody has translated yet. */
   passages: readonly Passage[];
-  /** These captions. */
-  captions: readonly Cue[];
-  /** Even those that have one already get another one. */
+  /** The captions in them, and what is written on clips. */
+  lines: readonly Cue[];
+  /** Even those that have a translation already get another one. */
   isAgain: boolean;
   isBusy: boolean;
   /** Nothing else can be chosen from here on, until it ends or is stopped. */
   begin: () => AbortSignal;
   stop: () => void;
   end: () => void;
-  /** Gives captions what they say, by their ids. */
+  /** Gives captions and clips what they say, by the ids of their lines. */
   finish: (
     texts: ReadonlyMap<string, string>,
     /** Those that somebody has tried to translate, also if that gave nothing. */
@@ -29,6 +30,35 @@ export type TranslationTask = {
 
 export const captionCount = (count: number) =>
   `${count.toLocaleString("en-US")} caption${count === 1 ? "" : "s"}`;
+
+/** Says what is missing in a language, and offers to do something about it. */
+export function NotTranslated({
+  lines,
+  language,
+  where,
+  onTranslate,
+}: {
+  /** Captions, or what is written on clips. */
+  lines: readonly Pick<Cue, "id">[];
+  language: LanguageName;
+  where?: string;
+  onTranslate?: (language: LanguageName) => void;
+}) {
+  const { captions, texts } = countOf(lines);
+  const isOne = captions + texts === 1;
+  if (!lines.length) return null;
+  return (
+    <>
+      {[amountOf(lines), where].filter(Boolean).join(" ")}{" "}
+      {isOne ? "has" : "have"} no {language} yet.{" "}
+      {onTranslate && (
+        <button className="text-link" onClick={() => onTranslate(language)}>
+          Translate {isOne ? "it" : "them"}
+        </button>
+      )}
+    </>
+  );
+}
 
 export function LanguageField({
   label,

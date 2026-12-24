@@ -253,6 +253,44 @@ describe("one text for every clip", () => {
     expect(times(other)).toEqual([106, 108]);
     expect(secondsOnScreen(next[1], other)).toBeCloseTo(2);
   });
+  it("says the same there in every language", () => {
+    const from = clip({
+      texts: [text()],
+      translated: { Spanish: { texts: { text: "Espera" }, headline: "No" } },
+    });
+    const { clips: next } = copyToClips(
+      ...([
+        from.texts![0],
+        from,
+        [from, clip({ id: "b" })],
+        100,
+        () => "copy",
+      ] as const),
+    );
+    expect(next[1].translated).toEqual({
+      Spanish: { texts: { copy: "Espera" } },
+    });
+    expect(next[0]).toBe(from);
+  });
+  it("goes by what texts say, also where only one language has words", () => {
+    const only = (id: string, words: string): Clip =>
+      clip({
+        id,
+        texts: [text({ id: `${id}-text`, text: "" })],
+        translated: { Spanish: { texts: { [`${id}-text`]: words } } },
+      });
+    const from = only("a", "Espera");
+    const clips = [from, only("has", " Espera"), only("other", "Mira")];
+    const { clips: next, count } = copyToClips(
+      ...([from.texts![0], from, clips, 100, () => "copy"] as const),
+    );
+    expect(count).toBe(1);
+    expect(next[1]).toBe(clips[1]);
+    expect(next[2].texts).toHaveLength(2);
+    expect(next[2].translated).toEqual({
+      Spanish: { texts: { "other-text": "Mira", copy: "Espera" } },
+    });
+  });
   it("leaves clips alone that have it, are too short or are full", () => {
     const clips = [
       clip(),

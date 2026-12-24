@@ -95,6 +95,29 @@ describe("the texts of a reel", () => {
     expect(reel.texts![0]).toEqual(text("note", 65, 70));
     expect(names(make(talk()))).toBeUndefined();
   });
+  it("say the same in every language, but titles stay with their clips", () => {
+    const project = written();
+    const [late, early, middle] = project.clips;
+    const translated = (texts: Record<string, string>) => ({
+      Spanish: { headline: "Título", texts },
+    });
+    const reel = make({
+      ...project,
+      clips: [
+        { ...late, translated: translated({ goodbye: "Adiós" }) },
+        {
+          ...early,
+          translated: translated({ note: "Nota", badge: "Insignia" }),
+        },
+        { ...middle, translated: translated({ fact: "Dato" }) },
+      ],
+    });
+    expect(names(reel)).toEqual(["note", "fact"]);
+    expect(reel.translated).toEqual({
+      Spanish: { texts: { note: "Nota", fact: "Dato" } },
+    });
+    expect(make(project)).not.toHaveProperty("translated");
+  });
   it("are left out with what they were written on", () => {
     const project = written();
     const strongest = make(project, 30);

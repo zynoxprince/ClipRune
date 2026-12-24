@@ -12,8 +12,8 @@ import {
 } from "@/lib/device-translator";
 import type { LanguageName } from "@/lib/languages";
 import { sharedAmong } from "@/lib/translate-captions";
+import { amountOf } from "@/lib/translate-clips";
 import {
-  captionCount,
   Footer,
   LanguageField,
   Progress,
@@ -69,7 +69,7 @@ export function TranslateHere({
   from: LanguageName;
   onFrom: (language: LanguageName) => void;
 }) {
-  const { into, passages, captions, isBusy } = task;
+  const { into, passages, lines, isBusy } = task;
   const readiness = useReadiness(from, into);
   /** How much is done, or how much of a language has come before that. */
   const [now, setNow] = useState({ isLoading: true, share: 0 });
@@ -81,12 +81,12 @@ export function TranslateHere({
     setProblem(undefined);
     let texts: Map<string, string> | undefined;
     try {
-      texts = await respell(captions);
+      texts = await respell(lines);
     } catch {
       setProblem("ClipRune could not load what it needs for this. Try again.");
     }
     task.end();
-    if (texts) task.finish(texts, captions);
+    if (texts) task.finish(texts, lines);
   }
   async function translate() {
     const signal = task.begin();
@@ -182,7 +182,7 @@ export function TranslateHere({
             ) : (
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
             )}
-            Translate {captionCount(captions.length)}
+            Translate {amountOf(lines)}
           </button>
         )}
       </Footer>

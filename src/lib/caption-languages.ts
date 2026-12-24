@@ -1,4 +1,4 @@
-import type { LanguageName } from "./languages";
+import { languageLabel, type LanguageName } from "./languages";
 import { shareOut } from "./share-out";
 import type { CaptionLanguage, Cue, Project, VisualSettings } from "./types";
 
@@ -6,6 +6,10 @@ import type { CaptionLanguage, Cue, Project, VisualSettings } from "./types";
  * Captions can say the same in several languages. The words that were said stay
  * their text; all the others are kept with them, wherever they go.
  */
+
+/** What captions are called in a language, or in the one of those who talk. */
+export const nameOfLanguage = (language: CaptionLanguage) =>
+  language === "original" ? "As it was said" : languageLabel(language);
 
 type Original = { cue: Cue; language: LanguageName };
 const originals = new WeakMap<Cue, Original>();

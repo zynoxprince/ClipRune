@@ -139,6 +139,107 @@ describe("batch export packaging", () => {
       "01 - One.srt",
     ]);
   });
+  describe("with videos in several languages", () => {
+    const { cues, clips, ...rest } = demoProject();
+    const clip = {
+      ...clips[0],
+      title: "One",
+      post: { title: "Read this", caption: "Now", hashtags: ["one"] },
+      translated: {
+        Spanish: { post: { title: "Lee esto" } },
+        // Only a title is no post.
+        French: { headline: "Lisez" },
+      },
+    };
+    const project = {
+      ...rest,
+      cues: cues.map((cue) => ({
+        ...cue,
+        translated: { Spanish: `ES ${cue.text}` },
+      })),
+      clips: [clip, clips[1]],
+    };
+    const inSpanish = {
+      ...clip,
+      appearance: { captionLanguage: "Spanish" as const },
+    };
+    const filesOf = (...all: Parameters<typeof prepareExportBundle>) =>
+      prepareExportBundle(...all).entries;
+    const textOf = (files: ReturnType<typeof filesOf>, name: string) =>
+      files.find((file) => file.name === name)?.blob.text();
+
+    it("names each of them like its captions and its post", async () => {
+      const files = filesOf(project, [
+        { clip, extension: "mp4" },
+        { clip: inSpanish, language: "Spanish", extension: "mp4" },
+      ]);
+      expect(files.map(({ name }) => name).sort()).toEqual([
+        "01 - One.es.mp4",
+        "01 - One.es.srt",
+        "01 - One.es.txt",
+        "01 - One.mp4",
+        "01 - One.srt",
+        "01 - One.txt",
+        "manifest.json",
+      ]);
+      expect(await textOf(files, "01 - One.txt")).toBe(
+        "Read this\n\nNow\n\n#one\n",
+      );
+      // What nobody has translated is there as it was written.
+      expect(await textOf(files, "01 - One.es.txt")).toBe(
+        "Lee esto\n\nNow\n\n#one\n",
+      );
+      const { clips } = JSON.parse((await textOf(files, "manifest.json"))!);
+      expect(
+        clips.map((clip: Record<string, string>) => [clip.file, clip.language]),
+      ).toEqual([
+        ["01 - One.mp4", undefined],
+        ["01 - One.es.mp4", "es"],
+      ]);
+    });
+
+    it("is about the clip as it was edited, whichever comes first", async () => {
+      const [first, ...others] = filesOf(project, [
+        {
+          ...{ clip: inSpanish, language: "Spanish" as const },
+          ...{ shape: "1:1" as const, extension: "mp4" },
+        },
+      ]);
+      expect(first.name).toBe("manifest.json");
+      expect(others.map(({ name }) => name)).toEqual([
+        "01 - One 1x1.es.mp4",
+        "01 - One.srt",
+        "01 - One.es.srt",
+        "01 - One.txt",
+        "01 - One.es.txt",
+      ]);
+      const { text } = cues.find(({ end }) => end > clip.start)!;
+      expect(await textOf(others, "01 - One.srt")).toContain(`\n${text}\n`);
+      expect(await textOf(others, "01 - One.es.srt")).toContain(`ES ${text}`);
+    });
+
+    it("has the post of the language that is seen first", async () => {
+      const shown = { ...project, captionLanguage: "Spanish" as const };
+      const files = filesOf(shown, [{ clip, extension: "mp4" }]);
+      const posts = files.filter(({ name }) => name.endsWith(".txt"));
+      expect(posts.map(({ name }) => name)).toEqual([
+        "01 - One.txt",
+        "01 - One.en.txt",
+      ]);
+      expect(await posts[0].blob.text()).toMatch(/^Lee esto/);
+      expect(await posts[1].blob.text()).toMatch(/^Read this/);
+    });
+
+    it("can have a post in another language only", async () => {
+      const only = { ...clip, post: undefined };
+      const files = filesOf({ ...project, clips: [only] }, [
+        { clip: only, extension: "mp4" },
+      ]);
+      const posts = files.filter(({ name }) => name.endsWith(".txt"));
+      expect(posts.map(({ name }) => name)).toEqual(["01 - One.es.txt"]);
+      expect(await posts[0].blob.text()).toBe("Lee esto\n");
+    });
+  });
   it("refuses an empty bundle and honors cancellation before packing", async () => {
     const project = demoProject();
     await expect(bundleExports(project, [])).rejects.toThrow("No completed");

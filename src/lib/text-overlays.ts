@@ -1,4 +1,5 @@
 import { captionSpan } from "./caption-render";
+import { translationsOf, withTextsFrom } from "./clip-languages";
 import {
   heardIn,
   outputClock,
@@ -299,8 +300,12 @@ export function newText(
   return { ...item, ...freePlace(project, clip, range, item, like) };
 }
 
-const sameWords = (a: TextOverlay, b: TextOverlay) =>
-  a.text.trim() === b.text.trim();
+/** What a text says, whether or not that is what somebody wrote first. */
+const saidBy = (clip: Clip, { id, text }: TextOverlay) =>
+  [
+    text,
+    ...translationsOf(clip).map(([, { texts }]) => texts?.[id] ?? ""),
+  ].flatMap((text) => text.trim() || []);
 /**
  * The same text for every clip, as far from its beginning as in this one, or
  * from its end where that is nearer. Clips that have it already stay as they
@@ -319,6 +324,7 @@ export function copyToClips(
   const last = clock(item.end);
   const atEnd = total - last < first;
   let count = 0;
+  const [said] = saidBy(from, item);
   const rangeIn = (clip: Clip): Range => {
     if (isWhole(item, from)) return { start: clip.start, end: clip.end };
     const length = outputDuration(clip);
@@ -337,12 +343,16 @@ export function copyToClips(
       texts.length >= most ||
       range.start >= range.end ||
       secondsOnScreen(clip, range) < SHORTEST_TEXT ||
-      texts.some((other) => sameWords(other, item))
+      texts.some((other) => saidBy(clip, other)[0] === said)
     )
       return clip;
     count++;
     const copy = { ...item, id: newId(), ...range };
-    return { ...clip, texts: sortTexts([...texts, copy]) };
+    return withTextsFrom(
+      { ...clip, texts: sortTexts([...texts, copy]) },
+      from,
+      new Map([[item.id, copy.id]]),
+    );
   });
   return { clips: next, count };
 }

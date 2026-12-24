@@ -1,4 +1,5 @@
 import { projectForClip } from "./appearance";
+import { withoutLostWords } from "./clip-languages";
 import { sortSounds } from "./clip-sounds";
 import { SHORTEST_CUTAWAY, sortCutaways } from "./cutaways";
 import { keptRanges, keptSeconds, normalizeCuts } from "./cuts";
@@ -169,7 +170,7 @@ function movedClip(
         (place) => shown.some((range) => overlaps(range, place)),
       ),
     };
-  return next;
+  return withoutLostWords(next);
 }
 const overlaps = (a: Range, b: Range) => a.start < b.end && b.start < a.end;
 

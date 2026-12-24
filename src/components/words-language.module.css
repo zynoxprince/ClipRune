@@ -1,0 +1,27 @@
+.language {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 14px 0;
+}
+
+.language label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.language select {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.first {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

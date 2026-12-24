@@ -15,6 +15,7 @@ import {
   type Films,
 } from "./broll-render";
 import { drawCaption } from "./caption-render";
+import { clipIn, shownLanguage } from "./clip-languages";
 import { focusTime } from "./crop-motion";
 import type { ClipRange } from "./cuts";
 import { drawLogo } from "./logo";
@@ -435,13 +436,14 @@ export function drawFrame(
   drawProgressBar(ctx, project, range, time, width, height);
   const wave = drawWave(ctx, project, range, time, width, height);
   const column = textColumn(project, width, height);
+  const written = clip && clipIn(clip, shownLanguage(project));
   const headline =
-    clip &&
+    written &&
     inColumn(ctx, project, column, width, (words) =>
       drawHeadline(
         ctx,
         words,
-        clip,
+        written,
         time,
         column.width,
         height,
@@ -458,7 +460,7 @@ export function drawFrame(
   const texts = drawTexts(
     ctx,
     project,
-    clip?.texts,
+    written?.texts,
     range,
     time,
     width,

@@ -146,6 +146,61 @@ describe("finishing clips", () => {
     expect(projectSchema.safeParse({ ...project, clips }).success).toBe(true);
   });
 
+  describe("in another language", () => {
+    const spanish = (changes: Partial<Project> = {}): Project => ({
+      ...podcast(),
+      captionLanguage: "Spanish",
+      cues: podcast().cues.map((cue) => ({
+        ...cue,
+        translated: { Spanish: "El mayor error fue regalarlo todo." },
+      })),
+      ...changes,
+    });
+    const finish = (project: Project) => {
+      const next = finishClips(project, ["new"], {
+        ...{ ...NO_FINISH, title: true, post: true },
+      });
+      return {
+        clip: next.clips[1],
+        done: describeFinish(project, next, ["new"]),
+      };
+    };
+
+    it("drafts a post in the language that people see", () => {
+      const { clip, done } = finish(spanish());
+      expect(clip.post).toBeUndefined();
+      expect(clip.translated?.Spanish?.post?.title).toBe(
+        "El mayor error fue regalarlo todo",
+      );
+      // A title on the picture is written once, and translated from there.
+      expect(clip.headline).toBe("The biggest mistake");
+      expect(clip.translated?.Spanish?.headline).toBeUndefined();
+      expect(done).toBe("put a title on the picture and drafted a post");
+    });
+
+    it("names a clip in the language that is spoken in it", () => {
+      const project = spanish();
+      project.clips[1].title = "Clip 2";
+      expect(finish(project).clip.title).toBe("The biggest mistake was free");
+    });
+
+    it("keeps a post that somebody has written in it", () => {
+      const project = spanish();
+      const written = { Spanish: { post: { caption: "Mío" } } };
+      project.clips[1].translated = written;
+      const { clip, done } = finish(project);
+      expect(clip.translated).toEqual(written);
+      expect(clip.post).toBeUndefined();
+      expect(done).toBe("put a title on the picture");
+    });
+
+    it("drafts one in the original if captions have no other", () => {
+      const { clip } = finish(spanish({ cues: podcast().cues }));
+      expect(clip.post?.title).toBe("The biggest mistake");
+      expect(clip.translated).toBeUndefined();
+    });
+  });
+
   it("cannot tighten without word timing", () => {
     const project = { ...podcast(), words: undefined };
     const [, fresh] = finishClips(project, ["new"], everything).clips;

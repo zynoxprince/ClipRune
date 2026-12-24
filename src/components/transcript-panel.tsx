@@ -17,7 +17,8 @@ import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { download, safeName } from "@/lib/media";
 import { plainTranscript } from "@/lib/plain-transcript";
 import { uncaptioned } from "@/lib/excerpts";
-import { cuesIn, languagesOf, translate } from "@/lib/caption-languages";
+import { cuesIn, translate } from "@/lib/caption-languages";
+import { languagesIn } from "@/lib/clip-languages";
 import { hasHindiLetters } from "@/lib/hindi";
 import { languageCode, type LanguageName } from "@/lib/languages";
 import { nameStretches } from "@/lib/project-videos";
@@ -113,6 +114,7 @@ export function TranscriptPanel({
 }) {
   const { cues, duration } = project;
   const language = shown === "original" ? undefined : shown;
+  const languages = languagesIn(project);
   const speakers = useSpeakerMenus(project, update, (speaker) => {
     onListSpeakers(true);
     goOnAt(speaker === undefined ? SPEAKERS_ID : speakerNameId(speaker));
@@ -341,9 +343,10 @@ export function TranscriptPanel({
           }}
         />
       )}
-      {(!!language || !!languagesOf(cues).length) && !!cues.length && (
+      {(!!language || !!languages.length) && !!cues.length && (
         <TranscriptLanguage
           cues={cues}
+          languages={languages}
           language={shown}
           onChange={onLanguage}
           onTranslate={onTranslate}

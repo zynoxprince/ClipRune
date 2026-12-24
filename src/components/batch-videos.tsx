@@ -2,11 +2,17 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Check, Download, LoaderCircle, Share2 } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
+import { nameOfLanguage } from "@/lib/caption-languages";
 import { outputDuration } from "@/lib/cuts";
 import { exportSize, type ExportResolution } from "@/lib/export-settings";
 import {
+  languageChoices,
+  nameIn,
   shapeChoices,
+  tellApart,
   type BatchVideo,
+  type LanguageChoice,
+  type Several,
   type ShapeChoice,
 } from "@/lib/export-shapes";
 import { formatTime } from "@/lib/transcript";
@@ -23,53 +29,102 @@ import styles from "./batch-export-dialog.module.css";
 
 const ratio = (aspect: Aspect) => aspect.replace(":", "/");
 
-/** The shapes that a batch makes of every clip. */
-export function ShapePicker({
-  project,
-  shapes,
-  disabled,
-  needed,
-  onChange,
-}: {
+type Picking<Choice> = {
   project: Project;
-  shapes: readonly ShapeChoice[];
+  chosen: readonly Choice[];
   disabled: boolean;
-  /** Finished videos have this shape, so it cannot be left out any more. */
-  needed: (shape: ShapeChoice) => boolean;
-  onChange: (shapes: ShapeChoice[]) => void;
+  /** Finished videos would have no place in a batch that has only these. */
+  loses: (rest: Choice[]) => boolean;
+  onChange: (chosen: Choice[]) => void;
+};
+
+/** Everything that a batch can have several of, with a button for each. */
+function Choices<Choice extends string>({
+  label,
+  options,
+  chosen,
+  disabled,
+  loses,
+  onChange,
+}: Omit<Picking<Choice>, "project"> & {
+  label: string;
+  options: { value: Choice; name: string; about?: string; shape?: Aspect }[];
 }) {
+  return (
+    <>
+      <span className="field-label">{label}</span>
+      <div className={styles.choices} role="group" aria-label={label}>
+        {options.map(({ value, name, about, shape }) => {
+          const isChosen = chosen.includes(value);
+          const rest = chosen.filter((other) => other !== value);
+          return (
+            <button
+              key={value}
+              aria-pressed={isChosen}
+              disabled={disabled || (isChosen && loses(rest))}
+              onClick={() => onChange(isChosen ? rest : [...chosen, value])}
+            >
+              {shape && <i style={{ aspectRatio: ratio(shape) }} />}
+              <span>
+                <strong>{name}</strong> {about}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** The shapes that a batch makes of every clip. */
+export function ShapePicker({ project, ...picking }: Picking<ShapeChoice>) {
   const { own, others } = useMemo(
     () => shapeChoices(project, project.clips),
     [project],
   );
-  const toggle = (shape: ShapeChoice) => ({
-    "aria-pressed": shapes.includes(shape),
-    disabled: disabled || (shapes.includes(shape) && needed(shape)),
-    onClick: () =>
-      onChange(
-        shapes.includes(shape)
-          ? shapes.filter((other) => other !== shape)
-          : [...shapes, shape],
-      ),
-  });
+  const edited = { about: own ?? "Each in its own shape", shape: own };
   return (
-    <div className={styles.shapes} role="group" aria-label="Shapes">
-      <button {...toggle("own")}>
-        {own && <i style={{ aspectRatio: ratio(own) }} />}
-        <span>
-          <strong>As edited</strong>
-          {own ?? "Each in its own shape"}
-        </span>
-      </button>
-      {others.map(({ aspect, label }) => (
-        <button key={aspect} {...toggle(aspect)}>
-          <i style={{ aspectRatio: ratio(aspect) }} />
-          <span>
-            <strong>{aspect}</strong> {label}
-          </span>
-        </button>
-      ))}
-    </div>
+    <Choices
+      {...picking}
+      label="Shapes"
+      options={[
+        { value: "own", name: "As edited", ...edited },
+        ...others.map(({ aspect, label }) => ({
+          ...{ value: aspect, name: aspect, about: label, shape: aspect },
+        })),
+      ]}
+    />
+  );
+}
+
+/** The languages that it makes them in, once there are several. */
+export function LanguagePicker({
+  project,
+  ...picking
+}: Picking<LanguageChoice>) {
+  const { own, others } = useMemo(
+    () => languageChoices(project, project.clips),
+    [project],
+  );
+  if (!others.length) return null;
+  const edited = own?.map((language) => nameIn(project, language)).join(" + ");
+  return (
+    <Choices
+      {...picking}
+      label="Languages"
+      options={[
+        {
+          value: "own",
+          name: "As edited",
+          about: edited ?? "Each in its own language",
+        },
+        ...others.map((language) => {
+          const name = nameIn(project, language);
+          const said = nameOfLanguage(language);
+          return { value: language, name, about: said === name ? "" : said };
+        }),
+      ]}
+    />
   );
 }
 
@@ -178,13 +233,15 @@ export function BatchClip({
   resolution: ExportResolution;
   checked: boolean;
   disabled: boolean;
-  /** The batch makes more than one shape, so each video says which it is. */
-  several: boolean;
+  /** Where a clip becomes several videos, each of them says which it is. */
+  several: Several;
   still?: HTMLCanvasElement | null;
   stateOf: (video: BatchVideo) => VideoState;
   onToggle: (checked: boolean) => void;
 }) {
-  const [only] = videos;
+  // They stay in a list, although a clip may have only one that is new.
+  const areMany = several.shapes || several.languages;
+  const only = areMany ? undefined : videos.at(0);
   const states = videos.map(stateOf);
   const active = states.some(({ progress }) => progress !== undefined);
   const done =
@@ -207,19 +264,17 @@ export function BatchClip({
           disabled={disabled}
           onChange={(event) => onToggle(event.target.checked)}
         />
-        {!several && only && (
-          <VideoThumb project={project} video={only} still={still} />
-        )}
+        {only && <VideoThumb project={project} video={only} still={still} />}
         <span>
           <strong>{clip.title}</strong>
           <small>
             {formatTime(clip.start)} – {formatTime(clip.end)}
-            {!several && size && ` · ${size.width} × ${size.height}`}
+            {size && ` · ${size.width} × ${size.height}`}
           </small>
         </span>
       </label>
       {done && !states[0].saved && <Check size={16} aria-label="Finished" />}
-      {!several && only && (done || active) ? (
+      {only && (done || active) ? (
         <VideoTools name={clip.title} state={states[0]} />
       ) : (
         !done && (
@@ -228,20 +283,23 @@ export function BatchClip({
           </span>
         )
       )}
-      {several && checked && (
+      {areMany && checked && (
         <ul className={styles.videos} aria-label={`Videos of ${clip.title}`}>
-          {videos.map((video, index) => (
-            <li key={video.key}>
-              <VideoThumb project={project} video={video} still={still} />
-              <span className={styles.tools}>
-                <span>{video.aspect}</span>
-                <VideoTools
-                  name={`${clip.title}, ${video.aspect}`}
-                  state={states[index]}
-                />
-              </span>
-            </li>
-          ))}
+          {videos.map((video, index) => {
+            const which = tellApart(project, video, several);
+            return (
+              <li key={video.key}>
+                <VideoThumb project={project} video={video} still={still} />
+                <span className={styles.tools}>
+                  <span>{which.join(" · ")}</span>
+                  <VideoTools
+                    name={[clip.title, ...which].join(", ")}
+                    state={states[index]}
+                  />
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </li>

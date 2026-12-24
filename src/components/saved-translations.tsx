@@ -2,10 +2,11 @@
 import { useId, useState } from "react";
 import { Download, Link, Trash2 } from "lucide-react";
 import type { LanguageName } from "@/lib/languages";
-import { saidByRun, withOriginals } from "@/lib/translation";
+import { outOf } from "@/lib/translate-clips";
+import { withOriginals } from "@/lib/translation";
+import { saysMore } from "@/lib/translation-edits";
 import { downloadTranslation } from "@/lib/translation-file";
 import type { Project, TranslationRun } from "@/lib/types";
-import { captionCount } from "./translation-parts";
 import styles from "./translation-dialog.module.css";
 
 export type SavedTranslationsProps = {
@@ -85,13 +86,7 @@ export function SavedTranslations({
     }
   }
   const isLocked = isBusy || isDeleting;
-  const texts = run && saidByRun(run, project.cues);
-  const isNew =
-    !!run &&
-    project.cues.some(
-      ({ id, translated }) =>
-        texts?.has(id) && translated?.[run.language] !== texts.get(id),
-    );
+  const isNew = !!run && saysMore(project, run);
   const hasReplaced =
     !!run &&
     withOriginals(project.cues, run).some(
@@ -128,8 +123,8 @@ export function SavedTranslations({
       {run && (
         <>
           <p className="hint">
-            {answers.size} of {captionCount(run.source.length)} translated into{" "}
-            {run.language} by {run.model}
+            {outOf(answers.size, run.source)} translated into {run.language} by{" "}
+            {run.model}
             {run.cost !== undefined &&
               `, $${run.cost.toFixed(4)} reported cost`}
           </p>

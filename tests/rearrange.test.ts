@@ -811,6 +811,22 @@ describe("some videos in another order", () => {
       ]);
     });
 
+    it("leaves no translations behind of those that are gone", () => {
+      const own = [text("one", 2, 4), text("two", 14, 16)];
+      const translated: Clip["translated"] = {
+        Spanish: { headline: "Título", texts: { one: "Uno", two: "Dos" } },
+        French: { texts: { two: "Deux" } },
+      };
+      const [left] = made([0], undefined, {
+        ...project,
+        clips: [{ ...clip, texts: own, translated }],
+      }).clips;
+      expect(left.texts?.map(({ id }) => id)).toEqual(["one"]);
+      expect(left.translated).toEqual({
+        Spanish: { headline: "Título", texts: { one: "Uno" } },
+      });
+    });
+
     it("goes on with them behind what nobody sees", () => {
       const order = [0, fresh("x.mp4"), 1];
       const own = [text("over", 8, 12)];

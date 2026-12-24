@@ -43,6 +43,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 - **Correct misheard words** by comparing them with the text that was read. Names, terms and punctuation become right; what was said in other words is up to you.
 - **Hindi the way people type it.** One click writes captions in Hindi letters with Latin ones, “kya aapko pata hai” instead of “क्या आपको पता है”, along with titles and posts. With a script, they get its spelling.
 - **Captions in two languages.** Show them in one of 49 languages, or in two at once, with the second one smaller below. The translator of your browser does it for free and on your device; an AI model, any other translator by copy and paste, a subtitle file, or your own words do as well. What was said is always kept, and every clip can have its own language.
+- **Whole clips in other languages.** Titles, texts on the picture and posts are translated along with the captions, and one batch export makes a video in every language, with its captions and its post.
 - Imports SRT, WebVTT and plain text, and finds and replaces words.
 - 12 templates and many more caption styles from 9 fonts, letter case, entrances, outlines, emoji and word-by-word highlighting. **Save your own style**, with your handle and logo, and let new projects start with it.
 
@@ -84,7 +85,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Publish**
 
 - MP4 or WebM in 720p or 1080p, up to 30 minutes long.
-- Up to 50 clips in one batch, each in up to four shapes, as a ZIP or straight into a folder.
+- Up to 50 clips in one batch, each in up to four shapes and in all of its languages, as a ZIP or straight into a folder.
 - A title, caption and hashtags for each clip, drafted on the device or by an AI model, with a check of what fits on YouTube, Instagram, TikTok, LinkedIn and X.
 - Covers in full HD, captions as SRT and WebVTT, and the transcript as text.
 

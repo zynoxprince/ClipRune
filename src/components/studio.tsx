@@ -27,6 +27,7 @@ import {
   type Broll,
   type CaptionLanguage,
   type Clip,
+  type ClipWords,
   type ClipSound,
   type Cue,
   type PostCopy,
@@ -92,10 +93,17 @@ import {
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { duplicateClip, resizeClip, splitClip } from "@/lib/clip-edits";
-import { languagesOf } from "@/lib/caption-languages";
+import {
+  clipIn,
+  draftLanguage,
+  languagesIn,
+  shownLanguage,
+  withWords,
+} from "@/lib/clip-languages";
 import { correctClips, correctTranslations } from "@/lib/correct-clips";
 import type { LanguageName } from "@/lib/languages";
 import { withOriginals } from "@/lib/translation";
+import { countOf } from "@/lib/translate-clips";
 import { showTranslation, withoutTranslation } from "@/lib/translation-edits";
 import type { Captions } from "@/lib/correct-captions";
 import { readNames } from "@/lib/known-names";
@@ -282,7 +290,6 @@ const isAboutCaptions = (modal: string | null) =>
   modal === "transcript" || modal === "listen";
 const misheard = (count: number) =>
   count === 1 ? "one misheard word" : `${count} misheard words`;
-const NO_CUES: Cue[] = [];
 /** The tools for what somebody clicks on the picture. */
 const TOOL_OF: Record<TextId, InspectorTab> = {
   headline: "text",
@@ -408,9 +415,10 @@ export function Studio() {
   // One that is gone again, such as by undoing it, is not shown anymore.
   const transcriptLanguage =
     transcriptIn.isNew ||
-    languagesOf(project?.cues ?? NO_CUES).some(
-      (language) => language === transcriptIn.language,
-    )
+    (project &&
+      languagesIn(project).some(
+        (language) => language === transcriptIn.language,
+      ))
       ? transcriptIn.language
       : "original";
   const canFind = !!project?.cues.length || !!media;
@@ -832,12 +840,15 @@ export function Studio() {
     notify,
     onPosts: savePosts,
   });
-  function savePosts(written: ReadonlyMap<string, PostCopy>) {
+  function savePosts(
+    written: ReadonlyMap<string, PostCopy>,
+    language: CaptionLanguage,
+  ) {
     const current = projectRef.current;
     if (!current) return false;
     const clips = current.clips.map((clip) => {
       const post = written.get(clip.id);
-      return post ? { ...clip, post } : clip;
+      return post ? withWords(clip, { post }, language) : clip;
     });
     return updateAlone({ clips });
   }
@@ -2034,6 +2045,16 @@ export function Studio() {
       ),
     });
   }
+  /** Titles and posts of the selected clip, in one of its languages. */
+  function writeOnClip(words: ClipWords, language?: CaptionLanguage) {
+    const current = projectRef.current;
+    if (!current || !selected) return;
+    update({
+      clips: current.clips.map((clip) =>
+        clip.id === selected.id ? withWords(clip, words, language) : clip,
+      ),
+    });
+  }
   /** Start or end the selected clip where the playhead is. */
   function setClipEdge(edge: "start" | "end") {
     if (!selected) return;
@@ -2497,18 +2518,32 @@ export function Studio() {
     );
     if (error) return error;
     setTranscriptIn({ language });
+    const { captions, texts: written } = countOf(
+      [...texts.keys()].map((id) => ({ id })),
+    );
+    const what = !written
+      ? "captions"
+      : captions
+        ? "captions and texts"
+        : "texts";
     notify(
       both
         ? `Your captions are in two languages now, with ${language} below.`
-        : `Your captions are in ${language} now.`,
+        : `Your ${what} are in ${language} now.`,
       "Take it back",
     );
   }
   function removeTranslation(language: LanguageName) {
+    const isOnClips = projectRef.current?.clips.some(
+      ({ translated }) => translated?.[language],
+    );
     const error = change((current) => withoutTranslation(current, language));
     if (error) return notify(error);
     setTranscriptIn({ language: "original" });
-    notify(`${language} is gone from your captions.`, "Take it back");
+    notify(
+      `${language} is gone from your captions${isOnClips ? " and clips" : ""}.`,
+      "Take it back",
+    );
   }
   /** Translations took the place of what was said, before they had their own. */
   function restoreOriginals(run: TranslationRun) {
@@ -3316,6 +3351,7 @@ export function Studio() {
                   search,
                 }}
                 updateClip={updateClip}
+                onWrite={writeOnClip}
                 styles={styles}
                 onStyle={restyle}
                 onSaveStyle={nameStyle}
@@ -3586,6 +3622,7 @@ export function Studio() {
           seen={seen}
           search={search}
           only={batchClip}
+          onTranslate={openTranslation}
           onClose={() => setModal(null)}
         />
       )}
@@ -3606,7 +3643,11 @@ export function Studio() {
           onEditPost={(post) => {
             setModal(null);
             showTool("post");
-            if (!selected.post) savePosts(new Map([[selected.id, post]]));
+            if (!clipIn(selected, shownLanguage(project, selected)).post)
+              savePosts(
+                new Map([[selected.id, post]]),
+                draftLanguage(project, selected),
+              );
           }}
           onMoreShapes={() => openBatchExport(selected.id)}
           onClose={() => setModal(null)}

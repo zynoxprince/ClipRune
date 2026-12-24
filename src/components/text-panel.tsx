@@ -1,9 +1,12 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { Heading, Trash2, Type } from "lucide-react";
+import { untranslated } from "@/lib/caption-languages";
 import { graphemes } from "@/lib/caption-layout";
+import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { outputTimeAt } from "@/lib/cuts";
 import { endAfter, longestStay, secondsOnScreen } from "@/lib/cutaways";
+import type { LanguageName } from "@/lib/languages";
 import { contrastInk } from "@/lib/overlay-render";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import {
@@ -21,12 +24,22 @@ import {
 } from "@/lib/text-overlays";
 import { drawTexts, isSticker, standing } from "@/lib/text-render";
 import { formatTime } from "@/lib/transcript";
-import type { Clip, Project, TextOverlay, VisualSettings } from "@/lib/types";
+import { linesOfTexts } from "@/lib/translate-clips";
+import { captionsIn } from "@/lib/translation-edits";
+import type {
+  CaptionLanguage,
+  Clip,
+  ClipWords,
+  Project,
+  TextOverlay,
+  VisualSettings,
+} from "@/lib/types";
 import { Choice, ColorRow, FontChoice, Slider } from "./controls";
 import { useFonts } from "./frame-thumb";
 import { ItemControls } from "./item-controls";
 import { TitleControls, titleStay } from "./title-controls";
 import { TITLE, type TextTools } from "./use-texts";
+import { FirstWords, WordsLanguage, wordsIn } from "./words-language";
 import list from "./clip-items.module.css";
 import inspector from "./inspector.module.css";
 import styles from "./text-panel.module.css";
@@ -46,8 +59,9 @@ export function TextPanel({
   time,
   tools,
   update,
-  updateClip,
+  onWrite,
   onShow,
+  onTranslate,
   notify,
   scope,
 }: {
@@ -57,9 +71,11 @@ export function TextPanel({
   time: number;
   tools: TextTools;
   update: (changes: Partial<VisualSettings>) => void;
-  updateClip: (changes: Partial<Clip>) => void;
+  /** Writes on the clip, in one of its languages. */
+  onWrite: (words: ClipWords, language?: CaptionLanguage) => void;
   /** Opens a text and goes to where it is seen. */
   onShow: (id: string) => void;
+  onTranslate: (language: LanguageName) => void;
   notify: (message: string) => void;
   /** Chooses for which clips the look of the title changes. */
   scope: ReactNode;
@@ -77,13 +93,33 @@ export function TextPanel({
         <p className="hint">Select a clip to write on it.</p>
       </>
     );
-  const texts = visibleTexts(clip);
+  const language = shownLanguage(project);
+  const seen = clipIn(clip, language);
+  const texts = visibleTexts(seen);
   // One of them is always open: the title, unless it is one of the others.
   const opened = texts.find(({ id }) => id === tools.opened);
-  const headline = clip.headline?.trim();
+  const headline = seen.headline?.trim();
+  const missing = language
+    ? untranslated(linesOfTexts(clip), language).length
+    : 0;
   return (
     <>
       {heading}
+      <WordsLanguage
+        label="Titles and texts in"
+        project={project}
+        value={language ?? "original"}
+        onChange={(language) => update(captionsIn(project, language))}
+      />
+      {language && missing > 0 && (
+        <p className="hint">
+          {missing === 1 ? "One of them has" : `${missing} of them have`} no{" "}
+          {language} yet.{" "}
+          <button className="text-link" onClick={() => onTranslate(language)}>
+            Translate {missing === 1 ? "it" : "them"}
+          </button>
+        </p>
+      )}
       <button className="button secondary full" onClick={() => tools.add()}>
         <Type size={15} aria-hidden="true" /> Add text
       </button>
@@ -127,7 +163,7 @@ export function TextPanel({
                 project={project}
                 clip={clip}
                 update={update}
-                updateClip={updateClip}
+                onWrite={(words) => onWrite(words, language)}
                 scope={scope}
               />
             </ItemControls>
@@ -198,6 +234,7 @@ function TextControls({
 }: {
   project: Project;
   clip: Clip;
+  /** As it is seen in the language of the clip. */
   item: TextOverlay;
   time: number;
   tools: TextTools;
@@ -213,20 +250,28 @@ function TextControls({
   }, [writing]);
   const change = (changes: Partial<TextOverlay>) =>
     void tools.change(item.id, changes);
+  const language = shownLanguage(project);
+  const { text: first = "" } =
+    clip.texts?.find(({ id }) => id === item.id) ?? {};
   const sticker = isSticker(item.text);
   const whole = isWhole(item, clip);
   const seconds = secondsOnScreen(clip, item);
   const look = lookOf(item);
   return (
     <ItemControls>
+      {language && <FirstWords>{first}</FirstWords>}
       <textarea
         ref={field}
         aria-label="Text on the picture"
         dir="auto"
         rows={2}
         maxLength={PROJECT_LIMITS.textCharacters}
-        placeholder="Write something"
-        value={item.text}
+        {...wordsIn(language, first, "Write something")}
+        value={
+          language
+            ? (clip.translated?.[language]?.texts?.[item.id] ?? "")
+            : first
+        }
         onBlur={tools.settle}
         onKeyDown={(event) => {
           // Gives the keyboard back to the shortcuts.
@@ -234,7 +279,7 @@ function TextControls({
         }}
         onChange={(event) => {
           tools.settle();
-          change({ text: event.target.value });
+          tools.say(item.id, event.target.value);
         }}
       />
       {!sticker && (
@@ -397,7 +442,10 @@ function TextControls({
           </button>
         )}
         {project.clips.length > 1 && (
-          <button className="text-link" onClick={() => tools.copyToAll(item)}>
+          <button
+            className="text-link"
+            onClick={() => tools.copyToAll(item.id)}
+          >
             Add it to every clip
           </button>
         )}

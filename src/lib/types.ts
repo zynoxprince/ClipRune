@@ -139,12 +139,21 @@ export type Clip = {
   sounds?: ClipSound[];
   /** Text for posting this clip, written by the user, on device, or by AI. */
   post?: PostCopy;
+  /** The same in other languages, as far as somebody has translated it. */
+  translated?: Partial<Record<LanguageName, ClipWords>>;
 };
 export type PostCopy = {
   title: string;
   caption: string;
   /** Without the leading "#". */
   hashtags: string[];
+};
+/** What is written on a clip or goes along with it, in one more language. */
+export type ClipWords = {
+  headline?: string;
+  /** What its texts say, by their ids. */
+  texts?: Record<string, string>;
+  post?: Partial<PostCopy>;
 };
 export type CaptionStyle =
   | "pop"

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PencilLine, Share2 } from "lucide-react";
 import { canShare, shareVideo } from "@/lib/share";
-import { captionText, formatHashtags, isEmptyPost } from "@/lib/social-post";
+import { captionText, formatHashtags, isEmptyPost } from "@/lib/post-copy";
 import type { PostCopy } from "@/lib/types";
 import { CopyButton } from "./copy-button";
 import styles from "./post-panel.module.css";

@@ -316,6 +316,17 @@ const postCopy = z.object({
     .array(z.string().max(PROJECT_LIMITS.hashtagCharacters))
     .max(PROJECT_LIMITS.hashtags),
 });
+const clipWords = z.object({
+  headline: z.string().min(1).max(PROJECT_LIMITS.headlineCharacters).optional(),
+  texts: z
+    .record(
+      z.string().max(80),
+      z.string().min(1).max(PROJECT_LIMITS.textCharacters),
+    )
+    .refine((texts) => Object.keys(texts).length <= PROJECT_LIMITS.textsPerClip)
+    .optional(),
+  post: postCopy.partial().optional(),
+});
 const clip = z
   .object({
     id: z.string(),
@@ -339,6 +350,7 @@ const clip = z
     texts: z.array(text).max(PROJECT_LIMITS.textsPerClip).optional(),
     sounds: z.array(sound).max(PROJECT_LIMITS.soundsPerClip).optional(),
     post: postCopy.optional(),
+    translated: z.partialRecord(z.enum(LANGUAGES), clipWords).optional(),
   })
   .refine((c) => c.end > c.start);
 export const projectSchema = z

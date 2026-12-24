@@ -1,43 +1,75 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Captions, PencilLine, Sparkles, Square } from "lucide-react";
-import { PROJECT_LIMITS } from "@/lib/project-limits";
+import {
+  Captions,
+  Languages,
+  PencilLine,
+  Sparkles,
+  Square,
+} from "lucide-react";
+import { untranslated } from "@/lib/caption-languages";
+import { clipIn, isSaidIn, postIn, shownLanguage } from "@/lib/clip-languages";
+import type { LanguageName } from "@/lib/languages";
 import {
   captionText,
-  describeFit,
   formatHashtags,
   isEmptyPost,
+  NO_POST,
   parseHashtags,
-} from "@/lib/social-post";
-import type { Clip, Cue, PostCopy, Project } from "@/lib/types";
+} from "@/lib/post-copy";
+import { PROJECT_LIMITS } from "@/lib/project-limits";
+import { describeFit } from "@/lib/social-post";
+import { linesOfPost } from "@/lib/translate-clips";
+import type {
+  CaptionLanguage,
+  Clip,
+  ClipWords,
+  PostCopy,
+  Project,
+} from "@/lib/types";
 import { CopyButton } from "./copy-button";
 import type { PostTools } from "./use-posts";
+import {
+  FirstWords,
+  useLanguages,
+  WordsLanguage,
+  wordsIn,
+} from "./words-language";
 import styles from "./post-panel.module.css";
 
-const EMPTY: PostCopy = { title: "", caption: "", hashtags: [] };
-const hasWords = (cues: readonly Cue[], clip: Clip) =>
-  cues.some(
-    (cue) => cue.start < clip.end && cue.end > clip.start && cue.text.trim(),
-  );
-
 export function PostPanel({
-  project: { cues, clips },
+  project,
   clip,
   tools,
-  onChange,
+  onWrite,
   onTranscribe,
+  onTranslate,
 }: {
-  project: Pick<Project, "cues" | "clips">;
+  project: Project;
   clip?: Clip;
   tools: PostTools;
-  onChange: (changes: Partial<Clip>) => void;
+  onWrite: (words: ClipWords, language: CaptionLanguage) => void;
   onTranscribe: () => void;
+  /** Adds a language, or what is missing of it. */
+  onTranslate: (language?: LanguageName) => void;
 }) {
+  const { cues, clips } = project;
   const [everyClip, setEveryClip] = useState(false);
   const [wishes, setWishes] = useState("");
+  const languages = useLanguages(project);
+  const seen: CaptionLanguage = shownLanguage(project, clip) ?? "original";
+  // A post is no part of the video, so it can be read in another language.
+  const [choice, setChoice] = useState({ seen, language: seen });
+  const wanted = choice.seen === seen ? choice.language : seen;
+  const language =
+    wanted === "original" || languages.includes(wanted) ? wanted : "original";
   const unwritten = useMemo(
-    () => clips.filter((entry) => !entry.post && hasWords(cues, entry)),
-    [cues, clips],
+    () =>
+      clips.filter(
+        (entry) =>
+          !postIn(entry, language) && isSaidIn({ cues }, entry, "original"),
+      ),
+    [cues, clips, language],
   );
   if (!clip)
     return (
@@ -45,16 +77,26 @@ export function PostPanel({
         Select a clip to write the title, caption and hashtags for its post.
       </p>
     );
-  const post = clip.post ?? EMPTY;
-  const change = (changes: Partial<PostCopy>) => {
-    const next = { ...post, ...changes };
-    onChange({ post: isEmptyPost(next) ? undefined : next });
-  };
+  const other = language === "original" ? undefined : language;
+  const written = postIn(clip, language);
+  const {
+    title = "",
+    caption = "",
+    hashtags = NO_POST.hashtags,
+  } = written ?? {};
+  /** What it says first of all, and what goes out in this language. */
+  const first = (other && clip.post) || NO_POST;
+  const post = clipIn(clip, other).post ?? NO_POST;
+  const lines = linesOfPost(clip);
+  const missing = other ? untranslated(lines, other).length : 0;
+  const change = (post: Partial<PostCopy>) => onWrite({ post }, language);
   const others = unwritten.filter(({ id }) => id !== clip.id);
   const chosen = [
-    ...(hasWords(cues, clip) ? [clip] : []),
+    ...(isSaidIn(project, clip, "original") ? [clip] : []),
     ...(everyClip ? others : []),
-  ].map(({ id }) => id);
+  ];
+  const drafts = chosen.filter((entry) => isSaidIn(project, entry, language));
+  const idsOf = (clips: readonly Clip[]) => clips.map(({ id }) => id);
   const { busy, canUseAi } = tools;
   return (
     <>
@@ -62,15 +104,36 @@ export function PostPanel({
       <p className="hint">
         What to write when you publish this clip. Batch exports include it.
       </p>
+      <WordsLanguage
+        label="Post in"
+        project={project}
+        value={language}
+        onChange={(language) => setChoice({ seen, language })}
+      />
+      {missing > 0 && (
+        <p className="hint">
+          {missing === lines.length
+            ? `This post has no ${other} yet. `
+            : `Parts of this post have no ${other} yet. `}
+          <button className="text-link" onClick={() => onTranslate(other)}>
+            Translate {missing === lines.length ? "it" : "them"}
+          </button>
+        </p>
+      )}
       {chosen.length || others.length ? (
         <>
           <div className={styles.write}>
             <button
               className="button secondary"
-              disabled={busy || !chosen.length}
-              onClick={() => tools.draft(chosen)}
+              disabled={busy || !drafts.length}
+              title={
+                other && !drafts.length
+                  ? `Translate its captions into ${other} first`
+                  : undefined
+              }
+              onClick={() => tools.draft(idsOf(drafts), language)}
             >
-              <PencilLine size={14} /> {clip.post ? "Draft again" : "Draft it"}
+              <PencilLine size={14} /> {written ? "Draft again" : "Draft it"}
             </button>
             {busy ? (
               <button className="button secondary" onClick={tools.stop}>
@@ -85,7 +148,9 @@ export function PostPanel({
                     ? "Use your AI model to write it"
                     : "Add your OpenRouter key in AI settings"
                 }
-                onClick={() => void tools.write(chosen, wishes)}
+                onClick={() =>
+                  void tools.write(idsOf(chosen), wishes, language)
+                }
               >
                 <Sparkles size={14} /> Write with AI
               </button>
@@ -103,6 +168,7 @@ export function PostPanel({
                 {others.length === 1
                   ? "Also for the other clip without a post"
                   : `Also for the ${others.length} other clips without a post`}
+                {other && ` in ${other}`}
                 <small>Posts you already have stay as they are</small>
               </span>
             </label>
@@ -139,41 +205,53 @@ export function PostPanel({
       )}
       <div className="range-heading">
         <label htmlFor="post-title">Post title</label>
-        <span>{Array.from(post.title).length}</span>
+        <span>{Array.from(title).length}</span>
       </div>
+      <FirstWords>{first.title}</FirstWords>
       <input
         id="post-title"
-        value={post.title}
+        dir="auto"
+        value={title}
+        {...wordsIn(other, first.title)}
         maxLength={PROJECT_LIMITS.postTitleCharacters}
         readOnly={busy}
         onChange={(event) => change({ title: event.target.value })}
       />
       <div className="range-heading">
         <label htmlFor="post-caption">Post caption</label>
-        <span>{Array.from(post.caption).length}</span>
+        <span>{Array.from(caption).length}</span>
       </div>
+      <FirstWords>{first.caption}</FirstWords>
       <textarea
         id="post-caption"
+        dir="auto"
         className={styles.caption}
         rows={5}
-        value={post.caption}
+        value={caption}
+        {...wordsIn(other, first.caption)}
         maxLength={PROJECT_LIMITS.postCaptionCharacters}
         readOnly={busy}
         onChange={(event) => change({ caption: event.target.value })}
       />
       <HashtagField
-        key={clip.id}
-        tags={post.hashtags}
+        key={`${clip.id} ${language}`}
+        tags={hashtags}
+        first={first.hashtags}
         readOnly={busy}
         onChange={(hashtags) => change({ hashtags })}
       />
-      {clip.post && (
+      {!isEmptyPost(post) && (
         <>
           <p className="hint">{describeFit(post)}</p>
           <div className={styles.write}>
             <CopyButton text={post.title.trim()} label="Copy title" />
             <CopyButton text={captionText(post)} label="Copy caption" />
           </div>
+          {!languages.length && (
+            <button className="text-link" onClick={() => onTranslate()}>
+              <Languages size={13} aria-hidden="true" /> Add a language
+            </button>
+          )}
         </>
       )}
     </>
@@ -183,10 +261,13 @@ export function PostPanel({
 /** Hashtags are typed freely; what is not one yet does no harm. */
 function HashtagField({
   tags,
+  first,
   readOnly,
   onChange,
 }: {
   tags: readonly string[];
+  /** Those of the post in another language, to compare. */
+  first: readonly string[];
   readOnly: boolean;
   onChange: (tags: string[]) => void;
 }) {
@@ -204,6 +285,7 @@ function HashtagField({
         <label htmlFor="post-hashtags">Hashtags</label>
         <span>{tags.length}</span>
       </div>
+      <FirstWords>{formatHashtags(first)}</FirstWords>
       <input
         id="post-hashtags"
         value={text}

@@ -2,6 +2,7 @@ import { reach } from "./connection";
 import type { LanguageName } from "./languages";
 import { PROJECT_LIMITS } from "./project-limits";
 import type { Passage } from "./translate-captions";
+import { isClipLine } from "./translate-clips";
 import {
   nextTranslationBatch,
   parseTranslation,
@@ -31,7 +32,11 @@ export function sourceOf(
       break;
     source.set(cue.id, { ...cue, translated: undefined });
   }
-  return [...source.values()].sort((a, b) => a.start - b.start);
+  // A title in the middle of a talk would only confuse a model.
+  const order = (cue: Cue) => Number(!isClipLine(cue));
+  return [...source.values()].sort(
+    (a, b) => order(a) - order(b) || a.start - b.start,
+  );
 }
 
 export const newRun = (

@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { Films } from "@/lib/broll-render";
 import { loadFonts, neededFonts, type NeededFont } from "@/lib/caption-fonts";
+import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { heuristicEmphasis } from "@/lib/emphasis";
 import { idiomOf } from "@/lib/idiom";
 import { getPicture, onPictureChange } from "@/lib/picture-registry";
@@ -52,6 +53,7 @@ export function sampleMoment(
       end: 1,
     };
   const around = { start: Math.max(0, time - 1), end: time + 1 };
+  const written = clip && clipIn(clip, shownLanguage(project));
   const picked = heuristicEmphasis([cue], idiomOf(project.cues)).get(cue.id);
   return {
     project: {
@@ -60,8 +62,8 @@ export function sampleMoment(
       motion: "none",
       cues: [{ ...picked, ...cue, ...around }],
     },
-    clip: clip?.headline
-      ? { ...clip, ...around, cuts: undefined, texts: undefined }
+    clip: written?.headline
+      ? { ...written, ...around, cuts: undefined, texts: undefined }
       : undefined,
     time,
   };

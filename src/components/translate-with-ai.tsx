@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Check, Download, KeyRound, Languages, RotateCw } from "lucide-react";
+import { amountOf, outOf } from "@/lib/translate-clips";
 import { saidByRun } from "@/lib/translation";
 import { downloadTranslation } from "@/lib/translation-file";
 import {
@@ -11,22 +12,18 @@ import {
   usefulRun,
   type RunKeeper,
 } from "@/lib/translation-run";
-import type { Project, TranslationRun } from "@/lib/types";
+import type { Cue, Project, TranslationRun } from "@/lib/types";
 import {
   SavedTranslations,
   type SavedTranslationsProps,
 } from "./saved-translations";
-import {
-  captionCount,
-  Footer,
-  Progress,
-  type TranslationTask,
-} from "./translation-parts";
+import { Footer, Progress, type TranslationTask } from "./translation-parts";
 
 /** Lets a model translate, which costs something. No answer of it is lost. */
 export function TranslateWithAi({
   task,
   project,
+  all,
   saved,
   apiKey,
   model,
@@ -35,21 +32,23 @@ export function TranslateWithAi({
 }: {
   task: TranslationTask;
   project: Project;
-  /** What can be done with those that are there already. */
+  /** Everything that can say something in another language. */
+  all: readonly Cue[];
+  /** What can be done with translations that are there already. */
   saved: Omit<SavedTranslationsProps, "runs">;
   apiKey: string;
   model: string;
   keeper: RunKeeper;
   onSettings: () => void;
 }) {
-  const { into, passages, captions, isAgain, isBusy } = task;
+  const { into, passages, lines, isAgain, isBusy } = task;
   /** The translation that was begun here. It may not even be saved. */
   const [latest, setLatest] = useState<TranslationRun>();
   const [isUnsaved, setUnsaved] = useState(false);
   const source = useMemo(() => {
-    const open = new Set(captions);
-    return sourceOf(passages, (cue) => open.has(cue));
-  }, [passages, captions]);
+    const open = new Set(lines);
+    return sourceOf(passages, (line) => open.has(line));
+  }, [passages, lines]);
   const kept = project.translations ?? [];
   const runs =
     !latest || kept.some(({ id }) => id === latest.id)
@@ -59,7 +58,7 @@ export function TranslateWithAi({
     // Whoever wants something new does not get what is there already.
     isAgain ? runs.filter((run) => run === latest) : runs,
     into,
-    captions,
+    lines,
   );
   const hasMore = !!useful?.open.length;
   const needsKey = !apiKey && (!useful || hasMore);
@@ -78,7 +77,7 @@ export function TranslateWithAi({
     }
     task.end();
     if (done?.status === "complete")
-      task.finish(saidByRun(done, project.cues), done.source);
+      task.finish(saidByRun(done, all), done.source);
   }
   const begin = () => void ask(newRun({ model, language: into, source }));
 
@@ -88,11 +87,11 @@ export function TranslateWithAi({
   const hint = !useful
     ? !source.length
       ? "These captions are too long for one request. Split them first."
-      : source.length < captions.length &&
-        `A request takes up to ${captionCount(source.length)}. The rest can follow.`
+      : source.length < lines.length &&
+        `A request takes up to ${amountOf(source)}. The rest can follow.`
     : hasMore
-      ? `${useful.texts.size} of ${captionCount(captions.length)} are done and kept. Only the others are asked for.`
-      : `You have a translation of ${useful.texts.size === captions.length ? "them" : captionCount(useful.texts.size)} already. Using it costs nothing.`;
+      ? `${outOf(useful.texts.size, lines)} are done and kept. Only the others are asked for.`
+      : `You have a translation of ${useful.texts.size === lines.length ? "them" : amountOf(lines.filter(({ id }) => useful.texts.has(id)))} already. Using it costs nothing.`;
   return (
     <>
       <p className="hint">
@@ -118,7 +117,7 @@ export function TranslateWithAi({
             <Progress
               share={latest.translated.length / latest.source.length}
               text={[
-                `${latest.translated.length} of ${captionCount(latest.source.length)}`,
+                outOf(latest.translated.length, latest.source),
                 ...(latest.cost ? [`$${latest.cost.toFixed(4)}`] : []),
               ].join(" · ")}
             />
@@ -178,7 +177,7 @@ export function TranslateWithAi({
                 onClick={begin}
               >
                 <Languages size={16} aria-hidden="true" /> Translate{" "}
-                {captionCount(source.length)}
+                {amountOf(source)}
               </button>
             ) : hasMore ? (
               <button

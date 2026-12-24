@@ -1,4 +1,5 @@
 "use client";
+import { clipIn, languagesIn, shownLanguage } from "@/lib/clip-languages";
 import { outputDuration } from "@/lib/cuts";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { Check, Download, Film, LoaderCircle, Shapes } from "lucide-react";
@@ -100,7 +101,8 @@ export function ExportDialog({
     },
     [],
   );
-  const saved = currentClip.post;
+  const saved = clipIn(currentClip, shownLanguage(currentProject)).post;
+  const hasLanguages = languagesIn(currentProject).length > 0;
   const post = useMemo(
     () => saved ?? draftPost(project, clip),
     [saved, project, clip],
@@ -174,7 +176,8 @@ export function ExportDialog({
           </span>
           {progress === null && (
             <button className="text-link" onClick={onMoreShapes}>
-              <Shapes size={13} aria-hidden="true" /> Get it in other shapes too
+              <Shapes size={13} aria-hidden="true" /> Get it in other shapes{" "}
+              {hasLanguages && "and languages "}too
             </button>
           )}
         </div>

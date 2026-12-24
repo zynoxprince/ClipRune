@@ -75,6 +75,22 @@ describe("the fonts that a clip is drawn with", () => {
     );
     expect(inClip).toBe("");
   });
+  it("have the letters of titles and texts in every language", () => {
+    const clip = {
+      ...{ start: 0, end: 5, headline: "Bread" },
+      texts: [text({ id: "one" }), text({ id: "two", font: "anton" })],
+      translated: {
+        Polish: { headline: "Ź", texts: { one: "Ł", two: "Ą" } },
+        Czech: { texts: { two: "Ř" } },
+      },
+    };
+    const needed = new Map(neededFonts({ cues, captionFont: "rubik" }, clip));
+    for (const letter of "BreadŹŁ")
+      expect(needed.get("rubik"), letter).toContain(letter);
+    for (const letter of "HiĄŘ")
+      expect(needed.get("anton"), letter).toContain(letter);
+    expect(needed.get("anton")).not.toMatch(/undefined|Ł/u);
+  });
   it("are known without a clip, too", () => {
     const [[font, letters]] = neededFonts({ cues, captionFont: "rubik" });
     expect(font).toBe("rubik");

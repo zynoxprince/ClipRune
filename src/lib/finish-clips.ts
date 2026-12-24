@@ -1,4 +1,5 @@
 import { applyAppearance, projectForClip } from "./appearance";
+import { draftLanguage, postIn, withWords } from "./clip-languages";
 import {
   DEFAULT_MAX_PAUSE,
   heardIn,
@@ -82,7 +83,7 @@ export function finishClips(
     if (!chosen.has(clip.id)) return clip;
     const finished = { ...clip };
     if (title && isUntitled(clip))
-      finished.title = draftPost(project, clip).title;
+      finished.title = draftPost(project, clip, "original").title;
     if (title && !clip.headline && !isUntitled(finished))
       finished.headline = shorten(
         finished.title,
@@ -98,8 +99,10 @@ export function finishClips(
       };
       finished.cuts = retighten(finished, project);
     }
-    if (post && !clip.post) finished.post = draftPost(project, finished);
-    return finished;
+    const language = draftLanguage(project, clip);
+    if (!post || postIn(clip, language)) return finished;
+    const draft = draftPost(project, finished, language);
+    return withWords(finished, { post: draft }, language);
   });
   const heard = clips
     .filter((clip) => chosen.has(clip.id))
@@ -179,7 +182,8 @@ export function describeFinish(
       return noise !== "keep";
     }) && "turned the noise down",
     some((clip) => clip.headline) && "put a title on the picture",
-    some((clip) => clip.post) && "drafted a post",
+    some((clip, project) => postIn(clip, draftLanguage(project, clip))) &&
+      "drafted a post",
   ]);
 }
 function inWords(parts: (string | false)[]) {

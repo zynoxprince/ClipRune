@@ -49,6 +49,18 @@ describe("what a model gets to translate in one go", () => {
     expect(sourceOf([], all)).toEqual([]);
   });
 
+  it("begins with what is written on clips, whenever these begin", () => {
+    const lines = [
+      cue("clip:b:title", "Two", 9),
+      cue("clip:a:title", "One", 3),
+    ];
+    const said = [cue("x", "Said", 0), cue("y", "Said, too", 5)];
+    const passages = [...said, ...lines].map((line) => together(line));
+    expect(sourceOf(passages, all).map(({ id }) => id)).toEqual([
+      ...["clip:a:title", "clip:b:title", "x", "y"],
+    ]);
+  });
+
   it("has a limit, up to which what comes first is taken", () => {
     const most = PROJECT_LIMITS.translationCaptions;
     const cues = many(most + 5);

@@ -1,4 +1,4 @@
-import { languagesOf } from "@/lib/caption-languages";
+import { languagesIn } from "@/lib/clip-languages";
 import type { Command } from "@/lib/commands";
 import { LANGUAGES } from "@/lib/languages";
 import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
@@ -168,7 +168,7 @@ function languageCommands(
   project: Project,
   onLanguages: (changes: Partial<VisualSettings>) => void,
 ): Command[] {
-  const translated = languagesOf(project.cues);
+  const translated = languagesIn(project);
   if (!translated.length) return [];
   const shared = {
     group: "Caption languages",

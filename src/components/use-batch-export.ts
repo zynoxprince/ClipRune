@@ -13,7 +13,12 @@ import {
   type ExportEngine,
   type ExportResolution,
 } from "@/lib/export-settings";
-import { numberedName, type BatchVideo } from "@/lib/export-shapes";
+import {
+  numberedName,
+  tellApart,
+  type BatchVideo,
+  type Several,
+} from "@/lib/export-shapes";
 import { tellOutside } from "@/lib/done-notice";
 import { download, safeName } from "@/lib/media";
 import { followShare } from "@/lib/time-left";
@@ -27,7 +32,7 @@ export type BatchSettings = {
   engine: ExportEngine;
 };
 export type FinishedVideo = BatchVideo &
-  Omit<ExportedClip, "clip" | "shape" | "blob"> & {
+  Omit<ExportedClip, "clip" | "shape" | "language" | "blob"> & {
     /** Absent once the video is safe in a folder. */
     blob?: Blob;
     /** The name of that folder. */
@@ -48,6 +53,7 @@ export type BatchTurn = {
 const forBundle = (video: FinishedVideo, named: boolean) => ({
   clip: video.clip,
   shape: named ? video.aspect : undefined,
+  language: video.language,
   blob: video.blob,
   extension: video.extension,
   width: video.width,
@@ -109,8 +115,7 @@ export function useBatchExport({
   async function run(
     videos: BatchVideo[],
     { format, resolution, engine }: BatchSettings,
-    /** Whether file names say which shape a video has. */
-    named: boolean,
+    several: Several,
     folder?: FileSystemDirectoryHandle,
   ) {
     if (controller.current) return;
@@ -138,7 +143,7 @@ export function useBatchExport({
             return [
               forBundle(
                 result ?? { ...video, extension: format, ...size },
-                named,
+                several.shapes,
               ),
             ];
           }),
@@ -206,13 +211,14 @@ export function useBatchExport({
       ): Promise<FinishedVideo> => {
         const { clip } = result;
         const number = project.clips.findIndex(({ id }) => id === clip.id) + 1;
-        const shape = named ? result.aspect : undefined;
-        const name = `${numberedName(number, clip, shape)}.${result.extension}`;
+        const shape = several.shapes ? result.aspect : undefined;
+        const name = `${numberedName(number, project, result, shape)}.${result.extension}`;
         if (!(await described.current?.folder.isSameEntry(to)))
           described.current = { folder: to, clips: new Set() };
         const { clips } = described.current!;
         if (!clips.has(clip.id)) {
-          const files = companions(project, clip, numberedName(number, clip));
+          const plain = numberedName(number, project, { clip });
+          const files = companions(project, result, plain);
           for (const file of files) await saveInto(to, file.name, file.blob);
           clips.add(clip.id);
         }
@@ -251,7 +257,7 @@ export function useBatchExport({
         // Says which one to leave out, unless the batch itself is the problem.
         const about =
           current && videos.length > 1 && !(e instanceof ExportSizeLimitError)
-            ? `“${current.clip.title}”${named ? ` in ${current.aspect}` : ""}: `
+            ? `“${[current.clip.title, ...tellApart(project, current, several)].join(", ")}”: `
             : "";
         setError(about + message);
         tellOutside("The batch stopped", about + message);
@@ -266,7 +272,7 @@ export function useBatchExport({
   }
 
   /** Downloads everything that is not in a folder as one ZIP. */
-  async function bundle(named: boolean) {
+  async function bundle({ shapes: named }: Several) {
     if (controller.current) return;
     setWork("packing");
     setError("");

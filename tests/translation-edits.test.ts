@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { cuesIn, languagesOf, secondLanguage } from "@/lib/caption-languages";
+import { clipLines } from "@/lib/translate-clips";
 import {
+  allLines,
   captionsIn,
+  saysMore,
   showTranslation,
   withoutTranslation,
 } from "@/lib/translation-edits";
 import type { LanguageName } from "@/lib/languages";
-import { createProject, type Clip, type Project } from "@/lib/types";
+import {
+  createProject,
+  type Clip,
+  type Project,
+  type TranslationRun,
+} from "@/lib/types";
 
 const clip = (id: string, appearance?: Clip["appearance"]): Clip => ({
   ...{ id, title: id, start: 0, end: 4, appearance },
@@ -128,5 +136,72 @@ describe("a language that nobody wants anymore", () => {
     expect(settingsOf(other)).toEqual(["French", "original"]);
     expect(other.clips[0].appearance).toEqual({ captionLanguage: "French" });
     expect(other.clips.slice(1)).toEqual(before.clips.slice(1));
+  });
+});
+
+describe("what is written on clips", () => {
+  const titled: Clip = { ...clip("a"), headline: "Good morning" };
+  const plain = clip("b");
+  const before = project({ clips: [titled, plain] });
+  const [title] = clipLines([titled]);
+  const both = new Map([...HOLA, [title.id, "Buenos días"]]);
+  const show = (texts: ReadonlyMap<string, string>) =>
+    showTranslation(before, "Spanish", texts, { both: false });
+
+  it("is translated along with captions", () => {
+    const next = show(both);
+    expect(next.clips[0]).toEqual({
+      ...titled,
+      translated: { Spanish: { headline: "Buenos días" } },
+    });
+    expect(next.clips[1]).toEqual(plain);
+    expect(next.cues[0].translated).toEqual({ Spanish: "Hola" });
+    expect(settingsOf(next)).toEqual(["Spanish", "none"]);
+  });
+
+  it("goes with them if nobody wants that language anymore", () => {
+    const next = { ...before, ...withoutTranslation(show(both), "Spanish") };
+    expect(next.clips).toEqual(before.clips);
+    expect(next.cues).toEqual(before.cues);
+  });
+
+  it("comes first in all that there is to say", () => {
+    expect(allLines(before).map(({ id }) => id)).toEqual([title.id, "a", "b"]);
+  });
+
+  describe("in a translation that is saved", () => {
+    const run = (changes: Partial<TranslationRun> = {}): TranslationRun => ({
+      ...{ id: "run", createdAt: 1, model: "test/model" },
+      ...{ language: "Spanish", status: "complete" },
+      source: [title, before.cues[0]],
+      translated: [
+        { id: title.id, text: "Buenos días" },
+        { id: "a", text: "Hola" },
+      ],
+      ...changes,
+    });
+
+    it("is worth using as long as any of it is not there", () => {
+      expect(saysMore(before, run())).toBe(true);
+      expect(saysMore(show(HOLA), run())).toBe(true);
+      expect(saysMore(show(new Map([[title.id, "Buenos días"]])), run())).toBe(
+        true,
+      );
+      expect(saysMore(show(both), run())).toBe(false);
+    });
+
+    it("is worth it if somebody has changed that since", () => {
+      const other = show(new Map([...both, ["a", "Buenas"]]));
+      expect(saysMore(other, run())).toBe(true);
+      const heading = show(new Map([...both, [title.id, "Buenas"]]));
+      expect(saysMore(heading, run())).toBe(true);
+    });
+
+    it("is not worth it for words that are not there anymore", () => {
+      const cues = before.cues.map((cue) => ({ ...cue, text: "New" }));
+      const clips = [{ ...titled, headline: "New" }];
+      expect(saysMore({ cues, clips }, run())).toBe(false);
+      expect(saysMore(before, run({ translated: [] }))).toBe(false);
+    });
   });
 });

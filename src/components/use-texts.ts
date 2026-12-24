@@ -1,6 +1,12 @@
 "use client";
 import { useState, type RefObject } from "react";
 import { projectForClip } from "@/lib/appearance";
+import {
+  clipIn,
+  shownLanguage,
+  withoutLostWords,
+  withWords,
+} from "@/lib/clip-languages";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { copyToClips, newText, sortTexts } from "@/lib/text-overlays";
 import { isSticker } from "@/lib/text-render";
@@ -35,23 +41,26 @@ export function useTexts({
   /** Whether its words are about to be written, and not only its look. */
   const [writing, setWriting] = useState(false);
 
-  /** The clip as it is now, together with its texts. */
+  /** The clip as it is now, and the language in which somebody sees it. */
   function current() {
     const project = projectRef.current;
     const clip = project?.clips.find(({ id }) => id === clipId);
-    return project && clip
-      ? { project, clip, texts: clip.texts ?? [] }
-      : undefined;
+    if (!project || !clip) return;
+    const language = shownLanguage(project, clip);
+    return { project, clip, language, texts: clip.texts ?? [] };
   }
-  function put(texts: readonly TextOverlay[], save = update) {
-    const here = current();
-    if (!here) return false;
-    return save({
-      clips: here.project.clips.map((clip) =>
-        clip.id === clipId ? { ...clip, texts: sortTexts(texts) } : clip,
-      ),
-    });
+  function change(change: (clip: Clip) => Clip, save = update) {
+    const clips = projectRef.current?.clips.map((clip) =>
+      clip.id === clipId ? change(clip) : clip,
+    );
+    return !!clips && !!current() && save({ clips });
   }
+  /** Its texts with the words that somebody wrote first. */
+  const put = (texts: readonly TextOverlay[], save = update) =>
+    change(
+      (clip) => withoutLostWords({ ...clip, texts: sortTexts(texts) }),
+      save,
+    );
   function open(id?: string) {
     setOpened(id);
     setWriting(false);
@@ -79,26 +88,41 @@ export function useTexts({
   function add(text?: string) {
     const here = current();
     if (!here) return notify("Select a clip first, then add text to it.");
-    const { project, clip, texts } = here;
+    const { project, clip, language, texts } = here;
     if (texts.length >= PROJECT_LIMITS.textsPerClip)
       return notify(
         `A clip can hold up to ${PROJECT_LIMITS.textsPerClip} texts. Remove some before adding more.`,
       );
-    const item = newText(projectForClip(project, clip), clip, now(), {
+    const seen = clipIn(clip, language);
+    const item = newText(projectForClip(project, clip), seen, now(), {
       id: uid(),
       text,
-      like: example(project, texts),
+      like: example(project, seen.texts ?? []),
     });
-    if (!put([...texts, item])) return;
+    // Emoji are the same in every language, and words are not.
+    const isShared = !language || isSticker(item.text);
+    const added = change((clip) => {
+      const own = isShared ? item : { ...item, text: "" };
+      const next = { ...clip, texts: sortTexts([...texts, own]) };
+      const words = { texts: { [item.id]: item.text } };
+      return isShared ? next : withWords(next, words, language);
+    });
+    if (!added) return;
     setOpened(item.id);
     setWriting(!isSticker(item.text));
     onAdded(item, clip);
   }
-  const change = (id: string, changes: Partial<TextOverlay>) =>
+  /** Everything about a text but its words, which is alike in all languages. */
+  const alter = (id: string, changes: Partial<TextOverlay>) =>
     put(
       (current()?.texts ?? []).map((item) =>
-        item.id === id ? { ...item, ...changes } : item,
+        item.id === id ? { ...item, ...changes, text: item.text } : item,
       ),
+    );
+  /** What it says in the language in which somebody sees it. */
+  const say = (id: string, text: string) =>
+    change((clip) =>
+      withWords(clip, { texts: { [id]: text } }, current()?.language),
     );
   function remove(id: string) {
     const texts = current()?.texts ?? [];
@@ -106,9 +130,10 @@ export function useTexts({
     open(undefined);
     notify("Removed the text.", "Bring it back");
   }
-  function copyToAll(item: TextOverlay) {
+  function copyToAll(id: string) {
     const here = current();
-    if (!here) return;
+    const item = here?.texts.find((item) => item.id === id);
+    if (!here || !item) return;
     const { project, clip } = here;
     const { clips, count } = copyToClips(
       item,
@@ -135,7 +160,8 @@ export function useTexts({
     settle,
     add,
     put,
-    change,
+    change: alter,
+    say,
     remove,
     copyToAll,
   };

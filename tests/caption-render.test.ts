@@ -9,6 +9,7 @@ import {
   type Project,
   type Word,
 } from "../src/lib/types";
+import { textIn } from "./helpers/texts";
 
 /** Records drawn text with 10 px per character, whatever the font. */
 function canvas() {
@@ -47,6 +48,7 @@ function canvas() {
     clip: vi.fn(),
     fill: vi.fn(),
     translate: vi.fn(),
+    rotate: vi.fn(),
     scale: vi.fn(),
   };
   return {
@@ -397,6 +399,32 @@ describe("clip titles", () => {
     expect(paint(3).shown).toEqual([]);
     expect(paint(1, { headline: "  " }).shown).toEqual([]);
     expect(paint(1, { headline: undefined }).boxes.headline).toBeUndefined();
+  });
+  it("are seen in the language of the captions", () => {
+    const texts = [textIn("note", "Look here"), textIn("fire", "🔥")];
+    const translated: Clip["translated"] = {
+      Spanish: { headline: "Espera", texts: { note: "Mira aquí" } },
+      French: { texts: { note: "Regarde" } },
+    };
+    const shown = (changes: Partial<Project>) => {
+      const { calls, context } = canvas();
+      const styled = project({ captionStyle: "none", ...changes });
+      const own = { ...clip, texts, translated };
+      drawFrame(context, null, styled, 1, 1000, 1000, own);
+      return calls.map((call) => call.text);
+    };
+    expect(shown({})).toEqual(["Wait for it", "Look here", "🔥"]);
+    expect(shown({ captionLanguage: "Spanish" })).toEqual([
+      ...["Espera", "Mira aquí", "🔥"],
+    ]);
+    // What nobody has translated is there as it was written.
+    expect(shown({ captionLanguage: "French" })).toEqual([
+      ...["Wait for it", "Regarde", "🔥"],
+    ]);
+    // The language below the captions is only there for these.
+    expect(shown({ captionSecond: "Spanish" })).toEqual([
+      ...["Wait for it", "Look here", "🔥"],
+    ]);
   });
   it("has stars in a title for what a list has", () => {
     const appearance: Clip["appearance"] = { bleepList: ["for it"] };

@@ -93,8 +93,14 @@ const SAMPLE = 200;
 /** Many languages have words with Latin letters in between. */
 const MOSTLY_OTHERS = 0.4;
 
+const told = new WeakMap<Said, { language?: LanguageName }>();
 /** What captions seem to be written in, as far as that can be told. */
 export function languageOf(said: Said): LanguageName | undefined {
+  let known = told.get(said);
+  if (!known) told.set(said, (known = { language: tell(said) }));
+  return known.language;
+}
+function tell(said: Said): LanguageName | undefined {
   const step = Math.max(1, Math.floor(said.length / SAMPLE));
   const text = said
     .filter((_, at) => at % step === 0)

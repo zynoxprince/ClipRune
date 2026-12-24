@@ -1,9 +1,17 @@
 "use client";
 import type { ReactNode } from "react";
+import { clipIn, shownLanguage } from "@/lib/clip-languages";
 import { HEADLINE_DEFAULTS } from "@/lib/overlay-render";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
-import type { Clip, HeadlineStyle, Project, VisualSettings } from "@/lib/types";
+import type {
+  Clip,
+  ClipWords,
+  HeadlineStyle,
+  Project,
+  VisualSettings,
+} from "@/lib/types";
 import { Choice, Slider } from "./controls";
+import { FirstWords, wordsIn } from "./words-language";
 import styles from "./inspector.module.css";
 
 const TITLE_SECONDS = [
@@ -26,23 +34,31 @@ export function TitleControls({
   project,
   clip,
   update,
-  updateClip,
+  onWrite,
   scope,
 }: {
   /** With the clip's own settings applied. */
   project: Project;
   clip: Clip;
   update: (changes: Partial<VisualSettings>) => void;
-  updateClip: (changes: Partial<Clip>) => void;
+  /** Writes in the language in which the clip is seen. */
+  onWrite: (words: ClipWords) => void;
   /** Chooses for which clips the look of the title changes. */
   scope: ReactNode;
 }) {
-  const suggestions = [
-    { label: "Use hook", text: clip.hook },
-    { label: "Use clip title", text: clip.title },
-  ].filter(
+  const language = shownLanguage(project);
+  const words = language ? clip.translated?.[language] : clip;
+  const { headline = "" } = words ?? {};
+  const suggestions = (
+    language
+      ? [{ label: "Use post title", text: words?.post?.title }]
+      : [
+          { label: "Use hook", text: clip.hook },
+          { label: "Use clip title", text: clip.title },
+        ]
+  ).filter(
     (entry): entry is { label: string; text: string } =>
-      !!entry.text && entry.text !== clip.headline,
+      !!entry.text && entry.text !== headline,
   );
   const seconds = project.headlineSeconds ?? HEADLINE_DEFAULTS.seconds;
   return (
@@ -50,16 +66,15 @@ export function TitleControls({
       <label className="sr-only" htmlFor="clip-headline">
         On-screen title
       </label>
+      {language && <FirstWords>{clip.headline}</FirstWords>}
       <textarea
         id="clip-headline"
         dir="auto"
         rows={2}
         maxLength={PROJECT_LIMITS.headlineCharacters}
-        placeholder="A line that stops the scroll"
-        value={clip.headline ?? ""}
-        onChange={(event) =>
-          updateClip({ headline: event.target.value || undefined })
-        }
+        {...wordsIn(language, clip.headline, "A line that stops the scroll")}
+        value={headline}
+        onChange={(event) => onWrite({ headline: event.target.value })}
       />
       {suggestions.length > 0 && (
         <div className={styles.links}>
@@ -68,7 +83,7 @@ export function TitleControls({
               key={entry.label}
               className="text-link"
               onClick={() =>
-                updateClip({
+                onWrite({
                   headline: entry.text.slice(
                     0,
                     PROJECT_LIMITS.headlineCharacters,
@@ -81,7 +96,7 @@ export function TitleControls({
           ))}
         </div>
       )}
-      {clip.headline && (
+      {clipIn(clip, language).headline && (
         <>
           {scope}
           <Choice<HeadlineStyle>

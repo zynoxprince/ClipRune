@@ -109,6 +109,20 @@ describe("asking a browser for its translator", () => {
     ]);
   });
 
+  it("can do that with titles and hashtags, too", async () => {
+    const line = (id: string, text: string) => ({ id, start: 0, end: 1, text });
+    const lines = [
+      line("clip:a:title", "मेरी गलती"),
+      line("clip:a:post:tags", "#मेरी #delhi"),
+      line("cue", "यह मेरी गलती है।"),
+    ];
+    expect([...(await respell(lines))]).toEqual([
+      ["clip:a:title", "Meri galti"],
+      ["clip:a:post:tags", "#meri #delhi"],
+      ["cue", "Yeh meri galti hai."],
+    ]);
+  });
+
   it("does not wait for one that never answers", async () => {
     vi.useFakeTimers();
     const own = browser();

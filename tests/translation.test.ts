@@ -124,6 +124,22 @@ describe("caption translation", () => {
     );
     expect((await POST(request())).status).toBe(502);
   });
+  it("says what lines of clips are, but only if there are any", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({}));
+    vi.stubGlobal("fetch", fetch);
+    const line = { ...source[1], id: "clip:a:post:tags", text: "#bread" };
+    for (const cues of [source, [source[0], line], [line]])
+      await POST(request({ ...body, cues }));
+    const [none, ...some] = fetch.mock.calls.map(
+      ([, { body }]) => JSON.parse(body).messages[0].content as string,
+    );
+    expect(none).not.toMatch(/clip:|hashtag/u);
+    expect(some).toHaveLength(2);
+    for (const about of some) {
+      expect(about).toContain('id begins with "clip:"');
+      expect(about.startsWith(none)).toBe(true);
+    }
+  });
   it("tells a model what Hinglish is, and names all other languages", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({}));
     vi.stubGlobal("fetch", fetch);

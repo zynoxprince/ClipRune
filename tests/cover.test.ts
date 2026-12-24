@@ -6,6 +6,7 @@ import { headlineAlpha } from "@/lib/overlay-render";
 import { drawFrame } from "@/lib/render";
 import type { Clip, Project } from "@/lib/types";
 import { moveTo } from "@/lib/video-moves";
+import { textIn } from "./helpers/texts";
 
 vi.mock("@/lib/render", () => ({ drawFrame: vi.fn() }));
 const { stillOf, files } = vi.hoisted(() => ({
@@ -77,6 +78,27 @@ describe("cover pictures", () => {
     const { texts } = coverOf(project, written, 11, text).clip;
     expect(texts).toEqual([{ ...written.texts![0], animation: "none" }]);
     expect(coverOf(project, clip, 11, text).clip.texts).toBeUndefined();
+  });
+
+  it("say it in the language in which the clip is seen", () => {
+    const written: Clip = {
+      ...{ ...clip, headline: "It is the water" },
+      texts: [textIn("note", "Look", { start: 10, end: 30 })],
+      translated: {
+        Spanish: { headline: "Es el agua", texts: { note: "Mira" } },
+      },
+    };
+    const spanish = { ...project, captionLanguage: "Spanish" as const };
+    const words = (project: Project, options = text) => {
+      const cover = coverOf(project, written, 12, options).clip;
+      return [cover.headline, cover.texts?.[0].text];
+    };
+    expect(words(project)).toEqual(["It is the water", "Look"]);
+    expect(words(spanish)).toEqual(["Es el agua", "Mira"]);
+    expect(words(spanish, { ...text, title: false })).toEqual([
+      undefined,
+      "Mira",
+    ]);
   });
 
   it("show a cutaway at its best, wherever in it the moment is", () => {

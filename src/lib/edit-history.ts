@@ -7,6 +7,7 @@ import {
   type Broll,
   type Clip,
   type ClipSound,
+  type ClipWords,
   type CropKeyframe,
   type Cue,
   type Project,
@@ -436,11 +437,37 @@ export function editSignature(before: Project, after: Project): string | null {
       clip.after.sounds,
       CONTINUOUS_SOUND,
     );
+  if (fields.length === 1 && fields[0] === "translated")
+    return wordsEdit(clip.before, clip.after);
   // What follows the clip's edges is a part of moving them.
   if (fields.includes("start") || fields.includes("end"))
     fields = fields.filter((field) => field !== "cuts" && field !== "texts");
   return fields.length && fields.every((field) => CONTINUOUS_CLIP.has(field))
     ? `clip:${clip.after.id}:${fields.sort()}`
+    : null;
+}
+
+/** All that a clip says in a language, each under a name of its own. */
+const wordsBy = ({ headline, texts, post }: ClipWords = {}) => ({
+  headline,
+  ...prefixed("text", texts),
+  ...prefixed("post", post),
+});
+const prefixed = (prefix: string, words: object = {}) =>
+  Object.fromEntries(
+    Object.entries(words).map(([key, value]) => [`${prefix}:${key}`, value]),
+  );
+/** Typing into one of them, in one language. */
+function wordsEdit(before: Clip, after: Clip): string | null {
+  const [from, to]: Record<string, ClipWords | undefined>[] = [
+    before.translated ?? {},
+    after.translated ?? {},
+  ];
+  const [language, ...others] = changedKeys(from, to);
+  if (others.length) return null;
+  const fields = changedKeys(wordsBy(from[language]), wordsBy(to[language]));
+  return fields.length === 1
+    ? `clip:${after.id}:${language}:${fields[0]}`
     : null;
 }
 

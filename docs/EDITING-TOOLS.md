@@ -124,7 +124,7 @@ Both comparisons happen on your device. The list of names stays in this browser,
 
 ### Other languages
 
-**Translate captions**, above the transcript, or **Add a language** in **Captions**. What was said is never replaced: a translation is a second layer on every caption, and goes with it wherever it moves. Choose one of 49 languages, whether people see only this one or both, and who translates:
+**Translate captions**, above the transcript, or **Add a language** in **Captions** or **Post**. What was said is never replaced: a translation is a second layer on every caption, and goes with it wherever it moves. The same goes for the titles, texts and posts of your clips, which are translated along with it. Choose one of 49 languages, whether people see only this one or both, and who translates:
 
 - **This device** is the translator of your browser. It is free, and nobody else reads your captions. The first time, the browser may download a language pack; after that, it also works without a connection. Chrome and Edge on a computer have one, other browsers do not yet. Writing Hindi with Latin letters works in all of them.
 - **AI** asks your model with your own key. It works for every language, and its answers are saved: what has been paid for can be used again, also after a failure in the middle.
@@ -138,8 +138,11 @@ Afterwards, **Languages** in **Captions** says what is seen:
 - Bleeped words, names of speakers and highlighted key words work in every language. A caption without a translation shows what was said.
 - **Language of the transcript** shows and edits the translation next to the original. You can write all of it by hand there. **Find and replace** then changes only what you see, and the search finds both.
 - What you cut from a clip by its text also goes from the translation, as well as that can be told. Have a look at these captions afterwards.
+- **Titles and texts in**, in **Text**, chooses what is seen as well. You write in this language then, and what was written first stands above the field. Look, place and time of a text are the same in all of them, and so are emoji.
+- **Post in**, in **Post**, only chooses which post you read and write. A draft uses the captions in this language, and AI can write in it even if there are none.
+- Whatever has no translation yet is seen in the language it was written in, and ClipRune says how much that is.
 
-**Files:** subtitles and text can be saved in any of the languages next to an export. Archives and folders have one more SRT file for each of them, such as `My clip.es.srt`, which you can add to a video on YouTube.
+**Files:** subtitles and text can be saved in any of the languages next to an export. Archives and folders have one more SRT file and one more post for each of them, such as `My clip.es.srt`, which you can add to a video on YouTube. A [batch export](#export) can also make a video in every language, such as `My clip.es.mp4`.
 
 ### Hindi in Latin letters
 
@@ -351,7 +354,7 @@ The title, caption and hashtags to publish a clip with. **Draft it** uses the wo
 ## Export
 
 - **One clip:** MP4 (H.264 and AAC) or WebM, in 720p or 1080p. Your post is ready to copy next to the result, and phones can hand the video to another app.
-- **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
+- **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more, and in every [language](#other-languages) of the project. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
 - **Save into a folder** writes each video to the disk as soon as it is ready. It needs Chrome or Edge on a computer. No file is ever replaced, and a batch that was cancelled goes on where it stopped.
 - **Download as ZIP** has the videos, captions, posts and a manifest, up to 2 GB.
 - **Export method:** Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. It waits while its tab is hidden.

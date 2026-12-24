@@ -1,3 +1,4 @@
+import { withoutLostWords, withTextsOnly } from "./clip-languages";
 import { normalizeCuts, retighten, type Sound } from "./cuts";
 import { edgeAt } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
@@ -37,11 +38,11 @@ export function splitClip(
 ): [Clip, Clip] | null {
   if (!canSplit(clip, time)) return null;
   const half = (whole: Clip): Clip => {
-    const part = {
+    const part = withoutLostWords({
       ...whole,
       ...(whole.texts && { texts: textsOf(whole) }),
       ...(whole.sounds && { sounds: soundsBetween(whole.sounds, whole) }),
-    };
+    });
     if (part.tighten) return { ...part, cuts: retighten(part, source) };
     if (!part.cuts?.length) return part;
     const cuts = normalizeCuts(part.cuts, part);
@@ -56,7 +57,7 @@ export function splitClip(
   return [
     half({ ...rest, ...kept, end: edgeAt(source, "end", time) }),
     half({
-      ...rest,
+      ...withTextsOnly(rest),
       id: newId,
       start: edgeAt(source, "start", time),
       title: titled(clip.title, " (part 2)"),

@@ -130,6 +130,26 @@ describe("sounds by themselves", () => {
     expect(typed({ ...range, speed: 2 })).toBeCloseTo(0.9, 5);
   });
 
+  it("come with what is really seen, as long as that takes to write", () => {
+    const range = {
+      ...clip(0, 20, {
+        texts: [text(3, { animation: "type" }), text(9, { text: "" })],
+      }),
+      translated: {
+        Spanish: { texts: { "text-3": "Three things".repeat(2) } },
+        Hindi: { texts: { "text-9": "रोटी" } },
+      },
+    };
+    const sounds = (captionLanguage?: Project["captionLanguage"]) =>
+      clipSounds({ cues: [], soundFor: ["texts"], captionLanguage }, range);
+    const [typed, ...others] = sounds();
+    // Nobody hears a text that only says something in another language.
+    expect(others).toEqual([]);
+    expect(sounds("Spanish")).toHaveLength(1);
+    expect(sounds("Spanish")[0].seconds).toBeGreaterThan(typed.seconds! * 2);
+    expect(sounds("Hindi").map(({ time }) => time)).toEqual([3, 9]);
+  });
+
   it("come with emoji in captions, but not all the time", () => {
     const cues = [cue(1, "🔥"), cue(1.8, "🚀"), cue(3), cue(5, "💡")];
     expect(heard(["emoji"], { cues, captionEmoji: true }, clip(0, 9))).toEqual([

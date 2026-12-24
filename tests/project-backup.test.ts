@@ -7,9 +7,11 @@ import {
   projectBackupError,
   serializeProjectBackup,
 } from "../src/lib/project-backup";
+import { PROJECT_LIMITS } from "../src/lib/project-limits";
 import {
   createProject,
   type Bleep,
+  type Clip,
   type ClipSound,
   type Project,
   type TextOverlay,
@@ -371,6 +373,53 @@ describe("portable project backups", () => {
       await expect(
         back({ ...project, ...changes }),
         JSON.stringify(changes),
+      ).rejects.toThrow();
+  });
+
+  it("keeps what is written on clips in other languages", async () => {
+    const [clip, ...others] = demoProject().clips;
+    const withWords = (translated: unknown) => ({
+      ...demoProject(),
+      clips: [{ ...clip, translated }, ...others],
+    });
+    const back = (from: object) =>
+      parseProjectBackup(new Blob([JSON.stringify(from)]));
+    const words: Clip["translated"] = {
+      Spanish: {
+        headline: "Hola ",
+        texts: { "text-1": "Mira", "text-2": "🔥" },
+        post: { title: "Lee", caption: "", hashtags: ["uno"] },
+      },
+      Hinglish: { post: { caption: "Dekho" } },
+      German: {},
+    };
+    const project = withWords(words);
+    expect(await back(project)).toEqual(project);
+    expect("translated" in (await back(demoProject())).clips[0]).toBe(false);
+    const { headlineCharacters, textCharacters, textsPerClip } = PROJECT_LIMITS;
+    const texts = (count: number) =>
+      Object.fromEntries(Array.from({ length: count }, (_, at) => [at, "a"]));
+    expect(
+      (await back(withWords({ Spanish: { texts: texts(textsPerClip) } })))
+        .clips[0].translated,
+    ).toBeDefined();
+    const wrong: unknown[] = [
+      { Klingon: { headline: "nuqneH" } },
+      { original: { headline: "Hello" } },
+      { Spanish: "Hola" },
+      { Spanish: { headline: "" } },
+      { Spanish: { headline: "a".repeat(headlineCharacters + 1) } },
+      { Spanish: { texts: { a: "" } } },
+      { Spanish: { texts: { a: "a".repeat(textCharacters + 1) } } },
+      { Spanish: { texts: texts(textsPerClip + 1) } },
+      { Spanish: { texts: { ["a".repeat(81)]: "a" } } },
+      { Spanish: { post: { hashtags: "uno" } } },
+      { Spanish: { post: { title: 5 } } },
+    ];
+    for (const translated of wrong)
+      await expect(
+        back(withWords(translated)),
+        JSON.stringify(translated).slice(0, 60),
       ).rejects.toThrow();
   });
 

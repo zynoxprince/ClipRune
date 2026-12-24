@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { projectForClip } from "@/lib/appearance";
 import { demoProject } from "@/lib/demo";
-import { clipInShape, shapeChoices, videosOf } from "@/lib/export-shapes";
+import {
+  clipInShape,
+  languageChoices,
+  numberedName,
+  ownLanguages,
+  shapeChoices,
+  tellApart,
+  videoName,
+  videosOf,
+  wantedOf,
+  type LanguageChoice,
+} from "@/lib/export-shapes";
 import { cardSize } from "@/lib/picture-area";
 import { projectSchema } from "@/lib/project-schema";
 import { moveCard } from "@/lib/reframe";
@@ -206,5 +217,185 @@ describe("the videos of a batch", () => {
     const mixed = shapeChoices(project, [clip, square]);
     expect(mixed.own).toBeUndefined();
     expect(mixed.others).toHaveLength(4);
+  });
+});
+
+describe("a batch in several languages", () => {
+  /** Its captions are in English, and one of them says it in two others. */
+  const talk: Project = {
+    ...project,
+    cues: project.cues.map((cue, at) =>
+      at ? cue : { ...cue, translated: { Spanish: "Hola", Hindi: "नमस्ते" } },
+    ),
+  };
+  const own = (appearance: Clip["appearance"]): Clip => ({
+    ...{ ...clip, id: "own", title: "One", appearance },
+  });
+  const both = own({ captionLanguage: "Spanish", captionSecond: "original" });
+  const languages = (
+    clip: Clip,
+    choice: LanguageChoice[],
+    shown: Partial<Project> = {},
+  ) =>
+    wantedOf({ ...talk, ...shown }, clip, ["own"], choice).map(
+      ({ language }) => language ?? "own",
+    );
+
+  it("knows what every clip is seen in", () => {
+    expect(ownLanguages(talk, own({}))).toEqual(["original"]);
+    expect(ownLanguages(talk, own({ captionLanguage: "Spanish" }))).toEqual([
+      "Spanish",
+    ]);
+    expect(ownLanguages(talk, both)).toEqual(["Spanish", "original"]);
+    expect(
+      ownLanguages({ ...talk, captionLanguage: "Hindi" }, own({})),
+    ).toEqual(["Hindi"]);
+    // Nobody has written anything in this one, so what was said is seen.
+    expect(ownLanguages(talk, own({ captionLanguage: "German" }))).toEqual([
+      "original",
+    ]);
+  });
+
+  it("has one video in each of them, and none twice", () => {
+    expect(languages(own({}), ["own"])).toEqual(["own"]);
+    expect(languages(own({}), ["Spanish", "own", "Hindi"])).toEqual([
+      ...["own", "Hindi", "Spanish"],
+    ]);
+    // It is seen in English already.
+    expect(languages(own({}), ["own", "original"])).toEqual(["own"]);
+    expect(languages(own({}), ["original"])).toEqual(["own"]);
+    const spanish = { captionLanguage: "Spanish" } as const;
+    expect(languages(own({}), ["own", "Spanish", "original"], spanish)).toEqual(
+      ["own", "original"],
+    );
+    // Two languages at once are another video than either of them.
+    expect(languages(both, ["own", "original", "Spanish"])).toEqual([
+      ...["own", "original", "Spanish"],
+    ]);
+    expect(languages(both, ["Spanish"])).toEqual(["Spanish"]);
+    expect(languages(own({}), [])).toEqual([]);
+    expect(languages(own({}), ["German"])).toEqual([]);
+  });
+
+  it("comes in every shape, one language after another", () => {
+    const videos = videosOf(talk, own({}), ["own", "1:1"], {}, [
+      "own",
+      "Spanish",
+    ]);
+    expect(videos.map(({ key }) => key)).toEqual([
+      ...["own 9:16", "own 1:1", "own 9:16 Spanish", "own 1:1 Spanish"],
+    ]);
+    expect(videos.map(({ aspect, language }) => [aspect, language])).toEqual([
+      ["9:16", undefined],
+      ["1:1", undefined],
+      ["9:16", "Spanish"],
+      ["1:1", "Spanish"],
+    ]);
+    const seen = videos.map(({ clip }) => projectForClip(talk, clip));
+    expect(seen.map(({ aspect }) => aspect)).toEqual([
+      ...["9:16", "1:1", "9:16", "1:1"],
+    ]);
+    expect(seen.map(({ captionLanguage }) => captionLanguage)).toEqual([
+      ...[undefined, undefined, "Spanish", "Spanish"],
+    ]);
+  });
+
+  it("has only one language in a video of one", () => {
+    const [, spanish] = videosOf(talk, both, ["own"], {}, ["own", "Spanish"]);
+    expect(projectForClip(talk, spanish.clip)).toMatchObject({
+      captionLanguage: "Spanish",
+      captionSecond: "none",
+    });
+    // The one as it was edited keeps both.
+    const [edited] = videosOf(talk, both, ["own"]);
+    expect(edited.clip).toBe(both);
+  });
+
+  it("offers what a project has, but not what is seen anyway", () => {
+    const choices = (clips: Clip[], shown: Partial<Project> = {}) =>
+      languageChoices({ ...talk, ...shown }, clips);
+    expect(choices([own({})])).toEqual({
+      own: ["original"],
+      others: ["Hindi", "Spanish"],
+    });
+    expect(choices([own({})], { captionLanguage: "Spanish" })).toEqual({
+      own: ["Spanish"],
+      others: ["original", "Hindi"],
+    });
+    expect(choices([both])).toEqual({
+      own: ["Spanish", "original"],
+      others: ["original", "Hindi", "Spanish"],
+    });
+    // Clips that differ have nothing in common that could be left out.
+    expect(choices([own({}), both])).toEqual({
+      others: ["original", "Hindi", "Spanish"],
+    });
+    expect(languageChoices(project, [own({})]).others).toEqual([]);
+  });
+
+  it("also has the languages that only a title is written in", () => {
+    const titled = {
+      ...own({}),
+      translated: { French: { headline: "L’eau" } },
+    };
+    const only = { ...project, clips: [titled] };
+    expect(languageChoices(only, [titled]).others).toEqual(["French"]);
+    expect(
+      wantedOf(only, titled, ["own"], ["French"]).map(({ key }) => key),
+    ).toEqual(["own 9:16 French"]);
+  });
+
+  describe("tells its videos apart", () => {
+    const videos = videosOf(talk, both, ["own", "1:1"], {}, [
+      "own",
+      "original",
+    ]);
+    const names = (shapes: boolean, languages: boolean) =>
+      videos.map((video) => tellApart(talk, video, { shapes, languages }));
+
+    it("by what they differ in", () => {
+      expect(names(true, true)).toEqual([
+        ["9:16", "Spanish + English"],
+        ["1:1", "Spanish + English"],
+        ["9:16", "English"],
+        ["1:1", "English"],
+      ]);
+      expect(names(true, false)[0]).toEqual(["9:16"]);
+      expect(names(false, true)[2]).toEqual(["English"]);
+      expect(names(false, false)[0]).toEqual([]);
+    });
+
+    it("by the names of their files", () => {
+      expect(videos.map((video) => videoName(talk, video, "1:1"))).toEqual([
+        ...["One 1x1", "One 1x1", "One 1x1.en", "One 1x1.en"],
+      ]);
+      const [edited, , english] = videos;
+      expect(videoName(talk, edited)).toBe("One");
+      expect(videoName(talk, english)).toBe("One.en");
+      expect(numberedName(3, talk, english, "9:16")).toBe("03 - One 9x16.en");
+    });
+
+    it("also if nobody knows what is spoken in them", () => {
+      const unknown = {
+        ...talk,
+        cues: talk.cues.map((cue) => ({ ...cue, text: "Zzz" })),
+      };
+      const [, , said] = videos;
+      expect(
+        tellApart(unknown, said, { shapes: false, languages: true }),
+      ).toEqual(["As it was said"]);
+      expect(videoName(unknown, said)).toBe("One.original");
+      // Or if some of it was translated into that very language.
+      const also = {
+        ...talk,
+        cues: talk.cues.map((cue, at) =>
+          at ? cue : { ...cue, translated: { English: "Hello" } },
+        ),
+      };
+      expect(tellApart(also, said, { shapes: false, languages: true })).toEqual(
+        ["As it was said"],
+      );
+      expect(videoName(also, said)).toBe("One.original");
+    });
   });
 });

@@ -3,6 +3,7 @@ import { activeBroll } from "./broll";
 import type { Films } from "./broll-render";
 import { findBrollFile, followBrollImages } from "./broll-store";
 import { loadFonts, neededFonts } from "./caption-fonts";
+import { clipIn, shownLanguage } from "./clip-languages";
 import { filmTime } from "./cutaways";
 import { exportSize } from "./export-settings";
 import { loadLogo } from "./logo";
@@ -26,6 +27,7 @@ export function coverOf(
   time: number,
   { title, captions }: CoverText,
 ): { project: Project; clip: Clip } {
+  const written = clipIn(clip, shownLanguage(project));
   return {
     project: {
       ...project,
@@ -39,13 +41,13 @@ export function coverOf(
       progressBar: "none",
     },
     clip: {
-      ...clip,
-      headline: title ? clip.headline?.trim() || clip.title : undefined,
+      ...written,
+      headline: title ? written.headline?.trim() || clip.title : undefined,
       // A good picture may be just outside of the clip, or in something cut.
       start: Math.min(clip.start, time),
       end: Math.max(clip.end, time),
       cuts: undefined,
-      texts: standing(clip.texts),
+      texts: standing(written.texts),
     },
   };
 }

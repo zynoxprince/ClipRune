@@ -119,6 +119,10 @@ export const latinScript = (text: string): string =>
 export const latinTranslation = (hindi: string, original: string): string =>
   withCapitals(inLatinLetters(hindi), !/^\P{L}*\p{Ll}/u.test(original));
 
+/** A title, or a line of a post. Only hashtags begin with a small letter. */
+export const latinLine = (text: string): string =>
+  text.startsWith("#") ? rewrite(text, Infinity) : latinText(text, Infinity);
+
 /** Changes a text only if it has something in Hindi letters. */
 const rewrite = (
   text: string,

@@ -10,7 +10,7 @@ type Fake = {
   /** It never answers for more texts than these. */
   answers?: number;
 };
-type Asked = { asked: string[] };
+type Asked = { asked: string[]; answers: number | null };
 
 /** Gives the page a translator, as Chrome has one on computers. */
 export const fakeTranslator = (
@@ -21,7 +21,7 @@ export const fakeTranslator = (
     ({ says, into, isLoaded, answers }) => {
       const asked: string[] = [];
       const fake = {
-        asked,
+        ...{ asked, answers },
         availability: async (pair: { targetLanguage: string }) =>
           !into.includes(pair.targetLanguage)
             ? "unavailable"
@@ -38,7 +38,7 @@ export const fakeTranslator = (
           return {
             async translate(text: string, { signal }: { signal: AbortSignal }) {
               asked.push(text);
-              if (answers !== null && asked.length > answers)
+              if (fake.answers !== null && asked.length > fake.answers)
                 await new Promise((_, reject) =>
                   signal.addEventListener("abort", () => reject(signal.reason)),
                 );
@@ -54,6 +54,11 @@ export const fakeTranslator = (
     // Infinity is null once it gets there.
     { says, into, isLoaded, answers: answers as number | null },
   );
+/** Lets it answer for everything from now on. */
+export const translateTheRest = (page: Page) =>
+  page.evaluate(() => {
+    (window as unknown as { Translator: Asked }).Translator.answers = null;
+  });
 /** What the page has asked it so far. */
 export const askedTranslator = (page: Page): Promise<string[]> =>
   page.evaluate(

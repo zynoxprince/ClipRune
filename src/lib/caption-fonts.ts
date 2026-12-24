@@ -86,7 +86,7 @@ export function captionFontSpec(
 /** Every distinct character a clip can draw, so only needed subsets load. */
 export function captionFontText(
   project: Pick<Project, "captionNames" | "cues" | "handle" | "speakers">,
-  clip?: Pick<Clip, "start" | "end" | "headline">,
+  clip?: Pick<Clip, "start" | "end" | "headline" | "translated">,
 ): string {
   const characters = new Set<string>();
   const add = (text: string | undefined) => {
@@ -97,6 +97,8 @@ export function captionFontText(
       // Whichever language is chosen next, it can be seen at once.
       [text, ...Object.values(translated ?? {})].forEach(add);
   add(clip?.headline);
+  for (const { headline } of Object.values(clip?.translated ?? {}))
+    add(headline);
   add(project.handle);
   if (project.captionNames)
     for (const { name } of project.speakers ?? []) add(name);
@@ -113,15 +115,23 @@ export function neededFonts(
     Project,
     "captionFont" | "captionNames" | "cues" | "handle" | "speakers"
   >,
-  clip?: Pick<Clip, "start" | "end" | "headline" | "texts">,
+  clip?: Pick<Clip, "start" | "end" | "headline" | "texts" | "translated">,
 ): NeededFont[] {
   const { captionFont = "auto" } = project;
   const needed = new Map<CaptionFont, string>();
   if (captionFontFace(captionFont))
     needed.set(captionFont, captionFontText(project, clip));
-  for (const { font = captionFont, text } of clip?.texts ?? [])
+  const languages = Object.values(clip?.translated ?? {});
+  for (const { id, font = captionFont, text } of clip?.texts ?? [])
     if (captionFontFace(font))
-      needed.set(font, (needed.get(font) ?? "") + text);
+      needed.set(
+        font,
+        [
+          needed.get(font),
+          text,
+          ...languages.map(({ texts }) => texts?.[id]),
+        ].join(""),
+      );
   return [...needed];
 }
 export const loadFonts = async (fonts: readonly NeededFont[]) => {
