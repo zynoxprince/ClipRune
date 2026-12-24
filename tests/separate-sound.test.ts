@@ -66,12 +66,13 @@ describe("recordings that follow each other", () => {
 
   it("meet where the first of two files has ended", () => {
     // The first one goes on for 0.4 seconds, the second one began right then.
-    expect(
-      closed([
-        { duration: 60, fits: [fit(0, 49.6, 10)] },
-        { duration: 60, fits: [fit(50.1, 100, 0.1)] },
-      ]),
-    ).toEqual([[[0, 50, 10]], [[50, 100, 0]]]);
+    const files = [
+      { duration: 60, fits: [fit(0, 49.6, 10)] },
+      { duration: 60, fits: [fit(50.1, 100, 0.1)] },
+    ];
+    expect(closed(files)).toEqual([[[0, 50, 10]], [[50, 100, 0]]]);
+    // Nobody has to choose them in their order.
+    expect(closed(files.toReversed())).toEqual([[[50, 100, 0]], [[0, 50, 10]]]);
   });
   it("meet in the middle if both of them have it", () => {
     expect(
@@ -189,10 +190,15 @@ describe("how loud a recording gets", () => {
       6,
     );
     // Several stretches count together, also in another order.
+    const louder = waveform(...Array(15).fill(-32), ...Array(65).fill(-26));
+    const together = [fit(60, 90, 0)];
     const several = [fit(60, 75, 15), fit(75, 90, 0)];
-    expect(
-      gainsFor([{ fits: several, waveform: recorded }], own)[0],
-    ).toBeCloseTo(amplitude(6), 6);
+    const [once, apart] = [together, several].map(
+      (fits) => gainsFor([{ fits, waveform: louder }], own)[0],
+    );
+    expect(once).toBeGreaterThan(amplitude(7));
+    expect(once).toBeLessThan(amplitude(9));
+    expect(apart).toBeCloseTo(once, 6);
   });
   it("is the same for all of them", () => {
     const recordings = [steady(-28), steady(-20), steady(-24)].map(

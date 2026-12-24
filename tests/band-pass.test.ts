@@ -27,6 +27,9 @@ describe("one band of a sound", () => {
     expect(left(2000)).toBeLessThan(-20);
     expect(left(4000)).toBeLessThan(-33);
     expect(left(1000, 300, 3400)).toBeCloseTo(0, 1);
+    // The edges of a wide one are not that exact.
+    for (const edge of [300, 3400])
+      expect(Math.abs(left(edge, 300, 3400) + 6)).toBeLessThan(1.5);
     expect(left(4600, 3500, 6000)).toBeCloseTo(0, 1);
   });
 

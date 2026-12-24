@@ -1,9 +1,16 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { PEAK_RATE } from "../src/lib/fine-wave";
 import type { MatchRequest, MatchResponse } from "../src/lib/match-sounds";
+import { fitSounds } from "../src/lib/sound-fit";
 import { SOUND_RATE } from "../src/lib/waveform";
 import { byClock, fromAfar, talk } from "./fixtures/made-up-talk";
 import { wavOf } from "./helpers/wav";
+
+vi.mock("../src/lib/sound-fit", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../src/lib/sound-fit")>();
+  return { ...original, fitSounds: vi.fn(original.fitSounds) };
+});
 
 /** The worker, with everything that it says. */
 const said: MatchResponse[] = [];
@@ -56,6 +63,18 @@ describe("what listens to files", () => {
     expect(Math.max(...fine)).toBe(1);
   });
 
+  it("does not tell every little step", async () => {
+    const seconds = 300;
+    const long = new Float32Array(seconds * 8000).fill(0.1);
+    const news = await ask({
+      ...{ id: 14, type: "listen", duration: seconds },
+      source: wavOf([long], 8000),
+    });
+    expect(news.at(-1)).toMatchObject({ type: "heard" });
+    expect(news.length).toBeGreaterThan(50);
+    expect(news.length).toBeLessThanOrEqual(101);
+  });
+
   it("stops if nobody waits for it anymore", async () => {
     const work = ask({
       ...{ id: 11, type: "listen", source: camera, duration: seconds },
@@ -78,9 +97,11 @@ describe("what listens to files", () => {
       ...{ type: "heard", heard: { isUneven: true } },
     });
     const [found] = await ask({
-      ...{ id: 6, type: "fit", video: 4, recording: 5, breaks: [] },
+      ...{ id: 6, type: "fit", video: 4, recording: 5, breaks: [12] },
     });
     if (found.type !== "found") throw new Error("There was no answer.");
+    // A video of several files can go on somewhere else from there on.
+    expect(vi.mocked(fitSounds).mock.lastCall![2]).toEqual([12]);
     expect(found.fits).toHaveLength(1);
     const [{ start, end, from, pace }] = found.fits;
     expect(start).toBeLessThan(1.5);
@@ -107,6 +128,9 @@ describe("what listens to files", () => {
     const [unknown] = await ask({
       ...{ id: 8, type: "fit", video: 4, recording: 7, breaks: [] },
     });
-    expect(unknown).toMatchObject({ id: 8, type: "failed" });
+    expect(unknown).toMatchObject({
+      ...{ id: 8, type: "failed", isSilent: false },
+      message: "Nobody has listened to this yet.",
+    });
   });
 });

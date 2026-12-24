@@ -250,8 +250,12 @@ describe("bounded mono 16 kHz resampling", () => {
 });
 
 it("does the same in browsers without quick programs", async () => {
-  const hear = (rate: number, Resampler?: typeof Mono16kResampler) =>
-    collect(rate, packets(signal(rate / 5)), 0.2, 1000, Resampler);
+  // There is a long silence in between, which comes at once.
+  const hear = (rate: number, Resampler?: typeof Mono16kResampler) => {
+    const input = signal(rate / 5);
+    const later = packets(input, undefined, rate);
+    return collect(rate, [...packets(input), ...later], 1.2, 1000, Resampler);
+  };
   const quick = [await hear(44100), await hear(48000)];
   const missing = vi
     .spyOn(WebAssembly, "Module")
@@ -262,7 +266,7 @@ it("does the same in browsers without quick programs", async () => {
   const slow = await import("../src/lib/audio-resampler");
   for (const [index, rate] of [44100, 48000].entries()) {
     const { output } = await hear(rate, slow.Mono16kResampler);
-    expect(output).toHaveLength(3200);
+    expect(output).toHaveLength(19_200);
     const differences = output.map((value, at) =>
       Math.abs(value - quick[index].output[at]),
     );

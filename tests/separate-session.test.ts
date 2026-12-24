@@ -64,8 +64,8 @@ const hear = (size: number, isUneven?: boolean) =>
 /** A video of 60 seconds. Files are as long as they have bytes. */
 const SECONDS = 60;
 const media = new Blob(["v".repeat(SECONDS)]);
-const file = (name: string, seconds: number) =>
-  new File(["r".repeat(seconds)], name, { lastModified: 1 });
+const file = (name: string, seconds: number, lastModified = 1) =>
+  new File(["r".repeat(seconds)], name, { lastModified });
 const open = (breaks: number[] = []) => {
   const session = createSeparateSession({ media, seconds: SECONDS, breaks });
   session.open();
@@ -188,6 +188,9 @@ describe("recordings that were made next to a video", () => {
     session.remove(session.state().items[0].id);
     session.add([file("a.wav", 70)]);
     expect(session.state().items).toHaveLength(2);
+    // Two takes can be called the same, and be as long as each other.
+    session.add([file("a.wav", 70, 2)]);
+    expect(session.state().items).toHaveLength(3);
   });
 
   it("can be placed by hand, and go back to where they fit", async () => {
@@ -335,13 +338,15 @@ describe("what is heard of recordings in the end", () => {
       item("found"),
       item("gone", { begins: 70 }),
       item("placed", { begins: 55, found: [] }),
+      item("first", { begins: 0 }),
     );
     const placed = placedItems(items, SECONDS, SOUND_WISHES);
     expect(placed.map(({ id, fits }) => ({ id, fits }))).toEqual([
       { id: "found", fits },
       { id: "placed", fits: [{ start: 55, end: 60, from: 0, pace: 1 }] },
+      { id: "first", fits: [{ start: 0, end: 60, from: 0, pace: 1 }] },
     ]);
-    expect(items.items.filter(isReady)).toHaveLength(4);
+    expect(items.items.filter(isReady)).toHaveLength(5);
   });
 
   it("are heard on both sides, if one side has too little of them", () => {

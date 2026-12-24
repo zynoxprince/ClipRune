@@ -206,6 +206,11 @@ test("one recorder can belong to several videos", async ({
     "Fits in 2 places between 00:00.0 and 00:18.0.",
     { timeout: 30_000 },
   );
+  // One take ends exactly where the next one begins, not in some pause.
+  for (const times of ["00:00.0 – 00:08.0", "00:08.0 – 00:18.0"])
+    await expect(
+      dialog(page).getByTitle(`ZOOM0003.wav: ${times}`),
+    ).toBeVisible();
   await use(page);
   const sound = decodeSound((await saveVideo(page)).path);
   expect(sound.level(RECORDER, 2.1, 2.9)).toBeGreaterThan(-40);

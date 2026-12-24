@@ -172,7 +172,9 @@ export function createWaveFit(video: TinyWave, recording: TinyWave) {
     const seconds = end - start;
     const long = Math.min(LONG, seconds);
     const places = Math.min(PLACES, Math.ceil(seconds / LONG));
-    const windows = Math.max(1, Math.min(WINDOWS, Math.floor(long / SECONDS)));
+    const windows = Math.min(WINDOWS, Math.floor(long / SECONDS));
+    // A single moment says nothing, neither about places nor about paces.
+    if (windows < 2) return;
     let highest = 0;
 
     /** Moments of the video, and how much later the recording has them. */
@@ -180,7 +182,7 @@ export function createWaveFit(video: TinyWave, recording: TinyWave) {
       const begins =
         start + (place * (seconds - long)) / Math.max(1, places - 1);
       const pieces = Array.from({ length: windows }, (_, window) => {
-        const share = windows > 1 ? window / (windows - 1) : 0.5;
+        const share = window / (windows - 1);
         const first = Math.round(
           (begins + share * (long - SECONDS)) * TINY_RATE,
         );
@@ -201,14 +203,14 @@ export function createWaveFit(video: TinyWave, recording: TinyWave) {
     }).flat();
     if (!points.length) return;
 
-    // The line through all of them. A single moment says nothing about paces.
+    // The line through all of them
     const mean = (of: (point: (typeof points)[number]) => number) =>
       points.reduce((sum, point) => sum + of(point), 0) / points.length;
     const time = mean((point) => point.time);
     const later = mean((point) => point.later);
-    const around = mean((point) => (point.time - time) ** 2);
     const faster =
-      around && mean((point) => (point.time - time) * point.later) / around;
+      mean((point) => (point.time - time) * point.later) /
+      mean((point) => (point.time - time) ** 2);
     return {
       height: highest,
       fit: {

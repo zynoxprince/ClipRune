@@ -23,8 +23,13 @@ describe("the picture of a source", () => {
         [1280, 1024],
         [4096, 1716],
       ],
+      // As a part of its frame, more of it is seen than in a square.
+      [1360, 1000],
     ].map(([width, height]) => frameFor({ width, height }));
-    expect(sizes).toEqual(["16:9", "9:16", "4:5", "1:1", "1:1", "16:9"]);
+    expect(sizes).toEqual([
+      ...["16:9", "9:16", "4:5"],
+      ...["1:1", "1:1", "16:9", "16:9"],
+    ]);
   });
 
   it("is seen as a whole, without what somebody has put on it", () => {

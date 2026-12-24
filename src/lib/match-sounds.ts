@@ -50,8 +50,6 @@ export function createSoundMatcher() {
   function close(reason: unknown = new DOMException("Closed", "AbortError")) {
     if (end) return;
     end = { reason };
-    worker.onmessage = null;
-    worker.onerror = null;
     worker.terminate();
     for (const { reject } of waiting.values()) reject(reason);
     waiting.clear();

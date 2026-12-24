@@ -74,6 +74,19 @@ describe("where one sound goes over into another one", () => {
       [100, 300],
     ]);
   });
+  it("is never before the first one is over", () => {
+    // The recorder went on while the camera was off, so nothing was lost.
+    const long = [
+      [130, 1],
+      [170, -1],
+    ] as const;
+    const second = traced(0, [
+      [100, -1],
+      [200, 1],
+    ]);
+    const [[, ended], [began]] = ranges(traced(0, long, -30), second);
+    expect(began).toBe(ended);
+  });
   it("is later by what was lost in between", () => {
     const second = traced(20, [
       [125, -1],

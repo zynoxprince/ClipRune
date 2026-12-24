@@ -62,6 +62,18 @@ describe("the place of a sound in another one", () => {
     expect(Math.abs(clear!.fit.from - 10)).toBeLessThan(EXACT);
   });
 
+  it("is the same if a table throws the sound back", () => {
+    // Two milliseconds later, and nearly as loud
+    const later = 0.002;
+    const back = between(scene, 10 - later, 30 - later);
+    const video = between(scene, 10, 30).map(
+      (value, at) => value + 0.95 * back[at],
+    );
+    const clear = asked(video, scene, 10.004);
+    expect(clear!.fit.from).toBeGreaterThan(10 - later - EXACT);
+    expect(clear!.fit.from).toBeLessThan(10 + EXACT);
+  });
+
   it("may be before a recording begins, or behind its end", () => {
     const recording = between(scene, 15, 40);
     const clear = asked(between(scene, 10, 50), recording, -5.01);
@@ -77,6 +89,13 @@ describe("the place of a sound in another one", () => {
     const clear = asked(video, recording, 0.003, 1.00005);
     for (const time of [0, 250, 499])
       expect(Math.abs(placeAt(clear!.fit, time) - time * pace)).toBeLessThan(
+        EXACT,
+      );
+    // For the first minutes, something loud was right next to the camera.
+    video.set(hiss(200, 0.5, 100_003));
+    const later = asked(video, recording, 0.003, 1.00005);
+    for (const time of [250, 499])
+      expect(Math.abs(placeAt(later!.fit, time) - time * pace)).toBeLessThan(
         EXACT,
       );
   });
@@ -137,7 +156,8 @@ describe("places that nobody can be sure of", () => {
     for (const sound of [video, recording])
       sound.set(hiss(0.06, 0.8, 78_001), 11 * SOUND_RATE);
     expect(asked(video, recording, 0)?.fit.from).toBeCloseTo(0, 3);
-    // Half a second is a single moment as well.
-    expect(asked(between(scene, 10, 10.6), scene, 10)).toBeUndefined();
+    // Half a second is a single moment as well, and less is not even that.
+    for (const until of [10.6, 10.3])
+      expect(asked(between(scene, 10, until), scene, 10)).toBeUndefined();
   });
 });

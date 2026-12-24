@@ -270,7 +270,6 @@ export class Mono16kResampler {
     )
       throw new Error("Audio exceeds the bounded source-frame timeline.");
     for (let taken = 0, isFull = false; isFull || taken < frames;) {
-      this.check();
       taken = this.run(data, taken, frames, outputLimit);
       isFull = this.used === this.output.length;
       if (isFull) await this.emit();

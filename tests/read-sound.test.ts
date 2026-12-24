@@ -66,6 +66,28 @@ describe("what can be heard in a file", () => {
     const wav = wavOf([half], RATE);
     toWav.mockResolvedValue(wav);
     expect((await read(mp3()).sound).media).toBe(wav);
+    // The sound of old telephone systems is even too much for whoever opens it.
+    const header = new Uint8Array(await wav.arrayBuffer());
+    header[20] = 0x31;
+    const strange = new Blob([header]);
+    await expect(
+      nameOf(strange).then(() =>
+        new Input({
+          source: new BlobSource(strange),
+          formats: ALL_FORMATS,
+        }).getPrimaryAudioTrack(),
+      ),
+    ).rejects.toThrow();
+    expect((await read(strange).sound).media).toBe(wav);
+  });
+
+  it("does not keep any of these files open", async () => {
+    const opened = vi.spyOn(Input.prototype, "canRead");
+    const closed = vi.spyOn(Input.prototype, "dispose");
+    toWav.mockResolvedValue(wavOf([half], RATE));
+    await read(mp3()).sound;
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(closed.mock.contexts).toEqual(opened.mock.contexts);
   });
 
   it("says why there is none", async () => {

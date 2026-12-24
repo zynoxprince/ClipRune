@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioReader } from "../src/lib/audio-reader";
+import { startsToPlay } from "../src/lib/audio-session";
 import { MIX_RATE } from "../src/lib/mix-audio";
 import { NoAudioError } from "../src/lib/no-audio-error";
 import { createSeparatePreview } from "../src/lib/separate-preview";
@@ -7,11 +8,12 @@ import type { SeparateFile } from "../src/lib/separate-source";
 import type { Stream } from "../src/lib/stream-player";
 import { wavOf } from "./helpers/wav";
 
-const { player, created, silent } = vi.hoisted(() => {
+const { player, created, silent, disposed } = vi.hoisted(() => {
   const names = ["cue", "set", "follow", "pause", "mute", "close"] as const;
   return {
     player: Object.fromEntries(names.map((name) => [name, vi.fn()])),
     ...{ created: vi.fn(), silent: new Blob(["pictures"]) },
+    disposed: vi.fn<(media: Blob) => void>(),
   };
 });
 vi.mock("../src/lib/open-sound", async (importOriginal) => {
@@ -19,10 +21,18 @@ vi.mock("../src/lib/open-sound", async (importOriginal) => {
     await importOriginal<typeof import("../src/lib/open-sound")>();
   const openSound: typeof original.openSound = async (media, options) => {
     if (media === silent) throw new NoAudioError();
-    return original.openSound(media, options);
+    const { dispose, ...sound } = await original.openSound(media, options);
+    return {
+      ...sound,
+      dispose() {
+        disposed(media);
+        dispose();
+      },
+    };
   };
   return { ...original, openSound };
 });
+vi.mock("../src/lib/audio-session");
 vi.mock("../src/lib/stream-player", () => ({
   createStreamPlayer: (...args: unknown[]) => {
     created(...args);
@@ -86,6 +96,7 @@ describe("listening to recordings before they are in a video", () => {
     const { preview, failed } = open();
     expect(contexts).toMatchObject([{ sampleRate: MIX_RATE }]);
     expect(created).toHaveBeenCalledExactlyOnceWith(contexts[0], failed);
+    expect(startsToPlay).toHaveBeenCalledOnce();
     expect(await preview.set([recorder()], 0.5)).toBe(true);
     expect(await heard(0.5, 1.5, 2.5)).toEqual([0.1, 0.45, 0.1]);
     // Everything else is up to the player.
@@ -97,6 +108,13 @@ describe("listening to recordings before they are in a video", () => {
     contexts[0].resume.mockRejectedValueOnce(new Error("Closed"));
     await preview.awaken();
     expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("plays a video of any rate", async () => {
+    const slow = wavOf([new Float32Array(SECONDS * 24_000).fill(0.1)], 24_000);
+    const { preview } = open(slow);
+    await preview.set([recorder()], 0.5);
+    expect(await heard(0.5, 1.5, 2.5)).toEqual([0.1, 0.45, 0.1]);
   });
 
   it("only plays what somebody wanted last", async () => {
@@ -129,6 +147,15 @@ describe("listening to recordings before they are in a video", () => {
     preview.close();
     expect(await waiting).toBe(false);
     expect(failed).not.toHaveBeenCalled();
+    // The same goes for whatever would work, and for what nobody asks for.
+    const other = open();
+    const late = other.preview.set([recorder()], 0);
+    other.preview.close();
+    expect(await late).toBe(false);
+    const unused = open(new Blob(["?"]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    unused.preview.close();
+    expect(unused.failed).not.toHaveBeenCalled();
     expect(player.set).not.toHaveBeenCalled();
   });
 
@@ -136,10 +163,13 @@ describe("listening to recordings before they are in a video", () => {
     const { preview } = open();
     await preview.set([recorder()], 0);
     const [{ sound }] = player.set.mock.lastCall as [Stream];
+    expect(disposed).not.toHaveBeenCalled();
     preview.close();
     expect(player.close).toHaveBeenCalledOnce();
     expect(contexts[0].close).toHaveBeenCalledOnce();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(disposed).toHaveBeenCalledTimes(2));
+    for (const media of [video, recording])
+      expect(disposed).toHaveBeenCalledWith(media);
     await expect(levels(sound, [1])).rejects.toThrow();
   });
 });
