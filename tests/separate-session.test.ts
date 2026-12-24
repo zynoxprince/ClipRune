@@ -108,9 +108,14 @@ describe("recordings that were made next to a video", () => {
     expect(shareOf(working, session.state().own, SECONDS)).toBeCloseTo(0.44);
     // It is heard, but the video goes on for a while.
     await hear(90);
-    expect(only(session).stage).toBe("listening");
+    const heard = only(session);
+    expect(heard).toMatchObject({ stage: "listening", share: 1, duration: 90 });
     expect(asked()).toHaveLength(2);
     await hear(SECONDS);
+    // Nobody hears anything while the place is looked for.
+    if (heard.stage !== "listening") throw new Error("It should listen.");
+    expect(only(session)).toBe(heard);
+    expect(shareOf(heard, session.state().own, SECONDS)).toBe(1);
     expect(session.state().own).toMatchObject({
       ...{ stage: "heard", waveform: { duration: SECONDS } },
       fine: Float32Array.of(1),

@@ -1,6 +1,6 @@
 import { joinedFileName, nameOf } from "./parts";
 import { PROJECT_LIMITS } from "./project-limits";
-import type { Project } from "./types";
+import { revise, type Project } from "./types";
 
 /**
  * Sound that ClipRune has made a part of a source. Only one file has all of
@@ -73,3 +73,18 @@ export function inNewFile(
   const name = `${nameOf(plain).slice(0, room)}${ending}`;
   return { fileName: joinedFileName(name, media), ...added };
 }
+
+/** A project in whose source separate recordings are heard now. */
+export const withSeparateSound = (
+  project: Project,
+  media: Pick<Blob, "type" | "size">,
+): Project =>
+  revise(project, {
+    ...inNewFile(plainFileName(project), project, media, "separateSound"),
+    // Somebody may be heard now where nobody was.
+    ...(project.parts && {
+      parts: project.parts.map((part) => ({ ...part, speechless: undefined })),
+    }),
+    // It has to be heard again.
+    waveform: undefined,
+  });

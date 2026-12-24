@@ -105,6 +105,13 @@ describe("what files are called", () => {
     "5F0C1AB2-DEAD-4BEE-9FAC-0123CAFE4567.MOV",
     "Screencast from 2026-12-20 10-15-42.webm",
     "Voice Memo 3.m4a",
+    "ZOOM0003.WAV",
+    "ZOOM0001_Tr2.WAV",
+    "DR0000_0012.wav",
+    "STE-000.wav",
+    "TX01_MIC007_20261220_101542_orig.wav",
+    "261220_0004.mp3",
+    "zoom_0.mp4",
     "Untitled.mp4",
     "clip (1).mp4",
   ])("does not call anything “%s”", (name) => {

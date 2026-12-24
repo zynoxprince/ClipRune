@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { amplitude } from "../src/lib/loudness";
 import {
+  describeFits,
+  describeRest,
   gainsFor,
   heardLater,
   leftOf,
@@ -208,6 +210,55 @@ describe("how loud a recording gets", () => {
       1,
     ]);
     expect(gainsFor([], steady(-20))).toEqual([]);
+  });
+});
+
+describe("what people read about a recording", () => {
+  const told = (...fits: [number, number][]) =>
+    describeFits(
+      fits.map(([start, end]) => ({ start, end })),
+      754.3,
+      "video",
+    );
+  it("is where it fits", () => {
+    expect(told()).toBe("Nothing in it sounds like this video.");
+    expect(told([0, 754.3])).toBe("Fits the whole video.");
+    expect(told([0.4, 753.9])).toBe("Fits the whole video.");
+    expect(told([0.6, 754.3])).toBe("Fits from 00:00.6 to 12:34.3.");
+    expect(told([0, 753.7])).toBe("Fits from 00:00.0 to 12:33.7.");
+    expect(told([12, 200], [220, 300], [610, 754.3])).toBe(
+      "Fits in 3 places between 00:12.0 and 12:34.3.",
+    );
+  });
+
+  it("is how much of the video goes without it", () => {
+    const rest = (...recordings: [number, number][][]) =>
+      describeRest(
+        recordings.map((fits) => ({
+          fits: fits.map(([start, end]) => ({ start, end })),
+        })),
+        600,
+        false,
+      );
+    expect(rest()).toBeUndefined();
+    expect(rest([[0, 600]])).toBeUndefined();
+    expect(rest([[0.2, 599.8]])).toBeUndefined();
+    expect(rest([[60, 599.7]])).toBe(
+      "The new sound covers 08:59.7 of 10:00.0. The rest keeps its own.",
+    );
+    // Two microphones at the same time do not cover more than one.
+    expect(
+      rest(
+        [[300, 500]],
+        [
+          [0, 100],
+          [400, 540],
+        ],
+      ),
+    ).toBe("The new sound covers 05:40.0 of 10:00.0. The rest keeps its own.");
+    expect(describeRest([{ fits: [fit(0, 300, 0)] }], 600, true)).toBe(
+      "The new sound covers 05:00.0 of 10:00.0. The rest stays silent.",
+    );
   });
 });
 

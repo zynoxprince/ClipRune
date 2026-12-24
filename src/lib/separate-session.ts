@@ -38,6 +38,8 @@ export type ReadyItem = Named & { stage: "ready" } & SoundFile &
 export type SeparateItem = Working | Useless | ReadyItem;
 export const isReady = (item: SeparateItem): item is ReadyItem =>
   item.stage === "ready";
+export const isWorking = (item: SeparateItem): item is Working =>
+  item.stage === "reading" || item.stage === "listening";
 
 /** What is known about the video's own sound. */
 export type OwnSoundState =
@@ -177,6 +179,9 @@ export function createSeparateSession({
     turn = hearing.catch(() => {});
     try {
       const { id: heard, ...sound } = await hearing;
+      // What was told last is how far it was a moment before the end.
+      const { duration } = sound;
+      report({ ...named, stage: "listening", duration, share: 1 });
       const video = await own;
       report({
         ...{ ...named, stage: "ready" },

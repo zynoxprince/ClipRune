@@ -10,9 +10,16 @@ import { sourceWord, type Clip, type Project } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
 import { CLIP_LIMIT, explainWork, joinTitle } from "./join-dialog";
-import { counted, JoinList, JoinProgress, type Drops } from "./join-list";
+import {
+  counted,
+  JoinList,
+  JoinProgress,
+  SoundsBeside,
+  type Drops,
+} from "./join-list";
 import {
   chosen,
+  chosenFiles,
   lengthOf,
   partsOf,
   useJoining,
@@ -35,6 +42,7 @@ export function VideosDialog({
   onClose,
   onApart,
   onOver,
+  onSounds,
   onChange,
 }: {
   project: Project;
@@ -51,11 +59,14 @@ export function VideosDialog({
   onApart: (files: readonly File[]) => void;
   /** Shows them over the selected clip instead. */
   onOver: (files: readonly File[]) => void;
+  /** They are what other recorders heard at the same time. */
+  onSounds: (files: readonly File[]) => void;
   /** Rejects if there is no room for them. */
   onChange: (
     source: SourceFile,
     order: Arrangement,
     as: NewcomersAs,
+    sounds: readonly File[],
   ) => Promise<void>;
 }) {
   const [parts] = useState(() => partsOf(project, media));
@@ -68,7 +79,8 @@ export function VideosDialog({
   const working = share !== undefined || busy;
   const word = sourceWord(project);
   const added = entries.filter(({ part }) => !part);
-  const newFiles = added.flatMap(({ file }) => (file ? [file] : []));
+  const newFiles = chosenFiles(added);
+  const sounds = chosenFiles(joining.beside);
   const isSame =
     entries.length === parts.length &&
     parts.every(({ id }, index) => entries[index].id === id);
@@ -106,6 +118,7 @@ export function VideosDialog({
   const failure = problem || joining.failure;
 
   async function start() {
+    if (isSame) return onSounds(sounds);
     setProblem("");
     const source = await joining.join();
     if (!source) return;
@@ -115,7 +128,7 @@ export function VideosDialog({
         : chosenAnswer === "clips"
           ? "clips"
           : "nothing";
-    await onChange(source, order, as).catch((error: Error) =>
+    await onChange(source, order, as, sounds).catch((error: Error) =>
       setProblem(error.message),
     );
   }
@@ -144,6 +157,7 @@ export function VideosDialog({
           !part || entries.length - added.length > 1
         }
       />
+      <SoundsBeside joining={joining} resting={working} />
       {added.length > 0 && (
         <Choice
           label={`What the new ${word}${added.length === 1 ? "" : "s"} become${added.length === 1 ? "s" : ""}`}
@@ -156,21 +170,32 @@ export function VideosDialog({
       {hints.length > 0 && <p className="hint">{hints.join(" ")}</p>}
       {added.length > 0 && (
         <div className={styles.instead}>
-          {clip && (
+          {project.audioOnly ? (
             <button
               className="text-link"
               disabled={working}
-              onClick={() => onOver(newFiles)}
+              onClick={() => onSounds(newFiles)}
             >
-              Show {added.length === 1 ? "it" : "them"} over your clip instead,
-              as B-roll
+              Use {added.length === 1 ? "it" : "them"} as a better recording of
+              the same instead
             </button>
+          ) : (
+            clip && (
+              <button
+                className="text-link"
+                disabled={working}
+                onClick={() => onOver(newFiles)}
+              >
+                Show {added.length === 1 ? "it" : "them"} over your clip
+                instead, as B-roll
+              </button>
+            )
           )}
           {files.length > 0 && (
             <button
               className="text-link"
               disabled={working}
-              onClick={() => onApart(newFiles)}
+              onClick={() => onApart([...newFiles, ...sounds])}
             >
               Start a new project with {added.length === 1 ? "it" : "them"}{" "}
               instead
@@ -197,14 +222,21 @@ export function VideosDialog({
           </button>
           <button
             className="button primary"
-            disabled={working || looking || joining.blocked || isSame}
+            disabled={
+              working ||
+              looking ||
+              joining.blocked ||
+              (isSame && !sounds.length)
+            }
             onClick={() => void start()}
           >
             {busy
               ? "Saving it on this device…"
               : added.length
                 ? `Add ${counted(added.length, word)}`
-                : "Update project"}
+                : isSame && sounds.length
+                  ? `Use the recording${sounds.length === 1 ? "" : "s"}`
+                  : "Update project"}
           </button>
         </div>
       </div>

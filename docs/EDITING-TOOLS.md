@@ -29,6 +29,8 @@ Choose or drop several files together, or share them with the installed app. Cli
 - **One clip of all** plays them one after the other. Move them with the arrows or drag them, and leave out what you don't need. A flash, fade, zoom or slide can lead from one to the next, with a whoosh if you like; **Between moments** in **Effects** changes it later.
 - **A project for each** keeps them apart, which is best for long ones such as the episodes of a podcast.
 
+Sounds that you choose together with videos are [what a recorder has heard meanwhile](#separate-recordings). They have a list of their own, and their turn comes once the videos are together.
+
 For the first two, they become one file on your device. Videos that were made in the same way, by one camera for example, are joined within seconds and stay exactly as they are. Others are encoded anew, in the shape that is seen the longest; those of another shape are shown as a whole, on a blurred copy of themselves. Up to 100 files fit into a project, with 8 GB and 24 hours together. A video has at most 30 minutes in the end, so longer files are there to find clips in. For recordings without a picture there is no such limit, since their sound can be exported at any length.
 
 The timeline shows where each file begins, and what it is called. Captions, suggested clips and playback stop where a file ends. Edges of clips snap to that place, but can go beyond it. **Or make a clip of each video**, in the empty list of clips or in the command menu, does that later.
@@ -295,12 +297,33 @@ A recording of both opens as a split screen: all of the screen, and below it who
 - **Background noise** turns down what sounds the same all the time: a fan, hiss, hum, a street. **Reduce** (12 dB) is hardly ever wrong. **Remove** (24 dB) is for loud noise; it may take something from music in the recording. People who talk in the background stay. Once ClipRune has listened to the video, for example because you polished a clip, it says how far the noise is below the voices. From 40 dB on it is hard to hear: publishers of audiobooks [ask for about as much](https://help.acx.com/s/article/acx-audio-submission-requirements).
 - **Same sound on both sides** repairs a microphone that is only heard left or right.
 - **Music** from your own files (up to 10 minutes and 60 MB each) repeats as long as the clip lasts, and gets quieter while somebody speaks. It returns only in breaks of at least 1.6 seconds, so it does not pump. Only use music that you may publish.
+- [**Separate recordings**](#separate-recordings) of a better microphone, instead of what the camera has heard.
 - [**Voice-over**](#voice-over) from you, over what is seen.
 - [**Bleep words**](#bleep-words) that nobody should hear.
 - [**Sound effects**](#sound-effects) by themselves or wherever you want them.
 - Volume, and fades at the beginning and the end.
 
 The preview plays exactly the mix that is exported. Tracks and sounds of your own are kept in a library in this browser, which **Device storage** lists. Projects only remember which ones they use, and say so when one is missing.
+
+### Separate recordings
+
+Cameras are far away from whoever talks. If a recorder, a phone or a wireless microphone was on as well, closer to them, its sound can take the place of the camera's.
+
+**Choose or drop the video and the recording together.** Or add the recording later, with **Use a separate recording** in **Sound**, or by dropping it on the editor. ClipRune listens to both on your device and finds out where they go together. Nobody has to clap, and it does not matter what was switched on first.
+
+- **One recording can belong to many videos.** It is looked for in all videos of a project, so it can have been on the whole day. A video can have several recordings, too. Where two microphones were on at the same time, both are heard.
+- **Listen before you decide.** The dialog plays the new sound in step with the picture, and changes to **As it was** and back while it goes on.
+- **The video's own sound** is off wherever there is a recording, and still there where there is none. **Quieter** lets a little of the room stay, and **As before** keeps all of it.
+- **Later or earlier** moves the new sound by hundredths of a second. It is where the camera has heard it, and somebody who stands 30 meters away is heard there almost a tenth of a second after their lips have moved.
+- **Same sound on both sides** is for microphones that are only heard left or right. ClipRune ticks it if they are.
+
+**If it does not fit anywhere, ClipRune says so** and leaves the video alone. That happens if the recording is of something else, or if the video has no sound to compare it with. **Place it by hand** then: drag it, or type when it begins. **Look closer** shows both waves from near, and a clap that is seen and heard helps. Music that repeats itself exactly, like a loop from a computer, can be found in the wrong one of its repetitions.
+
+**Use this sound** makes it a part of the video. The picture stays exactly as it is, and so do your clips, cuts and captions. **Undo** and **Device storage** work as with a [voice-over](#voice-over).
+
+Recordings can be what recorders write: WAV with up to 32 bits and 192 kHz, MP3, M4A, FLAC, AIFF, CAF, WMA and more, or the sound of another video. What your browser cannot read is converted first, on your device. For a podcast without a video, all of this works as well.
+
+On its own, a sound that you import is a podcast, and one that you drop on a project is music. If it was meant as the sound of the video, the message that follows takes one click to change that. Files with names that recorders give, such as `ZOOM0003.wav`, are never taken for music.
 
 ### Voice-over
 

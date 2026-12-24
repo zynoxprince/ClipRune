@@ -16,7 +16,8 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import { SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
+import { RECORDED_FILES } from "@/lib/dropped-file";
+import { fileSize } from "@/lib/file-size";
 import { formatTime } from "@/lib/transcript";
 import { followPointer } from "./follow-pointer";
 import { goOnAt } from "./go-on-at";
@@ -218,7 +219,7 @@ export function JoinList({
         ref={more}
         type="file"
         multiple
-        accept={`${VIDEO_FILES},${SOUND_FILES}`}
+        accept={RECORDED_FILES}
         className="sr-only"
         tabIndex={-1}
         aria-label={`Add more ${word}s`}
@@ -228,6 +229,59 @@ export function JoinList({
           add(files);
         }}
       />
+    </>
+  );
+}
+
+/** What recorders heard while the videos of such a list were made. */
+export function SoundsBeside({
+  joining: { beside, leaveOut },
+  resting,
+  isUsed = true,
+}: {
+  joining: Joining;
+  resting: boolean;
+  /** Their videos become one project, so it is clear where they belong. */
+  isUsed?: boolean;
+}) {
+  if (!beside.length) return null;
+  const isOne = beside.length === 1;
+  const them = isOne ? "it" : "them";
+  const label = `Separate recording${isOne ? "" : "s"}`;
+  return (
+    <>
+      <span className="field-label">{label}</span>
+      <ul className={`${styles.list} ${styles.beside}`} aria-label={label}>
+        {beside.map(({ id, name, file }, index) => (
+          <li key={id}>
+            <span className={styles.picture} aria-hidden="true">
+              <AudioLines size={16} />
+            </span>
+            <span className={styles.name}>
+              <strong title={name}>{name}</strong>
+              <small>{file && fileSize(file.size)}</small>
+            </span>
+            <button
+              id={`out-${id}`}
+              className="icon-button"
+              aria-label={`Leave out ${name}`}
+              disabled={resting}
+              onClick={() => {
+                const next = beside[index + 1] ?? beside[index - 1];
+                leaveOut([id]);
+                goOnAt(next ? `out-${next.id}` : "add-more");
+              }}
+            >
+              <X size={16} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="hint">
+        {isUsed
+          ? `Next, ClipRune finds out where ${isOne ? "it belongs" : "they belong"}, and ${isOne ? "its" : "their"} sound takes the place of the camera’s.`
+          : `Projects do not share recordings. Open the one that ${isOne ? "it belongs" : "they belong"} to later, and use ${them} there in the Sound tool.`}
+      </p>
     </>
   );
 }

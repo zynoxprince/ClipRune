@@ -41,7 +41,8 @@ beforeEach(() => {
   vi.stubGlobal(
     "AudioContext",
     vi.fn(function ({ sampleRate }: { sampleRate: number }) {
-      const context = { sampleRate, resume: vi.fn(), close: vi.fn() };
+      const resume = vi.fn(async () => {});
+      const context = { sampleRate, resume, close: vi.fn() };
       contexts.push(context);
       return context;
     }),
@@ -85,22 +86,26 @@ describe("listening to recordings before they are in a video", () => {
     const { preview, failed } = open();
     expect(contexts).toMatchObject([{ sampleRate: MIX_RATE }]);
     expect(created).toHaveBeenCalledExactlyOnceWith(contexts[0], failed);
-    await preview.set([recorder()], 0.5);
+    expect(await preview.set([recorder()], 0.5)).toBe(true);
     expect(await heard(0.5, 1.5, 2.5)).toEqual([0.1, 0.45, 0.1]);
     // Everything else is up to the player.
     for (const name of ["cue", "follow", "pause", "mute"] as const)
       expect(preview[name]).toBe(player[name]);
-    preview.awaken();
+    await preview.awaken();
     expect(contexts[0].resume).toHaveBeenCalledOnce();
+    // Some wait for that until nobody needs it anymore.
+    contexts[0].resume.mockRejectedValueOnce(new Error("Closed"));
+    await preview.awaken();
     expect(failed).not.toHaveBeenCalled();
   });
 
   it("only plays what somebody wanted last", async () => {
     const { preview } = open();
-    await Promise.all([
+    const isPlayed = await Promise.all([
       preview.set([recorder(0.25)], 0),
       preview.set([recorder(0.5)], 0),
     ]);
+    expect(isPlayed).toEqual([false, true]);
     expect(player.set).toHaveBeenCalledOnce();
     expect(await heard(1.5)).toEqual([0.2]);
   });
@@ -114,7 +119,7 @@ describe("listening to recordings before they are in a video", () => {
 
   it("says why nothing can be heard, unless nobody waits for it", async () => {
     const broken = open(new Blob(["?"]));
-    await broken.preview.set([recorder()], 0);
+    expect(await broken.preview.set([recorder()], 0)).toBe(false);
     expect(broken.failed).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ name: "SoundUnsupportedError" }),
     );
@@ -122,7 +127,7 @@ describe("listening to recordings before they are in a video", () => {
     const file = { ...recorder(), media: new Blob(["?"]) };
     const waiting = preview.set([file], 0);
     preview.close();
-    await waiting;
+    expect(await waiting).toBe(false);
     expect(failed).not.toHaveBeenCalled();
     expect(player.set).not.toHaveBeenCalled();
   });

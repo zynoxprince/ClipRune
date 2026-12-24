@@ -222,6 +222,7 @@ export function editorCommands({
   onChapter,
   onOnlySound,
   onVideos,
+  onSeparate,
   onAspect,
   styles,
   onStyle,
@@ -269,6 +270,8 @@ export function editorCommands({
   onOnlySound?: () => void;
   /** Absent without a source that others can be added to. */
   onVideos?: () => void;
+  /** Absent without a source that could have another sound. */
+  onSeparate?: () => void;
   onAspect: (aspect: Aspect) => void;
   /** The templates, and what somebody saved. */
   styles: readonly Style[];
@@ -389,6 +392,18 @@ export function editorCommands({
             keywords:
               "more another files footage import append insert intro outro merge join combine rearrange leave out",
             run: onVideos,
+          },
+        ]
+      : []),
+    ...(onSeparate
+      ? [
+          {
+            id: "separate",
+            label: "Use a separate recording",
+            group: "Project",
+            keywords:
+              "sync synchronize external audio sound recorder lavalier lav wireless microphone clap replace better quality dual system",
+            run: onSeparate,
           },
         ]
       : []),

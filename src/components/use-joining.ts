@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { soundsApart } from "@/lib/dropped-file";
 import { fileSize } from "@/lib/file-size";
 import type { JoinFacts } from "@/lib/join-plan";
 import { slicesOf } from "@/lib/moves";
@@ -47,6 +48,9 @@ export function partsOf(project: Project, media: Blob): Chosen[] {
 /** How long it is, as far as that is known. */
 export const lengthOf = ({ part, source }: Chosen) =>
   (part ?? source)?.duration ?? 0;
+/** Their files, except for what is in a project already. */
+export const chosenFiles = (entries: readonly Chosen[]): File[] =>
+  entries.flatMap(({ file }) => file ?? []);
 const bytesOf = ({ file, part, source }: Chosen) =>
   file?.size ??
   (part && source ? (source.media.size * part.duration) / source.duration : 0);
@@ -102,8 +106,16 @@ export function useJoining(
   const running = useRef<AbortController>(null);
   useEffect(() => () => running.current?.abort(), []);
 
+  // What a recorder heard goes along with the videos, but follows none of them.
+  const { sounds } = soundsApart(
+    chosenFiles(all),
+    project && !project.audioOnly,
+  );
+  const isBeside = ({ file }: Chosen) => !!file && sounds.includes(file);
+  const row = all.filter((one) => !isBeside(one));
+
   // One after the other: every look at a video takes a decoder.
-  const next = all.find(({ facts, problem }) => !facts && !problem);
+  const next = row.find(({ facts, problem }) => !facts && !problem);
   useEffect(() => {
     if (!next) return;
     const controller = new AbortController();
@@ -118,8 +130,8 @@ export function useJoining(
 
   const hasPicture = project
     ? !project.audioOnly
-    : all.some(({ source }) => source && !source.audioOnly);
-  const entries = all.map((one): Chosen =>
+    : row.some(({ source }) => source && !source.audioOnly);
+  const entries = row.map((one): Chosen =>
     !together || !one.source || !one.source.audioOnly === hasPicture
       ? one
       : {
@@ -129,11 +141,11 @@ export function useJoining(
             : "There is a picture in this one, but none in this project.",
         },
   );
-  const seconds = all.reduce((sum, one) => sum + lengthOf(one), 0);
-  const bytes = all.reduce((sum, one) => sum + bytesOf(one), 0);
+  const seconds = row.reduce((sum, one) => sum + lengthOf(one), 0);
+  const bytes = row.reduce((sum, one) => sum + bytesOf(one), 0);
   const tooMuch = !together
     ? ""
-    : all.length > PROJECT_LIMITS.parts
+    : row.length > PROJECT_LIMITS.parts
       ? `Up to ${PROJECT_LIMITS.parts} files can become one project. Leave some out.`
       : bytes > MAX_BYTES
         ? `Together they are bigger than ${fileSize(MAX_BYTES)}. Leave some out.`
@@ -154,7 +166,7 @@ export function useJoining(
     try {
       const { joinSources } = await import("@/lib/join-sources");
       const media = await joinSources(
-        all.flatMap(({ name, source, part }) =>
+        row.flatMap(({ name, source, part }) =>
           source ? [{ ...source, name, part }] : [],
         ),
         {
@@ -181,6 +193,8 @@ export function useJoining(
 
   return {
     entries,
+    /** What recorders heard meanwhile. */
+    beside: all.filter(isBeside),
     /** Whether something still has to be found out about them. */
     looking: !!next,
     hasPicture,

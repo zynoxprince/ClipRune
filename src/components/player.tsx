@@ -155,6 +155,7 @@ export function Transport({
   time,
   duration,
   disabled,
+  className = "",
   onToggle,
   children,
 }: {
@@ -162,12 +163,13 @@ export function Transport({
   time: number;
   duration: number;
   disabled: boolean;
+  className?: string;
   onToggle: () => void;
   children?: ReactNode;
 }) {
   const Icon = playing ? Pause : Play;
   return (
-    <div className={styles.transport}>
+    <div className={`${styles.transport} ${className}`}>
       <button
         className="icon-button"
         aria-label={playing ? "Pause" : "Play"}

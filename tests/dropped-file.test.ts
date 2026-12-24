@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { fileKind, SOUND_FILES, VIDEO_FILES } from "../src/lib/dropped-file";
+import {
+  fileKind,
+  mayBeHeard,
+  RECORDED_FILES,
+  SOUND_FILES,
+  soundsApart,
+  VIDEO_FILES,
+} from "../src/lib/dropped-file";
 
 describe("files dropped on the window", () => {
   it("recognizes videos, captions and project backups by name", () => {
@@ -32,6 +39,38 @@ describe("files dropped on the window", () => {
       expect(fileKind({ name: `a${extension}`, type: "" })).toBe("video");
     for (const extension of named(SOUND_FILES))
       expect(fileKind({ name: `a${extension}`, type: "" })).toBe("music");
+  });
+  it("knows what there may be a sound in", () => {
+    const heard = RECORDED_FILES.split(",").filter((entry) =>
+      entry.startsWith("."),
+    );
+    for (const name of [".wav", ".mp4", ".aif", ".mts"])
+      expect(heard).toContain(name);
+    for (const extension of heard)
+      expect(mayBeHeard({ name: `ZOOM0001${extension}`, type: "" })).toBe(true);
+    expect(mayBeHeard({ name: "Interview.CAF", type: "" })).toBe(true);
+    expect(mayBeHeard({ name: "recording", type: "audio/amr" })).toBe(true);
+    expect(mayBeHeard({ name: "notes.txt", type: "text/plain" })).toBe(false);
+    expect(mayBeHeard({ name: "beach.jpg", type: "image/jpeg" })).toBe(false);
+    expect(mayBeHeard({ name: "", type: "" })).toBe(false);
+    // An open project does something else with these.
+    expect(fileKind({ name: "a.caf", type: "" })).toBe("other");
+  });
+  it("takes sounds next to a video for what a recorder heard", () => {
+    const files = ["ZOOM0003.WAV", "C0001.MP4", "Lav.aiff", "notes.txt"].map(
+      (name) => ({ name, type: "" }),
+    );
+    const [zoom, video, lav, notes] = files;
+    expect(soundsApart(files)).toEqual({
+      sounds: [zoom, lav],
+      rest: [video, notes],
+    });
+    // On their own, they are what somebody wants to work with.
+    expect(soundsApart([zoom, lav])).toEqual({ sounds: [], rest: [zoom, lav] });
+    expect(soundsApart([zoom, lav], true).sounds).toEqual([zoom, lav]);
+    // A project of sounds has no use for the video.
+    expect(soundsApart([zoom, video], false).rest).toEqual([zoom, video]);
+    expect(soundsApart([])).toEqual({ sounds: [], rest: [] });
   });
   it("leaves everything else alone", () => {
     expect(fileKind({ name: "notes.pdf", type: "application/pdf" })).toBe(

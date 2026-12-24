@@ -129,6 +129,29 @@ Pauses are only known once ClipRune has listened to the recording. Where such an
 
 The dialog plays all of that before it is in the video (`voice-stage.ts`), from the same plan.
 
+### Separate recordings
+
+A camera and a recorder hear the same, but not alike: one is far away, in another corner of an echoing room, next to other noise. And each has a clock of its own. Two that differ by 40 millionths are a tenth of a second apart after 42 minutes.
+
+**First, where it could be.** `sound-marks.ts` writes down how fast it gets louder in five ranges of pitch, 200 times a second, compared with the two seconds around it. A syllable begins at the same moment for every microphone, wherever it is. Stretches of 30 seconds of the video are looked for in the whole recording at once (`sound-search.ts`, with Fourier transforms), and `sound-fit.ts` chooses the places that go together. Each becomes a line: where it is, and how fast the other clock runs. What does not fit for a while in the middle, such as a truck next to the camera, is bridged. What is left over is looked for again.
+
+**Then, exactly where.** Noise and echoes make a beginning come late, by up to 20 ms. The waves themselves know better. `wave-fit.ts` compares up to 80 windows of half a second, spread over the whole stretch, in all of their frequencies at once, and puts one line through all of them. Among all the echoes, it finds the direct way from a mouth to the camera, to a tenth of a millisecond. It is also asked where the marks alone are not sure, which finds takes of a few seconds in a loud room.
+
+**Better nothing than a wrong place.** No single moment may decide, however well it fits. Another place that is nearly as good means that neither counts, as with a loop. And less than a tenth of the shorter one of both is a coincidence, or nothing that anybody means.
+
+What was measured, with words of the TIMIT corpus in new sentences, and with played music, in rooms with 0.25 to 1.3 seconds of echo:
+
+| Scenes                                                  | Placed right       | In a wrong place | Not found  |
+| ------------------------------------------------------- | ------------------ | ---------------- | ---------- |
+| 64 of all kinds, with 5 hours of video                  | 14,850 of 14,856 s | 0                | 0          |
+| 60 takes of 3 to 25 s, often with more noise than voice | 693 of 696 s       | 0                | 0          |
+| All 64 in a row, in one recording of 11 hours           | 14,836 of 14,856 s | 0                | one of 6 s |
+| 400 pairs that have nothing to do with each other       |                    | 0                |            |
+
+**Into the source.** `heard-instead.ts` is an `AudioReader`, like a voice-over. It reads every recording by the clock of the video (`resample.ts`), fades for 10 ms where one begins or ends, and lets the video's own sound back in where there is none. The new sound is as loud as the louder one of both, between −23 and −14 LUFS. A limiter only looks at stretches near it (`limit-near.ts`), so everything else stays what it was, to the last bit.
+
+**The dialog plays the same.** `stream-player.ts` plays what `heard-instead.ts` returns while it is being made, a second and a half ahead, next to the silent video. If somebody changes something, the new version takes over in the middle of a word without a gap.
+
 `export-audio-pump.ts` passes the finished sound to the encoder in step with the picture. **Browsers without an AAC encoder** get their MP4 like this: the sound alone is encoded as Opus, FFmpeg.wasm turns it into AAC, and the packets go into the video while the picture is encoded. That way the video is written once, and a converter that cannot load fails at the start and not at the end. The intermediate file is a WebM, because the converter only leaves out an encoder's run-up when the container says how long it is.
 
 ## What the preview does differently
@@ -151,10 +174,13 @@ npx vitest run \
   tests/quiet.test.ts tests/listen.test.ts tests/export-audio-pump.test.ts \
   tests/aac-sound.test.ts tests/bleep-times.test.ts tests/word-times.test.ts \
   tests/voice-takes.test.ts tests/overdub.test.ts tests/take-sound.test.ts \
-  tests/overdub-source.test.ts tests/voice-stage.test.ts
+  tests/overdub-source.test.ts tests/voice-stage.test.ts \
+  tests/sound-marks.test.ts tests/sound-search.test.ts \
+  tests/sound-fit.test.ts tests/wave-fit.test.ts \
+  tests/heard-instead.test.ts tests/separate-source.test.ts
 ```
 
-In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. `e2e/noise.spec.ts` measures what is left of a fan in both kinds of exports and in the preview, `e2e/bleep.spec.ts` what is left of a word, and `e2e/voice-over.spec.ts` where a voice is heard, with a microphone whose phrases have known times. Other specs measure loudness, fades, ducking and joints. All media is generated.
+In the browser, `e2e/audio-timing.spec.ts` exports recordings with gaps, joints, silence in front and edit lists, and measures the files with FFmpeg. `e2e/noise.spec.ts` measures what is left of a fan in both kinds of exports and in the preview, `e2e/bleep.spec.ts` what is left of a word, `e2e/voice-over.spec.ts` where a voice is heard, with a microphone whose phrases have known times, and `e2e/separate-sound.spec.ts` where a recorder is heard, by a beep that only it knows. Other specs measure loudness, fades, ducking and joints. All media is generated.
 
 Two things to know when you measure:
 

@@ -63,7 +63,14 @@ import { ProjectConflictNotice } from "./project-conflict-notice";
 import { demoProject } from "@/lib/demo";
 import { tellOutside } from "@/lib/done-notice";
 import { reach } from "@/lib/connection";
-import { fileKind, SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
+import {
+  fileKind,
+  isVideo,
+  mayBeHeard,
+  SOUND_FILES,
+  soundsApart,
+  VIDEO_FILES,
+} from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
 import { ImportDialog } from "./import-dialog";
@@ -175,7 +182,7 @@ import {
   type Range,
 } from "@/lib/moves";
 import type { VoiceOver } from "@/lib/overdub";
-import { clipOfEach, partRanges, rangeAt } from "@/lib/parts";
+import { clipOfEach, partRanges, rangeAt, titleOf } from "@/lib/parts";
 import { peopleIn } from "@/lib/people";
 import { screenIn } from "@/lib/screen";
 import { HAPPENINGS } from "@/lib/sound-settings";
@@ -186,6 +193,7 @@ import {
   nameAdded,
   plainFileName,
   withoutAdded,
+  withSeparateSound,
 } from "@/lib/added-sound";
 import { listenedTo } from "@/lib/excerpts";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
@@ -262,6 +270,7 @@ import { EditorTimeline, type TimelineHandle } from "./editor-timeline";
 import { EditorHeader } from "./editor-header";
 import type { TextId, WrittenTexts } from "./preview-handles";
 import { PreviewPanel } from "./preview-panel";
+import { SeparateDialog } from "./separate-dialog";
 import { Sidebar } from "./sidebar";
 import { useTheme } from "./use-theme";
 import {
@@ -330,6 +339,7 @@ export function Studio() {
       | "several"
       | "videos"
       | "voice"
+      | "separate"
       | "export"
       | "shortcuts"
       | "palette"
@@ -1330,9 +1340,21 @@ export function Studio() {
   }
   /** One file is a project, and several can become one. */
   function importFiles(files: readonly File[]) {
-    if (files.length === 1) return void importSource(files[0]);
+    const { rest, sounds } = soundsApart(files);
+    if (rest.length === 1) return void importWith(rest[0], sounds);
     setSeveral(files);
     setModal("several");
+  }
+  /** Starts a project with one file, and with what recorders heard meanwhile. */
+  async function importWith(file: File, sounds: readonly File[]) {
+    const begun = await importSource(file);
+    if (begun?.saved) goOnWith(sounds);
+  }
+  /** Finds out where they belong, once their videos are in the editor. */
+  function goOnWith(sounds: readonly File[]) {
+    if (!sounds.length) return;
+    setSeveral(sounds);
+    setModal("separate");
   }
   /** Starts a project with a video, or with sound alone. */
   async function importSource(
@@ -1371,22 +1393,24 @@ export function Studio() {
     { source, files }: Joined,
     becoming: Becoming,
     between: Between,
+    sounds: readonly File[],
   ): Promise<void> {
     setBusy(true);
     try {
       const made = joinedProject(source, files, becoming, between);
       const { saved } = await beginWith(made, source.media);
       const all = `Your ${files.length} ${sourceWord(made)}s are`;
-      if (saved)
-        notify(
-          becoming === "all"
-            ? `${all} one after the other now.`
-            : made.clips.length === files.length
-              ? `${all} in one project now, with a clip for each of them.`
-              : `${all} in one project now.`,
-          undefined,
-          { label: "Add captions", accept: () => setModal("listen") },
-        );
+      if (!saved) return;
+      notify(
+        becoming === "all"
+          ? `${all} one after the other now.`
+          : made.clips.length === files.length
+            ? `${all} in one project now, with a clip for each of them.`
+            : `${all} in one project now.`,
+        undefined,
+        { label: "Add captions", accept: () => setModal("listen") },
+      );
+      goOnWith(sounds);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not import these files.");
     } finally {
@@ -1702,6 +1726,7 @@ export function Studio() {
     source: SourceFile,
     order: Arrangement,
     as: NewcomersAs,
+    sounds: readonly File[],
   ): Promise<void> {
     const made = await changeSource(
       source.media,
@@ -1733,6 +1758,7 @@ export function Studio() {
         ? { label: "Add captions", accept: () => setModal("listen") }
         : undefined,
     );
+    goOnWith(sounds);
   }
   /** Lets somebody talk while the selected clip plays. */
   function openVoice() {
@@ -1774,6 +1800,43 @@ export function Studio() {
       `Your voice is a part of this ${sourceWord(made.next)} now.`,
       "Take it back",
       { label: "Add captions", accept: () => setModal("listen") },
+    );
+    return true;
+  }
+  /** Lets a recorder take the place of a camera's microphone. */
+  function openSeparate(files: readonly File[] = []) {
+    const project = projectRef.current;
+    const media = mediaRef.current;
+    if (!project) return;
+    const word = sourceWord(project);
+    if (project.demo)
+      return notify("Import a video to give it the sound of a recorder.");
+    if (!media)
+      return notify(`Attach the ${word} first, then give it another sound.`);
+    if (videosHaveToWait()) return;
+    stopPlayback();
+    setSeveral(files);
+    setModal("separate");
+  }
+  /** Makes separate recordings a part of the source. */
+  async function addSeparate(media: Blob): Promise<boolean> {
+    const made = await changeSource(
+      media,
+      (before) => ({
+        project: withSeparateSound(before, media),
+        moves: movesFor(before, [...partRanges(before).keys()]),
+      }),
+      "Make some in Device storage, then try again.",
+    );
+    if (!made) return false;
+    const { next } = made;
+    showTime(time);
+    notify(
+      `This ${sourceWord(next)} has its new sound now.`,
+      "Take it back",
+      next.cues.length
+        ? undefined
+        : { label: "Add captions", accept: () => setModal("listen") },
     );
     return true;
   }
@@ -1971,6 +2034,36 @@ export function Studio() {
       ...(!missing && { musicStart: 0 }),
     });
     return name;
+  }
+  /** Finds out what sounds are for that somebody drops on an open project. */
+  function takeSounds(files: readonly File[], project: Project) {
+    const [file] = files;
+    const takesOther = !!media && !project.demo;
+    // Music comes alone, and has a name. Recorders only count their files.
+    const isMusic =
+      fileKind(file) === "music" &&
+      (!takesOther || (files.length === 1 && titleOf(file.name)));
+    // A podcast may rather go on with them.
+    if (!isMusic)
+      return project.audioOnly && takesOther
+        ? openVideos(files)
+        : openSeparate(files);
+    const instead: Notice["offer"] = takesOther
+      ? {
+          label: `Use it as the ${sourceWord(project)}’s sound`,
+          accept: () =>
+            projectRef.current?.id === project.id && openSeparate(files),
+          instead: true,
+        }
+      : undefined;
+    const clips = scope === "clip" && selected ? "this clip" : "every clip";
+    showTool("sound");
+    addMusic(file).then(
+      (name) =>
+        name &&
+        notify(`“${name}” plays under ${clips}.`, "Take it out", instead),
+      (error: Error) => notify(error.message, undefined, instead),
+    );
   }
   /** Changes made by dragging the picture itself. */
   function updateFromPicture(changes: Partial<VisualSettings>) {
@@ -2326,12 +2419,13 @@ export function Studio() {
     files.filter((file) => ["picture", "video"].includes(fileKind(file)));
   /** Takes files into the list that is open, if there is one. */
   const addToList = useRef<(files: readonly File[]) => void>(null);
-  const dropping = useFileDrop((file, files) => {
-    const recorded = files.filter((file) =>
-      ["video", "music"].includes(fileKind(file)),
-    );
+  const dropping = useFileDrop((first, files) => {
+    const recorded = files.filter(mayBeHeard);
     // Open dialogs keep their own drop zones, or they have such a list.
     if (modal || deleteId || busy) return addToList.current?.(recorded);
+    // What a recorder heard goes along with a video, even if it comes first.
+    const { rest, sounds } = soundsApart(files);
+    const file = (sounds.length && rest.find(isVideo)) || first;
     const kind = fileKind(file);
     // A project that lost its source gets it back.
     const lost =
@@ -2342,27 +2436,19 @@ export function Studio() {
         kind === (project.audioOnly ? "music" : "video"));
     if (kind === "project") void restore(file);
     // Only a project of several files has a use for more than one of them.
-    else if (lost) relink(project.parts ? recorded : [file]);
+    else if (lost) relink(project.parts ? rest.filter(mayBeHeard) : [file]);
     else if (kind === "video" && takesCutaways)
       void pictures.add(cutawayFiles(files));
-    else if (kind === "video" && takesVideos)
-      openVideos(files.filter((file) => fileKind(file) === "video"));
-    // Clips of an open project use sound as music. Without one it is a podcast.
-    else if (kind === "video" || (kind === "music" && !project))
+    else if (kind === "video" && takesVideos) openVideos(recorded);
+    // An open project has a use for sounds. Without one, they are podcasts.
+    else if (kind === "video" || (!project && mayBeHeard(file)))
       importFiles(recorded);
+    else if (project && mayBeHeard(file)) takeSounds(recorded, project);
     else if (kind === "captions" && project) {
       // Every video of a project can have a file of its own.
       const own = files.filter((file) => fileKind(file) === "captions");
       setDroppedCaptions(project.parts ? own : [file]);
       setModal("transcript");
-    } else if (kind === "music" && project) {
-      showTool("sound");
-      const clips = scope === "clip" && selected ? "this clip" : "every clip";
-      addMusic(file).then(
-        (name) =>
-          name && notify(`“${name}” plays under ${clips}.`, "Take it out"),
-        (error: Error) => notify(error.message),
-      );
     } else if (kind === "picture" && project)
       void pictures.add(cutawayFiles(files));
     else
@@ -3271,9 +3357,11 @@ export function Studio() {
               <PreviewPanel
                 project={visualProject ?? project}
                 clip={shownClip}
-                // Whoever talks over it sees it in a picture of their own.
+                // These dialogs show it in a picture of their own.
                 playback={
-                  modal === "voice" ? { ...playback, playing: false } : playback
+                  modal === "voice" || modal === "separate"
+                    ? { ...playback, playing: false }
+                    : playback
                 }
                 videoRef={videoRef}
                 screenRef={screenRef}
@@ -3424,6 +3512,7 @@ export function Studio() {
                   onShowBleep: openBleep,
                   onFindBleeps: showBleeps,
                   onTalkOver: openVoice,
+                  onSeparate: () => openSeparate(),
                 }}
                 texts={texts}
                 onShowText={openText}
@@ -3543,6 +3632,7 @@ export function Studio() {
             showTool("broll");
             void pictures.add(files);
           }}
+          onSounds={openSeparate}
           onChange={changeVideos}
         />
       )}
@@ -3562,6 +3652,18 @@ export function Studio() {
           onClose={() => setModal(null)}
         />
       )}
+      {modal === "separate" && project && media && (
+        <SeparateDialog
+          project={project}
+          media={media}
+          files={several}
+          screen={{ playback, videoRef, mediaFrame: pictureFrame }}
+          drops={{ hovering: dropping, ref: addToList }}
+          busy={busy}
+          onAdd={addSeparate}
+          onClose={() => setModal(null)}
+        />
+      )}
       {modal === "several" && (
         <JoinDialog
           files={several}
@@ -3569,7 +3671,7 @@ export function Studio() {
           drops={{ hovering: dropping, ref: addToList }}
           busy={busy}
           onClose={() => setModal(null)}
-          onFile={(file) => void importSource(file)}
+          onFile={(...chosen) => void importWith(...chosen)}
           onApart={(files) => void importApart(files)}
           onJoined={(...made) => void importJoined(...made)}
         />
@@ -3823,6 +3925,8 @@ export function Studio() {
                       : undefined,
                   onChapter: seek,
                   onVideos: media ? () => openVideos() : undefined,
+                  onSeparate:
+                    media && !project.demo ? () => openSeparate() : undefined,
                   onAspect: (aspect) => updateAppearance({ aspect }),
                   styles: styles.all,
                   onStyle: restyle,

@@ -6,9 +6,10 @@ import {
   nameAdded,
   plainFileName,
   withoutAdded,
+  withSeparateSound,
   type AddedSound,
 } from "../src/lib/added-sound";
-import { createProject } from "../src/lib/types";
+import { createProject, type Project } from "../src/lib/types";
 import { parseProjectBackup } from "../src/lib/project-backup";
 
 const voiceOver = { bytes: 500 };
@@ -99,5 +100,45 @@ describe("a file with sound that no other file has", () => {
     expect(await read({ separateSound })).toMatchObject({ separateSound });
     expect(await read({})).not.toHaveProperty("separateSound");
     await expect(read({ separateSound: { bytes: 0 } })).rejects.toThrow();
+  });
+});
+
+describe("a project that gets the sound of a recorder", () => {
+  const project: Project = {
+    ...createProject("Trip", 60, "Trip with voice-over.mp4", 1920, 1080),
+    updatedAt: 1,
+    cues: [{ id: "one", start: 0, end: 2, text: "Hello there" }],
+    clips: [{ id: "all", title: "All of it", start: 0, end: 60 }],
+    waveform: { peaks: [0.2, 0.4], duration: 60 },
+    voiceOver,
+  };
+
+  it("keeps everything but what was known about its sound", () => {
+    const after = withSeparateSound(project, mp4);
+    expect(after).toEqual({
+      ...project,
+      fileName: "Trip with separate sound and voice-over.mp4",
+      separateSound: { bytes: 900 },
+      voiceOver: { bytes: 900 },
+      waveform: undefined,
+      updatedAt: expect.any(Number),
+    });
+    expect(after.updatedAt).toBeGreaterThan(1);
+    expect(after).not.toHaveProperty("parts");
+  });
+
+  it("may have somebody to hear now where nobody was", () => {
+    const parts = [
+      { name: "One", start: 0 },
+      { name: "Two", start: 30, speechless: true as const },
+    ];
+    const after = withSeparateSound({ ...project, parts }, mp4);
+    expect(after.parts?.map(({ speechless }) => speechless)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(after.parts).toEqual(
+      parts.map(({ name, start }) => ({ name, start })),
+    );
   });
 });

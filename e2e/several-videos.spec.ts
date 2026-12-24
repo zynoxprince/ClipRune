@@ -402,7 +402,8 @@ test("what cannot be used says why, and can be left out", async ({
   const [, red] = beach(testInfo);
   const broken = testInfo.outputPath("Broken.mp4");
   await fs.writeFile(broken, "This is not a video.");
-  const sound = testInfo.outputPath("Interview.mp3");
+  // Nobody can tell from its name that it has no picture.
+  const sound = testInfo.outputPath("Interview.webm");
   execFileSync("ffmpeg", [
     ...["-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=2"],
     sound,

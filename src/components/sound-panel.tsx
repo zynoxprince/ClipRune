@@ -1,6 +1,6 @@
 "use client";
 import { useRef } from "react";
-import { Mic, Music } from "lucide-react";
+import { AudioLines, Mic, Music } from "lucide-react";
 import { keptRanges, outputDuration } from "@/lib/cuts";
 import type { Hidden } from "@/lib/bleep-times";
 import { SOUND_FILES } from "@/lib/dropped-file";
@@ -43,6 +43,8 @@ export type SoundTools = {
   onFindBleeps: () => void;
   /** Lets somebody talk while the clip plays. */
   onTalkOver: () => void;
+  /** Gives the source the sound of a recorder that was on meanwhile. */
+  onSeparate: () => void;
 };
 
 export function SoundPanel({
@@ -143,6 +145,22 @@ export function SoundPanel({
           <p className="hint">{noiseNote(project, clip)}</p>
         </>
       )}
+      <h4 className={styles.section}>Separate recording</h4>
+      <button
+        className={`button secondary full ${styles.addMusic}`}
+        disabled={project.demo}
+        onClick={tools.onSeparate}
+      >
+        <AudioLines size={15} aria-hidden="true" />
+        Use a separate recording
+      </button>
+      <p className="hint">
+        {project.demo
+          ? "Import a video to give it the sound of a recorder."
+          : project.audioOnly
+            ? "Was a better microphone on at the same time? Its sound takes the place of the one here, in step with it."
+            : "Was a recorder, a phone or a wireless microphone on while you filmed? Its sound takes the place of the camera’s, in step with the picture."}
+      </p>
       <h4 id={BLEEPS_ID} tabIndex={-1} className={styles.section}>
         Bleep words
       </h4>

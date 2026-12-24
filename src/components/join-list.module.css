@@ -38,6 +38,11 @@
   }
 }
 
+/* These have no order, so there is nowhere to drag them. */
+.list.beside li {
+  cursor: default;
+}
+
 .picture {
   display: grid;
   flex: none;

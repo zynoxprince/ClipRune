@@ -36,6 +36,8 @@ export type Film = {
   color?: string;
   /** What is heard all the time, in Hz. */
   tone?: number;
+  /** A file with something else that is heard. */
+  sound?: string;
   /** For FFmpeg's drawbox, which can also be told when to begin with it. */
   boxes?: readonly string[];
   /** How long it is. */
@@ -56,6 +58,7 @@ export function makeFilm(
     height,
     color = "0xff0000",
     tone = 330,
+    sound,
     boxes = [],
     seconds = 12,
     rate = 30,
@@ -70,7 +73,9 @@ export function makeFilm(
       `color=c=${color}:size=${width}x${height}:rate=${rate}:duration=${seconds}`,
       ...boxes.map((box) => `drawbox=${box}:t=fill`),
     ].join(),
-    ...["-f", "lavfi", "-i", `sine=frequency=${tone}:duration=${seconds}`],
+    ...(sound
+      ? ["-i", sound]
+      : ["-f", "lavfi", "-i", `sine=frequency=${tone}:duration=${seconds}`]),
     ...(name.endsWith(".webm")
       ? ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-c:a", "libopus"]
       : ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]),

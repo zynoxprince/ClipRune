@@ -1,0 +1,129 @@
+/* What was recorded somewhere else, and what becomes of it. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 300px;
+  margin: 0 -3px 13px;
+  padding: 3px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 6px 9px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  scroll-margin: 6px;
+}
+
+.list li > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--sounds);
+}
+
+.list li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.list strong {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list p,
+.list label {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.list [data-problem] {
+  color: var(--danger);
+}
+
+.list label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.list li label input[type="number"] {
+  width: 88px;
+  padding: 5px 8px;
+}
+
+.list li > div > :global(.text-link) {
+  margin-top: 6px;
+}
+
+.empty span {
+  max-width: 390px;
+  line-height: 1.6;
+}
+
+/* How it was where something else is heard now. */
+.before {
+  opacity: 0.32;
+}
+
+.compare,
+.zoom {
+  flex: none;
+  margin-left: auto;
+}
+
+.compare + .zoom {
+  margin-left: 0;
+}
+
+.compare > div {
+  margin: 0;
+}
+
+.compare button {
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+
+.zoom {
+  display: flex;
+}
+
+@media (max-width: 760px) {
+  .list {
+    max-height: none;
+  }
+
+  .list li label input[type="number"] {
+    width: 104px;
+  }
+
+  /* Both sounds get a row of their own, below everything else. */
+  .controls:has(.compare) {
+    position: relative;
+    padding-bottom: 57px;
+  }
+
+  .compare {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
+
+  .compare + .zoom {
+    margin-left: auto;
+  }
+}

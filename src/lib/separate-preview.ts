@@ -42,27 +42,35 @@ export function createSeparatePreview(
   return {
     ...{ cue: player.cue, follow: player.follow },
     ...{ pause: player.pause, mute: player.mute },
-    /** Changes where recordings are heard, or how. */
+    /**
+     * Changes where recordings are heard, or how. Resolves to whether that is
+     * what is heard from now on.
+     */
     async set(
       files: readonly SeparateFile[],
       /** What is left of the video's own sound meanwhile, from 0 to 1. */
       left: number,
-    ) {
+    ): Promise<boolean> {
       const wanted = (latest = {});
       try {
         const [video, separate] = await Promise.all([
           source,
           sounds.open(files),
         ]);
-        if (latest !== wanted || signal.aborted) return;
+        if (latest !== wanted || signal.aborted) return false;
         const sound = heardInstead(video, separate, { left, seconds });
         player.set({ sound, seconds });
+        return true;
       } catch (error) {
         if (latest === wanted && !signal.aborted) onFailure(error);
+        return false;
       }
     },
-    /** Browsers only play something once somebody has pressed a button. */
-    awaken: () => void context.resume(),
+    /**
+     * Resolves as soon as anything can be heard. Some browsers wait until this
+     * is called in a click.
+     */
+    awaken: () => context.resume().catch(() => {}),
     close() {
       controller.abort();
       player.close();

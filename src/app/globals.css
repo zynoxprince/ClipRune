@@ -1375,6 +1375,9 @@ h1 span {
   border-radius: 12px;
   background: var(--sunken);
 }
+.drop-zone + input + .button {
+  margin-top: 12px;
+}
 .drop-zone.dragging,
 .drop-zone:hover {
   background: var(--tint);

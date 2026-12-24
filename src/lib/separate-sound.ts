@@ -3,6 +3,7 @@ import { connected, type Range } from "./moves";
 import type { OwnSound } from "./overdub";
 import type { Fit } from "./sound-fit";
 import { loudnessIn, TARGET_LOUDNESS } from "./sound-mix";
+import { formatTime } from "./transcript";
 import type { Waveform } from "./waveform";
 
 /** What somebody wants to hear where there is a separate recording. */
@@ -43,6 +44,45 @@ export function placedAt(
   const start = Math.max(0, begins);
   const end = Math.min(seconds, begins + duration);
   return end > start ? [{ start, end, from: start - begins, pace: 1 }] : [];
+}
+
+/** Nobody has to know about it if less than this is missing. */
+const NOTHING = 0.5;
+/** Where a recording fits, for somebody who wonders whether that is right. */
+export function describeFits(
+  /** In the order in which they are heard. */
+  fits: readonly Range[],
+  /** How long the video is. */
+  seconds: number,
+  /** What people call it. */
+  word: string,
+): string {
+  if (!fits.length) return `Nothing in it sounds like this ${word}.`;
+  const [first, last] = [fits[0], fits[fits.length - 1]];
+  const [from, to] = [first.start, last.end].map((time) =>
+    formatTime(time, true),
+  );
+  if (fits.length > 1)
+    return `Fits in ${fits.length} places between ${from} and ${to}.`;
+  return first.start < NOTHING && seconds - last.end < NOTHING
+    ? `Fits the whole ${word}.`
+    : `Fits from ${from} to ${to}.`;
+}
+/** How much of a video stays without them, if anybody can hear that. */
+export function describeRest(
+  recordings: readonly { fits: readonly Range[] }[],
+  seconds: number,
+  /** There is nothing else to hear in it. */
+  isSilent: boolean,
+): string | undefined {
+  const covered = connected(
+    recordings
+      .flatMap(({ fits }) => fits)
+      .toSorted((a, b) => a.start - b.start),
+  ).reduce((sum, { start, end }) => sum + end - start, 0);
+  if (!covered || seconds - covered < NOTHING) return;
+  const [some, all] = [covered, seconds].map((time) => formatTime(time, true));
+  return `The new sound covers ${some} of ${all}. The rest ${isSilent ? "stays silent" : "keeps its own"}.`;
 }
 
 /** Where a stretch ends in the recording. */

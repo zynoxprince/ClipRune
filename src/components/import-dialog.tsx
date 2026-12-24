@@ -8,7 +8,7 @@ import {
   Link2,
   Video,
 } from "lucide-react";
-import { SOUND_FILES, VIDEO_FILES } from "@/lib/dropped-file";
+import { RECORDED_FILES } from "@/lib/dropped-file";
 import { USUAL_STYLE } from "@/lib/starting-style";
 import { Dialog } from "./dialog";
 import { StartingStyle } from "./starting-style";
@@ -55,7 +55,8 @@ export function ImportDialog({
       <p className="muted">
         Bring a conversation, a tutorial, a story. Make the best part impossible
         to scroll past. A podcast without video gets its cover art and a moving
-        sound wave.
+        sound wave, and a video the sound of a separate microphone, if you bring
+        both files.
       </p>
       <button
         className={`drop-zone ${drag ? "dragging" : ""}`}
@@ -90,7 +91,7 @@ export function ImportDialog({
         ref={video}
         type="file"
         multiple
-        accept={`${VIDEO_FILES},${SOUND_FILES}`}
+        accept={RECORDED_FILES}
         className="sr-only"
         aria-label="Upload video"
         onChange={(e) => {

@@ -77,6 +77,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 **Sound**
 
 - **Removes background noise**, such as a fan, hiss, hum or a street, and leaves voices as they are.
+- **Separate recordings:** import a video together with what a recorder, a phone or a wireless microphone has heard meanwhile. ClipRune finds out where it belongs, without a clap, and its sound takes the place of the camera's.
 - Evens out quiet and loud voices to the loudness that platforms play, and puts one-sided microphones on both sides.
 - **Voice-over:** press `V` and talk while the clip plays, with a script to read from if you like, or add a file with your voice. The video gets quieter while you talk, and captions show what you have said.
 - **Sound effects** where something happens in the picture: a whoosh between moments, a pop for every text. Or choose one of 21 and put it anywhere, also while the video plays (`W`). ClipRune makes them itself, so there is nothing to license; short files of your own work as well.

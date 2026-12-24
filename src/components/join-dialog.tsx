@@ -11,10 +11,17 @@ import type { Project } from "@/lib/types";
 import { BetweenChoice } from "./between-choice";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
-import { counted, JoinList, JoinProgress, type Drops } from "./join-list";
+import {
+  counted,
+  JoinList,
+  JoinProgress,
+  SoundsBeside,
+  type Drops,
+} from "./join-list";
 import { StartingStyle } from "./starting-style";
 import {
   chosen,
+  chosenFiles,
   lengthOf,
   useJoining,
   type Chosen,
@@ -46,10 +53,15 @@ export function JoinDialog({
   /** They are on their way into the editor. */
   busy: boolean;
   onClose: () => void;
-  /** Only one of them is left. */
-  onFile: (file: File) => void;
+  /** Only one of them is left, and what recorders heard meanwhile. */
+  onFile: (file: File, sounds: readonly File[]) => void;
   onApart: (files: NamedSource[]) => void;
-  onJoined: (joined: Joined, becoming: Becoming, between: Between) => void;
+  onJoined: (
+    joined: Joined,
+    becoming: Becoming,
+    between: Between,
+    sounds: readonly File[],
+  ) => void;
 }) {
   const [answer, setAnswer] = useState<Answer>("each");
   const [between, setBetween] = useState(() => betweenIn({}));
@@ -70,7 +82,8 @@ export function JoinDialog({
 
   async function start() {
     const [{ file }] = entries;
-    if (entries.length === 1 && file) return onFile(file);
+    const sounds = chosenFiles(joining.beside);
+    if (entries.length === 1 && file) return onFile(file, sounds);
     const files = entries.flatMap(({ name, source }): NamedSource[] =>
       source ? [{ ...source, name }] : [],
     );
@@ -81,6 +94,7 @@ export function JoinDialog({
         { source, files },
         answer,
         answer === "all" ? between : betweenIn({}),
+        sounds,
       );
   }
 
@@ -92,6 +106,11 @@ export function JoinDialog({
         word={word}
         resting={working}
         drops={drops}
+      />
+      <SoundsBeside
+        joining={joining}
+        resting={working}
+        isUsed={answer !== "apart" || entries.length === 1}
       />
       {entries.length > 1 && (
         <>

@@ -6,8 +6,8 @@ export type Notice = {
   message: string;
   /** Offers to take back what was just done. */
   undo?: string;
-  /** Offers what goes well with it. */
-  offer?: { label: string; accept: () => void };
+  /** Offers what goes well with it, or what somebody may have meant instead. */
+  offer?: { label: string; accept: () => void; instead?: true };
 };
 
 /** Long enough to read, and to decide where there is something to decide. */
@@ -60,6 +60,8 @@ export function Toast({
                 className="text-link"
                 onClick={() => {
                   onDismiss(notice);
+                  // Once there is something newer, that would be taken back.
+                  if (notice.offer?.instead && notice.undo) onUndo();
                   notice.offer?.accept();
                 }}
               >

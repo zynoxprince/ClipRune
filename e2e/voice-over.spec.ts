@@ -7,6 +7,7 @@ import { expectAccessible, showColors } from "./helpers/accessible";
 import { decodeSound } from "./helpers/decoded-sound";
 import { dropFiles } from "./helpers/drop";
 import { microphone, type Said } from "./helpers/microphone";
+import { saveVideo } from "./helpers/saved-video";
 import { tapSpeakers } from "./helpers/speakers";
 import { fakeSpeech } from "./helpers/speech";
 import { backup } from "./helpers/talk";
@@ -124,16 +125,6 @@ async function holdStorage(page: Page) {
       }),
   );
   return () => holding.evaluate((holding) => void (holding.over = true));
-}
-/** The file that this project is made of now. */
-async function saveVideo(page: Page) {
-  await expect(page.getByText("Saved on this device")).toBeVisible();
-  await button(page, "Device storage").first().click();
-  const downloading = page.waitForEvent("download");
-  await button(page, "Save the video").click();
-  const download = await downloading;
-  await button(page, "Close dialog").click();
-  return { name: download.suggestedFilename(), path: (await download.path())! };
 }
 const near = (seconds: number, wanted: number, by = 0.12) =>
   expect(Math.abs(seconds - wanted)).toBeLessThan(by);

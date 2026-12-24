@@ -90,7 +90,8 @@ const BY_DEVICES = new Set(
   recordings rec screen screenrecording screenrecorder screencast capture
   camera cam webcam whatsapp telegram signal snapchat tiktok download file clip
   clips sequence timeline trim trimmed untitled output export exported render
-  rendered copy final edited edit version v rpreplay`.split(/\s+/),
+  rendered copy final edited edit version v rpreplay zoom dr ste mono stereo lr
+  tr tx mic orig gmt`.split(/\s+/),
 );
 /** A number that nobody else has, which some apps use as a name. */
 const UNIQUE = /[0-9a-f]{8}-?(?:[0-9a-f]{4}-?){3}[0-9a-f]{12}/giu;
