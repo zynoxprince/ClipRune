@@ -1,9 +1,11 @@
 import { heardInstead, type Separate } from "./heard-instead";
-import { joinSources, type Joining } from "./join-sources";
 import { openRepeatedly, openSound, type OpenedSound } from "./open-sound";
-import { readerOfSilence } from "./overdub";
+import {
+  withOtherSound,
+  type SourceFacts,
+  type WritingOptions,
+} from "./other-sound";
 import { foldToMono } from "./resample";
-import { readSourceFile } from "./source-file";
 
 /** A recording in a file of its own, and where it is heard in a video. */
 export type SeparateFile = Omit<Separate, "sound"> & {
@@ -40,46 +42,27 @@ export function createSounds(signal: AbortSignal) {
 }
 
 /**
- * The same video in a new file, with the sound of separate recordings wherever
- * they have what is seen. Its pictures only move there.
+ * The source of a project in a new file, with the sound of separate recordings
+ * wherever they have what is seen.
  */
 export async function separateSource(
-  source: Joining,
+  project: SourceFacts,
   files: readonly SeparateFile[],
-  {
-    left,
-    signal,
-    onProgress,
-  }: {
-    /** What is left of its own sound meanwhile, from 0 to 1. */
-    left: number;
-    signal: AbortSignal;
-    /** From 0 to 1. */
-    onProgress: (share: number) => void;
-  },
+  /** What is left of its own sound meanwhile, from 0 to 1. */
+  left: number,
+  media: Blob,
+  options: WritingOptions,
 ): Promise<Blob> {
-  const { width, height, audioOnly } = source;
-  const { open, close } = createSounds(signal);
+  const { open, close } = createSounds(options.signal);
   try {
-    const separate = await open(files);
-    const written = await joinSources([source], {
-      ...{ signal, onProgress },
-      like: { width, height },
-      change: (sound, seconds) =>
-        heardInstead(sound ?? readerOfSilence(seconds), separate, {
-          ...{ left, seconds },
-        }),
+    return await withOtherSound(project, media, {
+      ...{ ...options, what: "the new sound" },
+      prepare: async () => {
+        const separate = await open(files);
+        return (sound, seconds) =>
+          heardInstead(sound, separate, { left, seconds });
+      },
     });
-    // Nobody should lose a good video to one that does not play.
-    const { media } = await readSourceFile(written);
-    signal.throwIfAborted();
-    return media;
-  } catch (cause) {
-    signal.throwIfAborted();
-    throw new Error(
-      `This browser could not put the new sound into this ${audioOnly ? "recording" : "video"}. Try again, or do it in a current version of Chrome, Edge, Firefox or Safari.`,
-      { cause },
-    );
   } finally {
     close();
   }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readerOf, type AudioReader } from "../src/lib/audio-reader";
-import type { Joining } from "../src/lib/join-sources";
 import { MIX_RATE } from "../src/lib/mix-audio";
+import type { SourceFacts } from "../src/lib/other-sound";
 import {
   createSounds,
   separateSource,
@@ -37,8 +37,8 @@ vi.mock("../src/lib/open-sound", async (importOriginal) => {
 
 const steady = (seconds: number, value: number) =>
   new Float32Array(seconds * MIX_RATE).fill(value);
-const SOURCE: Joining = {
-  ...{ name: "talk.mp4", media: new Blob(["before"]), duration: 3 },
+const VIDEO: SourceFacts = {
+  ...{ fileName: "talk.mp4", duration: 3 },
   ...{ width: 1920, height: 1080 },
 };
 /** One side of it is silent. It is heard in the second second of the video. */
@@ -64,14 +64,14 @@ async function heardIn(sound: AudioReader, ...moments: number[]) {
 }
 const work = ({
   files = [recorder],
-  source = SOURCE,
   controller = new AbortController(),
 } = {}) => {
   const onProgress = vi.fn();
   const { signal } = controller;
+  const media = new Blob(["before"]);
   return {
     onProgress,
-    done: separateSource(source, files, { left: 0.5, signal, onProgress }),
+    done: separateSource(VIDEO, files, 0.5, media, { signal, onProgress }),
   };
 };
 type JoinSources = typeof import("../src/lib/join-sources").joinSources;
@@ -110,11 +110,7 @@ describe("a video with the sound of a recorder", () => {
       [0.2, 0],
       [0, 0],
     ]);
-    const [sources, options] = joinSources.mock.lastCall!;
-    expect(sources).toEqual([SOURCE]);
-    // Its frame keeps the shape in which somebody has framed it.
-    expect(options.like).toEqual({ width: 1920, height: 1080 });
-    options.onProgress(0.5);
+    joinSources.mock.lastCall![1].onProgress(0.5);
     expect(onProgress).toHaveBeenCalledWith(0.5);
     // Everything that was open is closed again.
     expect(opened.count).toBeGreaterThan(0);
@@ -144,21 +140,14 @@ describe("a video with the sound of a recorder", () => {
     expect(opened.closed).toBe(opened.count);
   });
 
-  it("is only used if it plays", async () => {
-    const reason = new Error("Cannot play");
-    readSourceFile.mockRejectedValueOnce(reason);
+  it("leaves nothing open if it cannot be written", async () => {
+    const reason = new Error("Cannot write it");
+    joinSources.mockRejectedValueOnce(reason);
     await expect(work().done).rejects.toMatchObject({
       message: expect.stringContaining("the new sound into this video."),
       cause: reason,
     });
-    expect(readSourceFile).toHaveBeenCalledWith(WRITTEN);
-    joinSources.mockRejectedValueOnce(reason);
-    const source = { ...SOURCE, audioOnly: true as const };
-    await expect(work({ source }).done).rejects.toMatchObject({
-      message: expect.stringContaining("the new sound into this recording."),
-      cause: reason,
-    });
-    expect(opened.closed).toBe(opened.count);
+    expect(opened).toEqual({ count: 1, closed: 1 });
   });
 
   it("leaves nothing open if one of several files cannot be read", async () => {
@@ -170,20 +159,15 @@ describe("a video with the sound of a recorder", () => {
     await vi.waitFor(() => expect(opened).toEqual({ count: 1, closed: 1 }));
   });
 
-  it("can be called off at any time", async () => {
-    const aborted = expect.objectContaining({ name: "AbortError" });
+  it("can be called off", async () => {
     const controller = new AbortController();
     joinSources.mockImplementationOnce(async () => {
       controller.abort();
       throw new Error("Whatever came of that");
     });
-    await expect(work({ controller }).done).rejects.toEqual(aborted);
-    const other = new AbortController();
-    readSourceFile.mockImplementationOnce(async (media: Blob) => {
-      other.abort();
-      return { media };
+    await expect(work({ controller }).done).rejects.toMatchObject({
+      name: "AbortError",
     });
-    await expect(work({ controller: other }).done).rejects.toEqual(aborted);
-    expect(opened.closed).toBe(opened.count);
+    expect(opened).toEqual({ count: 1, closed: 1 });
   });
 });

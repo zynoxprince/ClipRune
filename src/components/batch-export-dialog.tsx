@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Check,
   FileArchive,
@@ -62,7 +62,9 @@ import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
 import { NotTranslated } from "./translation-parts";
 import { useBatchExport } from "./use-batch-export";
+import { useLastWarning } from "./use-last-warning";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
+import { WorkProgress } from "./work-progress";
 import styles from "./batch-export-dialog.module.css";
 
 /** From here on it matters how much room there is, above all on phones. */
@@ -286,12 +288,7 @@ export function BatchExportDialog({
     batch.cancel();
     onClose();
   }
-  useEffect(() => {
-    if (!risk) return;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [risk]);
+  useLastWarning(() => !!risk);
 
   const choosable = folders
     ? project.clips
@@ -408,34 +405,25 @@ export function BatchExportDialog({
       </ul>
       <div className="dialog-footer">
         {busy && (
-          <div className="export-progress" role="status">
-            <div className="progress-track">
-              <div
-                style={{
-                  width: `${work === "packing" ? 100 : (turn?.share ?? 0) * 100}%`,
-                }}
-              />
-            </div>
-            <div>
-              <span>
-                {work === "packing"
-                  ? "Packing your downloads…"
-                  : [
-                      turn &&
-                        turn.of > 1 &&
-                        `${isVideo ? "Video" : "Sound"} ${turn.number} of ${turn.of}`,
-                      batch.stage,
-                      turn?.left,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-              </span>
-              <button className="text-link" onClick={batch.cancel}>
-                <X size={12} />
-                Cancel
-              </button>
-            </div>
-          </div>
+          <WorkProgress share={work === "packing" ? 1 : (turn?.share ?? 0)}>
+            <span>
+              {work === "packing"
+                ? "Packing your downloads…"
+                : [
+                    turn &&
+                      turn.of > 1 &&
+                      `${isVideo ? "Video" : "Sound"} ${turn.number} of ${turn.of}`,
+                    batch.stage,
+                    turn?.left,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+            </span>
+            <button className="text-link" onClick={batch.cancel}>
+              <X size={12} />
+              Cancel
+            </button>
+          </WorkProgress>
         )}
         {error && (
           <p className="error-text" role="alert">

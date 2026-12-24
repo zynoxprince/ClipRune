@@ -5,6 +5,7 @@ import type { Passage } from "@/lib/translate-captions";
 import { amountOf, countOf } from "@/lib/translate-clips";
 import type { Cue } from "@/lib/types";
 import { useWorkTitle } from "./use-work-title";
+import { WorkProgress } from "./work-progress";
 
 /** What there is to do, for whoever translates. */
 export type TranslationTask = {
@@ -109,16 +110,10 @@ export const Footer = ({
 
 /** How far a translation is, also in the title of the tab. */
 export function Progress({ share, text }: { share: number; text: string }) {
-  const percent = `${Math.round(share * 100)}%`;
-  useWorkTitle(`${percent} Translating`);
+  useWorkTitle(`${Math.round(share * 100)}% Translating`);
   return (
-    <div className="export-progress" role="status">
-      <div className="progress-track">
-        <div style={{ width: percent }} />
-      </div>
-      <div>
-        <span>{text}</span>
-      </div>
-    </div>
+    <WorkProgress share={share}>
+      <span>{text}</span>
+    </WorkProgress>
   );
 }

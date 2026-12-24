@@ -1,0 +1,266 @@
+/* What dialogs have in which something plays: its picture with something to
+   decide next to it, all of it from its beginning to its end, and the rest. */
+.work {
+  display: grid;
+  grid-template:
+    "picture side" auto
+    "player player" auto
+    "below below" auto / auto minmax(0, 1fr);
+  gap: 18px 24px;
+  align-items: start;
+}
+
+.picture {
+  --tall: min(300px, 38dvh);
+  grid-area: picture;
+  position: relative;
+  width: min(300px, calc(var(--tall) * var(--ratio)));
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  border-radius: 10px;
+  color: #f4f7ee;
+}
+
+.picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.side,
+.below {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.side {
+  grid-area: side;
+}
+
+.player {
+  grid-area: player;
+}
+
+/* Two columns with everything that can wait until something plays. */
+.below {
+  grid-area: below;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+  align-items: start;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.below h3 {
+  margin: 0 0 11px;
+  font-size: 14px;
+}
+
+.below :global(.hint) {
+  margin: 9px 0 0;
+}
+
+.below :global(.check-row) {
+  margin-top: 15px;
+}
+
+.note {
+  grid-column: 1 / -1;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* From the beginning to the end: what is there below, what is new above it. */
+.track {
+  --lane: 40px;
+  position: relative;
+  height: calc(44px + var(--rows, 1) * var(--lane));
+  border-radius: 9px;
+  background: linear-gradient(
+    to top,
+    var(--track) 0 40px,
+    var(--track-top) 40px 100%
+  );
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.resting {
+  cursor: default;
+}
+
+.hovering .track {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+.track:has(> input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.track > input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lanes {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 9px;
+}
+
+.lanes svg {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+.own {
+  bottom: 3px;
+  height: 34px;
+  fill: var(--wave);
+}
+
+.block {
+  position: absolute;
+  top: calc(4px + var(--row, 0) * var(--lane));
+  height: 37px;
+  min-width: 6px;
+  overflow: hidden;
+  border-radius: 7px;
+  outline: 1px solid var(--track-top);
+  background: var(--sounds);
+  color: var(--sounds-ink);
+}
+
+/* It goes on where nobody can see it now. */
+.block[data-since] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.block[data-on] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.movable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.resting .movable {
+  cursor: default;
+}
+
+.moved {
+  z-index: 1;
+  cursor: grabbing;
+  opacity: 0.88;
+}
+
+.block svg {
+  inset: 13px 0 1px;
+  height: 23px;
+  fill: currentColor;
+  opacity: 0.6;
+}
+
+.block span {
+  position: absolute;
+  top: 1px;
+  left: 7px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.playhead {
+  position: absolute;
+  top: -5px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--playhead);
+  pointer-events: none;
+}
+
+.playhead::before {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px 3px 6px 6px;
+  background: var(--playhead);
+  content: "";
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 13px;
+}
+
+.time {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.time span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.news {
+  min-height: 1.55em;
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.news:global(.error-text) {
+  color: var(--danger);
+}
+
+.news svg {
+  vertical-align: -3px;
+}
+
+/* One thing after the other, in the order in which it comes. */
+@media (max-width: 760px) {
+  .work {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+  }
+
+  .picture {
+    --tall: min(300px, 27dvh);
+    margin: 0 auto;
+  }
+
+  .below {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}

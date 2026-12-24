@@ -3552,9 +3552,7 @@ export function Studio() {
           clip={selected}
           media={media}
           voice={voice}
-          playback={playback}
-          videoRef={videoRef}
-          mediaFrame={pictureFrame}
+          screen={{ playback, videoRef, mediaFrame: pictureFrame }}
           drops={{ hovering: dropping, ref: addToList }}
           busy={busy}
           onTalking={setTalking}

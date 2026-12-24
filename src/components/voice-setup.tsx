@@ -14,6 +14,7 @@ import {
 } from "./recording-fields";
 import { Teleprompter } from "./teleprompter";
 import { useDeviceList } from "./use-recordings";
+import player from "./player.module.css";
 import recording from "./recording.module.css";
 import styles from "./voice-dialog.module.css";
 
@@ -46,7 +47,7 @@ export function VoiceSetup({
   const microphones = found.filter(({ kind }) => kind === "audioinput");
   const { devices } = choices;
   return (
-    <fieldset className={styles.setup} disabled={disabled}>
+    <fieldset className={`${player.side} ${styles.setup}`} disabled={disabled}>
       {capture && (
         <div>
           <DeviceField
@@ -136,7 +137,7 @@ export function VoiceScript({
   useEffect(() => void box.current?.scrollIntoView({ block: "nearest" }), []);
   const level = "capture" in state ? state.capture?.level : undefined;
   return (
-    <div ref={box} className={styles.setup}>
+    <div ref={box} className={`${player.side} ${styles.setup}`}>
       <div className={recording.sound}>
         <Teleprompter
           script={script}
@@ -211,20 +212,20 @@ export function VoiceNews({
   const { problem, note } = state.stage === "ready" ? state : {};
   if (state.stage === "reading")
     return (
-      <p className={styles.news} role="status">
+      <p className={player.news} role="status">
         <LoaderCircle size={14} className="spin" /> Getting your voice ready…
       </p>
     );
   if (isStuck || problem)
     return (
-      <p className={`${styles.news} error-text`} role="alert">
+      <p className={`${player.news} error-text`} role="alert">
         {isStuck
           ? "This clip does not play. Press Stop, play it once, and record again."
           : problem}
       </p>
     );
   return (
-    <p className={styles.news} role={note ? "status" : undefined}>
+    <p className={player.news} role={note ? "status" : undefined}>
       {note ?? hint}
     </p>
   );

@@ -244,3 +244,22 @@ export function usePlayback({
     }, []),
   };
 }
+
+/** Plays something once and as it is, and then goes back to before. */
+export function usePlainPlayback(
+  { muted, speed, loop, setMuted, setSpeed, setLoop }: Playback,
+  /** Something else is heard that should not be heard together with it. */
+  isSilent: boolean,
+) {
+  const [before] = useState({ muted, speed, loop });
+  useEffect(() => {
+    setSpeed(1);
+    setLoop(false);
+    return () => {
+      setSpeed(before.speed);
+      setLoop(before.loop);
+      setMuted(before.muted);
+    };
+  }, [before, setSpeed, setLoop, setMuted]);
+  useEffect(() => setMuted(isSilent), [isSilent, setMuted]);
+}

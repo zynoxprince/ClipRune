@@ -7,6 +7,7 @@ import { formatTime } from "@/lib/transcript";
 import type { VoiceSession } from "@/lib/voice-session";
 import { rangeOf } from "@/lib/voice-takes";
 import { Choice, Slider } from "./controls";
+import player from "./player.module.css";
 import styles from "./voice-dialog.module.css";
 
 /** How a voice is heard in a video. */
@@ -63,7 +64,7 @@ export function VoiceResults({
   const { own, left, volume, clean } = settings;
   if (!takes.length && !deleted) return null;
   return (
-    <fieldset className={styles.results} disabled={disabled}>
+    <fieldset className={player.below} disabled={disabled}>
       <div>
         <h3>What you said</h3>
         <ul className={styles.takes} aria-label="What you said">
@@ -159,7 +160,7 @@ export function VoiceResults({
           />
         </div>
       )}
-      {note && <p className={styles.note}>{note}</p>}
+      {note && <p className={player.note}>{note}</p>}
     </fieldset>
   );
 }

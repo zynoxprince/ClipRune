@@ -1,87 +1,54 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AudioReader } from "../src/lib/audio-reader";
-import type { Joining } from "../src/lib/join-sources";
-import type { Overdub } from "../src/lib/overdub";
+import type { Overdub, VoiceOver } from "../src/lib/overdub";
 import { overdubSource } from "../src/lib/overdub-source";
+import { createProject } from "../src/lib/types";
 
-const { joinSources, readSourceFile, talkOver, readerOfSilence } = vi.hoisted(
-  () => ({
-    joinSources: vi.fn(),
-    readSourceFile: vi.fn(),
-    talkOver: vi.fn(),
-    readerOfSilence: vi.fn(),
-  }),
-);
-vi.mock("../src/lib/join-sources", () => ({ joinSources }));
-vi.mock("../src/lib/source-file", () => ({ readSourceFile }));
-vi.mock("../src/lib/overdub", () => ({ talkOver, readerOfSilence }));
+const { withOtherSound, talkOver, overdubOver } = vi.hoisted(() => ({
+  withOtherSound: vi.fn(),
+  talkOver: vi.fn(),
+  overdubOver: vi.fn(),
+}));
+vi.mock("../src/lib/other-sound", () => ({ withOtherSound }));
+vi.mock("../src/lib/overdub", () => ({ talkOver }));
+vi.mock("../src/lib/talked-over", () => ({ overdubOver }));
 
-const SOURCE: Joining = {
-  ...{ name: "talk.mp4", media: new Blob(["before"]), duration: 60 },
-  ...{ width: 1920, height: 1080 },
-};
-const OVERDUB = { speed: 1 } as Overdub;
-const WRITTEN = new Blob(["with a voice"]);
+const PROJECT = createProject("Talk", 60, "talk.mp4", 1920, 1080);
+const CLIP = { id: "a", title: "One", start: 0, end: 20 };
+const VOICE = { volume: 100 } as VoiceOver;
+const MEDIA = new Blob(["before"]);
 const work = (controller = new AbortController()) => {
-  const onProgress = vi.fn();
-  const { signal } = controller;
-  return {
-    ...{ onProgress, controller },
-    done: overdubSource(SOURCE, OVERDUB, { signal, onProgress }),
-  };
+  const options = { signal: controller.signal, onProgress: vi.fn() };
+  const done = overdubSource(PROJECT, CLIP, VOICE, MEDIA, options);
+  return { options, done };
 };
-beforeEach(() => {
-  joinSources.mockResolvedValue(WRITTEN);
-  readSourceFile.mockImplementation(async (media: Blob) => ({ media }));
-});
 afterEach(() => void vi.resetAllMocks());
 
 describe("a video with a voice over it", () => {
-  it("is the same video with another sound", async () => {
-    const { done, onProgress } = work();
-    expect(await done).toBe(WRITTEN);
-    const [sources, options] = joinSources.mock.lastCall!;
-    expect(sources).toEqual([SOURCE]);
-    // Its frame keeps the shape in which somebody has framed it.
-    expect(options.like).toEqual({ width: 1920, height: 1080 });
-    options.onProgress(0.5);
-    expect(onProgress).toHaveBeenCalledWith(0.5);
-    const [sound, mixed, silence] = [{}, {}, {}] as AudioReader[];
+  it("has the voice in its sound", async () => {
+    const overdub = { speed: 1 } as Overdub;
+    overdubOver.mockResolvedValue(overdub);
+    const written = new Blob(["with a voice"]);
+    withOtherSound.mockResolvedValue(written);
+    const { options, done } = work();
+    expect(await done).toBe(written);
+    expect(overdubOver).toHaveBeenCalledWith(PROJECT, CLIP, VOICE);
+    const [project, media, { prepare, ...others }] =
+      withOtherSound.mock.lastCall!;
+    expect([project, media]).toEqual([PROJECT, MEDIA]);
+    expect(others).toEqual({ ...options, what: "your voice" });
+    const [sound, mixed] = [{}, {}] as AudioReader[];
     talkOver.mockReturnValue(mixed);
-    expect(options.change(sound, 60)).toBe(mixed);
-    expect(talkOver).toHaveBeenCalledWith(sound, OVERDUB);
-    // Some videos have no sound at all.
-    readerOfSilence.mockReturnValue(silence);
-    expect(options.change(undefined, 60)).toBe(mixed);
-    expect(readerOfSilence).toHaveBeenCalledWith(60);
-    expect(talkOver.mock.lastCall![0]).toBe(silence);
+    expect((await prepare())(sound, 60)).toBe(mixed);
+    expect(talkOver).toHaveBeenCalledWith(sound, overdub);
   });
 
-  it("is only used if it plays", async () => {
-    const reason = new Error("Cannot play");
-    readSourceFile.mockRejectedValueOnce(reason);
-    await expect(work().done).rejects.toMatchObject({
-      message: expect.stringContaining("could not put your voice into"),
-      cause: reason,
-    });
-    expect(readSourceFile).toHaveBeenCalledWith(WRITTEN);
-    joinSources.mockRejectedValueOnce(reason);
-    await expect(work().done).rejects.toMatchObject({ cause: reason });
-  });
-
-  it("can be called off at any time", async () => {
-    const aborted = expect.objectContaining({ name: "AbortError" });
+  it("is not written if nobody wants it anymore", async () => {
     const controller = new AbortController();
-    joinSources.mockImplementationOnce(async () => {
-      controller.abort();
-      throw new Error("Whatever came of that");
+    overdubOver.mockImplementationOnce(async () => controller.abort());
+    await expect(work(controller).done).rejects.toMatchObject({
+      name: "AbortError",
     });
-    await expect(work(controller).done).rejects.toEqual(aborted);
-    const other = new AbortController();
-    readSourceFile.mockImplementationOnce(async (media: Blob) => {
-      other.abort();
-      return { media };
-    });
-    await expect(work(other).done).rejects.toEqual(aborted);
+    expect(withOtherSound).not.toHaveBeenCalled();
   });
 });

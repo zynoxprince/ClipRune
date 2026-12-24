@@ -21,6 +21,7 @@ import { formatTime } from "@/lib/transcript";
 import { followPointer } from "./follow-pointer";
 import { goOnAt } from "./go-on-at";
 import { lengthOf, type Chosen, type Joining } from "./use-joining";
+import { WorkProgress } from "./work-progress";
 import styles from "./join-list.module.css";
 
 /** Several of them, in words. */
@@ -233,18 +234,12 @@ export function JoinList({
 
 /** How far it is, while videos are put together. */
 export function JoinProgress({ share, what }: { share: number; what: string }) {
-  const percent = `${Math.round(share * 100)}%`;
   return (
-    <div className="export-progress" role="status">
-      <div className="progress-track">
-        <div style={{ width: percent }} />
-      </div>
-      <div>
-        <span>
-          Putting {what} together… {percent}
-        </span>
-      </div>
-    </div>
+    <WorkProgress share={share}>
+      <span>
+        Putting {what} together… {Math.round(share * 100)}%
+      </span>
+    </WorkProgress>
   );
 }
 

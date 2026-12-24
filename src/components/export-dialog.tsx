@@ -38,6 +38,7 @@ import { MissingPictures } from "./missing-pictures";
 import { SharePost } from "./share-post";
 import { useWakeLock } from "./use-wake-lock";
 import { useExportTitle } from "./use-work-title";
+import { WorkProgress } from "./work-progress";
 
 /** What an exported sample sounds like, which has no sound of its own. */
 const heardOf = (project: Project, clip: Clip) =>
@@ -292,23 +293,18 @@ export function ExportDialog({
         )}
         {progress !== null ? (
           <>
-            <div className="export-progress" role="status">
-              <div className="progress-track">
-                <div style={{ width: `${progress * 100}%` }} />
-              </div>
-              <div>
-                <span>
-                  <LoaderCircle size={15} className="spin" /> {stage}{" "}
-                  {Math.round(progress * 100)}%{left && ` · ${left}`}
-                </span>
-                <button
-                  className="text-link"
-                  onClick={() => controller.current?.abort()}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+            <WorkProgress share={progress}>
+              <span>
+                <LoaderCircle size={15} className="spin" /> {stage}{" "}
+                {Math.round(progress * 100)}%{left && ` · ${left}`}
+              </span>
+              <button
+                className="text-link"
+                onClick={() => controller.current?.abort()}
+              >
+                Cancel
+              </button>
+            </WorkProgress>
             <GoesOn
               recording={
                 isVideo &&

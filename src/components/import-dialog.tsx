@@ -13,6 +13,7 @@ import { USUAL_STYLE } from "@/lib/starting-style";
 import { Dialog } from "./dialog";
 import { StartingStyle } from "./starting-style";
 import type { StyleTools } from "./use-styles";
+import { WorkProgress } from "./work-progress";
 export function ImportDialog({
   onClose,
   onFiles,
@@ -142,28 +143,21 @@ export function ImportDialog({
           </button>
         </div>
         {downloading ? (
-          <div className="export-progress" role="status">
-            <div className="progress-track">
-              <div
-                style={{
-                  width: `${linkProgress.total ? Math.min(100, (linkProgress.loaded / linkProgress.total) * 100) : 8}%`,
-                }}
-              />
-            </div>
-            <div>
-              <span>
-                Downloading {mb(linkProgress.loaded)} MB
-                {linkProgress.total ? ` of ${mb(linkProgress.total)} MB` : ""}…
-              </span>
-              <button
-                type="button"
-                className="text-link"
-                onClick={onCancelLink}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
+          <WorkProgress
+            share={
+              linkProgress.total
+                ? Math.min(1, linkProgress.loaded / linkProgress.total)
+                : 0.08
+            }
+          >
+            <span>
+              Downloading {mb(linkProgress.loaded)} MB
+              {linkProgress.total ? ` of ${mb(linkProgress.total)} MB` : ""}…
+            </span>
+            <button type="button" className="text-link" onClick={onCancelLink}>
+              Cancel
+            </button>
+          </WorkProgress>
         ) : (
           <p className="hint">
             Works with direct file links (ending in .mp4, .webm or .mp3) from

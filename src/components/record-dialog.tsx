@@ -19,6 +19,7 @@ import {
   useRecordingChoices,
   useUnusedRecordings,
 } from "./use-recordings";
+import { useLastWarning } from "./use-last-warning";
 import { useWakeLock } from "./use-wake-lock";
 import { useWorkTitle } from "./use-work-title";
 
@@ -50,7 +51,7 @@ export function RecordDialog({
   const recording = stage === "recording";
   useWakeLock(recording || stage === "countdown");
   useRecordingTitle(session, recording, recording && state.paused);
-  useLastWarning(session);
+  useLastWarning(session.isAtRisk);
   useNews(stage);
   /** Goes on, unless that would lose a recording nobody was warned about. */
   function leave(next: () => void) {
@@ -121,17 +122,6 @@ function useRecordingTitle(
       ? `${paused ? "❚❚" : "●"} ${formatTime(seconds)} ${paused ? "Paused" : "Recording"}`
       : undefined,
   );
-}
-
-/** Browsers ask whether somebody really wants to leave. */
-function useLastWarning(session: RecordingSession) {
-  useEffect(() => {
-    const ask = (event: BeforeUnloadEvent) => {
-      if (session.isAtRisk()) event.preventDefault();
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [session]);
 }
 
 /** Whoever stopped to share their screen may still be somewhere else. */

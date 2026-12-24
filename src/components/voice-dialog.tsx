@@ -7,26 +7,25 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
-  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { Pause, Play } from "lucide-react";
 import { projectForClip } from "@/lib/appearance";
 import type { Devices } from "@/lib/capture";
 import { outputClock, outputDuration, sourceClock } from "@/lib/cuts";
 import type { VoiceOver } from "@/lib/overdub";
 import { besidesVoice } from "@/lib/talked-over";
 import { formatTime } from "@/lib/transcript";
-import { ASPECTS, sourceWord, type Clip, type Project } from "@/lib/types";
+import { sourceWord, type Clip, type Project } from "@/lib/types";
 import { createVoiceSession } from "@/lib/voice-session";
 import { rangeOf } from "@/lib/voice-takes";
 import { Dialog } from "./dialog";
 import type { Drops } from "./join-list";
-import { Preview } from "./preview";
-import type { Playback } from "./use-playback";
+import { Picture, Transport, type Screen } from "./player";
+import { useJob } from "./use-job";
+import { useLastWarning } from "./use-last-warning";
+import { usePlainPlayback } from "./use-playback";
 import { useRecordedSeconds, useRecordingChoices } from "./use-recordings";
-import { useClipSound, useOverdub, type VoicePreview } from "./use-voice-over";
+import { useClipSound, type VoicePreview } from "./use-voice-over";
 import { useWakeLock } from "./use-wake-lock";
 import { useWorkTitle } from "./use-work-title";
 import { VoiceResults, type VoiceSettings } from "./voice-results";
@@ -37,6 +36,8 @@ import {
   VoiceSetup,
 } from "./voice-setup";
 import { VoiceStrip } from "./voice-strip";
+import { WorkProgress } from "./work-progress";
+import player from "./player.module.css";
 import recording from "./recording.module.css";
 import styles from "./voice-dialog.module.css";
 
@@ -55,9 +56,7 @@ export function VoiceDialog({
   clip,
   media,
   voice,
-  playback,
-  videoRef,
-  mediaFrame,
+  screen,
   drops,
   busy,
   onTalking,
@@ -68,9 +67,7 @@ export function VoiceDialog({
   clip: Clip;
   media: Blob;
   voice: VoicePreview;
-  playback: Playback;
-  videoRef: RefObject<HTMLVideoElement | null>;
-  mediaFrame: number;
+  screen: Screen;
   drops: Drops;
   /** The project is on its way to have it. */
   busy: boolean;
@@ -86,7 +83,7 @@ export function VoiceDialog({
   const takes = useSyncExternalStore(subscribe, session.takes, session.takes);
   const [choices, change] = useRecordingChoices();
   const [settings, setSettings] = useState(USUAL);
-  const { share, failure, write, cancel } = useOverdub();
+  const { share, failure, run, cancel } = useJob();
   const [problem, setProblem] = useState("");
   /** Somebody was told that they leave without their voice in the video. */
   const [leaving, setLeaving] = useState(false);
@@ -139,6 +136,7 @@ export function VoiceDialog({
     return () => onTalking(false);
   }, [onTalking, isTalking]);
 
+  const { playback } = screen;
   const { playing, seek, stop, toggle, playFrom, setMuted } = playback;
   const { duration, clipTime, sourceTime } = useMemo(
     () => ({
@@ -161,10 +159,10 @@ export function VoiceDialog({
     else if (hasPlayed.current) session.ended();
   }, [isRecording, playing, session]);
   // Then it is what somebody wants to listen to.
-  const player = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const showTake = useEffectEvent(() => {
     goTo(begins);
-    void player.current?.scrollIntoView({ block: "nearest" });
+    void box.current?.scrollIntoView({ block: "nearest" });
   });
   useEffect(() => {
     if (isRecording) return () => showTake();
@@ -199,8 +197,11 @@ export function VoiceDialog({
     if (!draft) return;
     stop();
     setProblem("");
-    const ready = findOut().then((loudness) => ({ ...draft, loudness }));
-    const written = await write(project, clip, media, ready);
+    const written = await run(async (options) => {
+      const { overdubSource } = await import("@/lib/overdub-source");
+      const voiceOver = { ...draft, loudness: await findOut() };
+      return overdubSource(project, clip, voiceOver, media, options);
+    });
     if (!written) return;
     try {
       if (!(await onAdd(draft, written))) return;
@@ -228,7 +229,7 @@ export function VoiceDialog({
         ? `${Math.round(share * 100)}% Adding your voice`
         : undefined,
   );
-  useLastWarning(isTalking || working || takes.length > 0);
+  useLastWarning(() => isTalking || working || takes.length > 0);
 
   const isReading = isTalking && !!choices.script.trim();
   const hint = drops.hovering
@@ -245,26 +246,19 @@ export function VoiceDialog({
     <Dialog title="Record a voice-over" wide onClose={close}>
       <div
         className={[
-          styles.work,
+          player.work,
           ...(isTalking ? [styles.talks] : []),
           ...(isReading ? [styles.reads] : []),
           ...(hasTalked ? [styles.said] : []),
-          ...(drops.hovering ? [styles.hovering] : []),
+          ...(drops.hovering ? [player.hovering] : []),
         ].join(" ")}
       >
-        <div
-          className={`${styles.picture} ${isRecording ? styles.live : ""}`}
-          style={{ "--ratio": ASPECTS[seen.aspect] } as CSSProperties}
+        <Picture
+          project={seen}
+          clip={heard.clip}
+          screen={screen}
+          className={`${styles.seen} ${isRecording ? styles.live : ""}`}
         >
-          <Preview
-            project={seen}
-            clip={heard.clip}
-            time={playback.time}
-            videoRef={videoRef}
-            playing={playing}
-            speed={playback.speed}
-            mediaFrame={mediaFrame}
-          />
           {isRecording && (
             <span
               className={recording.clock}
@@ -283,8 +277,8 @@ export function VoiceDialog({
               {state.left}
             </span>
           )}
-        </div>
-        <div ref={player} className={styles.player}>
+        </Picture>
+        <div ref={box} className={player.player}>
           <VoiceStrip
             duration={duration}
             sound={sound}
@@ -295,23 +289,13 @@ export function VoiceDialog({
             onSeek={goTo}
             onMove={(id, time) => session.move(id, time, duration)}
           />
-          <div className={styles.transport}>
-            <button
-              className={`icon-button ${styles.play}`}
-              aria-label={playing ? "Pause" : "Play"}
-              disabled={isTalking || working}
-              onClick={toggle}
-            >
-              {playing ? (
-                <Pause size={18} fill="currentColor" />
-              ) : (
-                <Play size={18} fill="currentColor" />
-              )}
-            </button>
-            <span className={styles.time}>
-              {formatTime(time, true)}{" "}
-              <span>/ {formatTime(duration, true)}</span>
-            </span>
+          <Transport
+            playing={playing}
+            time={time}
+            duration={duration}
+            disabled={isTalking || working}
+            onToggle={toggle}
+          >
             <RecordButton
               state={state}
               isFirst={!takes.length}
@@ -323,7 +307,7 @@ export function VoiceDialog({
                 else if (session.seconds() > 0.5) void session.finish();
               }}
             />
-          </div>
+          </Transport>
           <VoiceNews state={state} isStuck={isStuck} hint={hint} />
         </div>
         {isReading ? (
@@ -358,7 +342,13 @@ export function VoiceDialog({
             {trouble}
           </p>
         )}
-        {share !== undefined && <Progress share={share} word={word} />}
+        {share !== undefined && (
+          <WorkProgress share={share}>
+            <span>
+              Putting your voice into the {word}… {Math.round(share * 100)}%
+            </span>
+          </WorkProgress>
+        )}
         {leaving && !working ? (
           <>
             <p role="alert">
@@ -401,25 +391,6 @@ export function VoiceDialog({
   );
 }
 
-/** Plays a clip once and as it is meant to be, and then goes back to before. */
-function usePlainPlayback(
-  { muted, speed, loop, setMuted, setSpeed, setLoop }: Playback,
-  /** Somebody talks who should not be heard together with it. */
-  isSilent: boolean,
-) {
-  const [before] = useState({ muted, speed, loop });
-  useEffect(() => {
-    setSpeed(1);
-    setLoop(false);
-    return () => {
-      setSpeed(before.speed);
-      setLoop(before.loop);
-      setMuted(before.muted);
-    };
-  }, [before, setSpeed, setLoop, setMuted]);
-  useEffect(() => setMuted(isSilent), [isSilent, setMuted]);
-}
-
 /** Whether something takes longer than anybody would wait for it. */
 function useStuck(isWaiting: boolean): boolean {
   const [isStuck, setStuck] = useState(false);
@@ -432,30 +403,4 @@ function useStuck(isWaiting: boolean): boolean {
     };
   }, [isWaiting]);
   return isStuck;
-}
-
-/** Browsers ask whether somebody really wants to leave. */
-function useLastWarning(isAtRisk: boolean) {
-  useEffect(() => {
-    if (!isAtRisk) return;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [isAtRisk]);
-}
-
-function Progress({ share, word }: { share: number; word: string }) {
-  const percent = `${Math.round(share * 100)}%`;
-  return (
-    <div className="export-progress" role="status">
-      <div className="progress-track">
-        <div style={{ width: percent }} />
-      </div>
-      <div>
-        <span>
-          Putting your voice into the {word}… {percent}
-        </span>
-      </div>
-    </div>
-  );
 }
