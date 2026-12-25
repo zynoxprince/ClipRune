@@ -7,9 +7,17 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from "react";
+import { cutoutAt } from "@/lib/behind-people";
 import type { Films } from "@/lib/broll-render";
 import { loadFonts, neededFonts, type NeededFont } from "@/lib/caption-fonts";
 import { clipIn, shownLanguage } from "@/lib/clip-languages";
+import {
+  cutoutNews,
+  NO_NEWS,
+  onCutoutNews,
+  restingCut,
+  type CutoutNews,
+} from "@/lib/cutout-state";
 import { heuristicEmphasis } from "@/lib/emphasis";
 import { idiomOf } from "@/lib/idiom";
 import { getPicture, onPictureChange } from "@/lib/picture-registry";
@@ -106,13 +114,17 @@ export function useClipFonts(
 }
 
 /** Changes once the pictures that every frame of a project has can be drawn. */
-export function useFixedPictures({ logo, artwork }: Project) {
+export function useFixedPictures({ logo, artwork, behindPicture }: Project) {
   const loaded = () =>
     (logo && getPicture(logo) ? 1 : 0) +
-    (artwork && getPicture(artwork) ? 2 : 0);
+    (artwork && getPicture(artwork) ? 2 : 0) +
+    (behindPicture && getPicture(behindPicture) ? 4 : 0);
   return useSyncExternalStore(onPictureChange, loaded, () => 0);
 }
 
+const noNews = () => NO_NEWS;
+/** Whether the preview can find people, or could if it had a moment. */
+const isFinding = ({ resting, problem }: CutoutNews) => !!resting && !problem;
 /** One frame drawn by the real renderer, so a thumbnail is never a mock-up. */
 export function FrameThumb({
   project,
@@ -137,27 +149,47 @@ export function FrameThumb({
   className?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** Something of the same clip was drawn here already. */
+  const isDrawn = useRef(false);
   const fontRevision = useClipFonts(project, clip);
   const pictures = useFixedPictures(project);
   const videoRef = source?.videoRef;
   const mediaFrame = source?.mediaFrame;
+  const isLive = !!videoRef && !picture;
+  const news = useSyncExternalStore(
+    onCutoutNews,
+    isLive ? cutoutNews : noNews,
+    noNews,
+  );
   useEffect(() => {
     const element = canvas.current;
     const context = element?.getContext("2d");
     if (!element || !context) return;
+    const video = videoRef?.current;
+    const cut = picture ? undefined : restingCut(news, video, time);
     const size = outputSize(project, height);
-    if (element.width !== size.width) element.width = size.width;
-    if (element.height !== size.height) element.height = size.height;
+    const isSame =
+      element.width === size.width && element.height === size.height;
+    // The preview is just finding out who is there, and tells it soon.
+    const isComing =
+      !picture &&
+      !!video &&
+      !cut &&
+      isFinding(news) &&
+      !!cutoutAt(project, clip, time);
+    if (isComing && isSame && isDrawn.current) return;
+    if (!isSame) Object.assign(element, size);
+    isDrawn.current = true;
     drawFrame(
       context,
-      picture ?? videoRef?.current ?? null,
+      cut?.picture ?? picture ?? video ?? null,
       // A still shows where views are, and not how they get there.
       { ...project, splitChange: "cut" },
       time,
       size.width,
       size.height,
       clip,
-      { films },
+      { films, ...cut },
     );
   }, [
     project,
@@ -168,6 +200,7 @@ export function FrameThumb({
     films,
     videoRef,
     mediaFrame,
+    news,
     pictures,
     fontRevision,
   ]);

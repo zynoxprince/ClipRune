@@ -65,6 +65,8 @@ describe("brand presets", () => {
       handlePosition: "bottom-right" as const,
       logo: "data:image/png;base64,AAAA",
       logoSize: 24,
+      // This belongs to a room, and not to a style.
+      behindPeople: "blur" as const,
       waveStyle: "ribbon" as const,
       waveColor: "#ff8800",
       wavePosition: 30,
@@ -88,6 +90,7 @@ describe("brand presets", () => {
     });
     // This depends on what else is in the frame.
     expect(target.wavePosition).toBeUndefined();
+    expect(target.behindPeople).toBeUndefined();
   });
   it("from older versions still change only what they stored", () => {
     expect(

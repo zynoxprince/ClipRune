@@ -12,16 +12,16 @@ export type SourcePicture = {
   /** How long it is seen, in seconds. */
   duration: number;
 };
-type Pictures = {
+export type FilmPictures<Known = object> = {
   /** The next one; it is only there until this is called again. */
-  next: () => Promise<SourcePicture | undefined>;
+  next: () => Promise<(SourcePicture & Known) | undefined>;
   close: () => Promise<void>;
 };
 export type SourceFilm = {
   /** Goes through the pictures of these moments, which have to be in order. */
-  at: (times: readonly number[]) => Pictures;
+  at: (times: readonly number[]) => FilmPictures;
   /** Goes through all pictures, or those from a moment on. */
-  all: (from?: number) => Pictures;
+  all: (from?: number) => FilmPictures;
 };
 
 /** Gets ready to read a video, or returns null where that is not possible. */
@@ -71,7 +71,7 @@ export async function openFilm(
 function drawn(
   samples: AsyncGenerator<VideoSample | null, void>,
   check: () => void,
-): Pictures {
+): FilmPictures {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas is unavailable.");

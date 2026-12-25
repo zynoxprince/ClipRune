@@ -210,6 +210,8 @@ import { momentOf, sortCutaways } from "@/lib/cutaways";
 import { momentOfText } from "@/lib/text-overlays";
 import { loadLogo } from "@/lib/logo";
 import { loadArtwork } from "@/lib/artwork";
+import { canShowPeople, loadBehindPicture } from "@/lib/behind-people";
+import { onCutoutProblem } from "@/lib/cutout-state";
 import {
   filesOf,
   joinAgain,
@@ -230,6 +232,7 @@ import { StorageDialog } from "./storage-dialog";
 import { Inspector, type InspectorTab, type StyleScope } from "./inspector";
 import { FaceFramingDialog } from "./face-framing-dialog";
 import { useFaceFraming } from "./use-face-framing";
+import { useDecodedPictures } from "./use-decoded-pictures";
 import { useCameraWork } from "./use-camera-work";
 import { useChapters } from "./use-chapters";
 import { useListening } from "./use-listening";
@@ -554,17 +557,19 @@ export function Studio() {
       notify(error.message),
     );
   }, [artwork, audioOnly, notify]);
-  const logos = [
-    project?.logo,
-    ...(project?.clips.map(({ appearance }) => appearance?.logo) ?? []),
-  ]
-    .filter((logo) => !!logo)
-    .join("\n");
-  useEffect(() => {
-    // Everything that shows a logo is drawn again when it is there.
-    for (const logo of new Set(logos.split("\n")))
-      loadLogo(logo).catch((error: Error) => notify(error.message));
-  }, [logos, notify]);
+  useDecodedPictures(project, "logo", loadLogo, notify);
+  useDecodedPictures(project, "behindPicture", loadBehindPicture, notify);
+  useEffect(
+    () =>
+      onCutoutProblem((problem, retry) =>
+        notify(
+          problem,
+          undefined,
+          retry && { label: "Try again", accept: retry },
+        ),
+      ),
+    [notify],
+  );
   const reportStorageError = useCallback(
     (error: unknown, id: string, fallback: string) => {
       if (error instanceof ProjectSessionSupersededError) return;
@@ -3438,11 +3443,11 @@ export function Studio() {
               <PreviewPanel
                 project={visualProject ?? project}
                 clip={shownClip}
-                // These dialogs show it in a picture of their own.
-                playback={
-                  modal === "voice" || modal === "separate"
-                    ? { ...playback, playing: false }
-                    : playback
+                playback={playback}
+                isCovered={
+                  modal === "voice" ||
+                  modal === "separate" ||
+                  modal === "framing"
                 }
                 videoRef={videoRef}
                 screenRef={screenRef}
@@ -4029,6 +4034,16 @@ export function Studio() {
                         },
                         onDirectAll,
                       },
+                  onBackground: canShowPeople(project)
+                    ? (behindPeople) => {
+                        updateAppearance({ behindPeople });
+                        showTool("effects");
+                      }
+                    : undefined,
+                  onLettersBehind:
+                    selected && canShowPeople(project)
+                      ? () => texts.add(undefined, true)
+                      : undefined,
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
                     showTool("sound");

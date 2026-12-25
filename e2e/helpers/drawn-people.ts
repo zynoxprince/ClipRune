@@ -2,7 +2,7 @@ import type { BrowserContext, TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 
 /** A face made of a few shapes, so that no test needs a picture of a person. */
-function face(mouth: "shut" | "open") {
+function face(mouth: "shut" | "open", width = 170) {
   const drop = mouth === "open" ? 16 : 0;
   const eye = (x: number) => `
     <ellipse cx="${x}" cy="92" rx="11" ry="6" fill="#fbf7f2"/>
@@ -13,7 +13,7 @@ function face(mouth: "shut" | "open") {
     <path d="M${x - 15} 77 Q${x} 68 ${x + 15} 76" stroke="#2c1d15"
       stroke-width="5" fill="none" stroke-linecap="round"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220"
-    width="170" height="187">
+    width="${width}" height="${width * 1.1}">
     <defs><radialGradient id="skin" cx="45%" cy="40%" r="65%">
       <stop offset="0" stop-color="#f0c7a6"/>
       <stop offset=".7" stop-color="#d9a27c"/>
@@ -33,6 +33,36 @@ function face(mouth: "shut" | "open") {
     <path fill="#3a1216" d="M84 143 Q100 143 116 143 Q100 ${146 + drop}
       84 143 Z"/>
   </svg>`;
+}
+
+/**
+ * Somebody in a green shirt who sits in the middle of a picture of 960 × 540,
+ * in front of a bright wall with a dark window. Lasts for three seconds.
+ */
+export async function drawnSpeaker(
+  context: BrowserContext,
+  testInfo: TestInfo,
+) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.setContent(`<body style="margin:0;background:#c9d3dc">
+    <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540">
+      <rect x="60" y="60" width="180" height="240" fill="#26323d"/>
+      <path fill="#2f7d4f" d="M250 540 Q262 400 390 372 L440 356 H520
+        L570 372 Q698 400 710 540 Z"/>
+      <svg x="358" y="110">${face("shut", 244)}</svg>
+    </svg></body>`);
+  const picture = testInfo.outputPath("speaker.png");
+  await page.screenshot({ path: picture });
+  await page.close();
+  const film = testInfo.outputPath("speaker.mp4");
+  execFileSync("ffmpeg", [
+    ...["-hide_banner", "-loglevel", "error", "-y"],
+    ...["-loop", "1", "-framerate", "30", "-t", "3", "-i", picture],
+    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+    film,
+  ]);
+  return film;
 }
 
 /** The middles of the two faces, in pixels of the video. */

@@ -202,6 +202,8 @@ export type TextOverlay = {
   angle?: number;
   /** "type" writes it letter by letter. */
   animation?: CaptionAnimation | "type";
+  /** People are in front of it. */
+  behind?: true;
 };
 /** A sound over a clip, at one moment of the source. */
 export type ClipSound = {
@@ -231,6 +233,9 @@ export type LookId =
 export type Motion = "none" | "push" | "punch";
 /** How a clip changes to a moment from another part of the video. */
 export type Transition = "none" | "flash" | "fade" | "zoom" | "slide";
+/** What is seen behind people: what was recorded, changed or not, or others. */
+export type BehindPeople =
+  "keep" | "blur" | "dark" | "mono" | "color" | "picture";
 export type HeadlineStyle = "banner" | "accent" | "outline";
 /** A wave that moves with the sound. "auto" shows one where there is no video. */
 export type WaveStyle = "auto" | "none" | "bars" | "memo" | "ribbon" | "blocks";
@@ -386,6 +391,15 @@ export type VisualSettings = SoundSettings & {
   saturation?: number;
   /** Darkened edges, 0 to 100. */
   vignette?: number;
+  behindPeople?: BehindPeople;
+  /** How blurred or dark it is there, in percent. */
+  behindStrength?: number;
+  /** A color, or "accent" for the one that captions have, as when absent. */
+  behindColor?: string;
+  /** A picture as a data URL, which is only seen if that is chosen. */
+  behindPicture?: string;
+  /** Pictures without anybody stay as they are, if this is not set. */
+  behindAlways?: boolean;
   motion?: Motion;
   transition?: Transition;
   progressBar?: "none" | "top" | "bottom";

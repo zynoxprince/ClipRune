@@ -95,7 +95,7 @@ function Tools({
   const native = tools?.writesMp4;
   const names: Record<OfflineTool, string> = {
     mp4: native ? "Exporting MP3" : "Exporting MP4 and MP3",
-    faces: "Keeping people in the picture",
+    faces: "Finding faces and people",
     speech: `Transcribing with ${getSpeechModel(speech).label}`,
   };
   const missing = tools ? missingBytes(tools) : 0;

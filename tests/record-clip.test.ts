@@ -9,6 +9,15 @@ const films = vi.hoisted(() => ({
   close: vi.fn(),
 }));
 vi.mock("../src/lib/film-player", () => ({ createFilmPlayer: () => films }));
+const people = vi.hoisted(() => ({
+  create: vi.fn(),
+  follow: vi.fn(),
+  ready: vi.fn(),
+  close: vi.fn(),
+}));
+vi.mock("../src/lib/cutout-player", () => ({
+  createCutoutPlayer: people.create,
+}));
 const sound = vi.hoisted(() => ({ load: vi.fn(), stage: vi.fn() }));
 vi.mock("../src/lib/noise-node", () => ({ loadNoiseRemover: sound.load }));
 vi.mock("../src/lib/sound-stage", () => ({ createSoundStage: sound.stage }));
@@ -20,11 +29,16 @@ vi.mock("../src/lib/render", () => ({
 }));
 vi.mock("fix-webm-duration", () => ({ default: async (blob: Blob) => blob }));
 
-import { WAITING_FOR_TAB } from "../src/lib/export-stages";
+import { FINDING_PEOPLE, WAITING_FOR_TAB } from "../src/lib/export-stages";
 import { recordClip } from "../src/lib/record-clip";
 import { drawFrame } from "../src/lib/render";
 import type { SoundMix } from "../src/lib/sound-mix";
-import { createProject, type Clip } from "../src/lib/types";
+import {
+  createProject,
+  type Clip,
+  type Project,
+  type TextOverlay,
+} from "../src/lib/types";
 
 /** What the recorder, the video and the sound were told, in order. */
 let steps: string[];
@@ -60,6 +74,9 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 beforeEach(() => {
   vi.clearAllMocks();
   films.ready.mockResolvedValue(undefined);
+  people.create.mockReturnValue(people);
+  people.ready.mockResolvedValue(undefined);
+  people.follow.mockReturnValue(undefined);
   steps = [];
   sound.load.mockImplementation(async () => {
     await Promise.resolve();
@@ -131,12 +148,16 @@ function record(
   own: Partial<Clip> = {},
   sourceUrl?: string,
   mix?: Partial<SoundMix>,
+  look?: Partial<Project>,
 ) {
   const controller = new AbortController();
   const onStage = vi.fn();
   const onProgress = vi.fn();
   const result = recordClip({
-    project: createProject("Recording", 60, "video.mp4", 320, 180),
+    project: {
+      ...createProject("Recording", 60, "video.mp4", 320, 180),
+      ...look,
+    },
     clip: { ...clip, ...own },
     sourceUrl,
     sound: mix && {
@@ -368,5 +389,140 @@ describe("videos over a clip that is recorded", () => {
     await expect(result).rejects.toMatchObject({ name: "AbortError" });
     expect(films.close).toHaveBeenCalled();
     expect(steps).not.toContain("record");
+  });
+});
+
+describe("people in a clip that is recorded", () => {
+  const colored = { behindPeople: "color" } as const;
+  const cutAt = (pictureTime: number) => ({
+    ...{ picture: { of: pictureTime }, cutout: { of: pictureTime } },
+    pictureTime,
+  });
+  const last = () => vi.mocked(drawFrame).mock.lastCall!;
+
+  it("are only looked for if anything goes by them", async () => {
+    const { result } = record({}, "blob:video");
+    await settle();
+    paint(4);
+    await result;
+    expect(people.create).not.toHaveBeenCalled();
+  });
+
+  it("are known before anything is recorded", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    people.ready.mockReturnValue(promise);
+    people.follow.mockImplementation(() => cutAt(0));
+    const { result, onStage } = record({}, "blob:video", {}, colored);
+    await settle();
+    expect(onStage).toHaveBeenLastCalledWith(FINDING_PEOPLE);
+    expect(people.ready.mock.lastCall![1]).toMatchObject({
+      ...{ wishes: { rim: true }, area: { width: 1 } },
+    });
+    expect([drawn, steps]).toEqual([[], []]);
+    resolve();
+    await settle();
+    expect(drawn).toEqual([0]);
+    expect(steps).toContain("record");
+    // The first picture is that of the very moment at which it begins.
+    expect(people.follow.mock.lastCall![1].isResting).toBe(true);
+    people.follow.mockImplementation(() => cutAt(0.4));
+    paint(0.5);
+    expect(people.follow.mock.lastCall![1].isResting).toBe(false);
+    const [, picture, , time] = last();
+    expect([picture, time]).toEqual([{ of: 0.4 }, 0.5]);
+    expect(last()[7]).toMatchObject({ pictureTime: 0.4, cutout: { of: 0.4 } });
+    paint(4);
+    await result;
+    expect(people.close).toHaveBeenCalled();
+  });
+
+  it("are never without what was put behind them", async () => {
+    people.follow.mockImplementation(() => cutAt(0));
+    const { result } = record({}, "blob:video", {}, colored);
+    await settle();
+    paint(0.5);
+    // Nobody knows yet where they are now.
+    people.follow.mockReturnValue(undefined);
+    paint(1);
+    expect(drawn).toEqual([0, 0.5]);
+    people.follow.mockImplementation(() => cutAt(1.4));
+    paint(1.5);
+    expect(drawn).toEqual([0, 0.5, 1.5]);
+    paint(4);
+    await result;
+  });
+
+  it("do not matter to pictures that nothing goes by", async () => {
+    const text: TextOverlay = {
+      ...{ id: "t", start: 2, end: 3, text: "Hello", x: 50, y: 50, size: 10 },
+      ...{ style: "shadow", color: "#ffffff", behind: true },
+    };
+    const { result } = record({ texts: [text] }, "blob:video", {});
+    await settle();
+    expect(people.ready.mock.lastCall![1].wishes).toBeUndefined();
+    paint(1);
+    expect(drawn).toEqual([0, 1]);
+    // They are looked for a bit before the text appears.
+    paint(1.9);
+    expect(people.follow.mock.lastCall![1].wishes).toEqual({ rim: false });
+    expect(drawn).toEqual([0, 1, 1.9]);
+    paint(2.5);
+    expect(drawn).toEqual([0, 1, 1.9]);
+    paint(4);
+    await result;
+  });
+
+  it("are known again before the recorder goes on behind a cut", async () => {
+    people.follow.mockImplementation(() => cutAt(0));
+    const cuts: Clip["cuts"] = [{ start: 1, end: 3, kind: "manual" }];
+    const { result } = record({ cuts }, "blob:video", {}, colored);
+    await settle();
+    paint(0.5);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    people.ready.mockReturnValue(promise);
+    paint(1.1);
+    video!.dispatchEvent(new Event("seeked"));
+    await settle();
+    expect(people.ready).toHaveBeenCalledTimes(2);
+    expect(steps.at(-1)).not.toBe("go on");
+    resolve();
+    await settle();
+    expect(steps.at(-1)).toBe("go on");
+    paint(4);
+    await result;
+  });
+
+  it("end a recording if they cannot be found", async () => {
+    people.follow.mockImplementation(() => cutAt(0));
+    const { result } = record({}, "blob:video", {}, colored);
+    await settle();
+    paint(0.5);
+    const { onState } = people.create.mock.lastCall![0];
+    onState({ isLoading: false });
+    onState({ isLoading: false, problem: "Too slow here." });
+    await expect(result).rejects.toThrow("Too slow here.");
+    expect(people.close).toHaveBeenCalled();
+    // The same goes before it has begun.
+    people.ready.mockRejectedValue(new Error("Offline."));
+    const { result: other } = record({}, "blob:video", {}, colored);
+    await expect(other).rejects.toThrow("Offline.");
+
+    // It can also happen right after somebody has been found.
+    steps.length = 0;
+    people.ready.mockImplementation(async () => {
+      people.create.mock.lastCall![0].onState({ problem: "Out of memory." });
+    });
+    const third = record({}, "blob:video", {}, colored);
+    await expect(third.result).rejects.toThrow("Out of memory.");
+    expect(steps).not.toContain("record");
+  });
+
+  it("do not keep somebody who has changed their mind", async () => {
+    people.ready.mockReturnValue(new Promise(() => {}));
+    const { result, controller } = record({}, "blob:video", {}, colored);
+    await settle();
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(people.close).toHaveBeenCalled();
   });
 });

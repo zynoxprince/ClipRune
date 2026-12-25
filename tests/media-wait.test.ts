@@ -76,3 +76,13 @@ it("playback promises cannot block cancellation or exceed their timeout", async 
   await timed;
   expect(vi.getTimerCount()).toBe(0);
 });
+it("something that watches itself can take as long as it needs", async () => {
+  vi.useFakeTimers();
+  const { promise, resolve } = Promise.withResolvers<string>();
+  const { signal } = new AbortController();
+  const waiting = abortableMediaTask(promise, signal, Infinity);
+  expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  resolve("there");
+  await expect(waiting).resolves.toBe("there");
+});

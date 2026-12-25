@@ -219,6 +219,8 @@ Everything that is written on the picture, apart from what is said.
 - Texts belong to their clip and to a moment of the video. Those that open or close a clip, or last for all of it, follow when you trim it.
 - A highlight reel takes along what was written on its moments, but not what closes a clip: nobody should read "Follow for more" in the middle.
 
+- **Put big letters behind people** adds a text that somebody covers who is in front of it, like the title of a magazine. **Behind people, who cover it then** does the same for any other text. See [behind people](#behind-people) for what that needs.
+
 A clip can have up to 100 texts.
 
 ## Templates and effects
@@ -230,6 +232,26 @@ A clip can have up to 100 texts.
 **New projects start with** the style you choose there, whether you import a video or record one. A style of your own brings its shape along, so that a channel with square videos starts square. Captions that are added later get their key words and emoji if the style shows them. What was in a project before never changes by itself.
 
 **Effects** has color looks with brightness, contrast, saturation and dark edges, a slow push or punch-ins as movement, a progress bar that also shows [chapters](#chapters), your handle, and a logo (PNG, JPG, WebP or SVG) with a corner, size and opacity. The logo is part of the project and its backups.
+
+### Behind people
+
+**Effects → Behind people** changes the room and leaves whoever is in front of it as they are, without a green screen:
+
+- **Blurred** and **Darker**, as much as you like, and **Black & white** keep the room and turn eyes to the people.
+- **Color** has the accent color, white, black, the green of a green screen for other programs, or any other. **Picture** takes a file (PNG, JPG, WebP or SVG), which fills the frame behind them and becomes a part of the project and its backups.
+- **Moments in which nobody is seen stay as they are**, so that a view of the street does not turn into a green rectangle. If the room should never be seen, choose **Also where nobody is seen**.
+- Like most settings, all of this is for all clips or for one. It is no part of your styles, since it belongs to a room.
+- **Next to a recorded screen**, only the camera changes. Nothing on a screen ever does.
+
+It takes a moment until everything for it is loaded for the first time (12 MB). The preview shows the room as it was recorded until then. An export waits, and stops with a message if nobody can be found because something does not work: it never shows the room by accident. Exports take longer with it: three to five times as long on a slow computer.
+
+A small model tells for each picture which parts of it are people, on your device; nobody is recognized. It was made for people up to about 4 meters away, and it makes mistakes:
+
+- Fine hair, fingers and thin things that somebody holds can be lost.
+- A cat, a cup or something else close to the camera can count as a person.
+- A wall that has the color of the skin or the hair in front of it makes outlines harder to find.
+
+So look at a clip before you share it, and don't rely on it to hide something private.
 
 ## Layout
 

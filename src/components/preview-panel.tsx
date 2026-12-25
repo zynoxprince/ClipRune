@@ -72,6 +72,7 @@ export function PreviewPanel({
   screenRef,
   sourceUrl,
   mediaFrame,
+  isCovered,
   onFrame,
   onError,
   written,
@@ -91,6 +92,8 @@ export function PreviewPanel({
   screenRef: RefObject<HTMLDivElement | null>;
   sourceUrl?: string;
   mediaFrame: number;
+  /** A dialog shows the same video in a picture of its own. */
+  isCovered: boolean;
   /** The video has a newly decoded picture. */
   onFrame: () => void;
   onError: () => void;
@@ -104,7 +107,9 @@ export function PreviewPanel({
   onProblem: (message: string) => void;
   onFullScreen: () => void;
 }) {
-  const { time, playing, speed } = playback;
+  const { time, speed } = playback;
+  /** Whatever plays in a dialog has buttons of its own there. */
+  const playing = playback.playing && !isCovered;
   const [safeZones, setSafeZones] = useState(false);
   const hint = useShortcutHint();
   const filmed = !!clip && !project.demo;
@@ -216,6 +221,7 @@ export function PreviewPanel({
               playing={playing}
               speed={speed}
               mediaFrame={mediaFrame}
+              isCovered={isCovered}
               onText={placeHandles}
             />
             {project.demo && (
@@ -256,7 +262,7 @@ export function PreviewPanel({
         <Transport
           project={project}
           clip={clip}
-          playback={playback}
+          playback={{ ...playback, playing }}
           disabled={!sourceUrl && !project.demo}
           onFullScreen={onFullScreen}
         />

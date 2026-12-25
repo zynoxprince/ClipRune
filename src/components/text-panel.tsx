@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { Heading, Trash2, Type } from "lucide-react";
+import { canShowPeople } from "@/lib/behind-people";
 import { untranslated } from "@/lib/caption-languages";
 import { graphemes } from "@/lib/caption-layout";
 import { chapterStops } from "@/lib/chapters";
@@ -35,6 +36,7 @@ import type {
   TextOverlay,
   VisualSettings,
 } from "@/lib/types";
+import { PeopleNews } from "./behind-controls";
 import { Choice, ColorRow, FontChoice, Slider } from "./controls";
 import { useFonts } from "./frame-thumb";
 import { ItemControls } from "./item-controls";
@@ -137,13 +139,23 @@ export function TextPanel({
       </div>
       <p className="hint">
         They start at the playhead. Drag them on the picture to place them, and
-        on the timeline to move them in time.{" "}
+        on the timeline to move them in time.
+      </p>
+      <div className={inspector.links}>
+        {canShowPeople(project) && (
+          <button
+            className="text-link"
+            onClick={() => tools.add(undefined, true)}
+          >
+            Put big letters behind people
+          </button>
+        )}
         {!!chapterStops(project, clip).length && (
           <button className="text-link" onClick={tools.addChapters}>
             Add the titles of its chapters
           </button>
         )}
-      </p>
+      </div>
       <ul className={list.list} aria-label="Text in this clip">
         <li className={opened ? "" : list.open}>
           <button
@@ -361,6 +373,19 @@ function TextControls({
         />
         Show it in the whole clip
       </label>
+      {canShowPeople(project) && (
+        <label className={`check-row ${styles.whole}`}>
+          <input
+            type="checkbox"
+            checked={!!item.behind}
+            onChange={(event) =>
+              change({ behind: event.target.checked || undefined })
+            }
+          />
+          Behind people, who cover it then
+        </label>
+      )}
+      {item.behind && <PeopleNews />}
       <details className={inspector.details}>
         <summary>
           {sticker ? "Place and motion" : "Font, place and motion"}

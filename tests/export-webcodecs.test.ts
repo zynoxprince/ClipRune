@@ -6,6 +6,7 @@ import {
 } from "../src/lib/export-webcodecs";
 
 import type { FileWrite } from "../src/lib/blob-file";
+import type { Cutout } from "../src/lib/cutout-protocol";
 import type { LoadedMix } from "../src/lib/mix-audio";
 import { NativeAudioUnsupportedError } from "../src/lib/native-audio-source";
 import { untaggedColorSpace } from "../src/lib/source-color";
@@ -606,6 +607,107 @@ describe("native export adapter contract", () => {
     expect(request.onProgress).toHaveBeenCalledWith(0.98);
     expect(request.onProgress).toHaveBeenLastCalledWith(1);
     expect(state.disposed).toHaveBeenCalledOnce();
+  });
+
+  describe("with people who have to be found", () => {
+    /** Knows somebody else in every picture. */
+    const find: WebCodecsExportOptions["findPeople"] = async (pictures) => ({
+      async next() {
+        const picture = await pictures.next();
+        if (!picture) return;
+        const cutout = { area: { x: picture.began } } as Cutout;
+        return { ...picture, cutout };
+      },
+      close: pictures.close,
+    });
+
+    it("draws every picture together with those who are in it", async () => {
+      const findPeople = vi.fn(find);
+      const request = options({ findPeople });
+      await exportWithWebCodecs(request);
+      expect(findPeople).toHaveBeenCalledOnce();
+      expect(findPeople.mock.lastCall![1]).toHaveLength(57);
+      const frames = vi.mocked(request.renderFrame).mock.calls;
+      expect(frames).toHaveLength(57);
+      for (const [, , , , , pictureTime, cutout] of frames)
+        expect(cutout).toEqual({ area: { x: pictureTime } });
+      // Whoever still works for it hears that it is over.
+      expect(findPeople.mock.lastCall![2].aborted).toBe(true);
+      expect(state.picturesReleased).toHaveBeenCalledOnce();
+    });
+
+    it("lets them take their time to get ready", async () => {
+      vi.useFakeTimers();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const onStage = vi.fn();
+      const result = exportWithWebCodecs(
+        options({
+          onStage,
+          findPeople: async (...given) => {
+            await promise;
+            return find(...given);
+          },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(onStage).not.toHaveBeenCalledWith(
+        "Encoding your clip on your device",
+      );
+      resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await result)?.extension).toBe("webm");
+      expect(onStage).toHaveBeenCalledWith("Encoding your clip on your device");
+    });
+
+    it("never goes on without them", async () => {
+      const failing = async () => {
+        throw new Error("Nobody can be found.");
+      };
+      await expect(
+        exportWithWebCodecs(options({ findPeople: failing })),
+      ).rejects.toThrow("Nobody can be found.");
+      expect(state.pictureAdded).not.toHaveBeenCalled();
+      const controller = new AbortController();
+      const waiting = exportWithWebCodecs(
+        options({
+          signal: controller.signal,
+          findPeople: () => {
+            controller.abort();
+            return new Promise(() => {});
+          },
+        }),
+      );
+      await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+      expect(state.outputFinalized).not.toHaveBeenCalled();
+    });
+
+    it("does not go on if they are found after it was stopped", async () => {
+      const controller = new AbortController();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const onStage = vi.fn();
+      const stopped = exportWithWebCodecs(
+        options({
+          ...{ onStage, signal: controller.signal },
+          findPeople: async (...given) => {
+            controller.abort();
+            await promise;
+            return find(...given);
+          },
+        }),
+      );
+      await expect(stopped).rejects.toMatchObject({ name: "AbortError" });
+      resolve();
+      await new Promise((done) => setTimeout(done, 5));
+      expect(onStage).not.toHaveBeenCalledWith(
+        "Encoding your clip on your device",
+      );
+    });
+
+    it("needs nobody in a recording without a picture", async () => {
+      const findPeople = vi.fn(find);
+      await exportWithWebCodecs(options({ audioOnly: true, findPeople }));
+      expect(findPeople).not.toHaveBeenCalled();
+    });
   });
 
   it("goes from one part to the next where something is cut out", async () => {

@@ -3,17 +3,20 @@ import { brollAlpha } from "@/lib/broll";
 import { coverOf, filmAt, filmStill, saveCover } from "@/lib/cover";
 import { demoProject } from "@/lib/demo";
 import { headlineAlpha } from "@/lib/overlay-render";
+import { clearPicture, getPicture } from "@/lib/picture-registry";
 import { drawFrame } from "@/lib/render";
 import type { Clip, Project } from "@/lib/types";
 import { moveTo } from "@/lib/video-moves";
 import { textIn } from "./helpers/texts";
 
 vi.mock("@/lib/render", () => ({ drawFrame: vi.fn() }));
-const { stillOf, files } = vi.hoisted(() => ({
+const { stillOf, withPeople, files } = vi.hoisted(() => ({
   stillOf: vi.fn(),
+  withPeople: vi.fn(),
   files: new Map<string, Blob>(),
 }));
 vi.mock("@/lib/source-still", () => ({ stillOf }));
+vi.mock("@/lib/one-cutout", () => ({ withPeople }));
 vi.mock("@/lib/broll-store", () => ({
   findBrollFile: async (_: string, id: string) => files.get(id),
   followBrollImages: () => ({ at: () => undefined, release: () => undefined }),
@@ -171,6 +174,56 @@ describe("saving a cover", () => {
     // What the video shows counts, not what was known when saving started.
     expect(vi.mocked(drawFrame).mock.lastCall![3]).toBe(12);
     expect(sizes).toEqual([[1080, 1920]]);
+  });
+
+  it("finds the people in the picture if something is behind them", async () => {
+    canvas(picture);
+    const video = Object.assign(new EventTarget(), {
+      ...{ currentSrc: "blob:video", seeking: false, currentTime: 12 },
+      ...{ readyState: 4 },
+    }) as unknown as HTMLVideoElement;
+    const own = { ...project, demo: undefined };
+    withPeople.mockReset().mockImplementation(async (_, __, draw) => {
+      draw({ picture: "the picture", cutout: "somebody" });
+    });
+    const last = () => vi.mocked(drawFrame).mock.lastCall!;
+    await saveCover(video, own, clip, 12, text);
+    expect(withPeople).not.toHaveBeenCalled();
+    expect(last()[1]).toBe(video);
+    const colored = { ...own, behindPeople: "color" } as const;
+    vi.mocked(drawFrame).mockClear();
+    await saveCover(video, colored, clip, 12, text);
+    expect(withPeople.mock.lastCall!.slice(0, 2)).toEqual([
+      video,
+      { rim: true, area: { x: 0, y: 0, width: 1, height: 1 } },
+    ]);
+    expect(drawFrame).toHaveBeenCalledOnce();
+    expect(last()[1]).toBe("the picture");
+    expect(last()[7]).toMatchObject({ cutout: "somebody" });
+    // Nobody gets a cover that shows the room instead.
+    withPeople.mockRejectedValue(new Error("Offline."));
+    await expect(saveCover(video, colored, clip, 12, text)).rejects.toThrow(
+      "Offline.",
+    );
+    expect(drawFrame).toHaveBeenCalledOnce();
+  });
+
+  it("has the picture that is behind them ready before that", async () => {
+    canvas(picture);
+    const url = "data:image/jpeg;base64,AAAA";
+    const beach = { close: vi.fn() };
+    vi.stubGlobal("createImageBitmap", async () => beach);
+    vi.mocked(drawFrame)
+      .mockClear()
+      .mockImplementationOnce(() => {
+        expect(getPicture(url)).toBe(beach);
+        return {} as never;
+      });
+    const look = { behindPeople: "picture", behindPicture: url } as const;
+    const own = { ...project, demo: undefined, ...look };
+    await saveCover(null, own, clip, 12, text);
+    expect(drawFrame).toHaveBeenCalledOnce();
+    clearPicture(url);
   });
 
   it("says so when the browser cannot save the picture", async () => {

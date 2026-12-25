@@ -1,5 +1,6 @@
 import type { Input, Output, VideoCodec } from "mediabunny";
 import type { AacSound, SoundTrack } from "./aac-sound";
+import type { Cutout } from "./cutout-protocol";
 import { openAudioReader, type AudioReader } from "./audio-reader";
 import { createBlobFile } from "./blob-file";
 import type { NativeAudioSource } from "./native-audio-source";
@@ -9,7 +10,7 @@ import { fastStart } from "./fast-start";
 import { fileSize } from "./file-size";
 import { addsSound, finishedSound, type LoadedMix } from "./mix-audio";
 import { encodeSound } from "./sound-encoder";
-import { MAX_SOURCE_PIXELS, openFilm } from "./source-film";
+import { MAX_SOURCE_PIXELS, openFilm, type FilmPictures } from "./source-film";
 import { splicedDuration, splicedFrameTimes, type KeptParts } from "./splice";
 import { createWatchdog } from "./watchdog";
 
@@ -40,6 +41,12 @@ export type WebCodecsExportOptions = {
   maxOutputBytes?: number;
   onProgress: (progress: number) => void;
   onStage?: (stage: string) => void;
+  /** Finds the people in these pictures, for as long as somebody needs them. */
+  findPeople?: (
+    pictures: FilmPictures,
+    times: readonly number[],
+    signal: AbortSignal,
+  ) => Promise<FilmPictures<{ cutout?: Cutout }>>;
   /** Returns what to wait for before this moment can be drawn, if anything. */
   prepareFrame?: (sourceTime: number) => Promise<void> | undefined;
   renderFrame: (
@@ -51,6 +58,8 @@ export type WebCodecsExportOptions = {
     height: number,
     /** When this picture begins in the source, which can be a bit earlier. */
     pictureTime?: number,
+    /** Who is in it, if that was to be found out. */
+    cutout?: Cutout,
   ) => void;
 };
 
@@ -132,7 +141,8 @@ export async function exportWithWebCodecs(
   let soundFile: Output | undefined;
   let aac: AacSound | undefined;
   let encoding: ReturnType<typeof encodeSound> | undefined;
-  const nativeAudioController = new AbortController();
+  /** For whatever works in the background and has to be told to stop. */
+  const ended = new AbortController();
   let canvas: HTMLCanvasElement | undefined;
   let stopReason: Error | undefined;
   let rejectInterruption: (error: Error) => void = () => {};
@@ -144,7 +154,7 @@ export async function exportWithWebCodecs(
   void interruption.catch(() => {});
 
   function release() {
-    nativeAudioController.abort(stopReason ?? cancelled());
+    ended.abort(stopReason ?? cancelled());
     encoding?.cancel(stopReason ?? cancelled());
     nativeAudio?.dispose();
     aac?.dispose();
@@ -243,7 +253,7 @@ export async function exportWithWebCodecs(
       try {
         nativeAudio = await openNativeAudioSource(sourceBlob, {
           duration: sourceDuration,
-          signal: nativeAudioController.signal,
+          signal: ended.signal,
           maxSourceBytes: 500 * 1024 * 1024,
           maxDurationSeconds: 86_400,
         });
@@ -387,9 +397,16 @@ export async function exportWithWebCodecs(
       });
     }
 
-    onStage?.("Encoding your clip on your device");
     const times = splicedFrameTimes(parts, FRAME_RATE / speed);
-    const pictures = film?.at(times);
+    let pictures: FilmPictures<{ cutout?: Cutout }> | undefined =
+      film?.at(times);
+    if (pictures && options.findPeople) {
+      // That has a watchdog of its own, too, and may have to load first.
+      watchdog.stop();
+      pictures = await options.findPeople(pictures, times, ended.signal);
+      checkRunning();
+    }
+    onStage?.("Encoding your clip on your device");
     let next = 0;
     const encodePictures = async (until: number) => {
       for (; next < times.length && next / FRAME_RATE < until; next++) {
@@ -409,6 +426,7 @@ export async function exportWithWebCodecs(
           width,
           height,
           picture?.began,
+          picture?.cutout,
         );
         touch();
         const timestamp = next / FRAME_RATE;

@@ -12,6 +12,7 @@ import { captionsIn } from "@/lib/translation-edits";
 import {
   sourceWord,
   type Aspect,
+  type BehindPeople,
   type CaptionLanguage,
   type Clip,
   type Project,
@@ -52,7 +53,8 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   text: "title headline words write font emoji sticker label note",
   frame:
     "crop reframe zoom split screen aspect face corner bubble picture in picture pip reaction gaming",
-  effects: "look filter color progress bar handle watermark logo",
+  effects:
+    "look filter color progress bar handle watermark logo background blur behind people person picture replace",
   sound:
     "volume loudness music level audio mono fade mix song noise effects bleep voice over",
   tighten:
@@ -90,6 +92,33 @@ const DIRECTOR_WORDS =
   "auto automatic automatically camera screen speaker closer change director recording tutorial cursor";
 const FACE_WORDS =
   "auto reframe track people person speaker talking center crop smart ai";
+const BACKGROUNDS: [Exclude<BehindPeople, "picture">, string, string][] = [
+  [
+    "blur",
+    "Blur what is behind people",
+    "background blurred bokeh soft defocus room portrait person",
+  ],
+  [
+    "dark",
+    "Darken what is behind people",
+    "background darker dim room spotlight person",
+  ],
+  [
+    "mono",
+    "Make what is behind people black and white",
+    "background gray grey colorless room person",
+  ],
+  [
+    "color",
+    "Put a color behind people",
+    "background green screen chroma solid plain replace remove cut out room person",
+  ],
+  [
+    "keep",
+    "Show what is behind people as it is",
+    "background room person reset normal original",
+  ],
+];
 const SHAPES: [Aspect, string][] = [
   ["9:16", "vertical tiktok reels shorts"],
   ["4:5", "portrait instagram feed"],
@@ -232,6 +261,8 @@ export function editorCommands({
   onSuggestFraming,
   onFollowFaces,
   director,
+  onBackground,
+  onLettersBehind,
   onEvenLoudness,
   onRemoveNoise,
   onBleep,
@@ -285,6 +316,9 @@ export function editorCommands({
   onFollowFaces?: () => void;
   /** Decides what is seen when. Absent without a video. */
   director?: { name: string; onDirect: () => void; onDirectAll?: () => void };
+  /** Changes what is behind people. Absent where nobody could be seen. */
+  onBackground?: (behindPeople: BehindPeople) => void;
+  onLettersBehind?: () => void;
   onEvenLoudness: () => void;
   onRemoveNoise: () => void;
   /** Leaves out what not everybody should hear. */
@@ -580,6 +614,25 @@ export function editorCommands({
                 },
               ]
             : []),
+        ]
+      : []),
+    ...(onBackground
+      ? BACKGROUNDS.filter(
+          ([kind]) => kind !== (project.behindPeople ?? "keep"),
+        ).map(([kind, label, keywords]) => ({
+          ...{ id: `behind-${kind}`, label, group: "Tools", keywords },
+          run: () => onBackground(kind),
+        }))
+      : []),
+    ...(onLettersBehind
+      ? [
+          {
+            id: "letters-behind",
+            label: "Put big letters behind people",
+            group: "Tools",
+            keywords: "text title words person head background depth",
+            run: onLettersBehind,
+          },
         ]
       : []),
     // The sample has no voice.

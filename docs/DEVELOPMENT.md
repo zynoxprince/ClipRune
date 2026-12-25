@@ -4,16 +4,16 @@ ClipRune is a Next.js app without a backend of its own. Two stateless routes for
 
 ## Where things are
 
-| Path                                         | Holds                                                                                                           |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `src/app`                                    | The page, the two routes, and the style tokens for both themes (`globals.css`)                                  |
-| `src/components/studio.tsx`                  | The coordinator of the editor: the open project, its history, saving, and what is running                       |
-| `src/components/use-*.ts`                    | What the studio delegates: playback, listening, transcribing, polishing, following faces, posts, sound, batches |
-| `src/components/*-panel.tsx`, `*-dialog.tsx` | One file for each tool and dialog                                                                               |
-| `src/lib`                                    | Everything that can be thought about without React, most of it pure functions                                   |
-| `src/workers`                                | Listening, speech recognition, faces, what happens on a screen, a screen with a camera, and the service worker  |
-| `src/vendor`                                 | A wrapper around FFmpeg.wasm                                                                                    |
-| `tests`, `e2e`                               | Unit tests, and tests in a real browser                                                                         |
+| Path                                         | Holds                                                                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app`                                    | The page, the two routes, and the style tokens for both themes (`globals.css`)                                                              |
+| `src/components/studio.tsx`                  | The coordinator of the editor: the open project, its history, saving, and what is running                                                   |
+| `src/components/use-*.ts`                    | What the studio delegates: playback, listening, transcribing, polishing, following faces, posts, sound, batches                             |
+| `src/components/*-panel.tsx`, `*-dialog.tsx` | One file for each tool and dialog                                                                                                           |
+| `src/lib`                                    | Everything that can be thought about without React, most of it pure functions                                                               |
+| `src/workers`                                | Listening, speech recognition, faces, people and their background, what happens on a screen, a screen with a camera, and the service worker |
+| `src/vendor`                                 | A wrapper around FFmpeg.wasm                                                                                                                |
+| `tests`, `e2e`                               | Unit tests, and tests in a real browser                                                                                                     |
 
 Good places to start in `src/lib`:
 
@@ -25,6 +25,7 @@ Good places to start in `src/lib`:
 - **Files:** `source-file.ts` leads from any file to one that a project can use. `playable.ts` finds out what this browser can show and play of it. If moments in it cannot be found exactly, `indexed-file.ts` gives it an index. For MP3 files, `mp3-index.ts` puts a table of all their frames in front of the bytes that are there; `mp3-frames.ts` finds these, and leaves out what differs from most of the file, such as an advertisement. `mp4-edits.ts` tells whether somebody has cut something out of a movie that is still in its file. If something cannot be played, `convert-source.ts` makes another file: `source-facts.ts` reads what FFmpeg says about the old one, `convert-commands.ts` has the commands, `converter.ts` runs them with files of any size, and `raw-encoder.ts` hands pictures from FFmpeg to the encoders of the browser. `decode-audio.ts` does the same for music and other short sounds, `film-file.ts` for videos over a clip, and `dropped-file.ts` knows which endings belong to what. `artwork.ts` is for the cover of a recording.
 - **Several videos:** `parts.ts` knows where each of them begins, `join-sources.ts` makes one file of them, and `join-plan.ts` decides what has to be encoded for that. When they change places, `moves.ts` says where every moment is now, and `rearrange.ts` takes a project there. `excerpts.ts` is for listening to only some of them, and `said.ts` for what is known about each.
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `text-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape, and `caption-layout.ts` where its rows end; `word-pieces.ts` finds the words and phrases of scripts without spaces. `text-overlays.ts` and `cutaways.ts` move texts and pictures in time. `views.ts` says what is seen of a video at any moment, in every layout: `scenes.ts` knows when that changes, `own-view.ts` what a closer look shows, `scene-motion.ts` how views glide, and `reframe.ts` what dragging and zooming do to them. For split screens, `split-panels.ts` divides the frame and `split-view.ts` fills it.
+- **People and their background:** see [below](#people-and-their-background). `behind-people.ts` knows what is wanted at which moment, `cutout.ts` asks the worker, `cutout-render.ts` puts everything together.
 - **B-roll:** `cutaways.ts` knows when something covers the video, and which moment of another video that is; `broll-store.ts` keeps the files, and what is needed of them in memory. `film-player.ts` lets videos play along, `exact-films.ts` reads them picture by picture, and `film-sound.ts` reads what is heard of them.
 - **Sound:** see [how sound works](INCREMENTAL-AUDIO.md); `clip-sounds.ts` decides which effects a clip has, `sound-edits.ts` moves them, and `synthesizer.ts` makes them. `bleeps.ts` knows which words nobody should hear or read, with the lists in `swear-words.ts`; `bleep-times.ts` knows when they are said. **Faces:** see [face framing](FACE-FRAMING.md). **Speech:** see [speech models](SPEECH-MODELS.md); `speakers.ts` knows who says what, and what they are called; `follow-script.ts` finds out where a script was read, `names.ts` where a name was misheard, and `correct-captions.ts` writes what they have found into captions; `noticed-correction.ts` learns from what somebody corrects by hand. **Languages:** `spoken-language.ts` tells which one is spoken, `hesitations.ts` which sounds are no words in it, `idiom.ts` what its words are good for (with a list for each language in `idioms/`), and `calendar.ts` how its days and months are called; `hinglish.ts` writes Hindi with Latin letters by rules and by the list in `hindi-spellings.ts`, `latin-captions.ts` does that to a project, and `hindi.ts` knows which spellings are the same word.
 - **Translations:** `caption-languages.ts` knows what a caption says in which language, and `languages.ts` which ones there are. `translate-captions.ts` puts captions together to whole sentences and `share-out.ts` divides what comes back; `device-translator.ts` asks the browser, `translation-run.ts` a model, and `pasted-translation.ts` reads what somebody pastes. `cut-translations.ts` decides what is left of a translation when words are cut. `clip-languages.ts` does the same for what is written on clips: `clipIn` is a clip in one of its languages, and `withWords` writes in it. `translate-clips.ts` makes lines of titles, texts and posts that any translator can take like captions, and puts back what comes.
@@ -141,6 +142,25 @@ The service worker only answers:
 
 Big files of single tools (converter, faces, speech engine) are kept from their first use, or fetched ahead in the dialog. The weights of speech models are in the cache of Transformers.js.
 
+## People and their background
+
+What is behind people can be changed, and texts can stand there. For that, every picture that is shown needs a mask: how much of each point is a person.
+
+1. **A small copy** of the picture, 960 points at its longest side, goes to `src/workers/cutout.ts`. Bigger ones made outlines hardly any better.
+2. **The model** (`people-search.ts`) sees it with 256 × 144 or 256 × 256 points, and says how likely each of them is a person. Where it is not sure, `calmDown()` mixes in what it said about the picture before, so that outlines do not flicker while somebody sits still.
+3. **The outline** (`cutout-mask.ts`) is a guided filter: around every place it learns which colors belong to the person there, and asks the same of all points of the bigger copy. Colors only count where they explain what the model says. In front of a wall that looks like skin they do not, and the rough outline stays.
+4. **What else is needed** comes from the same worker: a soft copy of the room without the colors of people, for **Blurred**, and the colors that people have at their outline, for everything else. The room shines through at the edge of hair, which would be seen on another color.
+5. **`cutout-render.ts` draws** the room, whatever takes its place, and the people on top. It only covers the part of the frame in which the video is, and only the camera next to a recorded screen.
+
+Rules that hold it together:
+
+- **A mask and its picture belong together.** The preview keeps a copy of the picture that it has asked about, and shows both or none (`cutout-player.ts`). So people never leave their outline, and the picture is a little late instead. After half a second without an answer, it goes on with what was recorded.
+- **An export never falls back.** `cut-pictures.ts` and `record-clip.ts` wait for every mask, and a problem ends the export. Anything else would show a room that somebody wanted to hide.
+- **Nobody there, nothing changed.** `presence()` measures how much of the frame is people, and fades the room back in when the last one leaves, unless **Also where nobody is seen** is on.
+- **It costs nothing until it is used.** All of it is loaded with the first need, and the worker goes when nobody has needed it for 20 seconds.
+
+Browser tests use a stand-in for the worker, which takes everything blue for a person. One test in `e2e/behind-people.spec.ts` has the real worker and models, and a drawn person.
+
 ## Languages
 
 Finding clips and chapters, titles, hashtags, key words and emoji on the device need to know how people talk. To teach that to ClipRune in one more language:
@@ -211,6 +231,9 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | The time in the finished clip, with 10,000 cuts                  | 0.02 ms                                                          |
 | Pictures that come after a video says it has arrived             | about half of them, up to 21 ms later                            |
 | A video over a clip, in a direct export                          | every picture exactly where it belongs                           |
+| Telling people from their background                             | 21 to 30 ms for each picture                                     |
+| Exporting 10 s in 720p with a blurred room                       | 20 s instead of 6 s, or 29 s with a color and letters behind     |
+| Outlines of drawn people in 23 scenes, compared with the drawing | 97.5% of all that is a person or was taken for one               |
 | The same, in the preview                                         | up to 0.05 s late as it begins, 0.01 s after half a second       |
 | The same, in a recorded export                                   | 0.03 s late, at most 0.14 s                                      |
 | The sound of a video over a clip, in a direct export             | within 1 ms of its picture                                       |
@@ -240,10 +263,12 @@ Spellings were compared with those of people in the [Dakshina dataset](https://g
 - **Joining videos of real phones,** with HEVC, HDR or edit lists, and files above 4 GB. All of the joined videos were generated. Whether a hardware encoder writes parts that fit together is checked each time, with a software encoder in these tests.
 - **B-roll videos** of real phones, and their pictures and sound in Safari and Firefox.
 - **Files from real cameras and phones.** What is converted in tests was written by FFmpeg, from an open film and from drawings. Files above 4 GB, HDR, encrypted files, spatial sound of phones, and encoders in hardware were not tried.
+- **Files that another program has cut.** They can still hold what was cut out, with an edit list that leaves it out. Such files came from FFmpeg here, and none from QuickTime or Voice Memos.
 - **Separate recordings from real devices.** Cameras, rooms and clocks were made up, with voices of people who read aloud. The names that recorders give to files are written down from memory.
 - **Real cameras and microphones.** Recording was tested with the simulated devices of Chromium, with a real (virtual) screen, and with drawn people. Phones, Safari and Firefox were not tried. How late a real microphone is, which would move a voice-over by as much, was not measured.
 - **Real voices in real rooms** for the removal of noise. It was tuned and measured with generated speech and noise.
 - **Real footage of people** for face framing, and for views that switch by themselves. Drawings test the mechanics, not the quality.
+- **Real people in front of real rooms,** when their background changes. Outlines were only looked at with drawn people. Of two short and small real clips, numbers were compared: how much of the inside of people gets lost (less than 0.2 ‰ on average). How real hair, glasses and quick hands come out was not judged, and neither was the speed on phones.
 
 ## Ideas for next steps
 

@@ -84,7 +84,7 @@ export function makeFilm(
   return source;
 }
 /** Restores a project from its file, and attaches what it is made of. */
-async function open(page: Page, project: Project, films: string[]) {
+export async function restore(page: Page, project: Project, films: string[]) {
   await fakeFaceWorkers(page);
   await page.goto("/");
   await page
@@ -117,7 +117,7 @@ export function openTalk(
     captionStyle: "none",
     ...changes,
   };
-  return open(page, project, [makeFilm(testInfo, film)]);
+  return restore(page, project, [makeFilm(testInfo, film)]);
 }
 /** Opens a project of several videos, by the names of their files. */
 export function openTrip(
@@ -137,7 +137,7 @@ export function openTrip(
     parts: names.map((name, index) => ({ name, start: starts[index] })),
     ...changes,
   };
-  return open(
+  return restore(
     page,
     project,
     names.map((name) => makeFilm(testInfo, films[name], name)),

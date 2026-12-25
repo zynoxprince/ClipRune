@@ -56,6 +56,20 @@ describe("undo grouping", () => {
       `clip:${clip.id}:speed`,
     );
   });
+  it("keeps trying what is behind people together, for each of its kinds", () => {
+    const { id } = project.clips[0];
+    const colored = applyAppearance(project, { behindPeople: "color" }, id);
+    const changes = [{ behindColor: "#00b140" }, { behindStrength: 70 }];
+    expect(
+      changes.map((change) =>
+        editSignature(colored, applyAppearance(colored, change, id)),
+      ),
+    ).toEqual([`clip:${id}:behindColor`, `clip:${id}:behindStrength`]);
+    expect(editSignature(project, colored)).toBeNull();
+    const always = applyAppearance(colored, { behindAlways: true }, id);
+    expect(editSignature(colored, always)).toBeNull();
+  });
+
   it("names every kind of gradual edit after what it changes", () => {
     const id = project.clips[0].id;
     expect(editSignature(project, { ...project, name: "New" })).toBe("name");

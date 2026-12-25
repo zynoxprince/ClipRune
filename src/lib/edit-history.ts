@@ -111,6 +111,8 @@ export const EDIT_BURST_MS = 800;
 const CONTINUOUS_STYLE: ReadonlySet<string> = new Set<keyof VisualSettings>([
   "accent",
   "backgroundColor",
+  "behindColor",
+  "behindStrength",
   "bleepList",
   "brightness",
   "captionColor",

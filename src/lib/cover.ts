@@ -1,10 +1,17 @@
 import { loadArtwork } from "./artwork";
+import {
+  cutoutAt,
+  loadBackground,
+  needsCutouts,
+  peopleArea,
+} from "./behind-people";
 import { activeBroll } from "./broll";
 import type { Films } from "./broll-render";
 import { findBrollFile, followBrollImages } from "./broll-store";
 import { loadFonts, neededFonts } from "./caption-fonts";
 import { clipIn, shownLanguage } from "./clip-languages";
 import { filmTime } from "./cutaways";
+import type { Cutout } from "./cutout-protocol";
 import { exportSize } from "./export-settings";
 import { loadLogo } from "./logo";
 import { drawFrame } from "./render";
@@ -90,7 +97,11 @@ export async function saveCover(
 ): Promise<Blob> {
   const { project: styled, clip: titled } = coverOf(project, clip, time, text);
   await loadFonts(neededFonts(styled, titled));
-  await Promise.all([loadLogo(project.logo), loadArtwork(project)]);
+  await Promise.all([
+    loadLogo(project.logo),
+    loadArtwork(project),
+    loadBackground(project),
+  ]);
   const canvas = document.createElement("canvas");
   const { width, height } = exportSize(project.aspect, 1080);
   canvas.width = width;
@@ -104,14 +115,33 @@ export async function saveCover(
     const film = filmAt(project.broll, clip, time);
     const size = Math.max(width, height);
     const films = film && (await filmStill(project.id, film, size, signal));
+    const people = needsCutouts(project, clip)
+      ? await import("./one-cutout")
+      : undefined;
     // On its way to another moment, a video has no picture to show.
     if (video) await arrival(video, signal);
     // A video that plays has moved on in the meantime.
     const now = video?.currentTime ?? time;
     const cover = coverOf(project, clip, now, text);
-    drawFrame(context, video, cover.project, now, width, height, cover.clip, {
-      films,
-    });
+    const draw = (cut?: { picture: HTMLCanvasElement; cutout: Cutout }) =>
+      drawFrame(
+        context,
+        cut?.picture ?? video,
+        cover.project,
+        now,
+        width,
+        height,
+        cover.clip,
+        { films, cutout: cut?.cutout },
+      );
+    const wishes = cutoutAt(cover.project, cover.clip, now);
+    if (video && people && wishes)
+      await people.withPeople(
+        video,
+        { area: peopleArea(project), ...wishes },
+        draw,
+      );
+    else draw();
   } finally {
     pictures.release();
   }

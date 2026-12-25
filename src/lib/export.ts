@@ -1,4 +1,5 @@
 import { projectForClip } from "./appearance";
+import { loadBackground, needsCutouts } from "./behind-people";
 import { followBrollImages } from "./broll-store";
 import { loadFonts, neededFonts } from "./caption-fonts";
 import { cutawaysIn } from "./cutaways";
@@ -12,6 +13,8 @@ import { loadArtwork } from "./artwork";
 import { partsOf, withoutSource } from "./export-parts";
 import { hearSound, prepareSound } from "./prepare-sound";
 import { inSteps } from "./progress";
+import { FINDING_PEOPLE } from "./export-stages";
+import type { WebCodecsExportOptions } from "./export-webcodecs";
 import {
   exportSize,
   FRAME_RATE,
@@ -142,7 +145,11 @@ async function renderClip({
   const { width, height } = exportSize(styled.aspect, resolution);
   // A canvas never waits, so have the caption face and pictures ready first.
   await loadFonts(neededFonts(styled, clip));
-  await Promise.all([loadLogo(styled.logo), loadArtwork(styled)]);
+  await Promise.all([
+    loadLogo(styled.logo),
+    loadArtwork(styled),
+    loadBackground(styled),
+  ]);
   signal.throwIfAborted();
   const project = await hearSound(styled, clip, sourceBlob, signal, onStage);
   const sound = await prepareSound(project, clip, sourceBlob, signal, onStage);
@@ -152,6 +159,15 @@ async function renderClip({
     signal.throwIfAborted();
     const films = await openFilms(project, clip, kept, signal);
     const still = cutaways.filter(({ film }) => !film);
+    const findPeople: WebCodecsExportOptions["findPeople"] = async (
+      found,
+      times,
+      signal,
+    ) => {
+      onStage?.(FINDING_PEOPLE);
+      const { cutPictures } = await import("./cut-pictures");
+      return cutPictures(found, times, { project, clip, signal });
+    };
     try {
       const result =
         films !== null &&
@@ -172,6 +188,7 @@ async function renderClip({
           maxOutputBytes: options.maxOutputBytes,
           onProgress,
           onStage,
+          findPeople: needsCutouts(project, clip) ? findPeople : undefined,
           prepareFrame: async (time) => {
             await films?.at(time);
             await pictures.at(still, time);
@@ -183,6 +200,7 @@ async function renderClip({
             frameWidth,
             frameHeight,
             pictureTime,
+            cutout,
           ) =>
             drawFrame(
               context,
@@ -192,7 +210,7 @@ async function renderClip({
               frameWidth,
               frameHeight,
               clip,
-              { pictureTime, films: films?.picture },
+              { pictureTime, films: films?.picture, cutout },
             ),
         }));
       signal.throwIfAborted();

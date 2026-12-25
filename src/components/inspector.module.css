@@ -63,6 +63,12 @@
   margin-top: 10px;
 }
 
+.soon {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
 /* How far a file is, below the button that has asked for it. */
 .preparing {
   margin-top: 14px;
@@ -189,7 +195,12 @@
   object-fit: cover;
 }
 
-.look:hover {
+.look svg {
+  display: block;
+  width: 100%;
+}
+
+.look:hover:not(:disabled) {
   box-shadow: 0 0 0 1px var(--line-strong);
 }
 

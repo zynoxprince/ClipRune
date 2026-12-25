@@ -69,6 +69,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 - **Zoom in where it matters.** Double-click something in the preview, or press `4`, and the picture glides closer to it from there on, in every layout and also while it plays. Do the same again to zoom out. In recorded screens, **Zoom in for me** does it wherever something happens.
 - **Switch the views of a split screen while it plays**, like a live director: press `1` for both, `2` or `3` for one of them. They glide from one to the other, or change with a hard cut. Or let ClipRune do it, for a screen with a camera and for two people who talk.
 - **Face framing** keeps people in the picture and turns to whoever talks, or gives each view of a split screen to one of them, for one clip or for all. Or move the crop yourself with focus points.
+- **Change what is behind people**, without a green screen: blur the room, make it darker or black and white, or put a color or a picture there. Or let **big letters stand behind somebody**.
 - **Text and emoji** at any moment and place: press `T`, write, then drag, size and turn it right on the picture. Titles, notes, labels and "Follow for more", in six looks or your own, for one clip or for all.
 - Color looks, slow push and punch-in movement, a progress bar, your handle and a logo.
 - **B-roll** while the voice goes on: your own videos and pictures, over the whole frame or half of it, or pictures drawn by an AI model for what is being said. Videos can be heard, too, as loud as you like.
@@ -95,7 +96,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 **And it is made to be used**
 
-- **Install it** like an app, and it works without a connection. One button brings the tools for MP4, MP3, faces and speech ahead of time. The installed app also opens videos from your files, and takes the ones that other apps share with it.
+- **Install it** like an app, and it works without a connection. One button brings the tools for MP4, MP3, faces, backgrounds and speech ahead of time. The installed app also opens videos from your files, and takes the ones that other apps share with it.
 - Projects are saved in the browser as you go. Backups are small files that open on other devices.
 - Works on phones, with a keyboard and with screen readers, in a light and a dark theme.
 
@@ -103,15 +104,15 @@ More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face fram
 
 ## What leaves your device
 
-| What you do                                                                                                                       | Where it happens                                                                |
-| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Recording, converting, editing, previews, finding clips and chapters on the device, pauses, face framing, drafts, covers, exports | In your browser                                                                 |
-| Translating with **This device**                                                                                                  | In your browser, which may download a language pack the first time              |
-| Transcribing with Whisper                                                                                                         | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
-| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                                              | The **sound** goes to OpenRouter and the model's provider                       |
-| Finding clips and chapters, writing posts, picking key words, planning B-roll and translating with AI                             | The **text** goes to OpenRouter and the model's provider                        |
-| Drawing pictures with AI                                                                                                          | The **description** of the picture goes there                                   |
-| Importing a link                                                                                                                  | Your browser downloads the file from that address                               |
+| What you do                                                                                                                                    | Where it happens                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Recording, converting, editing, previews, finding clips and chapters on the device, pauses, face framing, backgrounds, drafts, covers, exports | In your browser                                                                 |
+| Translating with **This device**                                                                                                               | In your browser, which may download a language pack the first time              |
+| Transcribing with Whisper                                                                                                                      | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
+| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                                                           | The **sound** goes to OpenRouter and the model's provider                       |
+| Finding clips and chapters, writing posts, picking key words, planning B-roll and translating with AI                                          | The **text** goes to OpenRouter and the model's provider                        |
+| Drawing pictures with AI                                                                                                                       | The **description** of the picture goes there                                   |
+| Importing a link                                                                                                                               | Your browser downloads the file from that address                               |
 
 The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips and translating with AI pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
 
@@ -128,7 +129,7 @@ npm run dev
 
 Open **http://localhost:3000**. The ONNX flag skips native GPU binaries that are not used here; in PowerShell, set `$env:ONNXRUNTIME_NODE_INSTALL="skip"` first.
 
-Installing copies the video converter, the speech engine and the face framing runtime into `public/`, and downloads and verifies two small face models. These files are not in Git. If you install with scripts disabled, run `npm run postinstall` before you start or build.
+Installing copies the video converter, the speech engine and the face framing runtime into `public/`, and downloads and verifies four small models that find faces and people. These files are not in Git. If you install with scripts disabled, run `npm run postinstall` before you start or build.
 
 **Vercel:** import the repository, choose the Next.js preset with Node.js 22 or later, and keep the commands from `vercel.json`. There is no key or database to set up.
 
@@ -154,6 +155,7 @@ Installing copies the video converter, the speech engine and the face framing ru
 - **Private windows** keep at most about 2 GB of files in memory, which limits long exports.
 - **Storage.** Browsers may clear their storage when space runs out, and there is no cloud sync. Safari also clears it when a page has not been used for a week, unless it is on the home screen. Keep your original video, and download backups. Own pictures and music are not part of a backup.
 - **Suggestions are suggestions.** Scores don't predict views, transcripts contain mistakes (and speech recognition invents words over noise), and faces can be missed or mixed up. Look at a clip before you post it.
+- **People and their background.** Somebody is told from the room by a small model, picture by picture. That works best up to about 4 meters away. Hair and fingers can get lost, and an animal or a cup close to the camera can count as a person. Don't rely on it to hide something private.
 - ClipRune does not publish for you, and does not download from sites like YouTube. See [link import](docs/EDITING-TOOLS.md#long-videos-and-links) for what is possible.
 
 ## Develop
@@ -171,7 +173,7 @@ npm run test:e2e   # needs ffmpeg and ffprobe
 - **IndexedDB** for projects, videos, recordings, pictures and music, each in a store of its own. Zod checks everything that is read from files, models and storage.
 - **Canvas** with one renderer for previews, thumbnails, covers and exports, so they cannot differ.
 - **Mediabunny and WebCodecs** to read, decode and encode; **MediaRecorder** as a fallback; **FFmpeg.wasm** for files that a browser cannot read, for MP3, and for AAC where the browser has no encoder.
-- **Web Workers** for speech recognition (Transformers.js, Whisper), listening for pauses, faces (MediaPipe), joining a screen with a camera, and conversion. A **service worker** keeps the studio on the device.
+- **Web Workers** for speech recognition (Transformers.js, Whisper), listening for pauses, faces and people (MediaPipe), joining a screen with a camera, and conversion. A **service worker** keeps the studio on the device.
 - **Vitest and Playwright.** Browser tests export real files and measure them with FFmpeg: frames, colors, timing of the sound, loudness. They make their own media, answer AI requests themselves, and check accessibility in both themes.
 
 | Document                                                                                                | About                                              |

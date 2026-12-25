@@ -1,5 +1,6 @@
-import { ASPECTS, type Clip, type Project } from "./types";
+import { ASPECTS, type Clip, type Project, type TextOverlay } from "./types";
 import { artworkOf, behindArtwork } from "./artwork";
+import { brollAlpha } from "./broll";
 import { zoomFrameRect, type FrameRect } from "./framing";
 import {
   drawBlurredBackdrop,
@@ -17,6 +18,13 @@ import {
 import { drawCaption } from "./caption-render";
 import { clipIn, shownLanguage } from "./clip-languages";
 import { focusTime } from "./crop-motion";
+import type { Cutout } from "./cutout-protocol";
+import {
+  drawBehindPeople,
+  stagingOf,
+  type Layer,
+  type Staging,
+} from "./cutout-render";
 import type { ClipRange } from "./cuts";
 import { drawLogo } from "./logo";
 import {
@@ -41,7 +49,7 @@ import { cropRect } from "./pictures";
 import { drawingAt, glideAt, mix, type DrawnView } from "./scene-motion";
 import { smallOne } from "./split-panels";
 import { followedAt, isShared, panelsAt, splitPlaces } from "./split-view";
-import { drawTexts, type DrawnText } from "./text-render";
+import { drawTexts, textsAt, type DrawnText } from "./text-render";
 import { changeAt } from "./transitions";
 import { drawWave } from "./wave-render";
 export function outputSize(project: Project, height = 1280) {
@@ -113,6 +121,8 @@ type Drawn = {
   picture: OverlayBox & { radius?: number };
   /** The part of it that still needs the project's look. */
   ungraded?: OverlayBox;
+  /** Views of the video in it, the topmost last. */
+  layers?: Layer[];
 };
 /** In shares of a card's short side. */
 const CARD_SHADOW = 0.09;
@@ -145,12 +155,14 @@ function drawVideo(
     half,
     steps,
     filter,
+    staging,
   }: {
     /** A picture has the other half of the frame. */
     half: boolean;
     /** The look of what is drawn around a video that is shown as a whole. */
     steps: ReturnType<typeof lookSteps>;
     filter?: string;
+    staging?: Staging;
   },
 ): Drawn {
   const { frameMode, audioOnly } = project;
@@ -176,12 +188,24 @@ function drawVideo(
     }
     if (audioOnly)
       drawStillBackdrop(ctx, behindArtwork(video), crop, width, height, own);
-    else drawBlurredBackdrop(ctx, video, crop, width, height, own);
+    else {
+      // Nothing of it is sharp, so it can be put together in a small size.
+      const scale = Math.min(1, BACKDROP_SIDE / Math.max(width, height));
+      const staged = staging?.(crop, {
+        width: width * scale,
+        height: height * scale,
+      });
+      const back = staged ? { ...crop, ...allOf(staged) } : crop;
+      drawBlurredBackdrop(ctx, staged ?? video, back, width, height, own);
+    }
     if (opacity < 1) ctx.restore();
   }
   const card = frameMode === "card" && !half;
   for (const view of views)
-    drawView(ctx, video, view, { shift, filter, steps: card ? steps : [] });
+    drawView(ctx, video, view, {
+      ...{ shift, filter, staging },
+      steps: card ? steps : [],
+    });
   const area = { x: 0, y: 0, width, height };
   const drawn = alone
     ? { ...place, x: place.x + shift }
@@ -190,8 +214,21 @@ function drawVideo(
     picture: blurred ? area : drawn,
     // Cards are in their final colors already.
     ...(!card && { ungraded: alone || !blurred ? drawn : area }),
+    layers: views.map((view) => shifted(view, shift)),
   };
 }
+/** Enough for something this soft, whatever size the frame has. */
+const BACKDROP_SIDE = 480;
+const allOf = ({ width, height }: Size) => ({
+  ...{ sx: 0, sy: 0 },
+  ...{ sw: width, sh: height },
+});
+/** A view while everything moves to the side. */
+const shifted = (
+  { place, crop, opacity }: DrawnView,
+  shift: number,
+): Layer => ({ place: { ...place, x: place.x + shift }, crop, opacity });
+
 function drawView(
   ctx: CanvasRenderingContext2D,
   video: Source,
@@ -200,28 +237,36 @@ function drawView(
     shift,
     filter,
     steps,
+    staging,
   }: {
     shift: number;
     filter?: string;
     /** Absent if a card gets its look later, with everything around it. */
     steps?: ReturnType<typeof lookSteps>;
+    /** Changes what is behind people. */
+    staging?: Staging;
   },
 ) {
   const { x, y, width: dw, height: dh, radius } = place;
   if (dw < 1 || dh < 1) return;
-  const r = { ...crop, dx: x + shift, dy: y, dw, dh };
+  const staged = staging?.(crop, place);
+  const picture = staged ?? video;
+  const r = {
+    ...(staged ? allOf(staged) : crop),
+    ...{ dx: x + shift, dy: y, dw, dh },
+  };
   if (radius && radius >= 1) {
-    drawCard(ctx, video, r, { radius, steps, filter });
+    drawCard(ctx, picture, r, { radius, steps, filter });
     return;
   }
   if (opacity === 1 && !filter) {
-    drawRect(ctx, video, r);
+    drawRect(ctx, picture, r);
     return;
   }
   ctx.save();
   ctx.globalAlpha = opacity;
   if (filter) ctx.filter = filter;
-  drawRect(ctx, video, r);
+  drawRect(ctx, picture, r);
   ctx.restore();
 }
 
@@ -317,11 +362,14 @@ export function drawFrame(
   {
     pictureTime,
     films,
+    cutout,
   }: {
     /** When the picture of a source that is not a video element began. */
     pictureTime?: number;
     /** Videos among the cutaways, as they are right now. */
     films?: Films;
+    /** Who is in this very picture. Without it, everything stays as it is. */
+    cutout?: Cutout;
   } = {},
 ): FrameTexts {
   ctx.direction = "ltr";
@@ -362,6 +410,10 @@ export function drawFrame(
   const settled: Project = beside
     ? { ...project, splitChange: "cut" }
     : project;
+  const staging =
+    shown && source
+      ? stagingOf(project, { video: shown, source, cutout })
+      : undefined;
   let drawn: Drawn[] = [];
   if (shown && source)
     drawn = [
@@ -370,21 +422,24 @@ export function drawFrame(
         // Under a picture that fades, all of it gets its look at the end.
         steps: cutaway && !half && !filter ? [] : steps,
         filter,
+        staging,
       }),
     ];
   else if (project.demo) drawn = [drawDemo(ctx, project, moment, area)];
   if (half) {
     ctx.restore();
-    const move = (box: OverlayBox) => ({
+    const move = <Box extends OverlayBox>(box: Box): Box => ({
       ...box,
       x: box.x + half.x,
       y: box.y + half.y,
     });
-    drawn = drawn.map(({ picture, ungraded }) => ({
+    drawn = drawn.map(({ picture, ungraded, layers }) => ({
       picture: move(picture),
       ungraded: ungraded && move(ungraded),
+      layers: layers?.map((layer) => ({ ...layer, place: move(layer.place) })),
     }));
   }
+  const layers = drawn.flatMap(({ layers = [] }) => layers);
   if (filter && !source && project.demo) {
     ctx.save();
     ctx.filter = filter;
@@ -394,9 +449,17 @@ export function drawFrame(
   if (cutaway) {
     const place = cutawayArea(project, cutaway, aimed, width, height);
     drawCutaway(ctx, cutaway, time, width, height, place, filter);
+    layers.push({
+      place,
+      opacity: beside ? 1 : brollAlpha(cutaway.item, time),
+    });
     const corner = beside ? smallOne(panels) : undefined;
     if (corner !== undefined && shown && source)
-      drawSmall(ctx, shown, source, project, moment, frame, corner, filter);
+      layers.push(
+        drawSmall(ctx, shown, source, project, moment, frame, corner, {
+          ...{ filter, staging },
+        }),
+      );
     drawn = half
       ? [...drawn, { picture: place, ungraded: place }]
       : [{ picture: frame, ungraded: frame }];
@@ -429,6 +492,19 @@ export function drawFrame(
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
   }
+  const written = clip && clipIn(clip, shownLanguage(project));
+  const write = (texts: TextOverlay[] = []) =>
+    drawTexts(ctx, project, texts, range, time, width, height);
+  const below = written?.texts?.filter(({ behind }) => behind);
+  const textsBelow = textsAt(below, range, time).length
+    ? drawBehindPeople(
+        ctx,
+        () => write(below),
+        { source, cutout },
+        layers,
+        frame,
+      )
+    : [];
   const logo = drawLogo(ctx, project, width, height);
   const handle = drawHandle(ctx, project, width, height, logo);
   const small = cornerPanel(project, panels, aimed, cutaway);
@@ -436,7 +512,6 @@ export function drawFrame(
   drawProgressBar(ctx, project, range, time, width, height);
   const wave = drawWave(ctx, project, range, time, width, height);
   const column = textColumn(project, width, height);
-  const written = clip && clipIn(clip, shownLanguage(project));
   const headline =
     written &&
     inColumn(ctx, project, column, width, (words) =>
@@ -457,16 +532,8 @@ export function drawFrame(
   const caption = inColumn(ctx, captioned, lines, width, (words) =>
     drawCaption(ctx, words, time, lines.width, height, clip),
   );
-  const texts = drawTexts(
-    ctx,
-    project,
-    written?.texts,
-    range,
-    time,
-    width,
-    height,
-  );
-  return { headline, caption, wave, texts };
+  const texts = write(written?.texts?.filter(({ behind }) => !behind));
+  return { headline, caption, wave, texts: [...textsBelow, ...texts] };
 }
 
 /**
@@ -505,8 +572,8 @@ function drawSmall(
   { time, aimed, range, change }: Moment,
   { width, height }: Size,
   small: 0 | 1,
-  filter?: string,
-) {
+  options: { filter?: string; staging?: Staging },
+): Layer {
   const { place, focus, zoom } = splitPlaces(project, aimed, width, height)[
     small
   ];
@@ -514,12 +581,10 @@ function drawSmall(
     cropRect(project, source, place, focus, zoom),
     motionZoom(project, time, range) * change.zoom,
   );
-  drawView(
-    ctx,
-    video,
-    { place, crop, opacity: 1 },
-    { shift: change.shift * width, filter },
-  );
+  const view = { place, crop, opacity: 1 };
+  const shift = change.shift * width;
+  drawView(ctx, video, view, { ...options, shift });
+  return shifted(view, shift);
 }
 
 /** The view that lies on the other one, unless a picture covers both. */

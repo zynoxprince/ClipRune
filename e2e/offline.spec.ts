@@ -4,6 +4,7 @@ import path from "node:path";
 import { getSpeechModel } from "../src/lib/speech-models";
 import { expectAccessible } from "./helpers/accessible";
 import { drawnConversation } from "./helpers/drawn-people";
+import { colors } from "./helpers/preview-colors";
 import {
   keptVersion,
   startStudio,
@@ -126,7 +127,7 @@ test("one click brings all tools, which then need no connection", async ({
   await expect(tools(page)).toHaveText([
     "Editing, previews and WebM exportsReady",
     /^Exporting MP4 and MP3\d+ MB$/,
-    /^Keeping people in the picture\d+ MB$/,
+    /^Finding faces and people\d+ MB$/,
     /^Transcribing with Whisper Tiny\d+ MB$/,
   ]);
   await page.getByRole("button", { name: /^Get everything ready · / }).click();
@@ -147,6 +148,13 @@ test("one click brings all tools, which then need no connection", async ({
   );
   await button(page, "Apply to this clip").click();
   await expect(studio(page)).toHaveCount(0);
+  await button(page, "Effects").click();
+  await page
+    .getByRole("group", { name: "Behind people" })
+    .getByRole("button", { name: "Color", exact: true })
+    .click();
+  await button(page, "Green screen").click();
+  await expect.poll(() => colors(page, [0.05, 0.05])).toEqual(["green"]);
   await page.getByLabel("Clip end seconds").fill("2");
   expect(
     await exportClip(page, "mp4", testInfo.outputPath("offline.mp4")),

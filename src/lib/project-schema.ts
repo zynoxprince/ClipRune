@@ -248,6 +248,13 @@ const visualSchema = z.object({
   contrast: z.number().min(50).max(150).optional(),
   saturation: z.number().min(0).max(200).optional(),
   vignette: percent.optional(),
+  behindPeople: z
+    .enum(["keep", "blur", "dark", "mono", "color", "picture"])
+    .optional(),
+  behindStrength: percent.optional(),
+  behindColor: hexColor.or(z.literal("accent")).optional(),
+  behindPicture: picture(PROJECT_LIMITS.artworkCharacters).optional(),
+  behindAlways: z.boolean().optional(),
   motion: z.enum(["none", "push", "punch"]).optional(),
   transition: z.enum(["none", "flash", "fade", "zoom", "slide"]).optional(),
   progressBar: z.enum(["none", "top", "bottom"]).optional(),
@@ -302,6 +309,7 @@ const text = z
     align: z.enum(["left", "center", "right"]).optional(),
     angle: z.number().min(-180).max(180).optional(),
     animation: z.enum(["none", "pop", "fade", "rise", "type"]).optional(),
+    behind: z.literal(true).optional(),
   })
   .refine((t) => t.end > t.start);
 const sound = z.object({

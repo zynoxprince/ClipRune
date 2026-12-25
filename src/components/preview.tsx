@@ -1,5 +1,14 @@
 "use client";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  cutoutAt,
+  cutoutSoon,
+  needsCutouts,
+  peopleArea,
+} from "@/lib/behind-people";
+import { missingTool } from "@/lib/connection";
+import type { CutoutPlayer } from "@/lib/cutout-player";
+import { endCutoutNews, tellCutoutNews, tellResting } from "@/lib/cutout-state";
 import { createFilmPlayer, type FilmPlayer } from "@/lib/film-player";
 import { drawFrame, outputSize, type FrameTexts } from "@/lib/render";
 import type { OverlayBox } from "@/lib/overlay-render";
@@ -30,6 +39,7 @@ export function Preview({
   playing = false,
   speed = 1,
   mediaFrame = 0,
+  isCovered = false,
   onText,
 }: {
   project: Project;
@@ -40,6 +50,8 @@ export function Preview({
   playing?: boolean;
   speed?: number;
   mediaFrame?: number;
+  /** Something else shows the same video, so this stays as it is until then. */
+  isCovered?: boolean;
   /** Tells what can be grabbed, whenever the picture rests. */
   onText?: (text: TextPlacement) => void;
 }) {
@@ -66,9 +78,41 @@ export function Preview({
       player.close();
     };
   }, [project.id, hasFilms]);
+  const people = useRef<CutoutPlayer>(undefined);
+  const hasPeople = useLingering(needsCutouts(project, clip)) && !isCovered;
+  useEffect(() => {
+    if (!hasPeople) return;
+    let player: CutoutPlayer | undefined;
+    let isOver = false;
+    const open = async () => {
+      tellCutoutNews({ isLoading: true, problem: undefined });
+      try {
+        const { createCutoutPlayer } = await import("@/lib/cutout-player");
+        if (isOver) return;
+        player = createCutoutPlayer({
+          onPicture: () => drawAgain.current?.(),
+          onState: tellCutoutNews,
+        });
+        people.current = player;
+        tellCutoutNews({ isLoading: false, retry: player.retry });
+        drawAgain.current?.();
+      } catch {
+        if (isOver) return;
+        const problem = missingTool("What finds people in a picture");
+        tellCutoutNews({ isLoading: false, problem, retry: () => void open() });
+      }
+    };
+    void open();
+    return () => {
+      isOver = true;
+      people.current = undefined;
+      player?.close();
+      endCutoutNews();
+    };
+  }, [hasPeople]);
   useEffect(() => {
     const element = canvas.current;
-    if (!element) return;
+    if (!element || isCovered) return;
     const context = element.getContext("2d");
     if (!context) return;
     const video = videoRef.current;
@@ -97,7 +141,8 @@ export function Preview({
       // there, the one before stays: a dark one would flicker at every cut.
       const isUnderway =
         !!video && ((video.seeking && !isReady) || isLate(video));
-      if (isUnderway && video.currentSrc === seen.current) return;
+      const isKept = isUnderway && video.currentSrc === seen.current;
+      if (isKept && !people.current?.hasNews()) return;
       const frameTime = playing
         ? (video?.currentTime ?? time + ((now - started) / 1000) * speed)
         : time;
@@ -108,19 +153,30 @@ export function Preview({
         speed: playing ? speed : 0,
       });
       if (films.current?.isUnderway() && !blank.current) return;
-      seen.current = isReady && !project.audioOnly ? video.currentSrc : "";
+      const cut =
+        video &&
+        people.current?.follow(video, {
+          wishes: (playing ? cutoutSoon : cutoutAt)(shown, clip, frameTime),
+          area: peopleArea(project),
+          ...{ isThere: isReady && !isUnderway, isResting: !playing },
+        });
+      const isComing = isKept || people.current?.isUnderway();
+      if (!cut && isComing && !blank.current) return;
+      const isSeen = cut || (isReady && !project.audioOnly);
+      seen.current = isSeen ? video!.currentSrc : "";
       blank.current = false;
       const text = drawFrame(
         context,
-        video,
+        cut?.picture ?? video,
         shown,
         frameTime,
         size.width,
         size.height,
         written,
-        { films: films.current?.picture },
+        { films: films.current?.picture, ...cut },
       );
       if (playing) return;
+      if (people.current && video) tellResting(video, cut || undefined);
       const place = (box?: OverlayBox) => box && asShares(box, size);
       report.current?.({
         headline: place(text.headline),
@@ -150,7 +206,17 @@ export function Preview({
       cancelAnimationFrame(frame);
       video?.removeEventListener("seeked", arrived);
     };
-  }, [project, clip, time, videoRef, playing, speed, mediaFrame, fontRevision]);
+  }, [
+    project,
+    clip,
+    time,
+    videoRef,
+    playing,
+    speed,
+    mediaFrame,
+    isCovered,
+    fontRevision,
+  ]);
   return (
     <canvas
       ref={canvas}
@@ -159,4 +225,23 @@ export function Preview({
       aria-label="Video preview with current framing and captions"
     />
   );
+}
+
+/** So long, in milliseconds, something is kept that nobody needs anymore. */
+const LINGER = 20_000;
+/**
+ * Whether something is needed, or was until a moment ago. Whoever compares two
+ * settings goes back and forth, and should not have to wait each time.
+ */
+function useLingering(isNeeded: boolean): boolean {
+  const [wasNeeded, setWasNeeded] = useState(isNeeded);
+  useEffect(() => {
+    if (isNeeded === wasNeeded) return;
+    const timer = setTimeout(
+      () => setWasNeeded(isNeeded),
+      isNeeded ? 0 : LINGER,
+    );
+    return () => clearTimeout(timer);
+  }, [isNeeded, wasNeeded]);
+  return isNeeded || wasNeeded;
 }

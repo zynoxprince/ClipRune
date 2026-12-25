@@ -6,6 +6,7 @@ import { demoProject } from "../src/lib/demo";
 import { headlineSpan } from "../src/lib/overlay-render";
 import { projectSchema } from "../src/lib/project-schema";
 import {
+  bigBehind,
   copyToClips,
   dragText,
   followEdges,
@@ -81,6 +82,23 @@ describe("a new text", () => {
       ...{ id: "new", text: NEW_TEXT, start: 20, end: 23 },
       ...{ style: "outline", font: "anton", y: 62, size: 9 },
     });
+  });
+  it("is in front, although others are behind people", () => {
+    const like = text({ behind: true });
+    const next = add(20, clip({ texts: [like] }), { like });
+    expect(next.behind).toBeUndefined();
+    expect(
+      projectSchema.shape.clips.element.parse(clip({ texts: [like, next] }))
+        .texts,
+    ).toEqual([like, next]);
+  });
+  it("can be big letters behind people", () => {
+    const item = bigBehind(add(12, clip(), { text: "Quit it" }));
+    expect(item).toMatchObject({ behind: true, text: "Quit it", start: 12 });
+    expect(item.size).toBeGreaterThan(12);
+    expect(item.size).toBeLessThanOrEqual(largestSize(item.text));
+    // They are where heads are, and not where captions are.
+    expect(item.y).toBeLessThan(40);
   });
   it("covers neither captions nor a title nor other words", () => {
     for (const captionPosition of [30, 44, 76])

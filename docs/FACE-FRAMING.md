@@ -76,9 +76,12 @@ The runtime is pinned to `@mediapipe/tasks-vision@0.10.35`. It runs two models f
 
 |                                                       |      Bytes |
 | ----------------------------------------------------- | ---------: |
-| Everything that is prepared, for two kinds of workers | 26,939,726 |
-| What one browser loads, once                          | 15,464,065 |
+| Everything that is prepared, for two kinds of workers | 27,439,440 |
+| What one browser loads for faces, once                | 15,464,065 |
 | … of which are the two models                         |  3,988,342 |
+| What it loads besides to change the background        |    499,714 |
+
+The same runtime also tells people from [what is behind them](EDITING-TOOLS.md#behind-people), with two other models of MediaPipe: `selfie_segmenter` for upright and square pictures, and `selfie_segmenter_landscape` for wide ones (both float16, version 1, Apache-2.0). How that works is in the [development notes](DEVELOPMENT.md#people-and-their-background). Without face framing, it loads 11,975,437 bytes.
 
 A bundler may start a classic worker although a module was asked for, so the worker checks what it is before it chooses a runtime. The app serves all files itself, checks the hash of each model again before using it, and asks no other host for anything.
 

@@ -295,10 +295,22 @@ export function newText(
     const place = freePlace(project, clip, range, item);
     return { id, ...range, ...item, ...place, ...TEXT_LOOKS[0].look };
   }
-  // One after another they share a place, but not at the same time.
-  const item = { ...like, id, ...range, text };
+  // One after another they share a place, but not at the same time. New ones
+  // are in front, or somebody could cover them who is not even seen yet.
+  const item = { ...like, id, ...range, text, behind: undefined };
   return { ...item, ...freePlace(project, clip, range, item, like) };
 }
+
+/** As big letters behind people, who cover a part of them but not all. */
+export const bigBehind = (item: TextOverlay): TextOverlay => ({
+  ...withLook(item, {
+    style: "shadow",
+    color: "#ffffff",
+    font: "anton",
+    animation: "fade",
+  }),
+  ...{ behind: true, size: 18, x: 50, y: 30 },
+});
 
 /** What a text says, whether or not that is what somebody wrote first. */
 const saidBy = (clip: Clip, { id, text }: TextOverlay) =>

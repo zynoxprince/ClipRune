@@ -1,7 +1,14 @@
 import fixWebmDuration from "fix-webm-duration";
+import {
+  cutoutAt,
+  cutoutSoon,
+  needsCutouts,
+  peopleArea,
+} from "./behind-people";
 import { cutAt, outputDuration, outputTimeAt, speedOf } from "./cuts";
+import type { CutoutPlayer } from "./cutout-player";
 import { ExportSizeLimitError } from "./export-budget";
-import { RECORDING, WAITING_FOR_TAB } from "./export-stages";
+import { FINDING_PEOPLE, RECORDING, WAITING_FOR_TAB } from "./export-stages";
 import { createFilmPlayer } from "./film-player";
 import {
   AUDIO_BITRATE,
@@ -18,6 +25,8 @@ import { itsPicture, sendTo } from "./video-moves";
 import { tabIsHidden, untilVisible } from "./visible-tab";
 
 const STALL_TIMEOUT_MS = 20_000;
+/** Whoever looks closer at a part of a picture needs all of its points. */
+const LONGEST_SIDE = 4096;
 
 export function chooseRecordingMime(
   format: "mp4" | "webm",
@@ -110,10 +119,34 @@ export async function recordClip({
   const films = createFilmPlayer(project.id);
   const follow = (time: number, speed: number) =>
     films.follow({ items: project.broll ?? [], clip, time, speed });
-  const draw = (time: number) =>
-    drawFrame(ctx, video ?? null, project, time, width, height, clip, {
+  /** Finds people, if anything in the clip has to know about them. */
+  let people: CutoutPlayer | undefined;
+  /** What has to be known about them at a moment, or right after it. */
+  const aboutPeople = (time: number) => ({
+    wishes: cutoutSoon(project, clip, time),
+    area: peopleArea(project),
+  });
+  const draw = (time: number, isResting = false) => {
+    const cut =
+      video &&
+      people?.follow(video, {
+        ...aboutPeople(time),
+        ...{ isThere: true, isResting },
+      });
+    // What is behind them must not be seen, so rather nothing changes.
+    if (people && !cut && cutoutAt(project, clip, time)) return;
+    const picture = cut?.picture ?? video ?? null;
+    drawFrame(ctx, picture, project, time, width, height, clip, {
       films: films.picture,
+      ...cut,
     });
+  };
+  let failure: Error | undefined;
+  const fail = (error: Error) => {
+    failure ??= error;
+    video?.pause();
+    stopRecorder();
+  };
   let video: HTMLVideoElement | undefined;
   let audio: AudioContext | undefined;
   let stage: SoundStage | undefined;
@@ -146,7 +179,19 @@ export async function recordClip({
     await prepareFrame(clip.start);
     follow(clip.start, 0);
     await abortableMediaTask(films.ready(), signal);
-    draw(clip.start);
+    if (video && needsCutouts(project, clip)) {
+      onStage?.(FINDING_PEOPLE);
+      const { createCutoutPlayer } = await import("./cutout-player");
+      people = createCutoutPlayer({
+        longest: LONGEST_SIDE,
+        onState({ problem }) {
+          if (problem) fail(new Error(problem));
+        },
+      });
+      const found = people.ready(video, aboutPeople(clip.start));
+      await abortableMediaTask(found, signal, Infinity);
+    }
+    draw(clip.start, true);
     stream = canvas.captureStream(30);
     if (video || addsSound(sound)) {
       audio = new AudioContext();
@@ -181,12 +226,6 @@ export async function recordClip({
     recorder = running;
     const chunks: Blob[] = [];
     let recordedBytes = 0;
-    let failure: Error | undefined;
-    const fail = (error: Error) => {
-      failure ??= error;
-      video?.pause();
-      stopRecorder();
-    };
     const result = new Promise<Blob>((resolve, reject) => {
       running.ondataavailable = ({ data }) => {
         if (!data.size) return;
@@ -211,6 +250,8 @@ export async function recordClip({
     });
     // A playback failure can happen before we await the recorder result.
     void result.catch(() => {});
+    // Something that is needed may have ended while the rest got ready.
+    if (failure) throw failure;
     signal.addEventListener("abort", stopRecorder, { once: true });
     onStage?.(RECORDING);
     running.start(1000);
@@ -293,6 +334,10 @@ export async function recordClip({
         if (held) void held.suspend();
         const land = async () => {
           await itsPicture(source);
+          // If nobody can be found anymore, the recording has ended by now.
+          await people
+            ?.ready(source, aboutPeople(skipped.end))
+            .catch(() => undefined);
           if (!away) await held?.resume();
           stage?.landed();
           jumping = false;
@@ -329,6 +374,7 @@ export async function recordClip({
     // Stop capture resources before conversion to reduce memory and CPU use.
     video?.pause();
     films.close();
+    people?.close();
     stream.getTracks().forEach((track) => track.stop());
     if (mimeType.startsWith("video/webm"))
       blob = await fixWebmDuration(blob, duration * 1000, { logger: false });
@@ -364,6 +410,7 @@ export async function recordClip({
     stream?.getTracks().forEach((track) => track.stop());
     stage?.close();
     films.close();
+    people?.close();
     await audio?.close();
   }
 }

@@ -9,6 +9,7 @@ import { PROJECT_LIMITS } from "@/lib/project-limits";
 import { soundsFor } from "@/lib/sound-settings";
 import { betweenIn, shotsOf, TRANSITIONS } from "@/lib/transitions";
 import type { Clip, Motion, Project, VisualSettings } from "@/lib/types";
+import { BehindControls } from "./behind-controls";
 import { BetweenChoice } from "./between-choice";
 import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
 import { Choice, CornerField, Slider } from "./controls";
@@ -123,6 +124,8 @@ export function EffectsPanel({
           <RotateCcw size={12} /> Reset adjustments
         </button>
       )}
+
+      <BehindControls project={project} update={update} />
 
       <h4 className={styles.section}>Movement</h4>
       <Choice<Motion>

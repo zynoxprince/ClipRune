@@ -9,7 +9,12 @@ import {
   withWords,
 } from "@/lib/clip-languages";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
-import { copyToClips, newText, sortTexts } from "@/lib/text-overlays";
+import {
+  bigBehind,
+  copyToClips,
+  newText,
+  sortTexts,
+} from "@/lib/text-overlays";
 import { isSticker } from "@/lib/text-render";
 import { uid, type Clip, type Project, type TextOverlay } from "@/lib/types";
 
@@ -86,7 +91,7 @@ export function useTexts({
         .findLast(({ text }) => !isSticker(text))
     );
   }
-  function add(text?: string) {
+  function add(text?: string, isBehind = false) {
     const here = current();
     if (!here) return notify("Select a clip first, then add text to it.");
     const { project, clip, language, texts } = here;
@@ -95,11 +100,12 @@ export function useTexts({
         `A clip can hold up to ${PROJECT_LIMITS.textsPerClip} texts. Remove some before adding more.`,
       );
     const seen = clipIn(clip, language);
-    const item = newText(projectForClip(project, clip), seen, now(), {
+    const usual = newText(projectForClip(project, clip), seen, now(), {
       id: uid(),
       text,
       like: example(project, seen.texts ?? []),
     });
+    const item = isBehind ? bigBehind(usual) : usual;
     // Emoji are the same in every language, and words are not.
     const isShared = !language || isSticker(item.text);
     const added = change((clip) => {
