@@ -235,20 +235,80 @@ test("what somebody has said goes to where it belongs", async ({ page }) => {
   }
 });
 
+test("a recording begins and ends with the clip", async ({ page }) => {
+  test.setTimeout(90_000);
+  await microphone(page, [[[0.4, 1.35]]]);
+  // Some videos take a while until they play, and nobody talks before that.
+  await page.addInitScript(() => {
+    const { play } = HTMLMediaElement.prototype;
+    HTMLMediaElement.prototype.play = async function () {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return play.call(this);
+    };
+  });
+  await open(page, { clips: [clip("one", 1, 4)] });
+  await openVoice(page);
+  await button(dialog(page), "3 seconds").click();
+  const record = button(dialog(page), "Record");
+  const stop = button(dialog(page), "Stop");
+  const countdown = dialog(page).getByRole("timer").filter({ hasText: /^3$/ });
+
+  // Whoever is not ready yet has not said anything.
+  await record.click();
+  await expect(countdown).toBeVisible();
+  await expect(button(dialog(page), "Add to the video")).toBeDisabled();
+  await stop.click();
+  await expect(record).toBeEnabled();
+  await expect(takes(page)).toHaveCount(0);
+  await record.click();
+  await expect(countdown).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(record).toBeEnabled();
+  await expect(dialog(page)).toBeVisible();
+
+  // Nothing is left to talk about at the end, so it begins from the start.
+  await button(dialog(page), "Off").click();
+  await place(page).fill("2.8");
+  await record.dblclick();
+  await expect(clock(page)).toBeVisible();
+  expect(Number(await place(page).inputValue())).toBeLessThan(2);
+  await expect(clock(page)).toHaveText("00:01");
+  // It is over with the clip, without anybody pressing a button.
+  await expect(takes(page)).toHaveCount(1, { timeout: 10_000 });
+  near((await timesOf(takes(page)))[0], 0.4);
+  await expect(place(page)).toHaveValue("0");
+  await expect(record).toBeEnabled();
+});
+
 test("what is heard in the dialog is what the video gets", async ({ page }) => {
   test.setTimeout(90_000);
   const heard = await tapSpeakers(page);
-  await microphone(page, [[[0.5, 3.5]]]);
+  const said: Said = [
+    [0.5, 2.25],
+    [3, 3.55],
+  ];
+  await microphone(page, [said], VOICE, 1 / 50);
+  await page.addInitScript(() => {
+    const { play } = HTMLMediaElement.prototype;
+    HTMLMediaElement.prototype.play = function () {
+      Object.assign(window, { __begins: this.muted ? "silent" : "heard" });
+      return play.call(this);
+    };
+  });
+  const began = () =>
+    page.evaluate(() => (window as unknown as { __begins: string }).__begins);
   await open(page);
   await page.keyboard.press("v");
+  await expect(button(dialog(page), "Record")).toBeFocused();
   await button(dialog(page), "Off").click();
   const video = page.locator("video.source-video");
   const isMuted = () =>
     video.evaluate((video: HTMLVideoElement) => video.muted);
   await button(dialog(page), "Record").click();
   await expect(clock(page)).toBeVisible();
-  // Microphones would hear it, too.
+  // Microphones would hear it, too, from its first moment on.
   expect(await isMuted()).toBe(true);
+  expect(await began()).toBe("silent");
   await expect
     .poll(async () => Number(await place(page).inputValue()))
     .toBeGreaterThan(3.8);
@@ -258,21 +318,23 @@ test("what is heard in the dialog is what the video gets", async ({ page }) => {
 
   /** The most that comes out of the speakers while a take is played. */
   const listen = async () => {
-    const most = { voice: -200, own: -200 };
+    const most = { voice: -200, own: -200, noise: -200 };
     await button(dialog(page), "Hear Take 1").click();
     await expect
       .poll(
         async () => {
           const time = Number(await place(page).inputValue());
-          if (time > 1.4) {
+          if (time > 1.4 && time < 2.2) {
             most.voice = Math.max(most.voice, await heard(VOICE));
             most.own = Math.max(most.own, await heard(OWN));
           }
+          // Nobody says anything there.
+          if (time > 2.5) most.noise = Math.max(most.noise, await heard(3000));
           return time;
         },
         { intervals: [50] },
       )
-      .toBeGreaterThan(2.2);
+      .toBeGreaterThan(2.8);
     await button(dialog(page), "Pause").click();
     return most;
   };
@@ -284,7 +346,12 @@ test("what is heard in the dialog is what the video gets", async ({ page }) => {
   expect(together.own - usual.own).toBeGreaterThan(11);
   expect(together.own - usual.own).toBeLessThan(17);
   await button(dialog(page), "Off").last().click();
-  expect((await listen()).own).toBeLessThan(usual.own - 20);
+  const alone = await listen();
+  expect(alone.own).toBeLessThan(usual.own - 20);
+  await dialog(page)
+    .getByLabel(/^Turn down the noise behind your voice/)
+    .uncheck();
+  expect((await listen()).noise - alone.noise).toBeGreaterThan(6);
   await dialog(page).getByRole("slider", { name: "Your voice" }).fill("50");
   expect(together.voice - (await listen()).voice).toBeGreaterThan(3);
 
@@ -292,9 +359,14 @@ test("what is heard in the dialog is what the video gets", async ({ page }) => {
   await dialog(page)
     .getByLabel(/^I wear headphones/)
     .check();
+  await button(dialog(page), "As before").click();
+  await place(page).fill("0.5");
   await button(dialog(page), "Record").click();
-  await expect(clock(page)).toBeVisible();
+  await expect(clock(page)).toHaveText("00:01");
   expect(await isMuted()).toBe(false);
+  expect(await began()).toBe("heard");
+  // Nobody can talk while they listen to what they have said before.
+  expect((await heard(OWN)) - (await heard(VOICE))).toBeGreaterThan(30);
   await expect(dialog(page)).toContainText(
     "Your microphone only hears you, as long as you wear headphones.",
   );
@@ -372,6 +444,10 @@ test("a file with a voice does as well as a microphone", async ({
   await expect(button(dialog(page), "Record")).toBeDisabled();
   await expect(button(dialog(page), "Try again")).toBeEnabled();
   await place(page).fill("2");
+  // Whoever chooses no file after all only closes that window.
+  const chooser = dialog(page).getByLabel("File with your voice");
+  await chooser.dispatchEvent("cancel");
+  await expect(dialog(page)).toBeVisible();
   const file = testInfo.outputPath("My intro.wav");
   execFileSync("ffmpeg", [
     ...["-v", "error", "-f", "lavfi", "-i"],
@@ -379,11 +455,12 @@ test("a file with a voice does as well as a microphone", async ({
     // A rest without any noise, as in voices that a machine has made.
     ...["-af", "volume=0:enable='between(t,0.6,1)'", file],
   ]);
-  await dialog(page).getByLabel("File with your voice").setInputFiles(file);
+  await chooser.setInputFiles(file);
   await expect(takes(page)).toContainText("My intro");
   expect(await timesOf(takes(page))).toEqual([2, 3.5]);
   await button(dialog(page), "Delete My intro").click();
   await expect(takes(page)).toHaveCount(0);
+  await expect(dialog(page)).toContainText("Deleted “My intro”.");
   await dropFiles(page, [file], () =>
     expect(dialog(page)).toContainText(
       "Drop a file with your voice here. It begins at the playhead.",

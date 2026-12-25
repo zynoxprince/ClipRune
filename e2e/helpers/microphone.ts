@@ -15,9 +15,11 @@ export const microphone = (
   page: Page,
   said: readonly Said[],
   frequency = 1000,
+  /** How far noise goes to either side, where 1 is as loud as possible. */
+  noise = 1 / 2000,
 ) =>
   page.addInitScript(
-    ([said, frequency, { every, lasts }]) => {
+    ([said, frequency, loudest, { every, lasts }]) => {
       let volume: GainNode;
       let count = 0;
       navigator.mediaDevices.getUserMedia = async () => {
@@ -34,7 +36,7 @@ export const microphone = (
         room.buffer = context.createBuffer(1, 2 * context.sampleRate, 48_000);
         const noise = room.buffer.getChannelData(0);
         for (let at = 0; at < noise.length; at++)
-          noise[at] = (Math.random() - 0.5) / 1000;
+          noise[at] = (Math.random() * 2 - 1) * loudest;
         room.loop = true;
         room.connect(microphone);
         room.start();
@@ -57,5 +59,5 @@ export const microphone = (
           }
       };
     },
-    [said, frequency, SYLLABLE] as const,
+    [said, frequency, noise, SYLLABLE] as const,
   );

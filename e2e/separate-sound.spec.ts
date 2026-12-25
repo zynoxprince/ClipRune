@@ -193,6 +193,17 @@ test("one recorder can belong to several videos", async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
+  // A search that knows where one take ends does not have to find it out.
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...rest: unknown[]) {
+      if (message?.type === "fit")
+        document.documentElement.dataset.breaks = JSON.stringify(
+          message.breaks,
+        );
+      return Reflect.apply(send, this, [message, ...rest]);
+    };
+  });
   const zoom = await recorded(testInfo, [0, 32], [3, 4]);
   // Nobody says anything at the end of one and at the beginning of the other.
   const films = [
@@ -229,6 +240,10 @@ test("one recorder can belong to several videos", async ({
     "Fits in 2 places between 00:00.0 and 00:18.0.",
     { timeout: 30_000 },
   );
+  const breaks = await page
+    .locator("html[data-breaks]")
+    .getAttribute("data-breaks");
+  expect(JSON.parse(breaks!)).toEqual([expect.closeTo(8, 1)]);
   // One take ends exactly where the next one begins, not in some pause.
   for (const times of ["00:00.0 – 00:08.0", "00:08.0 – 00:18.0"])
     await expect(
