@@ -198,6 +198,8 @@ export const NoRecordings = ({
   onChoose: () => void;
 }) => (
   <button
+    // Where somebody goes on who has removed the last one.
+    id="add-recordings"
     className={`drop-zone ${styles.empty} ${dragging ? "dragging" : ""}`}
     onClick={onChoose}
   >

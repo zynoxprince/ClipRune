@@ -113,6 +113,28 @@ test("a recorder takes the place of the camera's microphone", async ({
   const before = await listen();
   expect(before.isMuted).toBe(false);
   expect(before.most).toBeLessThan(now.most - 40);
+  // At the end, there is nothing left to hear.
+  await place(page).fill("12");
+  await button(dialog(page), "Play").click();
+  await expect
+    .poll(async () => Number(await place(page).inputValue()))
+    .toBeLessThan(6);
+  await button(dialog(page), "Pause").click();
+
+  // Whoever moves it begins where it was found.
+  await button(dialog(page), "Place it by hand").click();
+  const begins = dialog(page).getByLabel("ZOOM0003.wav start seconds");
+  await expect(begins).toHaveValue(/^-(3|2\.99|3\.01)$/);
+  // The link is gone, but somebody with a keyboard is still there.
+  await expect(rows(page)).toBeFocused();
+  await begins.fill("1");
+  await button(dialog(page), "Back to where it fits").click();
+  await expect(rows(page)).toContainText("Fits the whole video.");
+  await expect(rows(page)).toBeFocused();
+  // Otherwise nobody could choose the same file again.
+  await expect(
+    dialog(page).getByLabel("Recordings", { exact: true }),
+  ).toHaveValue("");
 
   await use(page);
   const written = await saveVideo(page);
@@ -171,10 +193,11 @@ test("one recorder can belong to several videos", async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
-  const zoom = await recorded(testInfo, [0, 32], [5, 6]);
+  const zoom = await recorded(testInfo, [0, 32], [3, 4]);
+  // Nobody says anything at the end of one and at the beginning of the other.
   const films = [
-    await filmed(testInfo, [3, 11], {}, "Take 1.mp4"),
-    await filmed(testInfo, [16, 26], { color: "0x0000ff" }, "Take 2.mp4"),
+    await filmed(testInfo, [1, 9], {}, "Take 1.mp4"),
+    await filmed(testInfo, [13, 23], { color: "0x0000ff" }, "Take 2.mp4"),
   ];
   await page.goto("/");
   await button(page, "Import a video").click();
@@ -339,19 +362,14 @@ test("somebody else's recording does not get in by itself", async ({
     ...["-v", "error", "-f", "lavfi", "-i", "anullsrc=d=5", still],
   ]);
   await open(page, await filmed(testInfo, [3, 15]));
-  // Browsers do not play the last one, so it gets converted.
   await openTool(page, [
     await recorded(testInfo, [22, 38], [22, 38], "Other day.wav"),
     ...[broken, still, SILENT],
-    await recorded(testInfo, [5, 13], [6, 7], "Lavalier.aiff"),
   ]);
   const row = (name: string) => rows(page).filter({ hasText: name });
-  await expect(row("Lavalier.aiff")).toContainText(
-    /Fits from 00:0[123]\.\d to 00:(09\.\d|10\.0)/,
-    { timeout: 60_000 },
-  );
   await expect(row("Other day.wav")).toContainText(
     "Nothing in it sounds like this video.",
+    { timeout: 30_000 },
   );
   await expect(row("Broken.wav")).toContainText(
     "No sound could be read from this file.",
@@ -360,6 +378,17 @@ test("somebody else's recording does not get in by itself", async ({
     await expect(row(silent)).toContainText(
       "There is nothing to hear in this file.",
     );
+  await expect(button(dialog(page), "Use this sound")).toBeDisabled();
+  // Browsers do not play this one, so it gets converted.
+  const asked = page.waitForEvent("filechooser");
+  await button(dialog(page), "Add another recording").click();
+  await (
+    await asked
+  ).setFiles(await recorded(testInfo, [5, 13], [6, 7], "Lavalier.aiff"));
+  await expect(row("Lavalier.aiff")).toContainText(
+    /Fits from 00:0[123]\.\d to 00:(09\.\d|10\.0)/,
+    { timeout: 60_000 },
+  );
   // Only the one that belongs there is heard, on top of what was there.
   await button(dialog(page), "As before").click();
   await use(page);
@@ -391,13 +420,29 @@ test("nothing changes if it does not get to the end", async ({
     };
   });
   await open(page, film);
-  await openTool(page, [await recorded(testInfo, [0, 20])]);
+  const zoom = await recorded(testInfo, [0, 20]);
+  await openTool(page, [zoom]);
   await expect(rows(page)).toContainText("Fits the whole video.");
+  await button(dialog(page), "Place it by hand").click();
+  const begins = dialog(page).getByLabel("ZOOM0003.wav start seconds");
+  await begins.fill("4");
   await button(dialog(page), "Use this sound").click();
   await expect(dialog(page)).toContainText(
     /Putting the new sound into the video… \d+%/,
   );
   await expect(button(dialog(page), "Use this sound")).toBeDisabled();
+  // What is written now does not change anymore.
+  await dropFiles(page, [zoom]);
+  await expect(rows(page)).toHaveCount(1);
+  const block = (await dialog(page)
+    .getByTitle("ZOOM0003.wav: drag to move")
+    .boundingBox())!;
+  const [x, y] = [block.x + block.width / 2, block.y + block.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 150, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(begins).toHaveValue("4");
   await expect(page).toHaveTitle(/^\d+% Adding the new sound · ClipRune$/);
   await page.keyboard.press("Escape");
   await expect(button(dialog(page), "Use this sound")).toBeEnabled();
@@ -442,7 +487,11 @@ test("a dropped sound is music, or what a recorder heard", async ({
   await button(dialog(page), "Remove Our interview.wav").click();
   await expect(button(dialog(page), "Remove ZOOM0003.wav")).toBeFocused();
   await expect(rows(page)).toContainText("Fits the whole video.");
-  await button(dialog(page), "Cancel").click();
+  await button(dialog(page), "Remove ZOOM0003.wav").click();
+  await expect(
+    dialog(page).getByRole("button", { name: /^Choose a recording/ }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
 
   // Nobody calls their music like that.
