@@ -7,6 +7,13 @@ import { mp4Chapters, withMp4Chapters } from "./mp4-chapters";
 const TAG = /^ID3/;
 const MOVIE = /^.{4}(?:ftyp|moov|mdat|wide|free|skip)/s;
 
+/** Those of some marks that chapters can be made of. */
+export function chaptersAmong(marks: readonly Mark[], duration: number) {
+  const usable = usableMarks(marks, duration);
+  // A single one is only another name for all of it.
+  return usable.length > 1 ? usable : [];
+}
+
 /**
  * The chapters that a recording brings along, as podcasts have them, or streams
  * in which somebody has marked a moment.
@@ -23,9 +30,7 @@ export async function chaptersInFile(
       : MOVIE.test(kind)
         ? mp4Chapters
         : undefined;
-    const marks = read ? usableMarks(await read(file), duration) : [];
-    // A single one is only another name for all of it.
-    return marks.length > 1 ? marks : [];
+    return read ? chaptersAmong(await read(file), duration) : [];
   } catch {
     // Broken or strange ones are no reason to refuse a recording.
     return [];

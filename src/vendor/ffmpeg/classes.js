@@ -19,6 +19,7 @@ export class FFmpeg {
     #rejects = {};
     #logEventCallbacks = [];
     #progressEventCallbacks = [];
+    #writeEventCallbacks = [];
     loaded = false;
     /**
      * register worker message event handlers.
@@ -42,6 +43,7 @@ export class FFmpeg {
                     case FFMessageType.CREATE_DIR:
                     case FFMessageType.LIST_DIR:
                     case FFMessageType.DELETE_DIR:
+                    case FFMessageType.CREATE_SINK:
                         this.#resolves[id](data);
                         break;
                     case FFMessageType.LOG:
@@ -49,6 +51,9 @@ export class FFmpeg {
                         break;
                     case FFMessageType.PROGRESS:
                         this.#progressEventCallbacks.forEach((f) => f(data));
+                        break;
+                    case FFMessageType.WRITE:
+                        this.#writeEventCallbacks.forEach((f) => f(data));
                         break;
                     case FFMessageType.ERROR:
                         this.#rejects[id](data);
@@ -83,6 +88,9 @@ export class FFmpeg {
         else if (event === "progress") {
             this.#progressEventCallbacks.push(callback);
         }
+        else if (event === "write") {
+            this.#writeEventCallbacks.push(callback);
+        }
     }
     off(event, callback) {
         if (event === "log") {
@@ -90,6 +98,9 @@ export class FFmpeg {
         }
         else if (event === "progress") {
             this.#progressEventCallbacks = this.#progressEventCallbacks.filter((f) => f !== callback);
+        }
+        else if (event === "write") {
+            this.#writeEventCallbacks = this.#writeEventCallbacks.filter((f) => f !== callback);
         }
     }
     /**
@@ -233,6 +244,18 @@ export class FFmpeg {
             data: { mountPoint },
         }, trans);
     };
+    /**
+     * ClipRune: Creates a file that is not kept. What a command writes into it
+     * arrives in `write` events before the command itself is answered. A
+     * command waits if `waiting[0]` is more than `most`. That is how many bytes
+     * were handed over: whoever has taken some subtracts and notifies.
+     *
+     * @category File System
+     */
+    createSink = (path, { waiting, most } = {}, { signal } = {}) => this.#send({
+        type: FFMessageType.CREATE_SINK,
+        data: { path, waiting, most },
+    }, undefined, signal);
     /**
      * Read data from ffmpeg.wasm.
      *

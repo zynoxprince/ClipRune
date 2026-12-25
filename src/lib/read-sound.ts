@@ -33,9 +33,9 @@ export async function readSound(
       const track = await input.getPrimaryAudioTrack();
       isSilent = !track;
       if (!track || !(await track.canDecode())) return;
-      if (await hasIndex(input))
+      if (await hasIndex(input, media))
         return { media, duration: await track.computeDuration() };
-      const indexed = await withIndex(bunny, input, media);
+      const indexed = await withIndex(bunny, media);
       return indexed && (await decodable(indexed));
     } finally {
       input.dispose();

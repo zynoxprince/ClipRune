@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBlobFile } from "../src/lib/blob-file";
+import { createBlobFile, NoRoomError } from "../src/lib/blob-file";
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 const contents = async (blob: Blob) => [
@@ -82,6 +82,10 @@ describe("a file made of pieces", () => {
     await expect(writer.write({ data: bytes(2), position: 1 })).rejects.toThrow(
       "no room left for a file of this size. Free some space on this device, use a window that is not private, or be brief.",
     );
+    // Whoever would try it in another way has no more room for that.
+    await expect(
+      createBlobFile().write({ data: bytes(1), position: 0 }),
+    ).rejects.toThrow(NoRoomError);
     // An encoder that goes on anyway cannot finish without that part.
     await expect(writer.close()).rejects.toThrow();
   });

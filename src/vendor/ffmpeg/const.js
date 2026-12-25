@@ -20,4 +20,6 @@ export var FFMessageType;
     FFMessageType["LOG"] = "LOG";
     FFMessageType["MOUNT"] = "MOUNT";
     FFMessageType["UNMOUNT"] = "UNMOUNT";
+    FFMessageType["CREATE_SINK"] = "CREATE_SINK";
+    FFMessageType["WRITE"] = "WRITE";
 })(FFMessageType || (FFMessageType = {}));

@@ -4,6 +4,7 @@ import {
   boxAt,
   boxesIn,
   boxesOf,
+  isFragmented,
   joined,
   makeBox,
   u16,
@@ -40,6 +41,9 @@ describe("the boxes of an MP4", () => {
     // One cannot be smaller than its own head, whatever comes behind it.
     const small = joined(u32(4, 0), ascii("moov"), new Uint8Array(20));
     await expect(boxesOf(new Blob([small]))).rejects.toThrow("not whole");
+    // Nor can one go on behind the end, however much is in front of it.
+    const large = joined(u32(30), ascii("mdat"), new Uint8Array(10));
+    await expect(boxesOf(new Blob([box, large]))).rejects.toThrow("not whole");
   });
 
   it("are found inside of each other, by their names", () => {
@@ -58,6 +62,25 @@ describe("the boxes of an MP4", () => {
     expect(boxAt(view, all, "tref", "none")).toBeUndefined();
     expect(boxAt(view, all, "none", "chap")).toBeUndefined();
     expect(boxAt(view, undefined, "tref")).toBeUndefined();
+  });
+
+  it("tell whether a movie was written bit by bit", async () => {
+    const start = makeBox("ftyp", ascii("isom"));
+    const media = makeBox("mdat", new Uint8Array(30));
+    const header = makeBox("mvhd", new Uint8Array(100));
+    const whole = makeBox("moov", header, makeBox("trak"));
+    const pieces = makeBox("moov", header, makeBox("trak"), makeBox("mvex"));
+    const ask = (...boxes: Uint8Array<ArrayBuffer>[]) =>
+      isFragmented(new Blob(boxes));
+    expect(await ask(start, pieces, makeBox("moof"), media)).toBe(true);
+    expect(await ask(start, whole, media)).toBe(false);
+    expect(await ask(start, media, whole)).toBe(false);
+    // Another box can have that name, too.
+    expect(await ask(start, makeBox("mvex"), whole)).toBe(false);
+    expect(await ask(start, whole, makeBox("mvex"))).toBe(false);
+    expect(await ask(start, media)).toBe(false);
+    // Nothing behind its index has to be there for that.
+    expect(await ask(start, pieces, media.slice(0, 9))).toBe(true);
   });
 
   it("have numbers with the largest part first", () => {

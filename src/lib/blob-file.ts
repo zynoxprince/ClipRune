@@ -4,6 +4,8 @@ export type FileWrite = {
   position: number;
 };
 type Piece = { start: number; blob: Blob };
+/** The device is full, and trying once more in another way does not help. */
+export class NoRoomError extends Error {}
 
 /**
  * Collects a file in pieces that live outside of the memory of this page.
@@ -26,7 +28,7 @@ export function createBlobFile(
       .arrayBuffer()
       .catch((reason) => {
         // Private windows keep everything in memory.
-        throw new Error(
+        throw new NoRoomError(
           `This browser has no room left for a file of this size. Free some space on this device, use a window that is not private, ${advice}.`,
           { cause: reason },
         );

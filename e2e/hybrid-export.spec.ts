@@ -12,7 +12,7 @@ import {
 type HybridProbe = {
   commands: string[][];
   /** All that the converter is given to read. */
-  inputs: { path: string; data: number[] }[];
+  inputs: { name: string; data: Blob }[];
 };
 
 test.setTimeout(120_000);
@@ -45,22 +45,12 @@ test.beforeEach(async ({ page }) => {
     ) {
       const request = message as {
         type?: string;
-        data?: { args?: string[]; path?: string; data?: Uint8Array };
+        data?: { args?: string[]; options?: { blobs: HybridProbe["inputs"] } };
       };
       if (request?.type === "EXEC" && request.data?.args)
         probe.commands.push([...request.data.args]);
-      if (
-        request?.type === "WRITE_FILE" &&
-        request.data?.path &&
-        request.data.data instanceof Uint8Array &&
-        request.data.data.byteLength <= 5 * 1024 * 1024
-      ) {
-        // Copy it before postMessage transfers its buffer.
-        probe.inputs.push({
-          path: request.data.path,
-          data: Array.from(request.data.data),
-        });
-      }
+      if (request?.type === "MOUNT" && request.data?.options)
+        probe.inputs.push(...request.data.options.blobs);
       return Reflect.apply(original, this, [message, ...rest]);
     };
   });
@@ -157,13 +147,20 @@ function inspectOutput(file: string) {
 }
 
 async function assertSoundCommand(page: Page) {
-  const probe = await page.evaluate(
-    () => (window as Window & { hybridProbe?: HybridProbe }).hybridProbe,
-  );
-  expect(probe?.commands).toHaveLength(1);
-  expect(probe?.commands[0]).toEqual([
+  const { commands, inputs } = await page.evaluate(async () => {
+    const { commands, inputs } = (
+      window as unknown as { hybridProbe: HybridProbe }
+    ).hybridProbe;
+    const read = inputs.map(async ({ name, data }) => ({
+      name,
+      data: [...new Uint8Array(await data.arrayBuffer())],
+    }));
+    return { commands, inputs: await Promise.all(read) };
+  });
+  expect(commands).toHaveLength(1);
+  expect(commands[0]).toEqual([
     "-i",
-    "input.webm",
+    "/source/input.webm",
     "-map",
     "0:a:0",
     "-af",
@@ -172,11 +169,9 @@ async function assertSoundCommand(page: Page) {
     "aac",
     "-b:a",
     "192k",
-    "-movflags",
-    "+faststart",
     "output.m4a",
   ]);
-  return probe!;
+  return inputs;
 }
 
 test("hybrid MP4 preserves encoded video and the trimmed audio transition", async ({
@@ -185,11 +180,11 @@ test("hybrid MP4 preserves encoded video and the trimmed audio transition", asyn
   await openHybridClip(page);
   const file = await downloadHybrid(page, testInfo.outputPath("hybrid.mp4"));
   const measurements = inspectOutput(file);
-  const probe = await assertSoundCommand(page);
+  const inputs = await assertSoundCommand(page);
   // The picture never goes near the converter, only a file with the sound.
-  expect(probe.inputs.map((input) => input.path)).toEqual(["input.webm"]);
+  expect(inputs.map(({ name }) => name)).toEqual(["input.webm"]);
   const sent = testInfo.outputPath("sent-to-converter.webm");
-  writeFileSync(sent, Buffer.from(probe.inputs[0].data));
+  writeFileSync(sent, Buffer.from(inputs[0].data));
   expect(
     execFileSync(
       "ffprobe",

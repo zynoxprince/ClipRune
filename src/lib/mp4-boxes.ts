@@ -1,17 +1,33 @@
 /** A part of an MP4 file: where it begins, where its content does, its end. */
 export type Box = { type: string; start: number; body: number; end: number };
 
-/** Those of a file that are in no other one. Only their heads are read. */
-export async function boxesOf(file: Blob): Promise<Box[]> {
-  const boxes: Box[] = [];
-  let start = 0;
-  while (start < file.size) {
+/** Those between two places of a file. Only their heads are read. */
+async function* boxesBetween(file: Blob, start: number, end: number) {
+  while (start < end) {
     const head = await file.slice(start, start + 16).arrayBuffer();
-    const box = readBox(new DataView(head), 0, file.size - start);
-    boxes.push({ ...box, start, body: start + box.body, end: start + box.end });
+    const box = readBox(new DataView(head), 0, end - start);
+    yield { ...box, start, body: start + box.body, end: start + box.end };
     start += box.end;
   }
+}
+/** Those of a file that are in no other one. */
+export async function boxesOf(file: Blob): Promise<Box[]> {
+  const boxes: Box[] = [];
+  for await (const box of boxesBetween(file, 0, file.size)) boxes.push(box);
   return boxes;
+}
+/**
+ * Whether a movie lists what is in it bit by bit, as browsers write it while
+ * they record. Nothing at its beginning says how long it gets then.
+ */
+export async function isFragmented(file: Blob): Promise<boolean> {
+  for await (const { type, body, end } of boxesBetween(file, 0, file.size)) {
+    if (type !== "moov") continue;
+    for await (const inner of boxesBetween(file, body, end))
+      if (inner.type === "mvex") return true;
+    return false;
+  }
+  return false;
 }
 
 function readBox(view: DataView, start: number, limit: number): Box {

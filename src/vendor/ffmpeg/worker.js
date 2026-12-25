@@ -100,6 +100,66 @@ const unmount = ({ mountPoint }) => {
     ffmpeg.FS.unmount(mountPoint);
     return true;
 };
+/** ClipRune: So many bytes of a sink are handed over at once. */
+const PIECE_BYTES = 4 * 1024 * 1024;
+let sinks = 0;
+/**
+ * ClipRune: A file that is not kept. Whatever a command writes into it goes to
+ * the page piece by piece, with its position: many formats have something at
+ * their beginning that is only known at the end. If `waiting` is given, the
+ * command waits whenever the page still has more than `most` bytes to take.
+ */
+const createSink = ({ path, waiting, most }) => {
+    const { FS } = ffmpeg;
+    let size = 0;
+    let start = 0;
+    let used = 0;
+    let piece;
+    const handOver = () => {
+        if (!used)
+            return;
+        if (waiting) {
+            for (let now; (now = Atomics.load(waiting, 0)) > most;)
+                Atomics.wait(waiting, 0, now);
+            Atomics.add(waiting, 0, used);
+        }
+        const data = piece.subarray(0, used);
+        self.postMessage({ type: FFMessageType.WRITE, data: { path, position: start, data } }, [piece.buffer]);
+        piece = undefined;
+        used = 0;
+    };
+    // Another command may have written into the same one before.
+    if (FS.analyzePath(path).exists)
+        FS.unlink(path);
+    const device = FS.makedev(80, sinks++);
+    FS.registerDevice(device, {
+        open: (stream) => {
+            stream.seekable = true;
+        },
+        close: handOver,
+        write: (_stream, buffer, offset, length, position) => {
+            if (position !== start + used)
+                handOver();
+            for (let taken = 0; taken < length;) {
+                if (!piece) {
+                    piece = new Uint8Array(PIECE_BYTES);
+                    start = position + taken;
+                }
+                const end = Math.min(length, taken + PIECE_BYTES - used);
+                piece.set(buffer.subarray(offset + taken, offset + end), used);
+                used += end - taken;
+                taken = end;
+                if (used === PIECE_BYTES)
+                    handOver();
+            }
+            size = Math.max(size, position + length);
+            return length;
+        },
+        llseek: (stream, offset, whence) => offset + (whence === 1 ? stream.position : whence === 2 ? size : 0),
+    });
+    FS.mkdev(path, 0o666, device);
+    return true;
+};
 self.onmessage = async ({ data: { id, type, data: _data }, }) => {
     const trans = [];
     let data;
@@ -142,6 +202,9 @@ self.onmessage = async ({ data: { id, type, data: _data }, }) => {
                 break;
             case FFMessageType.UNMOUNT:
                 data = unmount(_data);
+                break;
+            case FFMessageType.CREATE_SINK:
+                data = createSink(_data);
                 break;
             default:
                 throw ERROR_UNKNOWN_MESSAGE_TYPE;

@@ -6,6 +6,7 @@ import {
   EncodedPacketSink,
   EncodedVideoPacketSource,
   Input,
+  MkvOutputFormat,
   Mp4OutputFormat,
   Output,
 } from "mediabunny";
@@ -14,8 +15,10 @@ import { projectSchema } from "../src/lib/project-schema";
 
 const inspectMedia = vi.hoisted(() => vi.fn());
 const readArtwork = vi.hoisted(() => vi.fn());
+const convertSource = vi.hoisted(() => vi.fn());
 vi.mock("../src/lib/media", () => ({ inspectMedia }));
 vi.mock("../src/lib/picture-file", () => ({ readArtwork }));
+vi.mock("../src/lib/convert-source", () => ({ convertSource }));
 
 import { withMp3Chapters } from "../src/lib/mp3-chapters";
 import {
@@ -23,6 +26,10 @@ import {
   projectFrom,
   readSourceFile,
 } from "../src/lib/source-file";
+import type { convertSource as Convert } from "../src/lib/convert-source";
+import type { lookAt as Look } from "../src/lib/playable";
+import { isFragmented } from "../src/lib/mp4-boxes";
+import { makeMedia } from "./helpers/media-files";
 
 const ascii = (text: string) => [...text].map((letter) => letter.charCodeAt(0));
 const u32 = (value: number) =>
@@ -94,6 +101,7 @@ async function film(type = "video/mp4") {
 
 const sound = (duration: number) => ({ duration, width: 0, height: 0 });
 beforeEach(() => {
+  convertSource.mockReset().mockRejectedValue(new Error("Nothing helps."));
   inspectMedia.mockReset().mockResolvedValue(sound(SECONDS));
   readArtwork.mockReset().mockResolvedValue({
     artwork: "data:image/jpeg;base64,AAAA",
@@ -231,6 +239,10 @@ describe("opening a file", () => {
   it("needs to know how long a file is", async () => {
     inspectMedia.mockResolvedValue(sound(Infinity));
     await expect(readSourceFile(mp3())).rejects.toThrow(/how long it is/);
+    inspectMedia.mockResolvedValue({ ...sound(0), width: 320, height: 180 });
+    await expect(readSourceFile(await film())).rejects.toThrow(
+      /how long it is/,
+    );
   });
 
   it("finds that out for videos that do not say it", async () => {
@@ -249,6 +261,176 @@ describe("opening a file", () => {
     await expect(readSourceFile(new Blob(["?"]))).rejects.toThrow(
       "Your browser cannot read this.",
     );
+  });
+});
+
+describe("opening a file that this browser cannot read", () => {
+  const seen = { duration: 1, width: 64, height: 36 };
+  const reason = new Error("Your browser cannot read this.");
+  const mp4 = new Mp4OutputFormat();
+  const both = { picture: "avc", sound: "aac" } as const;
+  /** Opens it for somebody who can wait. */
+  function open(file: Blob, controller = new AbortController()) {
+    const onProgress = vi.fn();
+    const { signal } = controller;
+    return { onProgress, source: readSourceFile(file, { signal, onProgress }) };
+  }
+  /** Only this one can be played here. */
+  const plays = (...files: [Blob, object][]) =>
+    inspectMedia.mockImplementation(async (media: Blob) => {
+      const known = files.find(([file]) => file === media);
+      if (known) return known[1];
+      throw reason;
+    });
+
+  it("converts it on this device", async () => {
+    const file = new Blob(["RIFF....AVI "]);
+    const media = await makeMedia(mp4, both);
+    const chapters = [
+      { time: 0, title: "Hello" },
+      { time: 7.5, title: "Rent" },
+      { time: 20, title: "Never reached" },
+    ];
+    const long = { ...seen, duration: 20 };
+    plays([media, long]);
+    convertSource.mockImplementation((async (from, { works, ...waiting }) => {
+      expect(from).toBe(file);
+      expect(await works(file)).toBe(false);
+      waiting.onProgress(0.5);
+      expect(await works(media)).toBe(true);
+      return { media, chapters };
+    }) satisfies typeof Convert);
+    const { source, onProgress } = open(file);
+    expect(await source).toEqual({
+      ...{ media, ...long },
+      chapters: chapters.slice(0, 2),
+    });
+    // Whoever waits hears about it as soon as it is clear.
+    expect(onProgress.mock.calls).toEqual([[0], [0.5]]);
+  });
+
+  it("keeps the title and the picture of a recording", async () => {
+    const media = await makeMedia(mp4, { sound: "aac", title: " Night owls " });
+    plays([media, sound(1)]);
+    convertSource.mockImplementation((async (_, { works }) => {
+      await works(media);
+      return { media, chapters: [{ time: 0, title: "All of it" }] };
+    }) satisfies typeof Convert);
+    const source = await open(new Blob(["wma"])).source;
+    expect(source).toMatchObject({
+      ...{ media, duration: 1, audioOnly: true, title: "Night owls" },
+      ...{ width: 1080, height: 1080 },
+    });
+    expect(source).not.toHaveProperty("chapters");
+  });
+
+  it("does not convert what can be read already", async () => {
+    const film = await makeMedia(mp4, both);
+    plays([film, seen]);
+    const { source, onProgress } = open(film);
+    expect((await source).media).toBe(film);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(convertSource).not.toHaveBeenCalled();
+  });
+
+  it("does not let a video become silent without a word", async () => {
+    const film = await makeMedia(mp4, { picture: "avc", sound: "ac3" });
+    const media = await makeMedia(mp4, both);
+    plays([film, seen], [media, seen]);
+    convertSource.mockImplementation((async (_, { works }) => {
+      expect(await works(film)).toBe(false);
+      expect(await works(media)).toBe(true);
+      return { media, chapters: [] };
+    }) satisfies typeof Convert);
+    expect((await open(film).source).media).toBe(media);
+    convertSource.mockRejectedValue(new Error("Save it as something else."));
+    await expect(open(film).source).rejects.toThrow("Save it as something");
+    // Where nobody can wait, a picture is better than nothing.
+    convertSource.mockClear();
+    expect((await readSourceFile(film)).media).toBe(film);
+    expect(convertSource).not.toHaveBeenCalled();
+  });
+
+  it("tries first whether another kind of file is enough", async () => {
+    const mkv = await makeMedia(new MkvOutputFormat(), both);
+    inspectMedia.mockImplementation(async ({ type }: Blob) => {
+      if (type === "video/mp4") return seen;
+      throw reason;
+    });
+    const { source, onProgress } = open(mkv);
+    const { media } = await source;
+    expect(media.type).toBe("video/mp4");
+    expect(onProgress).toHaveBeenCalled();
+    expect(convertSource).not.toHaveBeenCalled();
+    // It is not always.
+    inspectMedia.mockRejectedValue(reason);
+    await expect(open(mkv).source).rejects.toThrow("Nothing helps.");
+    await expect(readSourceFile(mkv)).rejects.toBe(reason);
+    expect(convertSource).toHaveBeenCalledOnce();
+  });
+
+  it("does not take a broken sound for a good one", async () => {
+    const film = await makeMedia(mp4, both);
+    const media = new Blob(["converted"]);
+    // It only plays once it is in another kind of file, but without its sound.
+    const lookAt = vi.fn<typeof Look>(async (_, file) => ({
+      ...{ seen, isFilm: true, hasIndex: true, canMove: true },
+      ...{ plays: file !== film, isGood: file === media },
+    }));
+    convertSource.mockImplementation((async (_, { works }) => {
+      await works(media);
+      return { media, chapters: [] };
+    }) satisfies typeof Convert);
+    vi.resetModules();
+    vi.doMock("../src/lib/playable", () => ({ lookAt }));
+    try {
+      const { readSourceFile } = await import("../src/lib/source-file");
+      const { signal } = new AbortController();
+      const waiting = { signal, onProgress: vi.fn() };
+      expect((await readSourceFile(film, waiting)).media).toBe(media);
+      // Where nobody can wait, a picture is better than nothing.
+      convertSource.mockClear();
+      const moved = (await readSourceFile(film)).media;
+      expect(moved).not.toBe(film);
+      expect(moved.type).toBe("video/mp4");
+      expect(convertSource).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("../src/lib/playable");
+      vi.resetModules();
+      // Vitest only gets to that with the next import, if it is alone.
+      await import("../src/lib/chapters");
+    }
+  });
+
+  it("lets a player have it if nothing else understands it", async () => {
+    const strange = new Blob(["FORM....AIFF"]);
+    plays([strange, sound(4)]);
+    const { source } = open(strange);
+    expect(await source).toMatchObject({ media: strange, duration: 4 });
+    expect(convertSource).toHaveBeenCalledOnce();
+    // Nobody wants to have it any more.
+    const controller = new AbortController();
+    convertSource.mockImplementation(async () => {
+      controller.abort();
+      throw new Error("Stopped");
+    });
+    await expect(open(strange, controller).source).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
+  it("makes every moment of a stream exact", async () => {
+    const pieces = new Mp4OutputFormat({ fastStart: "fragmented" });
+    const stream = await makeMedia(pieces, both);
+    inspectMedia.mockResolvedValue(seen);
+    const { media } = await readSourceFile(stream);
+    expect([await isFragmented(stream), await isFragmented(media)]).toEqual([
+      ...[true, false],
+    ]);
+    // It is good enough if there is no better one.
+    plays([stream, seen]);
+    expect((await open(stream).source).media).toBe(stream);
+    expect(convertSource).not.toHaveBeenCalled();
   });
 });
 

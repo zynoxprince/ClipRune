@@ -3,11 +3,19 @@
 Copied from `@ffmpeg/ffmpeg` 0.12.15 (`dist/esm`), MIT License,
 Copyright (c) 2019 Jerome Wu. <https://github.com/ffmpegwasm/ffmpeg.wasm>
 
-Two changes. The worker's runtime `import(coreURL)` carries a
-`turbopackIgnore` comment so the bundler leaves it alone. And `FFmpeg.load` no longer accepts `classWorkerURL`. Its dynamic
-`new Worker(new URL(variable, import.meta.url))` makes Turbopack builds fail in
-Next.js 16.4 and later, and ClipRune always uses the bundled worker. The
-FFmpeg core itself (`@ffmpeg/core`) is unchanged and still self-hosted from
+Three changes, all of them marked with "ClipRune" in the code:
+
+- The worker's runtime `import(coreURL)` carries a `turbopackIgnore` comment so
+  the bundler leaves it alone.
+- `FFmpeg.load` no longer accepts `classWorkerURL`. Its dynamic
+  `new Worker(new URL(variable, import.meta.url))` makes Turbopack builds fail
+  in Next.js 16.4 and later, and ClipRune always uses the bundled worker.
+- `FFmpeg.createSink` makes a file that is not kept in memory. The page gets
+  what a command writes into it in `write` events, piece by piece. A command
+  waits while the page still has too much to take. For that, the page has to be
+  cross-origin isolated, as it needs a `SharedArrayBuffer`.
+
+The FFmpeg core itself (`@ffmpeg/core`) is unchanged and still self-hosted from
 `public/ffmpeg`.
 
 MIT License text: permission is hereby granted, free of charge, to any person

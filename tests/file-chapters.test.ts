@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { chaptersInFile, withChapters } from "../src/lib/file-chapters";
+import {
+  chaptersAmong,
+  chaptersInFile,
+  withChapters,
+} from "../src/lib/file-chapters";
 import * as mp3 from "../src/lib/mp3-chapters";
 import { ascii, joined, makeBox, u32 } from "../src/lib/mp4-boxes";
 
@@ -72,6 +76,14 @@ describe("chapters that a file brings along", () => {
     expect(await chaptersInFile(listed("ftyp", [0, "All of it"]), 90)).toEqual(
       [],
     );
+  });
+
+  it("can also be known from somewhere else", () => {
+    expect(chaptersAmong(marks, 90)).toEqual(marks);
+    // What comes after its end, nobody ever reaches.
+    expect(chaptersAmong(marks, 50)).toEqual(marks.slice(0, 2));
+    expect(chaptersAmong(marks, 20)).toEqual([]);
+    expect(chaptersAmong([], 90)).toEqual([]);
   });
 
   it("never keep anybody from a recording", async () => {

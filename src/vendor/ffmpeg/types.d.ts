@@ -88,7 +88,23 @@ export interface FFMessageMountData {
 export interface FFMessageUnmountData {
     mountPoint: FFFSPath;
 }
-export type FFMessageData = FFMessageLoadConfig | FFMessageExecData | FFMessageWriteFileData | FFMessageReadFileData | FFMessageDeleteFileData | FFMessageRenameData | FFMessageCreateDirData | FFMessageListDirData | FFMessageDeleteDirData | FFMessageMountData | FFMessageUnmountData;
+/**
+ * ClipRune: How a command waits for whoever takes what it writes.
+ */
+export interface FFSinkOptions {
+    /**
+     * How many bytes were handed over and not taken yet, in shared memory.
+     */
+    waiting?: Int32Array<SharedArrayBuffer>;
+    /**
+     * A command only goes on if it is not more than this.
+     */
+    most?: number;
+}
+export interface FFMessageCreateSinkData extends FFSinkOptions {
+    path: FFFSPath;
+}
+export type FFMessageData = FFMessageCreateSinkData | FFMessageLoadConfig | FFMessageExecData | FFMessageWriteFileData | FFMessageReadFileData | FFMessageDeleteFileData | FFMessageRenameData | FFMessageCreateDirData | FFMessageListDirData | FFMessageDeleteDirData | FFMessageMountData | FFMessageUnmountData;
 export interface Message {
     type: string;
     data?: FFMessageData;
@@ -107,6 +123,14 @@ export interface ProgressEvent {
     progress: number;
     time: number;
 }
+/**
+ * ClipRune: What a command writes into a sink.
+ */
+export interface WriteEvent {
+    path: FFFSPath;
+    position: number;
+    data: Uint8Array<ArrayBuffer>;
+}
 export type ExitCode = number;
 export type ErrorMessage = string;
 export type FileData = Uint8Array | string;
@@ -116,12 +140,13 @@ export interface FSNode {
     name: string;
     isDir: boolean;
 }
-export type CallbackData = FileData | ExitCode | ErrorMessage | LogEvent | ProgressEvent | IsFirst | OK | Error | FSNode[] | undefined;
+export type CallbackData = FileData | ExitCode | ErrorMessage | LogEvent | ProgressEvent | WriteEvent | IsFirst | OK | Error | FSNode[] | undefined;
 export interface Callbacks {
     [id: number | string]: (data: CallbackData) => void;
 }
 export type LogEventCallback = (event: LogEvent) => void;
 export type ProgressEventCallback = (event: ProgressEvent) => void;
+export type WriteEventCallback = (event: WriteEvent) => void;
 export interface FFMessageEventCallback {
     data: {
         id: number;

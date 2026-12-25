@@ -18,5 +18,7 @@ export declare enum FFMessageType {
     PROGRESS = "PROGRESS",
     LOG = "LOG",
     MOUNT = "MOUNT",
-    UNMOUNT = "UNMOUNT"
+    UNMOUNT = "UNMOUNT",
+    CREATE_SINK = "CREATE_SINK",
+    WRITE = "WRITE"
 }

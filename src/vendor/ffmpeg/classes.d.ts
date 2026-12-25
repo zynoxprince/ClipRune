@@ -1,4 +1,4 @@
-import { FSNode, FFMessageLoadConfig, OK, IsFirst, LogEventCallback, ProgressEventCallback, FileData, FFFSType, FFFSMountOptions, FFFSPath } from "./types.js";
+import { FSNode, FFMessageLoadConfig, OK, IsFirst, LogEventCallback, ProgressEventCallback, WriteEventCallback, FileData, FFFSType, FFFSMountOptions, FFFSPath, FFSinkOptions } from "./types.js";
 type FFMessageOptions = {
     signal?: AbortSignal;
 };
@@ -39,6 +39,7 @@ export declare class FFmpeg {
      */
     on(event: "log", callback: LogEventCallback): void;
     on(event: "progress", callback: ProgressEventCallback): void;
+    on(event: "write", callback: WriteEventCallback): void;
     /**
      * Unlisten to log or progress events from `ffmpeg.exec()`.
      *
@@ -46,6 +47,7 @@ export declare class FFmpeg {
      */
     off(event: "log", callback: LogEventCallback): void;
     off(event: "progress", callback: ProgressEventCallback): void;
+    off(event: "write", callback: WriteEventCallback): void;
     /**
      * Loads ffmpeg-core inside web worker. It is required to call this method first
      * as it initializes WebAssembly and other essential variables.
@@ -115,6 +117,15 @@ export declare class FFmpeg {
     writeFile: (path: string, data: FileData, { signal }?: FFMessageOptions) => Promise<OK>;
     mount: (fsType: FFFSType, options: FFFSMountOptions, mountPoint: FFFSPath) => Promise<OK>;
     unmount: (mountPoint: FFFSPath) => Promise<OK>;
+    /**
+     * ClipRune: Creates a file that is not kept. What a command writes into it
+     * arrives in `write` events before the command itself is answered. A
+     * command waits if `waiting[0]` is more than `most`. That is how many bytes
+     * were handed over: whoever has taken some subtracts and notifies.
+     *
+     * @category File System
+     */
+    createSink: (path: string, options?: FFSinkOptions, { signal }?: FFMessageOptions) => Promise<OK>;
     /**
      * Read data from ffmpeg.wasm.
      *
