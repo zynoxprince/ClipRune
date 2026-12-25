@@ -203,6 +203,36 @@ const filesInFolder = (page: Page) =>
     return files;
   });
 
+/** Presses a button as soon as a text is there, however soon that is gone. */
+const pressAt = (page: Page, text: string, name: string) =>
+  page.evaluate(
+    ([text, name]) =>
+      new Promise<void>((resolve) => {
+        const look = () => {
+          const dialog = document.querySelector("dialog[open]");
+          if (!dialog?.textContent?.includes(text)) return;
+          const button = [...dialog.querySelectorAll("button")].find(
+            ({ textContent }) => textContent === name,
+          );
+          if (!button) return;
+          changes.disconnect();
+          button.click();
+          resolve();
+        };
+        const changes = new MutationObserver(look);
+        changes.observe(document.body, {
+          ...{ subtree: true, childList: true, characterData: true },
+        });
+      }),
+    [text, name],
+  );
+/** What a folder has of these clips. */
+const namesOf = (numbers: number[]) =>
+  numbers.flatMap((number) => {
+    const name = `${String(number).padStart(2, "0")} - Idea ${number}`;
+    return [`${name}.srt`, `${name}.webm`];
+  });
+
 test("a folder takes any number of clips and never loses a file", async ({
   page,
 }) => {
@@ -232,24 +262,20 @@ test("a folder takes any number of clips and never loses a file", async ({
   await intoFolder.click();
   await expect(intoFolder).toBeEnabled();
   await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  const cancelled = pressAt(page, "Video 3 of 11 · ", "Cancel");
   await intoFolder.click();
-  await expect(dialog(page).getByText(/^Video 3 of 11 · /)).toBeVisible({
-    timeout: 60_000,
-  });
-  await button(page, "Cancel").click();
+  await cancelled;
   await expect(button(page, "Continue batch")).toBeEnabled();
   const before = await filesInFolder(page);
-  expect(Object.keys(before).length).toBeLessThan(8);
+  expect(Object.keys(before).sort()).toEqual(namesOf([1, 2]));
   await button(page, "Continue batch").click();
   await expect(done).toHaveText("Everything is in your folder “My clips”.", {
     timeout: 90_000,
   });
   const files = await filesInFolder(page);
-  const names = numbers.flatMap((number) => {
-    const name = `${String(number).padStart(2, "0")} - Idea ${number}`;
-    return [`${name}.srt`, `${name}.webm`];
-  });
-  expect(Object.keys(files).sort()).toEqual(names);
+  expect(Object.keys(files).sort()).toEqual(namesOf(numbers));
+  // What was finished before is not made again.
+  expect(files).toMatchObject(before);
   for (const size of Object.values(files)) expect(size).toBeGreaterThan(20);
   await button(page, "Done").click();
   await expect(dialog(page)).toHaveCount(0);
