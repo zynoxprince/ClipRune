@@ -67,13 +67,13 @@ import {
   fileKind,
   isVideo,
   mayBeHeard,
-  SOUND_FILES,
+  RECORDED_FILES,
   soundsApart,
   VIDEO_FILES,
 } from "@/lib/dropped-file";
 import { download, safeName } from "@/lib/media";
 import { Dialog } from "./dialog";
-import { ImportDialog } from "./import-dialog";
+import { ImportDialog, type Refusal } from "./import-dialog";
 import { CLIP_LIMIT, JoinDialog, type Joined } from "./join-dialog";
 import { counted } from "./join-list";
 import { RecordDialog } from "./record-dialog";
@@ -236,6 +236,7 @@ import { useListening } from "./use-listening";
 import { useMusic } from "./use-music";
 import { usePauses } from "./use-pauses";
 import { usePolish } from "./use-polish";
+import { describePreparation, usePreparing } from "./use-preparing";
 import { useStyles } from "./use-styles";
 import { useSound, useSoundPlayer } from "./use-sound";
 import { useSounds } from "./use-sounds";
@@ -360,9 +361,10 @@ export function Studio() {
     /** Files that somebody wants to have in one project. */
     [several, setSeveral] = useState<readonly File[]>([]),
     /** A video or recording is being read and stored for this project. */
-    [attaching, setAttaching] = useState(false),
-    /** How far its files are, where they are put together for that. */
-    [joinedShare, setJoinedShare] = useState<number>(),
+    /** A source is on its way: a file, or a copy of what is there already. */
+    [attaching, setAttaching] = useState<"file" | "copy">(),
+    /** Why the last thing that somebody has brought could not be opened. */
+    [refusal, setRefusal] = useState<Refusal>(),
     [sourceUrl, setSourceUrl] = useState<string>(),
     [media, setMedia] = useState<Blob>();
   const [selectedId, setSelectedId] = useState<string | null>(null),
@@ -421,8 +423,6 @@ export function Studio() {
   const projectRef = useRef<Project | null>(null);
   const generationReservations = useRef(new Map<string, number>());
   const pendingMedia = useRef<Promise<void> | null>(null);
-  /** Stops files that are put together. Those can be attached again. */
-  const joiningAgain = useRef<AbortController>(null);
   const mediaRef = useRef<Blob | undefined>(undefined);
   const mediaNeedsSave = useRef(false);
   const navigationVersion = useRef(0);
@@ -466,6 +466,10 @@ export function Studio() {
     total?: number;
   } | null>(null);
   const linkController = useRef<AbortController | null>(null);
+  /** Files on their way into a project. Whoever drops one can see it wait. */
+  const importing = usePreparing(() => setModal((open) => open ?? "import"));
+  /** Those of a project that has none here. They can be attached again. */
+  const reattaching = usePreparing();
   // A cutaway that is dragged is shown where it will be, but not saved yet.
   const [movedBroll, setMovedBroll] = useState<Broll[] | null>(null);
   const shownProject = useMemo(
@@ -506,6 +510,21 @@ export function Studio() {
       setToast((current) => (current === notice ? null : current)),
     [],
   );
+  const inDialog = useRef(false);
+  useEffect(() => {
+    inDialog.current = modal !== null;
+  }, [modal]);
+  /** Says why something cannot be opened. Nobody sees what is behind a dialog. */
+  function refuse(what: Refusal["what"], reason: string) {
+    if (inDialog.current) setRefusal({ what, reason });
+    else notify(reason);
+  }
+  function closeImport() {
+    linkController.current?.abort();
+    importing.cancel();
+    setRefusal(undefined);
+    setModal(null);
+  }
   const toldOffline = useRef(false);
   useEffect(() => {
     // Connections can come and go many times. Knowing it once is enough.
@@ -1055,7 +1074,8 @@ export function Studio() {
     showTool("sound");
     goOnAt(BLEEPS_ID);
   }
-  const listeningBlocked = transcribing || !!faceFraming.session?.busy;
+  const listeningBlocked =
+    transcribing || !!attaching || !!faceFraming.session?.busy;
   /** Somebody waits for what is heard. */
   const isListening = transcribing || (listening.busy && !listening.canWait);
   const sound = useSound({
@@ -1071,7 +1091,7 @@ export function Studio() {
   const { waiting: polishing, polish } = usePolish({
     projectRef,
     media,
-    attaching,
+    attaching: !!attaching,
     listening,
     blocked: listeningBlocked,
     update,
@@ -1084,6 +1104,7 @@ export function Studio() {
   function facesHaveToWait() {
     const wait =
       transcription.isRunning() ||
+      reattaching.isRunning() ||
       !!pendingMedia.current ||
       !listening.givesWay();
     if (wait)
@@ -1202,6 +1223,8 @@ export function Studio() {
     cameraWork.stop();
     analysisController.current?.abort();
     setAnalyzing(false);
+    pictures.stopReading();
+    library.cancel();
   }
   async function flushForNavigation(request: number) {
     await pendingMedia.current;
@@ -1229,7 +1252,7 @@ export function Studio() {
     navigationRequest?: number,
   ) {
     const request = navigationRequest ?? ++navigationVersion.current;
-    joiningAgain.current?.abort();
+    reattaching.cancel();
     await pendingMedia.current;
     if (request !== navigationVersion.current) return;
     const previousId = projectRef.current?.id;
@@ -1277,6 +1300,7 @@ export function Studio() {
     showTime(p.clips[0]?.start ?? 0);
     setSourceMedia(blob);
     setSourceUrl(blob ? URL.createObjectURL(blob) : undefined);
+    setRefusal(undefined);
     setModal(null);
     setTab(p.clips.length ? "clips" : "transcript");
   }
@@ -1315,6 +1339,7 @@ export function Studio() {
     if (linkController.current) return;
     const controller = new AbortController();
     linkController.current = controller;
+    setRefusal(undefined);
     setLinkProgress({ loaded: 0 });
     try {
       const { downloadVideo } = await import("@/lib/url-import");
@@ -1328,7 +1353,8 @@ export function Studio() {
       await importSource(file);
     } catch (error) {
       if (!controller.signal.aborted)
-        notify(
+        refuse(
+          "link",
           error instanceof Error
             ? error.message
             : "Could not import that link.",
@@ -1342,6 +1368,7 @@ export function Studio() {
   function importFiles(files: readonly File[]) {
     const { rest, sounds } = soundsApart(files);
     if (rest.length === 1) return void importWith(rest[0], sounds);
+    setRefusal(undefined);
     setSeveral(files);
     setModal("several");
   }
@@ -1362,13 +1389,19 @@ export function Studio() {
     /** What is known about it if it was recorded right here. */
     take?: Take,
   ): Promise<{ id: string; saved: boolean } | undefined> {
+    setRefusal(undefined);
     if (file.size > MAX_IMPORT_BYTES) {
-      notify("Choose a file under 8 GB.");
+      refuse("file", "Choose a file under 8 GB.");
       return;
     }
     setBusy(true);
     try {
-      const { media, ...source } = await readSourceFile(file);
+      const read = await importing.run(({ converting }) =>
+        readSourceFile(file, converting(file)),
+      );
+      // Somebody did not want to wait for it.
+      if (!read) return;
+      const { media, ...source } = read;
       if (source.duration > 86400)
         throw new Error("Please use a file shorter than 24 hours.");
       const made = take
@@ -1383,7 +1416,10 @@ export function Studio() {
         });
       return begun;
     } catch (e) {
-      notify(e instanceof Error ? e.message : "Could not import this file.");
+      refuse(
+        "file",
+        e instanceof Error ? e.message : "Could not import this file.",
+      );
     } finally {
       setBusy(false);
     }
@@ -1395,6 +1431,7 @@ export function Studio() {
     between: Between,
     sounds: readonly File[],
   ): Promise<void> {
+    setRefusal(undefined);
     setBusy(true);
     try {
       const made = joinedProject(source, files, becoming, between);
@@ -1412,7 +1449,10 @@ export function Studio() {
       );
       goOnWith(sounds);
     } catch (e) {
-      notify(e instanceof Error ? e.message : "Could not import these files.");
+      refuse(
+        "file",
+        e instanceof Error ? e.message : "Could not import these files.",
+      );
     } finally {
       setBusy(false);
     }
@@ -1468,6 +1508,7 @@ export function Studio() {
     if (project?.saved) await removeRecording(take.id).catch(() => {});
   }
   async function restore(file: File) {
+    setRefusal(undefined);
     try {
       const data = await parseProjectBackup(file);
       const p = revise(data, { id: uid() });
@@ -1479,7 +1520,8 @@ export function Studio() {
         `Project restored. Reattach its ${p.audioOnly ? "recording" : "source video"} to preview and export.`,
       );
     } catch (error) {
-      notify(
+      refuse(
+        "project",
         error instanceof Error
           ? error.message
           : "This is not a valid ClipRune project file.",
@@ -1503,7 +1545,7 @@ export function Studio() {
   }
   async function goHome() {
     const request = ++navigationVersion.current;
-    joiningAgain.current?.abort();
+    reattaching.cancel();
     await pendingMedia.current;
     if (request !== navigationVersion.current) return;
     stopWork();
@@ -1535,18 +1577,41 @@ export function Studio() {
     setSourceUrl(undefined);
     setProjects(await listProjects().catch(() => []));
   }
-  function relink(files: readonly File[]) {
-    if (pendingMedia.current) return;
-    const operation = attachSource(files);
-    pendingMedia.current = operation;
-    setAttaching(true);
-    void operation.finally(() => {
-      if (pendingMedia.current !== operation) return;
-      pendingMedia.current = null;
-      setAttaching(false);
-    });
+  function relink(files: readonly File[], isCopy = false) {
+    if (reattaching.isRunning() || pendingMedia.current) return;
+    setAttaching(isCopy ? "copy" : "file");
+    void attachSource(files, isCopy).finally(() => setAttaching(undefined));
   }
-  async function attachSource(files: readonly File[]) {
+  /** What is known about the sound of the source, and what changes that. */
+  const hearing = {
+    ...listening,
+    onConvert: convertAttached,
+    ...(attaching === "copy" && {
+      converting: {
+        cancel: reattaching.cancel,
+        preparation: reattaching.preparation ?? {
+          what: `Converting “${project?.fileName}”`,
+          share: 0,
+        },
+      },
+    }),
+  };
+  /** Makes a copy of the source whose sound this browser can read. */
+  function convertAttached() {
+    if (!project || !media || videosHaveToWait()) return;
+    const { type } = media;
+    relink([new File([media], project.fileName, { type })], true);
+  }
+  /** Nothing is saved until this is over, and nobody leaves the project. */
+  function holdSource() {
+    let settle = () => {};
+    pendingMedia.current = new Promise((resolve) => (settle = resolve));
+    return () => {
+      pendingMedia.current = null;
+      settle();
+    };
+  }
+  async function attachSource(files: readonly File[], isCopy: boolean) {
     if (!project) return;
     const [file] = files;
     if (files.reduce((sum, { size }) => sum + size, 0) > MAX_IMPORT_BYTES) {
@@ -1559,16 +1624,22 @@ export function Studio() {
     }
     const recording = !!project.audioOnly;
     const reservationId = `media:${uid()}`;
-    const joining = new AbortController();
-    joiningAgain.current = joining;
+    let release = () => {};
     try {
-      const info =
+      // This may take minutes, so everything else goes on meanwhile.
+      const info = await reattaching.run(({ signal, follow, converting }) =>
         files.length > 1
-          ? await joinAgain(files, project, {
-              signal: joining.signal,
-              onProgress: setJoinedShare,
+          ? joinAgain(files, project, {
+              ...{ signal, converting },
+              onProgress: follow("Putting your files together again"),
             })
-          : await readSourceFile(file);
+          : readSourceFile(file, converting(file)),
+      );
+      if (!info) return;
+      if (isCopy && info.media === file)
+        throw new Error(
+          `This browser can read this ${sourceWord(project)}, so nothing had to be converted. Press “Show audio waveform” to try again.`,
+        );
       if (!!info.audioOnly !== recording)
         throw new Error(
           recording
@@ -1584,6 +1655,7 @@ export function Studio() {
               : "This video has a different duration. Reattach the original source video.",
         );
       if (projectRef.current?.id !== project.id) return;
+      release = holdSource();
       const before = projectRef.current;
       // Somebody may have chosen other cover art for a recording since.
       const { width, height } = recording ? before : info;
@@ -1614,10 +1686,13 @@ export function Studio() {
       setSourceMedia(info.media);
       mediaNeedsSave.current = false;
       setSourceUrl(URL.createObjectURL(info.media));
+      if (isCopy) {
+        setUnheard(info.media);
+        return notify("Your browser can read this sound now.");
+      }
       const done = recording ? "Recording attached" : "Source video attached";
       notify(missing ? `${done}, but ${missing}` : `${done}.`);
     } catch (e) {
-      if (joining.signal.aborted) return;
       reportStorageError(
         e,
         project.id,
@@ -1625,8 +1700,7 @@ export function Studio() {
       );
     } finally {
       releaseGeneration(reservationId);
-      if (joiningAgain.current === joining) joiningAgain.current = null;
-      setJoinedShare(undefined);
+      release();
     }
   }
   /** Says why the videos of a project have to stay as they are for now. */
@@ -1635,6 +1709,7 @@ export function Studio() {
       transcription.isRunning() ||
       analyzing ||
       !!chapters.busy ||
+      reattaching.isRunning() ||
       !!pendingMedia.current ||
       !!cameraWork.search ||
       !!faceFraming.session?.busy ||
@@ -1671,9 +1746,7 @@ export function Studio() {
     const opened = projectRef.current;
     const former = mediaRef.current;
     if (!opened || !former || pendingMedia.current) return;
-    let settle = () => {};
-    // Nothing else is saved meanwhile, and nobody leaves the project.
-    pendingMedia.current = new Promise((resolve) => (settle = resolve));
+    const release = holdSource();
     setBusy(true);
     try {
       getProjectSession(opened.id).assertWritable();
@@ -1716,8 +1789,7 @@ export function Studio() {
       if (before.waveform) setUnheard(media);
       return { before, next, moves };
     } finally {
-      pendingMedia.current = null;
-      settle();
+      release();
       setBusy(false);
     }
   }
@@ -2022,13 +2094,14 @@ export function Studio() {
   }
   /**
    * Play a file under the clips. It takes the place of a missing track, whose
-   * id is given then. Resolves to its name once it is in use.
+   * id is given then. Resolves to its name once it is in use, if it is.
    */
   async function addMusic(file: File, missing?: string) {
     const target = projectRef.current?.id;
-    const { id, name } = await library.add(file, missing);
+    const added = await library.add(file, missing);
     // Somebody may have opened another project by now.
-    if (projectRef.current?.id !== target) return;
+    if (!added || projectRef.current?.id !== target) return;
+    const { id, name } = added;
     updateAppearance({
       music: { id, name },
       ...(!missing && { musicStart: 0 }),
@@ -2798,7 +2871,11 @@ export function Studio() {
     only?: readonly Range[],
   ): Promise<Transcribed> {
     if (transcription.isRunning() || !mediaRef.current) return;
-    if (faceFraming.session?.busy || !listening.givesWay()) {
+    if (
+      faceFraming.session?.busy ||
+      reattaching.isRunning() ||
+      !listening.givesWay()
+    ) {
       notify(
         "Wait for the current framing or waveform operation to finish before transcribing.",
       );
@@ -3241,10 +3318,18 @@ export function Studio() {
                       aria-hidden="true"
                     />
                     <span>
-                      {joinedShare === undefined
-                        ? `Getting your ${sourceWord(project)} ready. Big files take a moment.`
-                        : `Putting your files together again… ${Math.round(joinedShare * 100)}%`}
+                      {reattaching.preparation
+                        ? describePreparation(reattaching.preparation)
+                        : `Getting your ${sourceWord(project)} ready. Big files take a moment.`}
                     </span>
+                    {reattaching.preparation && (
+                      <button
+                        className="text-link"
+                        onClick={reattaching.cancel}
+                      >
+                        Cancel
+                      </button>
+                    )}
                   </>
                 ) : (
                   <>
@@ -3276,11 +3361,7 @@ export function Studio() {
               type="file"
               multiple={!!project.parts}
               // A recording can be in the same kinds of files as a video.
-              accept={
-                project.audioOnly
-                  ? `${SOUND_FILES},${VIDEO_FILES}`
-                  : VIDEO_FILES
-              }
+              accept={project.audioOnly ? RECORDED_FILES : VIDEO_FILES}
               aria-label={`Reattach source ${sourceWord(project)}`}
               onChange={(e) => {
                 const files = [...(e.target.files ?? [])];
@@ -3452,7 +3533,7 @@ export function Studio() {
                       }
                     : undefined
                 }
-                listening={listening}
+                listening={hearing}
                 blocked={listeningBlocked}
               />
               <Inspector
@@ -3495,7 +3576,7 @@ export function Studio() {
                   search,
                 }}
                 listening={{
-                  ...listening,
+                  ...hearing,
                   available: !!media,
                   blocked: listeningBlocked,
                   pauses,
@@ -3602,10 +3683,10 @@ export function Studio() {
         <ImportDialog
           busy={busy}
           styles={styles}
-          onClose={() => {
-            linkController.current?.abort();
-            setModal(null);
-          }}
+          preparation={importing.preparation}
+          onCancel={importing.cancel}
+          refusal={refusal}
+          onClose={closeImport}
           onFiles={importFiles}
           onRecord={() => setModal("record")}
           onRestore={restore}
@@ -3670,7 +3751,8 @@ export function Studio() {
           styles={styles}
           drops={{ hovering: dropping, ref: addToList }}
           busy={busy}
-          onClose={() => setModal(null)}
+          refusal={refusal?.reason}
+          onClose={closeImport}
           onFile={(...chosen) => void importWith(...chosen)}
           onApart={(files) => void importApart(files)}
           onJoined={(...made) => void importJoined(...made)}
@@ -3679,8 +3761,9 @@ export function Studio() {
       {modal === "record" && (
         <RecordDialog
           busy={busy}
+          refusal={refusal?.reason}
           onUse={(take, options) => void takeRecording(take, options)}
-          onClose={() => setModal(null)}
+          onClose={closeImport}
         />
       )}
       {modal === "settings" && (

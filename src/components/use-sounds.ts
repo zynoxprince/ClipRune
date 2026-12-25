@@ -213,10 +213,11 @@ export function useSounds({
     /** A new file is heard at the playhead, or takes the place of a lost one. */
     async addFile(file: File, missing?: string) {
       const target = projectRef.current?.id;
-      const { id, name } = await library.addSound(file, missing);
+      const added = await library.addSound(file, missing);
       const project = projectRef.current;
       // Somebody may have opened another project by now.
-      if (!project || project.id !== target) return;
+      if (!added || !project || project.id !== target) return;
+      const { id, name } = added;
       if (!missing) return add({ id, name });
       const clips = withFile(project.clips, { id, name });
       if (clips !== project.clips) update({ clips });

@@ -1,6 +1,7 @@
 import type { InputAudioTrack, InputVideoTrack } from "mediabunny";
 import { hasIndex, openInput } from "./indexed-file";
 import { inspectMedia } from "./media";
+import { editsOf, type Played } from "./mp4-edits";
 import { NoAudioError } from "./no-audio-error";
 import { openSound } from "./open-sound";
 
@@ -47,13 +48,15 @@ const canSee = async (track: InputVideoTrack) =>
 async function canHear(
   track: InputAudioTrack | null,
   file: Blob,
+  played: Played,
   options: { duration: number; signal: AbortSignal },
 ): Promise<boolean> {
   if (!track) return true;
   try {
-    const sound = await openSound(file, options);
-    sound.dispose();
-    return true;
+    const { kind, dispose } = await openSound(file, options);
+    dispose();
+    // Only this one knows that a sound can be over before a film is.
+    return kind === "native" || played !== "cut";
   } catch (error) {
     options.signal.throwIfAborted();
     if (error instanceof NoAudioError) return true;
@@ -97,16 +100,23 @@ export async function lookAt(
     const isHeard =
       !sound || (!isMute && (isUsual(codec) || (await sound.canDecode())));
     const plays = isTimed && shows;
+    const edits = await editsOf(file);
+    const isUncut = edits.picture === "whole" && edits.sound === "whole";
     return {
       ...{ seen, reason, isFilm, plays },
       isGood:
         plays &&
         !isMute &&
-        (await canHear(sound, file, { duration: seen.duration, signal })),
+        edits.picture !== "cut" &&
+        (await canHear(sound, file, edits.sound, {
+          ...{ duration: seen.duration, signal },
+        })),
       hasIndex: await hasIndex(input, file),
       canMove:
         isWhole &&
         isHeard &&
+        // What somebody has cut out would come back.
+        isUncut &&
         (shows || (!seen && (!picture || (await canSee(picture))))),
     };
   } catch {

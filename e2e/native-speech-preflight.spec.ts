@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
+import { replaceSource } from "./helpers/stored-source";
 
 type PreflightProbe = {
   requests: string[];
@@ -63,16 +64,22 @@ for (const timing of ["offset", "short"] as const) {
       };
     });
     const file = `aac-24k-${timing}-presentation.mp4`;
+    const source = path.join(process.cwd(), "e2e/fixtures", file);
     await page.goto("/");
     await page
       .getByRole("button", { name: "Import a video", exact: true })
       .click();
     await page
       .getByLabel("Upload video", { exact: true })
-      .setInputFiles(path.join(process.cwd(), "e2e/fixtures", file));
+      .setInputFiles(source);
     await expect(page.getByLabel("Project name", { exact: true })).toHaveValue(
       file.replace(".mp4", ""),
+      { timeout: 30_000 },
     );
+    await expect(page.getByText("Saved on this device")).toBeVisible();
+    // Such a file is converted by now, but older projects still have them.
+    await replaceSource(page, source);
+    await page.reload();
     await page
       .getByRole("button", { name: "Add transcript", exact: true })
       .first()

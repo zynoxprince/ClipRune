@@ -7,6 +7,8 @@ import {
   isFragmented,
   joined,
   makeBox,
+  movieOf,
+  nameAt,
   u16,
   u32,
 } from "../src/lib/mp4-boxes";
@@ -81,6 +83,35 @@ describe("the boxes of an MP4", () => {
     expect(await ask(start, media)).toBe(false);
     // Nothing behind its index has to be there for that.
     expect(await ask(start, pieces, media.slice(0, 9))).toBe(true);
+    // QuickTime ends its lists with nothing.
+    const older = makeBox("moov", header, makeBox("trak"), u32(0));
+    expect(await ask(start, media, older)).toBe(false);
+  });
+
+  it("have one that tells about all others", async () => {
+    const [start, media] = [makeBox("ftyp"), makeBox("mdat", [1, 2, 3])];
+    const movie = makeBox("moov", makeBox("mvhd", u32(5)), makeBox("trak"));
+    for (const boxes of [
+      [start, movie, media],
+      [start, media, movie],
+      // Whatever is wrong with what comes behind it.
+      [movie, media.slice(0, 9)],
+    ]) {
+      const { view, movie: found } = (await movieOf(new Blob(boxes)))!;
+      expect(view.byteLength).toBe(movie.length);
+      expect(names(boxesIn(view, found))).toEqual(["mvhd", "trak"]);
+      const header = boxAt(view, found, "mvhd")!;
+      expect(view.getUint32(header.body)).toBe(5);
+      expect(nameAt(view, header.start + 4)).toBe("mvhd");
+    }
+    expect(await movieOf(new Blob([start, media]))).toBeUndefined();
+    expect(await movieOf(new Blob([]))).toBeUndefined();
+    // Nobody wants to have more than that in memory.
+    const huge = [u32(1), ascii("moov"), u32(0, 2 ** 26 + 1)].map((numbers) =>
+      Uint8Array.from(numbers),
+    );
+    const zeros = new Blob([new Uint8Array(2 ** 26 + 1 - 16)]);
+    expect(await movieOf(new Blob([...huge, zeros]))).toBeUndefined();
   });
 
   it("have numbers with the largest part first", () => {

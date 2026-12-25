@@ -17,6 +17,7 @@ import {
   SoundsBeside,
   type Drops,
 } from "./join-list";
+import { useClosing } from "./use-closing";
 import {
   chosen,
   chosenFiles,
@@ -71,12 +72,12 @@ export function VideosDialog({
 }) {
   const [parts] = useState(() => partsOf(project, media));
   const joining = useJoining(() => [...parts, ...chosen(files)], { project });
-  const { entries, looking, share } = joining;
+  const { entries, looking, progress } = joining;
   const [answer, setAnswer] = useState<Answer>(() =>
     clip && isAllOf(clip, project) ? "part" : "clips",
   );
   const [problem, setProblem] = useState("");
-  const working = share !== undefined || busy;
+  const working = !!progress || busy;
   const word = sourceWord(project);
   const added = entries.filter(({ part }) => !part);
   const newFiles = chosenFiles(added);
@@ -109,12 +110,13 @@ export function VideosDialog({
   const chosenAnswer = options.some(({ value }) => value === answer)
     ? answer
     : "clips";
-  useWakeLock(working);
-  useWorkTitle(joinTitle(share, word));
-  const close = () => {
+  useWakeLock(working || !!joining.converting);
+  useWorkTitle(joinTitle(joining, word));
+  const leave = () => {
     joining.cancel();
     if (!busy) onClose();
   };
+  const { close, warning } = useClosing(joining.risk, leave);
   const failure = problem || joining.failure;
 
   async function start() {
@@ -209,14 +211,18 @@ export function VideosDialog({
             {failure}
           </p>
         )}
-        {share !== undefined && (
-          <JoinProgress share={share} what={counted(entries.length, word)} />
+        {progress && (
+          <JoinProgress
+            progress={progress}
+            what={counted(entries.length, word)}
+          />
         )}
+        {warning}
         <div className="dialog-actions">
           <button
             className="button secondary"
             disabled={busy}
-            onClick={working ? joining.cancel : close}
+            onClick={working ? joining.cancel : leave}
           >
             Cancel
           </button>

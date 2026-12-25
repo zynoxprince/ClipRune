@@ -76,9 +76,16 @@ function shownAs({ width, height, rate, colors }: PictureFacts) {
   ].join(",");
 }
 
-/** Leaves the pictures as they are. Only the sound changes, if it has to. */
-export function copying({ picture, sound }: Film): Command {
-  const asWebM = /^vp[89]$/.test(picture.codec);
+/** Pictures that every browser wants to have in a file of the web. */
+const isOfTheWeb = ({ codec }: PictureFacts) => /^vp[89]$/.test(codec);
+/** Whether the sound can go into another file together with the pictures. */
+export const canKeepSound = ({ picture, sound }: Film) =>
+  sound?.codec === "aac" && !isOfTheWeb(picture);
+
+/** Leaves the pictures as they are, and maybe the sound. */
+export function copying(film: Film, keepsSound: boolean): Command {
+  const { picture, sound } = film;
+  const asWebM = isOfTheWeb(picture);
   return {
     args: [
       // Some old files do not say when a picture is seen.
@@ -86,7 +93,7 @@ export function copying({ picture, sound }: Film): Command {
       ...["-map", `0:${picture.track}`, "-c:v", "copy"],
       // Safari knows it by no other name.
       ...(picture.codec === "hevc" ? ["-tag:v", "hvc1"] : []),
-      ...(sound?.codec === "aac" && !asWebM
+      ...(sound && keepsSound
         ? ["-map", `0:${sound.track}`, "-c:a", "copy"]
         : compressed(sound, asWebM ? VORBIS : AAC)),
       ...[...INTO, asWebM ? "webm" : "mp4", OUTPUT],

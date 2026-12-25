@@ -11,6 +11,7 @@ import {
   type ShownWave,
 } from "@/lib/wave-settings";
 import { Choice, Slider } from "./controls";
+import { NotHeard } from "./not-heard";
 import { PlaceByItself } from "./place-by-itself";
 import type { ListeningControls } from "./tighten-panel";
 import styles from "./inspector.module.css";
@@ -114,21 +115,14 @@ export function WaveControls({
 
 /** Why the wave is flat, while it is. */
 function WaitingForSound({
-  listening: { available, busy, share, error, start },
+  listening,
   source,
 }: {
   listening: ListeningControls;
   source: string;
 }) {
-  if (!busy && error)
-    return (
-      <p className="error-text">
-        {error}{" "}
-        <button className="text-link" onClick={() => void start()}>
-          Try again
-        </button>
-      </p>
-    );
+  const { available, busy, share, failure } = listening;
+  if (!busy && failure) return <NotHeard listening={listening} />;
   return (
     <p className="hint">
       {busy

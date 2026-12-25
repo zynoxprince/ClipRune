@@ -16,6 +16,8 @@ import {
 } from "@/lib/types";
 import { BleepControls, BLEEPS_ID } from "./bleep-controls";
 import { Choice, Slider } from "./controls";
+import { NotHeard } from "./not-heard";
+import { PreparingFile } from "./preparing";
 import { SoundEffects } from "./sound-effects";
 import type { ListeningControls } from "./tighten-panel";
 import type { BleepTools } from "./use-bleeps";
@@ -100,14 +102,7 @@ export function SoundPanel({
           </small>
         </span>
       </label>
-      {evenLoudness && !listening.busy && listening.error && (
-        <p className="error-text">
-          {listening.error}{" "}
-          <button className="text-link" onClick={() => void listening.start()}>
-            Try again
-          </button>
-        </p>
-      )}
+      {evenLoudness && <NotHeard listening={listening} />}
       <label className={`check-row ${styles.nextRow}`}>
         <input
           type="checkbox"
@@ -249,14 +244,14 @@ function noiseNote({ noise = "keep", waveform }: Project, clip?: Clip) {
 function levelingNote(
   project: Project,
   clip: Clip | undefined,
-  { busy, share, available, error }: ListeningControls,
+  { busy, share, available, failure }: ListeningControls,
 ) {
   const { waveform } = project;
   const source = sourceWord(project);
   if (busy)
     return `Listening to how loud this ${source} is… ${Math.round(share * 100)}%`;
   if (!waveform?.loudness)
-    return error
+    return failure
       ? "Not evened out yet"
       : waveform && available
         ? `The sound of this ${source} could not be measured, so it stays as recorded`
@@ -283,7 +278,7 @@ function MusicControls({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const { music, musicStart = 0 } = project;
-  const { tracks = [], adding, problem } = library;
+  const { tracks = [], adding, preparation, cancel, problem } = library;
   const trouble = problem && problem.about !== "sound" ? problem.text : error;
   const track = tracks.find(({ id }) => id === music?.id);
   const length = track ? track.to - track.from : 0;
@@ -348,6 +343,7 @@ function MusicControls({
               ? "Add another track"
               : "Add music"}
       </button>
+      {adding === "music" && <PreparingFile {...{ preparation, cancel }} />}
       {track ? (
         <>
           <Slider
@@ -381,7 +377,7 @@ function MusicControls({
         </>
       ) : (
         <p className="hint">
-          MP3, M4A or WAV, up to 10 minutes. The file stays on this device. Only
+          Nearly any sound file, up to 10 minutes. It stays on this device. Only
           use music that you may publish.
         </p>
       )}

@@ -26,6 +26,7 @@ import type {
 } from "@/lib/types";
 import { Choice, Slider } from "./controls";
 import { ItemControls } from "./item-controls";
+import { PreparingFile } from "./preparing";
 import type { MusicLibrary } from "./use-music";
 import type { SoundEffectTools } from "./use-sounds";
 import list from "./clip-items.module.css";
@@ -284,7 +285,7 @@ function SoundShelf({
 /** Takes in a sound of somebody's own, or the file of one that is missing. */
 function SoundFile({
   tools,
-  library: { adding, problem },
+  library: { adding, preparation, cancel, problem },
   missing,
 }: {
   tools: SoundEffectTools;
@@ -323,9 +324,10 @@ function SoundFile({
             ? "Choose the file again"
             : "Add a sound of your own"}
       </button>
+      {adding === "sound" && <PreparingFile {...{ preparation, cancel }} />}
       {!missing && (
         <p className="hint">
-          MP3, M4A or WAV, up to 30 seconds. The file stays on this device. Only
+          Nearly any sound file, up to 30 seconds. It stays on this device. Only
           use sounds that you may publish.
         </p>
       )}

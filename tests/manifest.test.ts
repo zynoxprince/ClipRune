@@ -30,6 +30,8 @@ describe("the installed app", () => {
     expect(new Set(kinds)).toEqual(new Set(["video", "music"]));
     expect(Object.keys(accept)).toContain("video/mp4");
     expect(accept["video/mp4"]).toEqual([".mp4", ".m4v"]);
+    // Files of cameras are called like those of programs in TypeScript.
+    expect(accept["video/mp2t"]).toEqual([".mts", ".m2ts"]);
   });
 
   it("gets shared files at an address that exists", () => {

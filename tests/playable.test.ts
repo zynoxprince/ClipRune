@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoAudioError } from "../src/lib/no-audio-error";
 import { SoundUnsupportedError } from "../src/lib/open-sound";
 import { lookAt } from "../src/lib/playable";
+import { withEdits, type Part } from "./helpers/edits";
 import { makeMedia, renamed } from "./helpers/media-files";
 import { wavOf } from "./helpers/wav";
 
@@ -71,6 +72,39 @@ describe("a file that is looked at", () => {
     const old = await makeMedia(mov, { picture: "avc", sound: "pcm-s32be" });
     expect(await look(old)).toMatchObject({
       ...{ plays: true, isGood: false, canMove: false },
+    });
+  });
+
+  it("is not good if something comes back that was cut out", async () => {
+    const both = { picture: "avc", sound: "aac" } as const;
+    const format = new bunny.Mp4OutputFormat({ fastStart: false });
+    const film = await makeMedia(format, both);
+    const lookAtParts = async (vide?: readonly Part[], soun = vide) =>
+      look(await withEdits(film, { vide, soun }));
+    const parts = [
+      [0.3, 0],
+      [0.2, 0.7],
+    ] as const;
+    const whole = [[1, 0]] as const;
+    const cut = { plays: true, isGood: false, canMove: false };
+    expect(await lookAtParts(parts)).toMatchObject(cut);
+    expect(await lookAtParts(parts, whole)).toMatchObject(cut);
+    expect(await lookAtParts(whole, parts)).toMatchObject(cut);
+
+    // Nobody looks for more of it once a film is over.
+    const until = [[0.5, 0]] as const;
+    const ended = { isGood: true, canMove: false };
+    expect(await lookAtParts(until)).toMatchObject(ended);
+    // Most readers would let one go on without the other.
+    expect(await lookAtParts(until, whole)).toMatchObject(cut);
+    expect(await lookAtParts(whole, until)).toMatchObject(cut);
+    openSound.mockResolvedValue({ kind: "native", reader: {}, dispose });
+    expect(await lookAtParts(whole, until)).toMatchObject(ended);
+    expect(await lookAtParts(until, whole)).toMatchObject(cut);
+
+    // The beginning is what all of them know about.
+    expect(await lookAtParts([[0.6, 0.4]])).toMatchObject({
+      ...{ isGood: true, canMove: true },
     });
   });
 

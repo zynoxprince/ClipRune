@@ -6,6 +6,8 @@ import {
   boxesOf,
   joined,
   makeBox,
+  movieOf,
+  nameAt,
   shiftChunks,
   u16,
   u32,
@@ -14,8 +16,6 @@ import {
 } from "./mp4-boxes";
 import { PROJECT_LIMITS } from "./project-limits";
 
-/** Even the index of a whole day is smaller. */
-const MAX_INDEX_BYTES = 64 * 1024 * 1024;
 /** Nobody gives a chapter a longer title. */
 const MAX_TITLE_BYTES = 4096;
 /** An older list only has one byte for its length and for that of a title. */
@@ -195,17 +195,9 @@ const decodeText = (bytes: Uint8Array) => {
 
 /** The chapters that an MP4, M4A or MOV has, in one way or the other. */
 export async function mp4Chapters(file: Blob): Promise<Mark[]> {
-  const index = (await boxesOf(file)).find(({ type }) => type === "moov");
-  if (!index || index.end - index.start > MAX_INDEX_BYTES) return [];
-  const view = new DataView(
-    await file.slice(index.start, index.end).arrayBuffer(),
-  );
-  const movie = {
-    ...index,
-    start: 0,
-    body: index.body - index.start,
-    end: view.byteLength,
-  };
+  const index = await movieOf(file);
+  if (!index) return [];
+  const { view, movie } = index;
   const tracks = boxesIn(view, movie).filter(({ type }) => type === "trak");
   const wanted = tracks.flatMap((track) => {
     const chapters = boxAt(view, track, "tref", "chap");
@@ -230,8 +222,7 @@ function idOf(view: DataView, track: Box): number {
 }
 const isText = (view: DataView, track: Box) => {
   const handler = boxAt(view, track, "mdia", "hdlr");
-  const kind = handler && view.getUint32(handler.body + 8);
-  return kind === 0x74657874 /* text */ || kind === 0x7362746c; /* sbtl */
+  return !!handler && /^(?:text|sbtl)$/.test(nameAt(view, handler.body + 8));
 };
 
 async function titlesIn(

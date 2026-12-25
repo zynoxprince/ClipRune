@@ -130,12 +130,6 @@
   flex-wrap: wrap;
 }
 
-.leave {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
 @media (max-width: 560px) {
   .settings {
     grid-template-columns: repeat(2, minmax(0, 1fr));

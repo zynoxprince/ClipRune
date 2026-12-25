@@ -1,61 +1,48 @@
 export type FileKind =
   "video" | "captions" | "project" | "music" | "picture" | "other";
 
-const EXTENSIONS: Record<string, FileKind> = {
-  srt: "captions",
-  vtt: "captions",
-  txt: "captions",
-  json: "project",
-  mp4: "video",
-  m4v: "video",
-  mov: "video",
-  webm: "video",
-  mkv: "video",
-  mp3: "music",
-  m4a: "music",
-  m4b: "music",
-  aac: "music",
-  wav: "music",
-  ogg: "music",
-  oga: "music",
-  opus: "music",
-  weba: "music",
-  flac: "music",
-  jpg: "picture",
-  jpeg: "picture",
-  png: "picture",
-  webp: "picture",
-  avif: "picture",
-  gif: "picture",
-  svg: "picture",
-  heic: "picture",
-  heif: "picture",
+/**
+ * How the files of each kind are called. Browsers play the first row of videos
+ * and of sounds, and ClipRune can convert the others.
+ */
+const NAMES: Readonly<Record<Exclude<FileKind, "other">, string>> = {
+  captions: "srt vtt txt",
+  project: "json",
+  video: [
+    "mp4 m4v mov webm mkv",
+    "avi divx wmv asf flv f4v mpg mpeg mpe m2v vob ogv 3gp 3g2 qt rm rmvb wtv",
+    // Cameras, and what they put next to it.
+    "mts m2ts m2t ts mod tod dv mxf lrv insv",
+  ].join(" "),
+  music: [
+    "mp3 m4a m4b m4r aac wav bwf ogg oga opus weba flac",
+    "aif aiff aifc caf w64 wma wv ape tta ac3 eac3 ec3 dts mka mp2 mpga au voc",
+    // Voices, on phones and in recorders.
+    "amr awb 3ga qta spx ra",
+  ].join(" "),
+  picture: "jpg jpeg png webp avif gif svg heic heif",
 };
+const EXTENSIONS = new Map(
+  Object.entries(NAMES).flatMap(([kind, names]) =>
+    names.split(" ").map((name) => [name, kind as FileKind] as const),
+  ),
+);
 
 /**
  * What a file dropped on the window is for. Browsers leave the type of many
  * subtitle and camera files empty, so the name decides first.
  */
 export function fileKind(file: Pick<File, "name" | "type">): FileKind {
-  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (Object.hasOwn(EXTENSIONS, extension)) return EXTENSIONS[extension];
+  const known = EXTENSIONS.get(file.name.split(".").pop()!.toLowerCase());
+  if (known) return known;
   if (file.type.startsWith("video/")) return "video";
   if (file.type.startsWith("image/")) return "picture";
   return file.type.startsWith("audio/") ? "music" : "other";
 }
 
-/**
- * What recorders and cameras write as well. Browsers do not play these files,
- * but the sound in them can be converted.
- */
-const CONVERTED = [
-  ...["aif", "aiff", "aifc", "caf", "w64", "wma", "amr", "3ga", "qta", "wv"],
-  ...["ac3", "mka", "mts", "m2ts", "ts"],
-];
-/** Whether there can be a sound in a file that ClipRune gets out of it. */
+/** Whether there can be a sound in a file. */
 export const mayBeHeard = (file: Pick<File, "name" | "type">): boolean =>
-  ["video", "music"].includes(fileKind(file)) ||
-  CONVERTED.includes(file.name.split(".").pop()!.toLowerCase());
+  ["video", "music"].includes(fileKind(file));
 
 export const isVideo = (file: Pick<File, "name" | "type">): boolean =>
   fileKind(file) === "video";
@@ -76,18 +63,10 @@ export function soundsApart<F extends Pick<File, "name" | "type">>(
 }
 
 /** Not every system knows what is in these files, so they are named too. */
-const accepted = (type: string, kind: FileKind) =>
-  [
-    type,
-    ...Object.keys(EXTENSIONS)
-      .filter((extension) => EXTENSIONS[extension] === kind)
-      .map((extension) => `.${extension}`),
-  ].join(",");
+const accepted = (type: string, names: string) =>
+  [type, ...names.split(" ").map((name) => `.${name}`)].join(",");
 /** What file inputs offer. */
-export const VIDEO_FILES = accepted("video/*", "video");
-export const SOUND_FILES = accepted("audio/*", "music");
-/** The same for a sound that only has to be heard, whatever it comes in. */
-export const RECORDED_FILES = [
-  ...[SOUND_FILES, VIDEO_FILES],
-  ...CONVERTED.map((extension) => `.${extension}`),
-].join(",");
+export const VIDEO_FILES = accepted("video/*", NAMES.video);
+export const SOUND_FILES = accepted("audio/*", NAMES.music);
+/** The same for whatever has a sound. */
+export const RECORDED_FILES = `${SOUND_FILES},${VIDEO_FILES}`;

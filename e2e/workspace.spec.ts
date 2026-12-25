@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { keepsWhatIsHeard } from "./helpers/kept-sound";
 
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 const CAPTIONS =
@@ -95,6 +96,55 @@ test("captions dropped on the editor are added, then corrected at once", async (
     "clip rune makes something great.",
   );
 });
+
+for (const [device, width, height] of [
+  ["a small phone", 320, 640],
+  ["a phone", 360, 740],
+  ["an upright tablet", 768, 1024],
+] as const)
+  test(`the whole editor fits on ${device}`, async ({ page }) => {
+    // The timeline has the most to say for as long as it listens.
+    await keepsWhatIsHeard(page);
+    await page.setViewportSize({ width, height });
+    await importVideo(page);
+    const open = async (section: string | RegExp) => {
+      if (width > 760) return;
+      await page
+        .getByRole("navigation", { name: "Editor sections" })
+        .getByRole("button", { name: section })
+        .click();
+    };
+    await open(/^Clips/);
+    await page.getByRole("button", { name: "Clips 0", exact: true }).click();
+    await page.getByRole("button", { name: "Create a clip manually" }).click();
+    await open("Preview");
+    await page.getByRole("button", { name: "Show audio waveform" }).click();
+    await expect(page.getByText(/^Reading audio/)).toBeVisible();
+
+    const beyond = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+    expect(await beyond()).toBeLessThanOrEqual(0);
+    const timeline = page.getByRole("region", { name: "Timeline" });
+    for (const name of [/^Split/, /^Reading audio/, /^(Fit|Whole)/]) {
+      const box = await timeline
+        .getByRole("button", { name })
+        .filter({ visible: true })
+        .boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    }
+    const name = await page.getByLabel("Project name").boundingBox();
+    expect(name!.width).toBeGreaterThan(130);
+
+    const tools = page.getByRole("group", { name: "Clip tools" });
+    await open("Style");
+    for (const tool of await tools.getByRole("button").all()) {
+      await tool.click();
+      expect(await beyond()).toBeLessThanOrEqual(0);
+    }
+  });
 
 test("a dropped video starts a project and its picture stays in the list", async ({
   page,

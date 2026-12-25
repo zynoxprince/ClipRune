@@ -1,33 +1,44 @@
 /** A part of an MP4 file: where it begins, where its content does, its end. */
 export type Box = { type: string; start: number; body: number; end: number };
 
-/** Those between two places of a file. Only their heads are read. */
-async function* boxesBetween(file: Blob, start: number, end: number) {
-  while (start < end) {
+/** Even the index of a whole day is smaller. */
+const MAX_INDEX_BYTES = 64 * 1024 * 1024;
+
+/** Those that are in no other one. Only their heads are read. */
+async function* outerBoxes(file: Blob): AsyncGenerator<Box> {
+  for (let start = 0; start < file.size;) {
     const head = await file.slice(start, start + 16).arrayBuffer();
-    const box = readBox(new DataView(head), 0, end - start);
+    const box = readBox(new DataView(head), 0, file.size - start);
     yield { ...box, start, body: start + box.body, end: start + box.end };
     start += box.end;
   }
 }
-/** Those of a file that are in no other one. */
+/** All of these. */
 export async function boxesOf(file: Blob): Promise<Box[]> {
   const boxes: Box[] = [];
-  for await (const box of boxesBetween(file, 0, file.size)) boxes.push(box);
+  for await (const box of outerBoxes(file)) boxes.push(box);
   return boxes;
+}
+/** What a movie says about everything that is in it, if it says anything. */
+export async function movieOf(
+  file: Blob,
+): Promise<{ view: DataView; movie: Box } | undefined> {
+  for await (const { type, start, body, end } of outerBoxes(file)) {
+    if (type !== "moov") continue;
+    if (end - start > MAX_INDEX_BYTES) return;
+    return {
+      view: new DataView(await file.slice(start, end).arrayBuffer()),
+      movie: { type, start: 0, body: body - start, end: end - start },
+    };
+  }
 }
 /**
  * Whether a movie lists what is in it bit by bit, as browsers write it while
  * they record. Nothing at its beginning says how long it gets then.
  */
 export async function isFragmented(file: Blob): Promise<boolean> {
-  for await (const { type, body, end } of boxesBetween(file, 0, file.size)) {
-    if (type !== "moov") continue;
-    for await (const inner of boxesBetween(file, body, end))
-      if (inner.type === "mvex") return true;
-    return false;
-  }
-  return false;
+  const found = await movieOf(file);
+  return !!found && !!boxAt(found.view, found.movie, "mvex");
 }
 
 function readBox(view: DataView, start: number, limit: number): Box {
@@ -39,11 +50,13 @@ function readBox(view: DataView, start: number, limit: number): Box {
   } else if (size === 0) size = limit - start;
   const end = start + size;
   if (size < head || end > limit) throw new Error("This box is not whole.");
-  const type = String.fromCharCode(
-    ...[4, 5, 6, 7].map((offset) => view.getUint8(start + offset)),
-  );
-  return { type, start, body: start + head, end };
+  return { type: nameAt(view, start + 4), start, body: start + head, end };
 }
+/** Everything in these files has a name of four letters. */
+export const nameAt = (view: DataView, at: number): string =>
+  String.fromCharCode(
+    ...[0, 1, 2, 3].map((offset) => view.getUint8(at + offset)),
+  );
 
 /** Those inside of another one. */
 export function boxesIn(

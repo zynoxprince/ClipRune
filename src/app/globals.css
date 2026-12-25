@@ -1379,8 +1379,19 @@ h1 span {
   margin-top: 12px;
 }
 .drop-zone.dragging,
-.drop-zone:hover {
+.drop-zone:hover:not(.waiting) {
   background: var(--tint);
+}
+.drop-zone.waiting {
+  align-items: stretch;
+  padding: 18px 22px;
+  border-style: solid;
+}
+.drop-zone.waiting strong {
+  overflow-wrap: anywhere;
+}
+.drop-zone.waiting p {
+  margin: 0;
 }
 .upload-icon,
 .feature-icon {

@@ -11,6 +11,7 @@ import type { RecordingKind } from "@/lib/recording";
 import type { StoredRecording } from "@/lib/recording-store";
 import { formatTime } from "@/lib/transcript";
 import { Dialog } from "./dialog";
+import { Problem } from "./problem";
 import { LiveRecording } from "./recording-live";
 import { RecordingReview } from "./recording-review";
 import { RecordingSetup, UnusedRecordings } from "./recording-setup";
@@ -26,11 +27,14 @@ import { useWorkTitle } from "./use-work-title";
 /** Records something new: a camera, a screen, both, or only a voice. */
 export function RecordDialog({
   busy,
+  refusal,
   onUse,
   onClose,
 }: {
   /** A project is being made. */
   busy: boolean;
+  /** Why that did not work. */
+  refusal?: string;
   /** Makes a project of a recording, and lets it switch between its views. */
   onUse: (take: Take, options: { views: boolean }) => void;
   onClose: () => void;
@@ -98,6 +102,7 @@ export function RecordDialog({
             onAgain={() => choose(state.take.kind)}
             onRemove={() => void session.remove()}
           />
+          {refusal && <Problem>{refusal}</Problem>}
           <UnusedRecordings
             recordings={unused.filter(({ id }) => id !== shown)}
             onLook={look}

@@ -2,11 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fitsInMemory, speechSizeProblem } from "@/lib/speech-limits";
 import {
   createTimeEstimate,
+  describeProgress,
   describeTimeLeft,
   followShare,
+  withTimeLeft,
 } from "@/lib/time-left";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("how much can be transcribed", () => {
   const short = { duration: 1200, bytes: 100 * 1024 * 1024 };
@@ -55,9 +60,10 @@ describe("time left", () => {
 
   it("follows how much is done once that says something", () => {
     let now = 5000;
+    const atOnce = followShare(() => now);
     const left = followShare(() => now);
     now += 2000;
-    expect(left(0.5)).toBeUndefined();
+    expect(atOnce(0.5)).toBeUndefined();
     now += 18_000;
     expect(left(0)).toBeUndefined();
     expect(left(0.02)).toBeUndefined();
@@ -65,6 +71,32 @@ describe("time left", () => {
     expect(left(0.1)).toBe("about 3 min left");
     expect(left(0.5)).toBe("less than a minute left");
     expect(left(1)).toBeUndefined();
+  });
+
+  it("is told anew when a job has to begin in another way", () => {
+    let now = 0;
+    const left = followShare(() => now);
+    now += 60_000;
+    expect(left(0.5)).toBe("about 1 min left");
+    expect(left(0)).toBeUndefined();
+    now += 2000;
+    expect(left(0.1)).toBeUndefined();
+    now += 28_000;
+    expect(left(0.1)).toBe("about 5 min left");
+  });
+
+  it("stands next to how much is done", () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const report = vi.fn();
+    const tell = withTimeLeft(report);
+    tell(0);
+    expect(report).toHaveBeenLastCalledWith({ share: 0, left: undefined });
+    vi.advanceTimersByTime(20_000);
+    tell(0.1);
+    const progress = { share: 0.1, left: "about 3 min left" };
+    expect(report).toHaveBeenLastCalledWith(progress);
+    expect(describeProgress(progress)).toBe("10% · about 3 min left");
+    expect(describeProgress({ share: 0.426 })).toBe("43%");
   });
 
   it("waits for a steady pace and follows a changing one", () => {

@@ -25,15 +25,30 @@
   min-height: 34px;
 }
 
+/* A message gets a row of its own. */
+.toolbar:has(> .news) {
+  flex-wrap: wrap;
+}
+
+.toolbar:has(> .news) > .note {
+  flex: 1;
+  width: auto;
+}
+
 .trim,
-.zoom {
+.zoom,
+.scale {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.zoom {
+.zoom,
+.scale {
   gap: 4px;
+}
+
+.zoom {
   margin-left: auto;
 }
 
@@ -91,11 +106,20 @@
   margin-left: auto;
 }
 
-.error {
-  max-width: 420px;
-  color: var(--danger);
-  font-size: 11.5px;
+.news {
+  flex: 1 0 100%;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.45;
+  text-align: right;
+}
+
+.news :global(.text-link) {
+  margin-left: 6px;
+}
+
+.error {
+  color: var(--danger);
 }
 
 /* What it is about from when on. */
@@ -723,6 +747,22 @@
   }
 }
 
+@media (max-width: 1000px) {
+  .toolbar {
+    flex-wrap: wrap;
+  }
+
+  .toolbar > .note {
+    flex: 1;
+    width: auto;
+  }
+
+  /* The dialogs and the documents say so, too. */
+  .where {
+    display: none;
+  }
+}
+
 /* A low window needs all of its height for the preview. */
 @media (max-height: 620px) and (min-width: 1001px) {
   .filmed {
@@ -746,8 +786,16 @@
 
   .toolbar {
     order: 1;
-    flex-wrap: wrap;
     margin-top: 6px;
+  }
+
+  .toolbar > .note {
+    flex-basis: 100%;
+  }
+
+  /* The sections of the editor are a bar in front of it. */
+  .news {
+    scroll-margin-bottom: calc(68px + env(safe-area-inset-bottom));
   }
 
   .chapters {
@@ -789,15 +837,21 @@
 
   .tool {
     min-height: 40px;
+    padding: 4px 8px;
     font-size: 13.5px;
   }
 
   .zoom {
+    flex-wrap: wrap;
     width: 100%;
     margin-left: 0;
   }
 
-  .zoom .tool:last-child {
+  .scale {
+    flex: 1 0 auto;
+  }
+
+  .scale .tool {
     margin-left: auto;
   }
 
@@ -816,5 +870,12 @@
 
   .end {
     right: -13px;
+  }
+}
+
+/* The smallest phones, and windows at 400 percent. */
+@media (max-width: 350px) {
+  .trim {
+    gap: 6px 8px;
   }
 }

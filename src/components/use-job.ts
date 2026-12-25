@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { withTimeLeft, type Progress } from "@/lib/time-left";
 
 export type JobOptions = {
   signal: AbortSignal;
@@ -10,7 +11,7 @@ export type JobOptions = {
 /** Something that takes a while. There is only one of it at a time. */
 export function useJob() {
   /** How far it is, while it goes on. */
-  const [share, setShare] = useState<number>();
+  const [progress, setProgress] = useState<Progress>();
   const [failure, setFailure] = useState("");
   const running = useRef<AbortController>(null);
   useEffect(() => () => running.current?.abort(), []);
@@ -24,17 +25,17 @@ export function useJob() {
     running.current?.abort();
     running.current = controller;
     setFailure("");
-    setShare(0);
+    setProgress({ share: 0 });
     try {
-      return await job({ signal, onProgress: setShare });
+      return await job({ signal, onProgress: withTimeLeft(setProgress) });
     } catch (error) {
       if (!signal.aborted) setFailure((error as Error).message);
     } finally {
       if (running.current === controller) {
         running.current = null;
-        setShare(undefined);
+        setProgress(undefined);
       }
     }
   }
-  return { share, failure, run, cancel: () => running.current?.abort() };
+  return { progress, failure, run, cancel: () => running.current?.abort() };
 }

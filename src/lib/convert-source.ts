@@ -1,6 +1,7 @@
 import { createBlobFile, NoRoomError } from "./blob-file";
 import type { Mark } from "./chapters";
 import {
+  canKeepSound,
   copying,
   decoding,
   encoding,
@@ -12,9 +13,11 @@ import {
 } from "./convert-commands";
 import { withConverter, type Converter } from "./converter";
 import { fastStart } from "./fast-start";
+import { editsOf } from "./mp4-edits";
 import { inSteps } from "./progress";
 import { openRawEncoder } from "./raw-encoder";
 import { factsOf, type PictureFacts } from "./source-facts";
+import type { Converting } from "./source-file";
 
 /** Pictures that browsers may play, depending on the device. */
 const PLAYED: Readonly<Record<string, string>> = {
@@ -51,12 +54,10 @@ export async function convertSource(
     works,
     signal,
     onProgress,
-  }: {
+    check,
+  }: Converting & {
     /** Whether this browser can play a file that was made here. */
     works: (media: Blob) => Promise<boolean>;
-    signal: AbortSignal;
-    /** From 0 to 1. */
-    onProgress: (share: number) => void;
   },
 ): Promise<Converted> {
   /** Everything gets an FFmpeg of its own, whatever the last one has met. */
@@ -75,7 +76,8 @@ export async function convertSource(
     probe(INPUT).catch(() => undefined),
   );
   const facts = factsOf(found);
-  const { picture, sound, cover, chapters } = facts;
+  const { picture, sound, cover, chapters, duration } = facts;
+  if (duration) check?.(duration);
 
   const byFFmpeg = ({ args, type }: Command, told: Told) =>
     converting(async ({ run }) => {
@@ -103,7 +105,13 @@ export async function convertSource(
   const ways: ((told: Told) => Promise<Blob | undefined>)[] = [];
   if (picture) {
     const film = { ...facts, picture };
-    if (isPlayed(picture)) ways.push((told) => byFFmpeg(copying(film), told));
+    const edits = await editsOf(file);
+    // Copies begin and end where whole groups of pictures do.
+    if (isPlayed(picture) && edits.picture === "whole") {
+      if (canKeepSound(film) && edits.sound === "whole")
+        ways.push((told) => byFFmpeg(copying(film, true), told));
+      ways.push((told) => byFFmpeg(copying(film, false), told));
+    }
     ways.push(
       (told) => byBrowser(film, told),
       (told) => byFFmpeg(encoding(film), told),

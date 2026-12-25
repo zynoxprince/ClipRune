@@ -19,9 +19,9 @@ import { BleepPicker } from "./bleep-controls";
 import { ClipSpeed } from "./clip-speed";
 import { Choice } from "./controls";
 import { CutSummary } from "./cut-list";
+import { NotHeard, type Hearing } from "./not-heard";
 import { TextCuts } from "./text-cuts";
 import type { BleepTools } from "./use-bleeps";
-import type { Listening } from "./use-listening";
 import type { usePauses } from "./use-pauses";
 import type { PlaceInClip } from "./word-picker";
 
@@ -33,7 +33,7 @@ const PAUSE_CHOICES = [
 ];
 
 /** Listening is possible with a source at hand and nothing else using it. */
-export type ListeningControls = Listening & {
+export type ListeningControls = Hearing & {
   available: boolean;
   blocked: boolean;
   /** For pauses that nobody knows yet. */
@@ -229,9 +229,7 @@ function AutomaticCuts({
           </small>
         </span>
       </label>
-      {!pauses && !listening.busy && listening.error && (
-        <p className="error-text">{listening.error}</p>
-      )}
+      {!pauses && <NotHeard listening={listening} />}
       {options.pauses && (
         <div>
           <label className="field-label" htmlFor="pause-threshold">

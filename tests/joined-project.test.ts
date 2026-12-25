@@ -201,11 +201,19 @@ describe("attaching the files of a project again", () => {
   );
   /** What is in the files that somebody chooses, by their names. */
   let contents: Record<string, Partial<SourceFile>>;
-  const attach = (names = Object.keys(contents), known: Project = project) =>
+  /** Who waits for one of them, if it has to be converted. */
+  const waits = ({ name }: File) => {
+    const { signal } = new AbortController();
+    return { signal, onProgress: vi.fn(), name };
+  };
+  const attach = (
+    names = Object.keys(contents),
+    signal = new AbortController().signal,
+  ) =>
     joinAgain(
       names.map((name) => new File([name], name)),
-      known,
-      { signal: new AbortController().signal, onProgress: vi.fn() },
+      project,
+      { signal, onProgress: vi.fn(), converting: waits },
     );
   const order = () =>
     joinSources.mock.calls[0][0].map(({ name, part }: Joining) => [
@@ -237,6 +245,16 @@ describe("attaching the files of a project again", () => {
       ["Beach 3.mp4", 4.966],
     ]);
     expect(await source.media.text()).toBe("all of them");
+  });
+
+  it("lets somebody wait for each of them, but not for the result", async () => {
+    await attach();
+    const waiting = readSourceFile.mock.calls.map(([, waits]) => waits?.name);
+    expect(waiting).toEqual([
+      ...["Beach 1.mp4", "Beach 2.mp4", "Beach 3.mp4"],
+      // ClipRune has just made this one, so anybody can read it.
+      undefined,
+    ]);
   });
 
   it("keeps the lengths that everything in the project relies on", async () => {
@@ -301,15 +319,9 @@ describe("attaching the files of a project again", () => {
       controller.abort();
       return { media: blob, width: 1920, height: 1080, duration: 4 };
     });
-    await expect(
-      joinAgain(
-        ["Beach 1.mp4", "Beach 2.mp4", "Beach 3.mp4"].map(
-          (name) => new File([name], name),
-        ),
-        project,
-        { signal: controller.signal, onProgress: vi.fn() },
-      ),
-    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(attach(undefined, controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
     expect(readSourceFile).toHaveBeenCalledTimes(1);
   });
 });

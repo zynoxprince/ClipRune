@@ -16,6 +16,7 @@ import {
 } from "@/lib/separate-session";
 import { describeRest } from "@/lib/separate-sound";
 import { sourceView } from "@/lib/source-view";
+import { describeProgress } from "@/lib/time-left";
 import { sourceWord, type Project } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
@@ -72,9 +73,9 @@ export function SeparateDialog({
   const sound = useSeparateSound(project, media, files, playback);
   const { session, placed, left, wishes, change, isHeard } = sound;
   const { items, own } = sound.state;
-  const { share, failure, run, cancel } = useJob();
+  const { progress, failure, run, cancel } = useJob();
   const [problem, setProblem] = useState("");
-  const working = share !== undefined || busy;
+  const working = !!progress || busy;
   const isExamining = items.some(isWorking);
   usePlainPlayback(playback, isHeard);
   const view = useStripView(seconds, Math.min(time, seconds));
@@ -119,14 +120,12 @@ export function SeparateDialog({
     }
   }
   function close() {
-    if (share !== undefined) cancel();
+    if (progress) cancel();
     else if (!busy) onClose();
   }
   useWakeLock(isExamining || working);
   useWorkTitle(
-    share === undefined
-      ? undefined
-      : `${Math.round(share * 100)}% Adding the new sound`,
+    progress && `${Math.round(progress.share * 100)}% Adding the new sound`,
   );
   useLastWarning(() => working);
 
@@ -225,11 +224,11 @@ export function SeparateDialog({
                 {trouble}
               </p>
             )}
-            {share !== undefined && (
-              <WorkProgress share={share}>
+            {progress && (
+              <WorkProgress share={progress.share}>
                 <span>
                   Putting the new sound into the {word}…{" "}
-                  {Math.round(share * 100)}%
+                  {describeProgress(progress)}
                 </span>
               </WorkProgress>
             )}

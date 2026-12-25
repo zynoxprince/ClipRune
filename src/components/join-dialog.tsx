@@ -25,8 +25,10 @@ import {
   lengthOf,
   useJoining,
   type Chosen,
+  type Joining,
   type NamedSource,
 } from "./use-joining";
+import { useClosing } from "./use-closing";
 import type { StyleTools } from "./use-styles";
 import { useWakeLock } from "./use-wake-lock";
 import { useWorkTitle } from "./use-work-title";
@@ -42,6 +44,7 @@ export function JoinDialog({
   styles: styleTools,
   drops,
   busy,
+  refusal,
   onClose,
   onFile,
   onApart,
@@ -52,6 +55,8 @@ export function JoinDialog({
   drops: Drops;
   /** They are on their way into the editor. */
   busy: boolean;
+  /** Why they did not get there. */
+  refusal?: string;
   onClose: () => void;
   /** Only one of them is left, and what recorders heard meanwhile. */
   onFile: (file: File, sounds: readonly File[]) => void;
@@ -68,17 +73,19 @@ export function JoinDialog({
   const joining = useJoining(() => chosen(files), {
     together: answer !== "apart",
   });
-  const { entries, looking, seconds, share, failure } = joining;
-  const working = share !== undefined || busy;
+  const { entries, looking, seconds, progress } = joining;
+  const failure = joining.failure || refusal;
+  const working = !!progress || busy;
   const word = entries.every(({ file }) => file && fileKind(file) === "music")
     ? "recording"
     : "video";
-  useWakeLock(working);
-  useWorkTitle(joinTitle(share, word));
-  const close = () => {
+  useWakeLock(working || !!joining.converting);
+  useWorkTitle(joinTitle(joining, word));
+  const leave = () => {
     joining.cancel();
     if (!busy) onClose();
   };
+  const { close, warning } = useClosing(joining.risk, leave);
 
   async function start() {
     const [{ file }] = entries;
@@ -148,14 +155,18 @@ export function JoinDialog({
             {failure}
           </p>
         )}
-        {share !== undefined && (
-          <JoinProgress share={share} what={counted(entries.length, word)} />
+        {progress && (
+          <JoinProgress
+            progress={progress}
+            what={counted(entries.length, word)}
+          />
         )}
+        {warning}
         <div className="dialog-actions">
           <button
             className="button secondary"
             disabled={busy}
-            onClick={working ? joining.cancel : close}
+            onClick={working ? joining.cancel : leave}
           >
             Cancel
           </button>
@@ -178,11 +189,15 @@ export function JoinDialog({
   );
 }
 
-/** What the title of the tab says while videos are put together. */
-export const joinTitle = (share: number | undefined, word: string) =>
-  share === undefined
-    ? undefined
-    : `${Math.round(share * 100)}% Putting ${word}s together`;
+/** What the title of the tab says while something happens with the videos. */
+export function joinTitle(
+  { progress, converting }: Pick<Joining, "progress" | "converting">,
+  word: string,
+): string | undefined {
+  const { share } = progress ?? converting ?? {};
+  if (share === undefined) return;
+  return `${Math.round(share * 100)}% ${progress ? `Putting ${word}s together` : "Converting"}`;
+}
 
 /** What has to happen to pictures, if that takes a while. */
 export function explainWork(

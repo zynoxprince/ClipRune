@@ -14,6 +14,7 @@ import type { Devices } from "@/lib/capture";
 import { outputClock, outputDuration, sourceClock } from "@/lib/cuts";
 import type { VoiceOver } from "@/lib/overdub";
 import { besidesVoice } from "@/lib/talked-over";
+import { describeProgress } from "@/lib/time-left";
 import { formatTime } from "@/lib/transcript";
 import { sourceWord, type Clip, type Project } from "@/lib/types";
 import { createVoiceSession } from "@/lib/voice-session";
@@ -24,6 +25,7 @@ import { Picture, Transport, type Screen } from "./player";
 import { useJob } from "./use-job";
 import { useLastWarning } from "./use-last-warning";
 import { usePlainPlayback } from "./use-playback";
+import { usePreparing } from "./use-preparing";
 import { useRecordedSeconds, useRecordingChoices } from "./use-recordings";
 import { useClipSound, type VoicePreview } from "./use-voice-over";
 import { useWakeLock } from "./use-wake-lock";
@@ -83,7 +85,8 @@ export function VoiceDialog({
   const takes = useSyncExternalStore(subscribe, session.takes, session.takes);
   const [choices, change] = useRecordingChoices();
   const [settings, setSettings] = useState(USUAL);
-  const { share, failure, run, cancel } = useJob();
+  const { progress, failure, run, cancel } = useJob();
+  const preparing = usePreparing();
   const [problem, setProblem] = useState("");
   /** Somebody was told that they leave without their voice in the video. */
   const [leaving, setLeaving] = useState(false);
@@ -94,7 +97,7 @@ export function VoiceDialog({
   const isTalking = isRecording || stage === "countdown";
   /** What was said is in the list, or about to be. */
   const hasTalked = takes.length > 0 || stage === "reading";
-  const working = share !== undefined || busy;
+  const working = !!progress || busy;
   const seconds = useRecordedSeconds(session, isRecording);
   const word = sourceWord(project);
 
@@ -168,8 +171,15 @@ export function VoiceDialog({
     if (isRecording) return () => showTake();
   }, [isRecording]);
   const isStuck = useStuck(isRecording && !playing);
+  function addFile(file: File) {
+    // One after the other, and nothing while somebody talks.
+    if (working || isTalking || stage === "reading") return;
+    void preparing.run(({ converting }) =>
+      session.addFile(file, next, converting(file)),
+    );
+  }
   useImperativeHandle(drops.ref, () => ([file]) => {
-    if (file && !working) void session.addFile(file, next);
+    if (file) addFile(file);
   });
 
   const seen = useMemo(
@@ -214,7 +224,7 @@ export function VoiceDialog({
   }
   /** What was said is worth another thought before somebody leaves. */
   function close() {
-    if (share !== undefined) cancel();
+    if (progress) cancel();
     else if (isRecording) void session.finish();
     else if (stage === "countdown") session.cancelCountdown();
     else if (busy) return;
@@ -225,9 +235,7 @@ export function VoiceDialog({
   useWorkTitle(
     isRecording
       ? `● ${formatTime(seconds)} Recording`
-      : share !== undefined
-        ? `${Math.round(share * 100)}% Adding your voice`
-        : undefined,
+      : progress && `${Math.round(progress.share * 100)}% Adding your voice`,
   );
   useLastWarning(() => isTalking || working || takes.length > 0);
 
@@ -308,7 +316,12 @@ export function VoiceDialog({
               }}
             />
           </Transport>
-          <VoiceNews state={state} isStuck={isStuck} hint={hint} />
+          <VoiceNews
+            state={state}
+            preparing={preparing}
+            isStuck={isStuck}
+            hint={hint}
+          />
         </div>
         {isReading ? (
           <VoiceScript state={state} choices={choices} change={change} />
@@ -321,7 +334,7 @@ export function VoiceDialog({
             disabled={isTalking || working}
             word={word}
             onDevices={takeOther}
-            onFile={(file) => void session.addFile(file, next)}
+            onFile={addFile}
           />
         )}
         <VoiceResults
@@ -342,10 +355,10 @@ export function VoiceDialog({
             {trouble}
           </p>
         )}
-        {share !== undefined && (
-          <WorkProgress share={share}>
+        {progress && (
+          <WorkProgress share={progress.share}>
             <span>
-              Putting your voice into the {word}… {Math.round(share * 100)}%
+              Putting your voice into the {word}… {describeProgress(progress)}
             </span>
           </WorkProgress>
         )}

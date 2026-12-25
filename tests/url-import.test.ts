@@ -70,6 +70,20 @@ describe("link validation", () => {
     expect(named("/", "audio/mpeg")).toBe("recording.mp3");
     expect(fileKind({ name: named("/", "audio/ogg"), type: "" })).toBe("music");
   });
+
+  it("knows what has to be converted here", async () => {
+    const named = (path: string, type?: string) =>
+      fileNameFromUrl(new URL(path, "https://cdn.example.com"), type);
+    expect(named("/films/12", "video/avi")).toBe("12.avi");
+    expect(named("/shows/12", "audio/x-aiff")).toBe("12.aiff");
+    // Many servers do not know these files.
+    const old = await downloadVideo("https://cdn.example.com/a/Old%20one.WMV", {
+      fetchImpl: ok([new Uint8Array(4)], {
+        "content-type": "application/octet-stream",
+      }) as unknown as typeof fetch,
+    });
+    expect([old.name, old.type]).toEqual(["Old one.WMV", "video/x-ms-wmv"]);
+  });
 });
 
 describe("downloading", () => {

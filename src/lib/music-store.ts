@@ -1,10 +1,11 @@
 import { openDB } from "idb";
-import { channelsOf, decodeAudio, readSeconds } from "./decode-audio";
+import { channelsOf, decodeAudio, decodeFile } from "./decode-audio";
 import { amplitude, measureLoudness } from "./loudness";
 import type { LoadedMusic, LoadedSound } from "./mix-audio";
 import { PROJECT_LIMITS } from "./project-limits";
 import { evenGain } from "./sound-level";
 import { TARGET_LOUDNESS } from "./sound-mix";
+import type { Converting } from "./source-file";
 import { uid, type MusicChoice } from "./types";
 
 /** Music somebody added on this device, to use in any project. */
@@ -88,13 +89,27 @@ export const listTracks = async (): Promise<Track[]> =>
 export const listOwnSounds = async (): Promise<OwnSound[]> =>
   (await listFiles()).filter(isSound);
 
-/** Under the id of a missing track, clips that use it find it again. */
-export async function addTrack(file: File, id = uid()): Promise<Track> {
+export type Adding = {
+  /** That of a missing file. Clips that use it find it again then. */
+  id?: string;
+  /** For whoever can wait for a file that this browser cannot read. */
+  converting?: Converting;
+};
+/** Refuses what is longer than that. */
+const upTo = (limit: number, advice: string) => (seconds: number) => {
+  if (seconds > limit) throw new Error(advice);
+};
+
+export async function addTrack(
+  file: File,
+  { id = uid(), converting }: Adding = {},
+): Promise<Track> {
   if (file.size > MAX_BYTES)
     throw new Error("Choose a music file of up to 60 MB.");
-  if ((await readSeconds(file)) > MAX_SECONDS)
-    throw new Error("Choose music of up to 10 minutes.");
-  const buffer = await decodeAudio(file);
+  const { media, buffer } = await decodeFile(file, {
+    check: upTo(MAX_SECONDS, "Choose music of up to 10 minutes."),
+    converting,
+  });
   const channels = channelsOf(buffer);
   const loudness = measureLoudness(channels, buffer.sampleRate);
   const audible = audiblePart(channels);
@@ -106,10 +121,10 @@ export async function addTrack(file: File, id = uid()): Promise<Track> {
     from: audible.from / buffer.sampleRate,
     to: audible.to / buffer.sampleRate,
     loudness: Math.round(loudness * 10) / 10,
-    bytes: file.size,
+    bytes: media.size,
     addedAt: Date.now(),
   };
-  await store(track, file);
+  await store(track, media);
   latest = { id, music: Promise.resolve(prepare(track, buffer)) };
   return track;
 }
@@ -118,7 +133,7 @@ const nameOf = ({ name }: File) =>
     .replace(/\.[^.]*$/, "")
     .trim()
     .slice(0, PROJECT_LIMITS.musicNameCharacters);
-const store = (entry: Track | OwnSound, file: File) =>
+const store = (entry: Track | OwnSound, file: Blob) =>
   withDatabase(async (database) => {
     const transaction = database.transaction(["tracks", "files"], "readwrite");
     await Promise.all([
@@ -128,13 +143,18 @@ const store = (entry: Track | OwnSound, file: File) =>
     ]);
   });
 
-/** Under the id of a missing sound, clips that use it find it again. */
-export async function addOwnSound(file: File, id = uid()): Promise<OwnSound> {
-  if (file.size > MAX_BYTES || (await readSeconds(file)) > MAX_SOUND_SECONDS)
-    throw new Error(
-      "Choose a sound of up to 30 seconds. Add longer ones as music.",
-    );
-  const buffer = await decodeAudio(file, "a sound");
+export async function addOwnSound(
+  file: File,
+  { id = uid(), converting }: Adding = {},
+): Promise<OwnSound> {
+  const advice =
+    "Choose a sound of up to 30 seconds. Add longer ones as music.";
+  if (file.size > MAX_BYTES) throw new Error(advice);
+  const { media, buffer } = await decodeFile(file, {
+    as: "a sound",
+    check: upTo(MAX_SOUND_SECONDS, advice),
+    converting,
+  });
   const channels = channelsOf(buffer);
   const audible = audiblePart(channels);
   if (!audible) throw new Error("This file is silent. Choose another one.");
@@ -146,10 +166,10 @@ export async function addOwnSound(file: File, id = uid()): Promise<OwnSound> {
     from: from / buffer.sampleRate,
     to: to / buffer.sampleRate,
     gain: evenGain(channels.map((channel) => channel.subarray(from, to))),
-    bytes: file.size,
+    bytes: media.size,
     addedAt: Date.now(),
   };
-  await store(sound, file);
+  await store(sound, media);
   ownSounds.set(id, Promise.resolve(cut(sound, buffer)));
   return sound;
 }

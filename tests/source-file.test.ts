@@ -275,6 +275,12 @@ describe("opening a file that this browser cannot read", () => {
     const { signal } = controller;
     return { onProgress, source: readSourceFile(file, { signal, onProgress }) };
   }
+  /** Whatever is converted turns into this. */
+  const makes = (media: Blob) =>
+    convertSource.mockImplementation((async (_, { works }) => {
+      await works(media);
+      return { media, chapters: [] };
+    }) satisfies typeof Convert);
   /** Only this one can be played here. */
   const plays = (...files: [Blob, object][]) =>
     inspectMedia.mockImplementation(async (media: Blob) => {
@@ -337,18 +343,66 @@ describe("opening a file that this browser cannot read", () => {
     const film = await makeMedia(mp4, { picture: "avc", sound: "ac3" });
     const media = await makeMedia(mp4, both);
     plays([film, seen], [media, seen]);
+    // Where nobody can wait, a picture is better than nothing.
+    expect((await readSourceFile(film)).media).toBe(film);
+    expect(convertSource).not.toHaveBeenCalled();
+    convertSource.mockRejectedValue(new Error("Save it as something else."));
+    await expect(open(film).source).rejects.toThrow("Save it as something");
     convertSource.mockImplementation((async (_, { works }) => {
       expect(await works(film)).toBe(false);
       expect(await works(media)).toBe(true);
       return { media, chapters: [] };
     }) satisfies typeof Convert);
     expect((await open(film).source).media).toBe(media);
-    convertSource.mockRejectedValue(new Error("Save it as something else."));
-    await expect(open(film).source).rejects.toThrow("Save it as something");
-    // Where nobody can wait, a picture is better than nothing.
-    convertSource.mockClear();
-    expect((await readSourceFile(film)).media).toBe(film);
-    expect(convertSource).not.toHaveBeenCalled();
+  });
+
+  it("converts a file only once, whoever asks for it", async () => {
+    const film = new Blob(["RIFF....AVI "]);
+    const media = await makeMedia(mp4, both);
+    plays([media, seen]);
+    makes(media);
+    const source = await open(film).source;
+    expect(source.media).toBe(media);
+    const { source: again, onProgress } = open(film);
+    expect(await again).toBe(source);
+    expect(await readSourceFile(film)).toBe(source);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(convertSource).toHaveBeenCalledOnce();
+    // The same bytes may be another file.
+    await open(new Blob([film])).source;
+    expect(convertSource).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks whether it is too long before anybody waits for it", async () => {
+    const film = await makeMedia(mp4, both);
+    const media = await makeMedia(mp4, both);
+    plays([film, seen], [media, seen]);
+    const tooLong = new Error("That is too long.");
+    const check = vi.fn((seconds: number) => {
+      if (seconds > 1) throw tooLong;
+    });
+    const { signal } = new AbortController();
+    const waiting = { signal, onProgress: vi.fn(), check };
+    // What can be read already says so itself.
+    expect((await readSourceFile(film, waiting)).media).toBe(film);
+    expect(check.mock.calls).toEqual([[1]]);
+    plays([film, { ...seen, duration: 20 }]);
+    await expect(readSourceFile(film, waiting)).rejects.toBe(tooLong);
+    // Whoever converts it is the first to know.
+    const old = new Blob(["RIFF....AVI "]);
+    plays([media, seen]);
+    convertSource.mockImplementation((async (_, { check }) => {
+      check!(20);
+      throw new Error("Nobody wants to have this.");
+    }) satisfies typeof Convert);
+    await expect(readSourceFile(old, waiting)).rejects.toBe(tooLong);
+    // One that is remembered can be too long for the next one.
+    makes(media);
+    await readSourceFile(old, { signal, onProgress: vi.fn() });
+    check.mockImplementation(() => {
+      throw tooLong;
+    });
+    await expect(readSourceFile(old, waiting)).rejects.toBe(tooLong);
   });
 
   it("tries first whether another kind of file is enough", async () => {
@@ -363,9 +417,10 @@ describe("opening a file that this browser cannot read", () => {
     expect(onProgress).toHaveBeenCalled();
     expect(convertSource).not.toHaveBeenCalled();
     // It is not always.
+    const other = await makeMedia(new MkvOutputFormat(), both);
     inspectMedia.mockRejectedValue(reason);
-    await expect(open(mkv).source).rejects.toThrow("Nothing helps.");
-    await expect(readSourceFile(mkv)).rejects.toBe(reason);
+    await expect(open(other).source).rejects.toThrow("Nothing helps.");
+    await expect(readSourceFile(other)).rejects.toBe(reason);
     expect(convertSource).toHaveBeenCalledOnce();
   });
 
@@ -377,23 +432,19 @@ describe("opening a file that this browser cannot read", () => {
       ...{ seen, isFilm: true, hasIndex: true, canMove: true },
       ...{ plays: file !== film, isGood: file === media },
     }));
-    convertSource.mockImplementation((async (_, { works }) => {
-      await works(media);
-      return { media, chapters: [] };
-    }) satisfies typeof Convert);
+    makes(media);
     vi.resetModules();
     vi.doMock("../src/lib/playable", () => ({ lookAt }));
     try {
       const { readSourceFile } = await import("../src/lib/source-file");
-      const { signal } = new AbortController();
-      const waiting = { signal, onProgress: vi.fn() };
-      expect((await readSourceFile(film, waiting)).media).toBe(media);
       // Where nobody can wait, a picture is better than nothing.
-      convertSource.mockClear();
       const moved = (await readSourceFile(film)).media;
       expect(moved).not.toBe(film);
       expect(moved.type).toBe("video/mp4");
       expect(convertSource).not.toHaveBeenCalled();
+      const { signal } = new AbortController();
+      const waiting = { signal, onProgress: vi.fn() };
+      expect((await readSourceFile(film, waiting)).media).toBe(media);
     } finally {
       vi.doUnmock("../src/lib/playable");
       vi.resetModules();

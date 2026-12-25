@@ -63,6 +63,11 @@ const takeFrom = ({ id, name, at }: Wanted): ReadTake => ({
   phrases: [{ from: 1, to: 2, at: at(1) }],
 });
 
+/** Whoever waits for a file. Nobody calls it off, unless a test does. */
+const converting = {
+  signal: new AbortController().signal,
+  onProgress: vi.fn(),
+};
 let locks: ReturnType<typeof fakeLocks>;
 let page: EventTarget & { visibilityState: string };
 let session: ReturnType<typeof createVoiceSession>;
@@ -217,11 +222,11 @@ describe("a voice over a clip", () => {
     await ready();
     const file = new File([], "Voice.wav");
     session.record({ countdown: 3, begins: 0, play: vi.fn() });
-    await session.addFile(file, 0);
+    await session.addFile(file, 0, converting);
     expect(session.state().stage).toBe("countdown");
     session.cancelCountdown();
     await say();
-    await session.addFile(file, 0);
+    await session.addFile(file, 0, converting);
     expect(session.state().stage).toBe("recording");
     await session.finish();
     await at("ready");
@@ -288,7 +293,7 @@ describe("the microphone", () => {
       problem: expect.stringContaining("may not use your microphone yet"),
     });
     // A file does not need one.
-    await session.addFile(new File([], "Narration"), 2);
+    await session.addFile(new File([], "Narration"), 2, converting);
     expect(session.state()).toMatchObject({ stage: "closed" });
     expect(names()).toEqual(["Narration"]);
     expect(session.takes()[0].phrases[0].at).toBe(3);
@@ -418,7 +423,7 @@ describe("what was said", () => {
     const opening = session.open(HERE);
     const reading = Promise.withResolvers<ReadTake>();
     readVoiceFile.mockReturnValueOnce(reading.promise);
-    const adding = session.addFile(new File([], "Voice.wav"), 0);
+    const adding = session.addFile(new File([], "Voice.wav"), 0, converting);
     expect(session.state()).toEqual({ stage: "reading" });
     // It is allowed in the meantime, but one thing comes after the other.
     const capture = microphone();
@@ -433,9 +438,29 @@ describe("what was said", () => {
     await adding;
     expect(session.state()).toEqual({ stage: "ready", capture });
     readVoiceFile.mockRejectedValueOnce(new Error("This file is silent."));
-    await session.addFile(new File([], "Silence.wav"), 0);
+    await session.addFile(new File([], "Silence.wav"), 0, converting);
     expect(session.state()).toMatchObject({ problem: "This file is silent." });
     expect(names()).toEqual(["Voice"]);
+  });
+
+  it("may have to be converted, which somebody can call off", async () => {
+    await ready();
+    const memo = new File([], "Memo.amr");
+    await session.addFile(memo, 1.5, converting);
+    expect(readVoiceFile).toHaveBeenCalledExactlyOnceWith(memo, {
+      ...{ id: expect.any(String), begins: 1.5, converting },
+    });
+    const stopping = new AbortController();
+    readVoiceFile.mockImplementationOnce(async () => {
+      stopping.abort();
+      throw stopping.signal.reason;
+    });
+    const { signal } = stopping;
+    await session.addFile(memo, 0, { ...converting, signal });
+    // Nobody has to be told about what they have done themselves.
+    expect(session.state().stage).toBe("ready");
+    expect(session.state()).not.toMatchObject({ problem: expect.anything() });
+    expect(names()).toEqual(["Memo.amr"]);
   });
 
   it("can move, go, and come back to where it was", async () => {
@@ -469,7 +494,7 @@ describe("what was said", () => {
     await ready();
     expect(session.stays()).toBe(false);
     // Whoever chose a file has that already.
-    await session.addFile(new File([], "Voice.wav"), 0);
+    await session.addFile(new File([], "Voice.wav"), 0, converting);
     expect(session.stays()).toBe(false);
     await recorded();
     expect(session.stays()).toBe(true);
@@ -556,11 +581,11 @@ describe("what was said", () => {
     readVoiceFile
       .mockReturnValueOnce(old.promise)
       .mockReturnValueOnce(next.promise);
-    const reading = session.addFile(new File([], "Old.wav"), 0);
+    const reading = session.addFile(new File([], "Old.wav"), 0, converting);
     await vi.waitFor(() => expect(readVoiceFile).toHaveBeenCalledOnce());
     await session.close();
     await ready();
-    const other = session.addFile(new File([], "New.wav"), 0);
+    const other = session.addFile(new File([], "New.wav"), 0, converting);
     old.resolve(takeFrom({ id: "1", name: "Old", ...wanted }));
     await reading;
     // It neither appears there, nor does it end what is going on.

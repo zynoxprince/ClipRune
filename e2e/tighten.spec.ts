@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Project } from "../src/lib/types";
+import { keepsWhatIsHeard, tellWhatIsHeard } from "./helpers/kept-sound";
 
 const VIDEO = path.join(process.cwd(), "e2e/fixtures/tone-with-pauses.mp4");
 const button = (page: Page, name: string) =>
@@ -117,34 +118,6 @@ test("pauses are heard on the device and gone from the exported video", async ({
   await expect(page.getByText("2 pauses, silent edges included")).toBeVisible();
 });
 
-/** Hears everything, but keeps it until `window.__tell()`. */
-const keepsWhatIsHeard = (page: Page) =>
-  page.addInitScript(() => {
-    const kept: (() => void)[] = [];
-    let isTold = false;
-    const descriptor = Object.getOwnPropertyDescriptor(
-      Worker.prototype,
-      "onmessage",
-    )!;
-    Object.defineProperty(Worker.prototype, "onmessage", {
-      ...descriptor,
-      set(this: Worker, listener: (event: MessageEvent) => void) {
-        descriptor.set!.call(this, (event: MessageEvent) => {
-          if (isTold || event.data?.type !== "heard") listener(event);
-          else kept.push(() => listener(event));
-        });
-      },
-    });
-    Object.assign(window, {
-      __tell() {
-        isTold = true;
-        for (const tell of kept.splice(0)) tell();
-      },
-    });
-  });
-const tell = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __tell(): void }).__tell());
-
 test("work on a clip goes on while its pauses are looked for", async ({
   page,
 }) => {
@@ -169,7 +142,7 @@ test("work on a clip goes on while its pauses are looked for", async ({
   await expect(summary(page)).toHaveCount(0);
   await page.getByLabel("Clip end seconds").fill("7");
   await page.getByLabel("Clip end seconds").press("Enter");
-  await tell(page);
+  await tellWhatIsHeard(page);
   // Only the first of its pauses is in there by now.
   await expect(page.getByText("1 pause, silent edges included")).toBeVisible();
   await expect(summary(page)).toContainText(/^1 cut · 7\.0 s → 5\.7 s/);

@@ -40,6 +40,13 @@ class ListenError extends Error {
     super(message);
   }
 }
+/** Nothing in this browser can read this sound, however often it tries. */
+export class UnreadableSoundError extends Error {
+  constructor() {
+    super("This browser cannot read this sound.");
+    this.name = "UnreadableSoundError";
+  }
+}
 
 /** What was heard before, so that a batch listens to its source only once. */
 const known = new WeakMap<Blob, Waveform>();
@@ -85,17 +92,13 @@ async function hear(
     if (signal.aborted || !(error instanceof ListenError)) throw error;
     // Web Audio reads a few more formats, but needs all of the audio at once.
     if (!fitsInMemory({ duration, bytes: source.size }))
-      throw new Error(
-        `${error.message} Re-export the video as MP4 with AAC audio to see and tighten its sound.`,
-      );
+      throw new UnreadableSoundError();
     const all = await prepareAudioSamples(source, {
       duration,
       signal,
     }).catch(() => {
       signal.throwIfAborted();
-      throw new Error(
-        "This browser could not decode an audio track. Try an MP4 with AAC audio.",
-      );
+      throw new UnreadableSoundError();
     });
     const samples = excerpt ? samplesOf(all, excerpt, SOUND_RATE) : all;
     return error.untimed ? sketchSound(samples) : profileSound(samples);

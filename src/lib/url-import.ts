@@ -33,6 +33,18 @@ export const MEDIA_TYPES: Record<string, string> = {
   mov: "video/quicktime",
   webm: "video/webm",
   mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
+  wmv: "video/x-ms-wmv",
+  asf: "video/x-ms-asf",
+  flv: "video/x-flv",
+  mpg: "video/mpeg",
+  mpeg: "video/mpeg",
+  // Without "ts", which would offer the app to everybody who writes programs.
+  mts: "video/mp2t",
+  m2ts: "video/mp2t",
+  ogv: "video/ogg",
+  "3gp": "video/3gpp",
+  mxf: "application/mxf",
   mp3: "audio/mpeg",
   m4a: "audio/mp4",
   m4b: "audio/mp4",
@@ -42,6 +54,11 @@ export const MEDIA_TYPES: Record<string, string> = {
   oga: "audio/ogg",
   opus: "audio/ogg",
   flac: "audio/flac",
+  aiff: "audio/aiff",
+  aif: "audio/aiff",
+  caf: "audio/x-caf",
+  wma: "audio/x-ms-wma",
+  amr: "audio/amr",
 };
 /** Other names that servers use for the same. */
 const ALIASES: Record<string, string> = {
@@ -50,7 +67,9 @@ const ALIASES: Record<string, string> = {
   "audio/x-wav": "audio/wav",
   "audio/wave": "audio/wav",
   "audio/x-flac": "audio/flac",
+  "audio/x-aiff": "audio/aiff",
   "video/x-m4v": "video/mp4",
+  "video/avi": "video/x-msvideo",
 };
 
 function toUrl(input: string): URL {

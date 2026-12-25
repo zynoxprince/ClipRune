@@ -1,4 +1,5 @@
 import { hasIndex, openInput, withIndex } from "./indexed-file";
+import { editsOf } from "./mp4-edits";
 import { NoAudioError } from "./no-audio-error";
 
 /** A sound in a file that this browser can decode, from any moment on. */
@@ -33,6 +34,8 @@ export async function readSound(
       const track = await input.getPrimaryAudioTrack();
       isSilent = !track;
       if (!track || !(await track.canDecode())) return;
+      // Nothing here knows what somebody has cut out of it.
+      if ((await editsOf(media)).sound !== "whole") return;
       if (await hasIndex(input, media))
         return { media, duration: await track.computeDuration() };
       const indexed = await withIndex(bunny, media);

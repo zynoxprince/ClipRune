@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { decodeFile as Decode } from "../src/lib/decode-audio";
 import { measureLoudness } from "../src/lib/loudness";
 import { MIX_RATE } from "../src/lib/mix-audio";
 import { readTake, readVoiceFile } from "../src/lib/take-sound";
@@ -8,10 +9,11 @@ import { difference, level, mixed, noise, voice } from "./fixtures/noisy-voice";
 let channels: Float32Array[] = [];
 let seconds = 0;
 const { decodeAudio } = vi.hoisted(() => ({ decodeAudio: vi.fn() }));
+const decodeFile = vi.hoisted(() => vi.fn<typeof Decode>());
 vi.mock("../src/lib/decode-audio", async (original) => ({
   ...(await original<object>()),
   decodeAudio,
-  readSeconds: async () => seconds,
+  decodeFile,
 }));
 beforeEach(() => {
   seconds = 8;
@@ -19,6 +21,10 @@ beforeEach(() => {
     numberOfChannels: channels.length,
     getChannelData: (index: number) => channels[index],
   }));
+  decodeFile.mockReset().mockImplementation(async (media, { as, check }) => {
+    check(seconds);
+    return { media, buffer: await decodeAudio(media, as) };
+  });
 });
 
 /** Somebody who talks from 1 to 3 and from 4 to 7 seconds. */
@@ -172,6 +178,17 @@ describe("a file with a voice", () => {
     expect(take.speech[0][0]).toBe(0);
     expect(take.phrases).toHaveLength(1);
     expect(take.phrases[0]).toMatchObject({ from: 0, at: 2.5 });
+  });
+  it("is converted if this browser cannot read it", async () => {
+    channels = [talk];
+    const memo = file("Memo.amr");
+    const { signal } = new AbortController();
+    const converting = { signal, onProgress: vi.fn() };
+    await readVoiceFile(memo, { id: "a", begins: 0, converting });
+    expect(decodeFile).toHaveBeenCalledExactlyOnceWith(
+      memo,
+      expect.objectContaining({ as: "a voice", converting }),
+    );
   });
   it("has a name in any case", async () => {
     channels = [talk];

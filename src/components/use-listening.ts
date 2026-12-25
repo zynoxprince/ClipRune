@@ -1,9 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@/lib/listen";
+import { listen, UnreadableSoundError } from "@/lib/listen";
 import type { Waveform } from "@/lib/waveform";
 
 export type Listening = ReturnType<typeof useListening>;
+/** Why nobody knows how a source sounds. */
+type Failure = {
+  message: string;
+  /** Only another kind of file helps, however often somebody tries. */
+  isUnreadable: boolean;
+};
 type Job = {
   controller: AbortController;
   work: Promise<Waveform | undefined>;
@@ -27,13 +33,13 @@ export function useListening({
 }) {
   /** From 0 to 1 while listening. */
   const [share, setShare] = useState<number>();
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<Failure>();
   const [canWait, setCanWait] = useState(false);
   const job = useRef<Job | null>(null);
   const [seen, setSeen] = useState(media);
   if (seen !== media) {
     setSeen(media);
-    setError("");
+    setFailure(undefined);
   }
   useEffect(() => () => job.current?.controller.abort(), [media, projectId]);
 
@@ -51,7 +57,7 @@ export function useListening({
     const controller = new AbortController();
     const { signal } = controller;
     const run = async () => {
-      setError("");
+      setFailure(undefined);
       setShare(0);
       try {
         const waveform = await listen(media, {
@@ -64,11 +70,13 @@ export function useListening({
         return waveform;
       } catch (error) {
         if (!signal.aborted)
-          setError(
-            error instanceof Error
-              ? error.message
-              : "The sound of this video could not be read.",
-          );
+          setFailure({
+            message:
+              error instanceof Error
+                ? error.message
+                : "This sound could not be read.",
+            isUnreadable: error instanceof UnreadableSoundError,
+          });
       } finally {
         if (job.current?.controller === controller) {
           job.current = null;
@@ -95,7 +103,7 @@ export function useListening({
     /** Nobody waits for it, so anything else goes first. */
     canWait,
     share: share ?? 0,
-    error,
+    failure,
     start,
     givesWay,
   };

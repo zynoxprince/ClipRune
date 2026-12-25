@@ -32,6 +32,7 @@ import { formatTime } from "@/lib/transcript";
 import type { Broll, BrollFilm, BrollFit, Clip, Project } from "@/lib/types";
 import { Choice, Slider } from "./controls";
 import { ItemControls } from "./item-controls";
+import { PreparingFile } from "./preparing";
 import type { Settings } from "./settings";
 import type { BrollTools } from "./use-broll";
 import list from "./clip-items.module.css";
@@ -122,6 +123,10 @@ export function BrollPanel({
             )}{" "}
             {tools.reading ? "Adding…" : "Add pictures or videos"}
           </button>
+          <PreparingFile
+            preparation={tools.preparation}
+            cancel={tools.stopReading}
+          />
           <input
             ref={input}
             type="file"

@@ -73,7 +73,15 @@ export type Converting = {
    * has to be.
    */
   onProgress: (share: number) => void;
+  /**
+   * Throws if somebody has no use for anything that long. It is called as soon
+   * as that is known, so that nobody waits for nothing.
+   */
+  check?: (seconds: number) => void;
 };
+
+/** Files that had to change. Nobody should have to wait for that twice. */
+const changed = new WeakMap<Blob, SourceFile>();
 
 /** Finds out what is in a file, and prepares it for the editor. */
 export async function readSourceFile(
@@ -81,16 +89,28 @@ export async function readSourceFile(
   /** Without this, it has to be a file that this browser can read. */
   converting?: Converting,
 ): Promise<SourceFile> {
-  const { marks, ...source } = await readMedia(file, converting);
+  const source = changed.get(file) ?? (await readAnew(file, converting));
+  converting?.check?.(source.duration);
+  return source;
+}
+
+async function readAnew(
+  file: Blob,
+  converting?: Converting,
+): Promise<SourceFile> {
+  const { marks, ...read } = await readMedia(file, converting);
   const chapters = await import("./file-chapters").then(
     ({ chaptersAmong, chaptersInFile }) =>
       marks
-        ? chaptersAmong(marks, source.duration)
-        : chaptersInFile(file, source.duration),
+        ? chaptersAmong(marks, read.duration)
+        : chaptersInFile(file, read.duration),
     // It can do without them where nothing more can be loaded.
     () => [],
   );
-  return chapters.length ? { ...source, chapters } : source;
+  const source = chapters.length ? { ...read, chapters } : read;
+  // Without somebody who waits, this is not the best that there can be of it.
+  if (converting && source.media !== file) changed.set(file, source);
+  return source;
 }
 
 /** Nobody can call off what only takes a moment. */

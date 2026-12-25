@@ -33,6 +33,7 @@ import {
   pictureVersion,
 } from "@/lib/picture-registry";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
+import type { Converting } from "@/lib/source-file";
 import {
   uid,
   type Broll,
@@ -41,6 +42,7 @@ import {
   type Project,
 } from "@/lib/types";
 import type { Settings } from "./settings";
+import { usePreparing } from "./use-preparing";
 
 export type BrollTools = ReturnType<typeof useBroll>;
 
@@ -48,8 +50,9 @@ const isFilm = (file: File) => fileKind(file) === "video";
 /** Somebody's own picture or video as a file to keep. */
 const readFile = async (
   file: File,
+  converting: Converting,
 ): Promise<{ blob: Blob; film?: BrollFilm }> =>
-  isFilm(file) ? readFilm(file) : { blob: await readCutaway(file) };
+  isFilm(file) ? readFilm(file, converting) : { blob: await readCutaway(file) };
 
 /** Pictures and videos over the video: somebody's own, or made by a model. */
 export function useBroll({
@@ -85,6 +88,7 @@ export function useBroll({
     () => 0,
   );
   const [reading, setReading] = useState(false);
+  const { preparation, run, cancel: stopReading } = usePreparing();
   const [drawing, setDrawing] = useState("");
   /** The cutaway that is open for changes. */
   const [opened, setOpened] = useState<string>();
@@ -119,18 +123,25 @@ export function useBroll({
     let problem = "";
     const added: Pick<Broll, "id" | "prompt" | "film">[] = [];
     setReading(true);
-    for (const file of files.slice(0, Math.min(room, free))) {
-      const id = uid();
-      try {
-        const { blob, film } = await readFile(file);
-        await saveBrollImage(projectId, id, blob, film);
-        added.push({ id, prompt: nameOf(file), ...(film && { film }) });
-      } catch (error) {
-        forgetBrollImage(id);
-        problem = explain(error);
+    // Whoever does not want to wait for one of them gets those before it.
+    const isDone = await run(async ({ signal, converting }) => {
+      for (const file of files.slice(0, Math.min(room, free))) {
+        const id = uid();
+        try {
+          const { blob, film } = await readFile(file, converting(file));
+          signal.throwIfAborted();
+          await saveBrollImage(projectId, id, blob, film);
+          added.push({ id, prompt: nameOf(file), ...(film && { film }) });
+        } catch (error) {
+          forgetBrollImage(id);
+          signal.throwIfAborted();
+          problem = explain(error);
+        }
       }
-    }
+      return true;
+    });
     setReading(false);
+    if (isDone) problem ||= noRoom;
     // Somebody may have gone on with their work in the meantime.
     const items = current();
     const target = projectRef.current?.clips.find(({ id }) => id === clip.id);
@@ -145,13 +156,13 @@ export function useBroll({
       ...range,
       own: true,
     }));
-    if (!placed.length) return notify(problem || noRoom);
+    if (!placed.length) return problem ? notify(problem) : undefined;
     if (!update({ broll: sortCutaways([...items, ...placed]) })) return;
     onAdded(placed[0]);
     setOpened(placed[0].id);
     notify(
       placed.length < files.length
-        ? `Added ${placed.length} of ${files.length} ${cutawayWord(given)}. ${problem || noRoom}`
+        ? `Added ${placed.length} of ${files.length} ${cutawayWord(given)}. ${problem}`.trim()
         : placed.length > 1
           ? `Added ${placed.length} ${cutawayWord(placed)}. Drag them on the timeline to move them.`
           : `Added your ${cutawayWord(placed)}. Drag it on the timeline to move it.`,
@@ -202,7 +213,11 @@ export function useBroll({
     const isBack = isMissing(item.id) && prompt === item.prompt;
     const { from, volume } = item.film ?? {};
     try {
-      const { blob, film } = await readFile(file);
+      const read = await run(({ converting }) =>
+        readFile(file, converting(file)),
+      );
+      if (!read) return;
+      const { blob, film } = read;
       await put(item, blob, {
         prompt,
         own: true,
@@ -282,6 +297,9 @@ export function useBroll({
     /** Changes with every picture that has come or gone. */
     version,
     reading,
+    /** Set while one of them takes longer, because it has to be converted. */
+    preparation,
+    stopReading,
     /** What an image model does at the moment, in words. */
     drawing,
     opened,

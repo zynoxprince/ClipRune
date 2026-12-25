@@ -2,6 +2,10 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { measureLoudness } from "../src/lib/loudness";
+import type { readSourceFile as Read } from "../src/lib/source-file";
+
+const readSourceFile = vi.hoisted(() => vi.fn<typeof Read>());
+vi.mock("../src/lib/source-file", () => ({ readSourceFile }));
 
 const RATE = 48_000;
 /** What the browser finds in a file, by its name. */
@@ -83,6 +87,7 @@ beforeEach(async () => {
   vi.spyOn(URL, "createObjectURL").mockImplementation(
     (file) => `blob:${encodeURIComponent((file as File).name)}`,
   );
+  readSourceFile.mockReset().mockRejectedValue(new Error("Nothing helps."));
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   store = await import("../src/lib/music-store");
 });
@@ -142,7 +147,7 @@ describe("sounds of somebody's own", () => {
     const failed = store;
     vi.resetModules();
     store = await import("../src/lib/music-store");
-    const again = await store.addOwnSound(file("Bell.wav", {}), id);
+    const again = await store.addOwnSound(file("Bell.wav", {}), { id });
     readable();
     await expect(failed.loadOwnSound({ id, name })).resolves.toBeDefined();
     expect(again).toMatchObject({ id, name: "Bell" });
@@ -163,6 +168,43 @@ describe("sounds of somebody's own", () => {
     );
     expect(await store.listOwnSounds()).toEqual([]);
     await expect(add("Long.wav", { seconds: 30 })).resolves.toBeDefined();
+  });
+
+  it("are kept in a kind of file that this browser can read", async () => {
+    const converting = {
+      signal: new AbortController().signal,
+      onProgress: vi.fn(),
+    };
+    const makes = (name: string, content: Partial<Content>) =>
+      readSourceFile.mockImplementation(async (_, converting) => {
+        const media = file(name, content);
+        converting?.check?.(contents.get(name)!.seconds);
+        return { media, duration: 2, width: 1080, height: 1080 };
+      });
+    makes("converted gong", {});
+    const old = file("Gong.aiff");
+    const { id, name, bytes } = await store.addOwnSound(old, { converting });
+    expect([name, bytes]).toEqual(["Gong", "converted gong".length]);
+    makes("converted song", { seconds: 90 });
+    const song = await store.addTrack(file("Song.wma"), { converting });
+    expect([song.name, song.bytes]).toEqual(["Song", "converted song".length]);
+    // What comes back later can be read without any help.
+    vi.resetModules();
+    const later = await import("../src/lib/music-store");
+    readSourceFile.mockClear();
+    readable();
+    await expect(later.loadOwnSound({ id, name })).resolves.toBeDefined();
+    await expect(later.loadMusic(song)).resolves.toMatchObject({ id: song.id });
+    expect(readSourceFile).not.toHaveBeenCalled();
+    // The limits are the same.
+    makes("converted mix", { seconds: 601 });
+    await expect(
+      store.addTrack(file("Mix.wma"), { converting }),
+    ).rejects.toThrow("Choose music of up to 10 minutes.");
+    makes("converted talk", { seconds: 31 });
+    await expect(
+      store.addOwnSound(file("Talk.wma"), { converting }),
+    ).rejects.toThrow("Choose a sound of up to 30 seconds.");
   });
 });
 

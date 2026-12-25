@@ -8,6 +8,7 @@ import { NoAudioError } from "./no-audio-error";
 import { startRecorder, type Recorder } from "./recorder";
 import { deviceProblem, recordingType, VOICE_BITRATE } from "./recording";
 import { beginRecording, type OpenRecording } from "./recording-store";
+import type { Converting } from "./source-file";
 import type { ReadTake } from "./take-sound";
 import { uid } from "./types";
 import { tabIsHidden } from "./visible-tab";
@@ -295,15 +296,18 @@ export function createVoiceSession() {
     finish: () => finish(),
 
     /** Lets a file be heard that somebody has recorded elsewhere. */
-    async addFile(file: File, begins: number) {
+    async addFile(file: File, begins: number, converting: Converting) {
       if (!["opening", "closed", "ready"].includes(state.stage)) return;
       const own = life;
       await read(async () => {
         try {
           const { readVoiceFile } = await import("./take-sound");
-          const take = await readVoiceFile(file, { id: uid(), begins });
+          const chosen = { id: uid(), begins, converting };
+          const take = await readVoiceFile(file, chosen);
           if (own === life) takes = [...takes, take];
         } catch (error) {
+          // Whoever has called it off knows why it is not there.
+          if (converting.signal.aborted) return;
           return { problem: (error as Error).message };
         }
       });

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { RECORDED_FILES } from "@/lib/dropped-file";
 import { fileSize } from "@/lib/file-size";
+import { describeProgress, type Progress } from "@/lib/time-left";
 import { formatTime } from "@/lib/transcript";
 import { followPointer } from "./follow-pointer";
 import { goOnAt } from "./go-on-at";
@@ -64,7 +65,7 @@ export function JoinList({
   detail?: (entry: Chosen) => ReactNode;
   canLeaveOut?: (entry: Chosen) => boolean;
 }) {
-  const { entries, seconds, add } = joining;
+  const { entries, converting, seconds, add } = joining;
   /** The order while one of them is dragged. */
   const [draft, setDraft] = useState<readonly string[] | null>(null);
   /** Tells people who cannot see it where a video has gone. */
@@ -154,7 +155,7 @@ export function JoinList({
               <strong title={entry.name}>{entry.name}</strong>
               <small>
                 {!entry.problem && detail?.(entry)}
-                <Details entry={entry} />
+                <Details entry={entry} converting={converting} />
               </small>
             </span>
             <button
@@ -287,11 +288,17 @@ export function SoundsBeside({
 }
 
 /** How far it is, while videos are put together. */
-export function JoinProgress({ share, what }: { share: number; what: string }) {
+export function JoinProgress({
+  progress,
+  what,
+}: {
+  progress: Progress;
+  what: string;
+}) {
   return (
-    <WorkProgress share={share}>
+    <WorkProgress share={progress.share}>
       <span>
-        Putting {what} together… {Math.round(share * 100)}%
+        Putting {what} together… {describeProgress(progress)}
       </span>
     </WorkProgress>
   );
@@ -320,10 +327,19 @@ function Picture({
   );
 }
 
-function Details({ entry }: { entry: Chosen }) {
-  const { source, problem } = entry;
+function Details({
+  entry,
+  converting,
+}: {
+  entry: Chosen;
+  converting: Joining["converting"];
+}) {
+  const { id, source, problem } = entry;
   if (problem) return problem;
-  if (!source) return "Looking into it…";
+  if (!source)
+    return converting?.id === id
+      ? `Converting… ${describeProgress(converting)}`
+      : "Looking into it…";
   return (
     <>
       {formatTime(lengthOf(entry), true)}

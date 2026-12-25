@@ -22,7 +22,7 @@ Good places to start in `src/lib`:
 - **Recording:** `recording-session.ts` leads from choosing a camera to a finished recording, `capture.ts` opens devices, `recording-store.ts` keeps every piece, `side-by-side.ts` puts a screen next to a camera, and `recorded-project.ts` decides how the project begins.
 - **Voice-over:** `voice-session.ts` leads from a microphone to takes, `take-sound.ts` finds out what is in them, and `voice-takes.ts` puts them on a clip. `overdub.ts` mixes them into the sound of the source, and `talked-over.ts` knows what that means for the project.
 - **Separate recordings:** `separate-session.ts` leads from files to places in the video, with `read-sound.ts` for any format and `match-sounds.ts` for the worker that compares them. `sound-fit.ts` finds the places, from the marks of `sound-marks.ts` and the waves of `wave-fit.ts`. `heard-instead.ts` puts them into the sound of the source, for the dialog (`separate-preview.ts`) and for the new file (`separate-source.ts`). `added-sound.ts` knows everything that is only in files which ClipRune has made.
-- **Files:** `source-file.ts` finds out what is in a file and writes it anew if moments in it cannot be found exactly. For MP3 files, `mp3-index.ts` puts a table of all their frames in front of the bytes that are there; `mp3-frames.ts` finds these, and leaves out what differs from most of the file, such as an advertisement. `artwork.ts` is for the cover of a recording.
+- **Files:** `source-file.ts` leads from any file to one that a project can use. `playable.ts` finds out what this browser can show and play of it. If moments in it cannot be found exactly, `indexed-file.ts` gives it an index. For MP3 files, `mp3-index.ts` puts a table of all their frames in front of the bytes that are there; `mp3-frames.ts` finds these, and leaves out what differs from most of the file, such as an advertisement. `mp4-edits.ts` tells whether somebody has cut something out of a movie that is still in its file. If something cannot be played, `convert-source.ts` makes another file: `source-facts.ts` reads what FFmpeg says about the old one, `convert-commands.ts` has the commands, `converter.ts` runs them with files of any size, and `raw-encoder.ts` hands pictures from FFmpeg to the encoders of the browser. `decode-audio.ts` does the same for music and other short sounds, `film-file.ts` for videos over a clip, and `dropped-file.ts` knows which endings belong to what. `artwork.ts` is for the cover of a recording.
 - **Several videos:** `parts.ts` knows where each of them begins, `join-sources.ts` makes one file of them, and `join-plan.ts` decides what has to be encoded for that. When they change places, `moves.ts` says where every moment is now, and `rearrange.ts` takes a project there. `excerpts.ts` is for listening to only some of them, and `said.ts` for what is known about each.
 - **Picture:** `render.ts` with `caption-render.ts`, `overlay-render.ts`, `text-render.ts`, `broll-render.ts`, `wave-render.ts`, `looks.ts`, `motion.ts`, `transitions.ts`, `crop-motion.ts`, `framing.ts`. `picture-area.ts` decides what goes where, `text-sizes.ts` how big text is in which shape, and `caption-layout.ts` where its rows end; `word-pieces.ts` finds the words and phrases of scripts without spaces. `text-overlays.ts` and `cutaways.ts` move texts and pictures in time. `views.ts` says what is seen of a video at any moment, in every layout: `scenes.ts` knows when that changes, `own-view.ts` what a closer look shows, `scene-motion.ts` how views glide, and `reframe.ts` what dragging and zooming do to them. For split screens, `split-panels.ts` divides the frame and `split-view.ts` fills it.
 - **B-roll:** `cutaways.ts` knows when something covers the video, and which moment of another video that is; `broll-store.ts` keeps the files, and what is needed of them in memory. `film-player.ts` lets videos play along, `exact-films.ts` reads them picture by picture, and `film-sound.ts` reads what is heard of them.
@@ -99,6 +99,12 @@ Good places to start in `src/lib`:
 **Exports are deterministic.** Direct export computes the source time of each output frame and draws the last picture at or before it, like a player does. No playback is involved. Unsupported combinations are recognized before encoding starts and fall back to recording; errors after that are shown rather than hidden behind a slow second attempt.
 
 **Words are judged in their own language.** "Um" is a pause in English and a word in German, "mai" is "in" in Hindi and "May" in French. So nothing asks for a word alone, but for a word where certain languages are spoken. Which ones these are follows from the words around it. If a few of them tell nothing, English is only a guess, and nothing is cut out because of a guess. A language without a list gets less, but nothing wrong: no pattern of another one is tried on it.
+
+**A file is what a browser can do with it.** Names and lists of formats don't tell whether somebody will see and hear a file: browsers play a film without its sound and say nothing, and the same film has a picture on one computer and none on the next. So `lookAt()` asks a player what it sees, and tries to decode the sound. Only a file with nothing missing is kept as it is; for all others there are three ways, from the quickest on: to copy the picture, with its sound or a new one; to let FFmpeg read the file and the browser write it, which takes half the time or less; and to let FFmpeg do everything. What comes out is looked at in the same way before anybody gets it.
+
+**What was cut out stays out.** Some programs cut a movie by only writing down which parts of it are played. Players keep to this list, but whoever reads the packets of the file finds everything else, too, and mediabunny only knows the first part. Here, a movie may begin later than its tracks, and end before they do. If anything else is left out, FFmpeg makes a file of what is played. From such a movie, no packets are moved, and no pictures are copied, as a copy goes on until a whole group of pictures is over.
+
+**Waiting never costs an edit.** A file is read and converted first, while everything else is saved as always. Only then is it put into the project, which takes a moment in which nobody can leave. `use-preparing.ts` shows how far such work is where somebody has asked for it, and `use-closing.tsx` asks once before a dialog is closed that would end it.
 
 **Files are not kept in memory.** Encoders write pieces of 16 MiB into Blobs, which browsers move to the disk. Archives refer to finished videos instead of copying them. A video is encoded once and written once.
 
@@ -192,6 +198,10 @@ On four virtual cores of a cloud machine, in Chromium without hardware encoding,
 | Joining three videos of one kind, 12 s together                  | 0.5 s, all pictures as they were                                 |
 | Joining seven videos of different kinds to 25 s in 1080p         | 39 to 42 s                                                       |
 | Adding one more video of the same kind, or changing their order  | 0.4 s                                                            |
+| Converting 20 s of an AVI or MPG film below full HD              | 4 to 7 s                                                         |
+| The same in full HD, from HDV, ProRes or HEVC                    | 31 to 43 s; 8 s of HEVC in 4K: 84 s                              |
+| The same, if only the sound has to change (AVCHD, MKV with AC-3) | 3 to 4 s, all pictures as they were                              |
+| Converting 5 minutes of sound                                    | 12 s                                                             |
 | Adding a voice-over to a clip of an hour-long video              | 94 to 141 s, since all of the sound is written anew              |
 | An hour of video and a separate recording of 72 minutes          | found after 69 s, written after 158 s; within 2 ms all along     |
 | 82 takes in 5 hours of video, all in a recording of 11 hours     | 42 s once both are heard; one is missing, none in a wrong place  |
@@ -228,15 +238,18 @@ Spellings were compared with those of people in the [Dakshina dataset](https://g
 - **Sounds of many hours** came from generated speech and tones. A stereo recording of more than 6 hours becomes a temporary WAV file above 4 GB on its way to an MP3, which was not tried.
 - **Safari and Firefox.** Fallbacks for missing features (canvas filters, AAC, streaming decoders, folders) are tested by switching the feature off in Chromium. That is not the same.
 - **Joining videos of real phones,** with HEVC, HDR or edit lists, and files above 4 GB. All of the joined videos were generated. Whether a hardware encoder writes parts that fit together is checked each time, with a software encoder in these tests.
-- **B-roll videos** of real phones, and their pictures and sound in Safari and Firefox. Files that a browser cannot read are refused when they are added.
-- **Separate recordings from real devices.** Cameras, rooms and clocks were made up, with voices of people who read aloud. The names that recorders give to files are written down from memory. AMR files were not tried.
+- **B-roll videos** of real phones, and their pictures and sound in Safari and Firefox.
+- **Files from real cameras and phones.** What is converted in tests was written by FFmpeg, from an open film and from drawings. Files above 4 GB, HDR, encrypted files, spatial sound of phones, and encoders in hardware were not tried.
+- **Separate recordings from real devices.** Cameras, rooms and clocks were made up, with voices of people who read aloud. The names that recorders give to files are written down from memory.
 - **Real cameras and microphones.** Recording was tested with the simulated devices of Chromium, with a real (virtual) screen, and with drawn people. Phones, Safari and Firefox were not tried. How late a real microphone is, which would move a voice-over by as much, was not measured.
 - **Real voices in real rooms** for the removal of noise. It was tuned and measured with generated speech and noise.
 - **Real footage of people** for face framing, and for views that switch by themselves. Drawings test the mechanics, not the quality.
 
 ## Ideas for next steps
 
-- Titles of chapters in other languages. Chapters of MKV and WebM files.
+- Titles of chapters in other languages. Chapters of MKV and WebM files that need no conversion.
+- A choice between several sound tracks of a file. Captions that are in it.
+- Several converters at once for formats that take long to read, such as HEVC and ProRes.
 - Smaller parts for `studio.tsx`.
 
 ## Concurrent editing

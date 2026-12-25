@@ -6,9 +6,14 @@ import type { JoinFacts } from "@/lib/join-plan";
 import { slicesOf } from "@/lib/moves";
 import { inOrder } from "@/lib/parts";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
-import { readSourceFile, type SourceFile } from "@/lib/source-file";
+import {
+  readSourceFile,
+  type Converting,
+  type SourceFile,
+} from "@/lib/source-file";
 import { stillOf } from "@/lib/source-still";
 import { MAX_SPEECH_BYTES as MAX_BYTES } from "@/lib/speech-limits";
+import { withTimeLeft, type Progress } from "@/lib/time-left";
 import { uid, type Project } from "@/lib/types";
 
 const PICTURE_SIZE = 192;
@@ -57,12 +62,13 @@ const bytesOf = ({ file, part, source }: Chosen) =>
 
 async function lookAt(
   { name, file, part, source: known }: Chosen,
-  signal: AbortSignal,
+  converting: Converting,
 ): Promise<Partial<Chosen>> {
+  const { signal } = converting;
   try {
     if (file && file.size > MAX_BYTES)
       throw new Error(`It is bigger than ${fileSize(MAX_BYTES)}.`);
-    const source = known ?? (await readSourceFile(file!));
+    const source = known ?? (await readSourceFile(file!, converting));
     signal.throwIfAborted();
     const { lookInto } = await import("@/lib/join-sources");
     const facts = await lookInto({ ...source, name, part });
@@ -100,8 +106,10 @@ export function useJoining(
   } = {},
 ) {
   const [all, setAll] = useState(begin);
+  /** The one that this browser cannot read, and how far its copy is. */
+  const [converting, setConverting] = useState<Progress & { id: string }>();
   /** How far it is, while they are put together. */
-  const [share, setShare] = useState<number>();
+  const [progress, setProgress] = useState<Progress>();
   const [failure, setFailure] = useState("");
   const running = useRef<AbortController>(null);
   useEffect(() => () => running.current?.abort(), []);
@@ -115,17 +123,28 @@ export function useJoining(
   const row = all.filter((one) => !isBeside(one));
 
   // One after the other: every look at a video takes a decoder.
-  const next = row.find(({ facts, problem }) => !facts && !problem);
+  const waiting = row.filter(({ facts, problem }) => !facts && !problem);
+  const next =
+    // Whoever changes the order meanwhile does not want it to begin anew.
+    waiting.find(({ id }) => id === converting?.id) ?? waiting[0];
   useEffect(() => {
     if (!next) return;
+    const { id } = next;
     const controller = new AbortController();
-    void lookAt(next, controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
+    const { signal } = controller;
+    const onProgress = withTimeLeft((progress) => {
+      if (!signal.aborted) setConverting({ id, ...progress });
+    });
+    void lookAt(next, { signal, onProgress }).then((result) => {
+      if (signal.aborted) return;
       setAll((all) =>
-        all.map((one) => (one.id === next.id ? { ...one, ...result } : one)),
+        all.map((one) => (one.id === id ? { ...one, ...result } : one)),
       );
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setConverting(undefined);
+    };
   }, [next]);
 
   const hasPicture = project
@@ -162,7 +181,7 @@ export function useJoining(
     const controller = new AbortController();
     running.current = controller;
     setFailure("");
-    setShare(0);
+    setProgress({ share: 0 });
     try {
       const { joinSources } = await import("@/lib/join-sources");
       const media = await joinSources(
@@ -172,7 +191,7 @@ export function useJoining(
         {
           like: project,
           signal: controller.signal,
-          onProgress: setShare,
+          onProgress: withTimeLeft(setProgress),
         },
       );
       const source = await readSourceFile(media);
@@ -187,19 +206,26 @@ export function useJoining(
         );
     } finally {
       running.current = null;
-      setShare(undefined);
+      setProgress(undefined);
     }
   }
 
+  const isConverted = row.find(({ id }) => id === converting?.id);
   return {
     entries,
     /** What recorders heard meanwhile. */
     beside: all.filter(isBeside),
     /** Whether something still has to be found out about them. */
     looking: !!next,
+    converting,
+    /** What would have to begin anew if somebody left now, in words. */
+    risk: progress
+      ? "They are not put together yet, and that would have to start again."
+      : isConverted &&
+        `“${isConverted.name}” is not ready yet, and would have to start again.`,
     hasPicture,
     seconds,
-    share,
+    progress,
     failure: failure || tooMuch,
     blocked: !!tooMuch || entries.some(({ problem }) => problem),
     add,

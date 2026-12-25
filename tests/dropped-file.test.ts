@@ -28,7 +28,17 @@ describe("files dropped on the window", () => {
   });
   it("falls back to the type for unusual video names", () => {
     expect(fileKind({ name: "capture", type: "video/mp4" })).toBe("video");
-    expect(fileKind({ name: "clip.3gp", type: "video/3gpp" })).toBe("video");
+    expect(fileKind({ name: "clip.new", type: "video/x-new" })).toBe("video");
+  });
+  it("knows what browsers cannot play, as it can be converted", () => {
+    for (const name of ["Holiday.AVI", "00012.MTS", "dvd.vob", "phone.3gp"])
+      expect(fileKind({ name, type: "" })).toBe("video");
+    // Types are only guessed by the system, and some guess wrong.
+    expect(fileKind({ name: "talk.wmv", type: "audio/x-ms-wma" })).toBe(
+      "video",
+    );
+    for (const name of ["Memo.caf", "Theme.aiff", "call.AMR", "old.wma"])
+      expect(fileKind({ name, type: "" })).toBe("music");
   });
   it("knows everything that a file picker offers", () => {
     const named = (list: string) =>
@@ -53,8 +63,6 @@ describe("files dropped on the window", () => {
     expect(mayBeHeard({ name: "notes.txt", type: "text/plain" })).toBe(false);
     expect(mayBeHeard({ name: "beach.jpg", type: "image/jpeg" })).toBe(false);
     expect(mayBeHeard({ name: "", type: "" })).toBe(false);
-    // An open project does something else with these.
-    expect(fileKind({ name: "a.caf", type: "" })).toBe("other");
   });
   it("takes sounds next to a video for what a recorder heard", () => {
     const files = ["ZOOM0003.WAV", "C0001.MP4", "Lav.aiff", "notes.txt"].map(
@@ -68,6 +76,9 @@ describe("files dropped on the window", () => {
     // On their own, they are what somebody wants to work with.
     expect(soundsApart([zoom, lav])).toEqual({ sounds: [], rest: [zoom, lav] });
     expect(soundsApart([zoom, lav], true).sounds).toEqual([zoom, lav]);
+    // Two cameras are two videos, whatever they write.
+    const cameras = [video, { name: "00012.MTS", type: "" }];
+    expect(soundsApart(cameras)).toEqual({ sounds: [], rest: cameras });
     // A project of sounds has no use for the video.
     expect(soundsApart([zoom, video], false).rest).toEqual([zoom, video]);
     expect(soundsApart([])).toEqual({ sounds: [], rest: [] });

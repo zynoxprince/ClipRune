@@ -62,6 +62,7 @@ import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
 import { NotTranslated } from "./translation-parts";
 import { useBatchExport } from "./use-batch-export";
+import { useClosing } from "./use-closing";
 import { useLastWarning } from "./use-last-warning";
 import { MAX_STILLS, stillTime, useSourceStills } from "./use-source-stills";
 import { WorkProgress } from "./work-progress";
@@ -124,7 +125,6 @@ export function BatchExportDialog({
   const isVideo = kind === "video";
   const [folders] = useState(canPickFolder);
   const [folder, setFolder] = useState<FileSystemDirectoryHandle>();
-  const [warned, setWarned] = useState("");
   const batch = useBatchExport({ project, sourceUrl, sourceBlob });
   const { finished, kept, unsaved, work, turn, error, setError } = batch;
   const busy = !!work;
@@ -289,17 +289,13 @@ export function BatchExportDialog({
     onClose();
   }
   useLastWarning(() => !!risk);
+  const { close, warning } = useClosing(risk, leave);
 
   const choosable = folders
     ? project.clips
     : project.clips.slice(0, BATCH_MAX_CLIPS);
   return (
-    <Dialog
-      title="A whole batch of good ideas"
-      // Asks once: a stray click beside the dialog must not cost the videos.
-      onClose={() => (risk && warned !== risk ? setWarned(risk) : leave())}
-      wide
-    >
+    <Dialog title="A whole batch of good ideas" onClose={close} wide>
       <p className="muted">
         Every clip you choose becomes a finished{" "}
         {isVideo ? "video" : "file with only its sound"}. Download them one by
@@ -430,14 +426,7 @@ export function BatchExportDialog({
             {error}
           </p>
         )}
-        {risk && warned === risk && (
-          <p className={`error-text ${styles.leave}`} role="alert">
-            {risk}
-            <button className="text-link" onClick={leave}>
-              Close anyway
-            </button>
-          </p>
-        )}
+        {warning}
         {work === "making" ? (
           <GoesOn
             recording={

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   listen,
   listenToClip,
+  UnreadableSoundError,
   type ListenRequest,
   type ListenResponse,
 } from "@/lib/listen";
@@ -107,7 +108,7 @@ describe("listening to a source", () => {
     expect(Worker).toHaveBeenCalledTimes(3);
   });
 
-  it("explains why a long video cannot be read, without loading it", async () => {
+  it("says that a long video cannot be read, without loading it", async () => {
     const large = new Blob(["x"]);
     Object.defineProperty(large, "size", {
       value: MAX_AUDIO_PREPARATION_BYTES + 1,
@@ -118,16 +119,24 @@ describe("listening to a source", () => {
     ] as const) {
       const { work } = start(blob, duration);
       reply({ type: "failed", message: "Unknown format.", untimed: false });
-      await expect(work).rejects.toThrow(/Unknown format\. .*AAC/);
+      await expect(work).rejects.toThrow(UnreadableSoundError);
     }
     expect(state.prepare).not.toHaveBeenCalled();
   });
 
-  it("names the way out when nothing can decode the audio", async () => {
+  it("says so when nothing can decode the audio, unless somebody left", async () => {
     state.prepare.mockRejectedValue(new Error("EncodingError"));
     const { work } = start();
     reply({ type: "failed", message: "Unknown format.", untimed: false });
-    await expect(work).rejects.toThrow("could not decode an audio track");
+    await expect(work).rejects.toThrow(UnreadableSoundError);
+    await expect(work).rejects.toThrow("This browser cannot read this sound.");
+    const left = start(new Blob(["other"]));
+    state.prepare.mockImplementation(async () => {
+      left.controller.abort();
+      throw new Error("EncodingError");
+    });
+    reply({ type: "failed", message: "Unknown format.", untimed: false });
+    await expect(left.work).rejects.toThrow(/abort/);
   });
 
   it("does not look elsewhere for sound that a video does not have", async () => {

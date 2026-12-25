@@ -92,11 +92,14 @@ import { Thumb } from "./broll-panel";
 import { SecondsField } from "./controls";
 import { FilmStrip } from "./film-strip";
 import { followPointer } from "./follow-pointer";
+import { WhyNotHeard, type Hearing } from "./not-heard";
 import type { WrittenTexts } from "./preview-handles";
+import { useInView } from "./problem";
 import { stretchName } from "./scene-controls";
 import { useShortcutHint } from "./shortcut-keys";
 import { bleepKey, bleepName } from "./use-bleeps";
 import type { Listening } from "./use-listening";
+import { describePreparation } from "./use-preparing";
 import { useWheel, wheelZoom } from "./use-wheel";
 import { useWidth } from "./use-width";
 import styles from "./editor-timeline.module.css";
@@ -239,7 +242,7 @@ export function EditorTimeline({
   sounds: SoundTrack;
   bleeps: BleepTrack;
   chapters: ChapterTrack;
-  listening: Listening;
+  listening: Hearing;
   blocked?: boolean;
 }) {
   const { accent, clips, cues, duration, parts, speakers } = project;
@@ -810,36 +813,39 @@ export function EditorTimeline({
           {media && !project.waveform && (
             <WaveformButton listening={listening} blocked={blocked} />
           )}
-          <button
-            className="icon-button"
-            aria-label="Zoom timeline out"
-            title={hint("Zoom out", "zoom-out")}
-            disabled={whole}
-            onClick={() => zoom(1 / ZOOM_STEP)}
-          >
-            <Minus size={15} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label="Zoom timeline in"
-            title={hint("Zoom in", "zoom-in")}
-            onClick={() => zoom(ZOOM_STEP)}
-          >
-            <Plus size={15} />
-          </button>
-          <button
-            className={styles.tool}
-            disabled={whole && !selected}
-            title={hint(
-              `Switch between the clip and the ${sourceWord(project)}`,
-              "zoom-clip",
-            )}
-            onClick={toggleFit}
-          >
-            <MoveHorizontal size={14} aria-hidden="true" />
-            {whole ? "Fit clip" : `Whole ${sourceWord(project)}`}
-          </button>
+          <div className={styles.scale}>
+            <button
+              className="icon-button"
+              aria-label="Zoom timeline out"
+              title={hint("Zoom out", "zoom-out")}
+              disabled={whole}
+              onClick={() => zoom(1 / ZOOM_STEP)}
+            >
+              <Minus size={15} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="Zoom timeline in"
+              title={hint("Zoom in", "zoom-in")}
+              onClick={() => zoom(ZOOM_STEP)}
+            >
+              <Plus size={15} />
+            </button>
+            <button
+              className={styles.tool}
+              disabled={whole && !selected}
+              title={hint(
+                `Switch between the clip and the ${sourceWord(project)}`,
+                "zoom-clip",
+              )}
+              onClick={toggleFit}
+            >
+              <MoveHorizontal size={14} aria-hidden="true" />
+              {whole ? "Fit clip" : `Whole ${sourceWord(project)}`}
+            </button>
+          </div>
         </div>
+        {media && !project.waveform && <SoundNews listening={listening} />}
       </div>
       {/* All of this is in the list of chapters, too, for every keyboard. */}
       {!!chapters.length && (
@@ -1301,34 +1307,53 @@ const placed = <T extends { id: string }>(
   range,
 });
 
+/** What is wrong with the sound of the source, or how far a better one is. */
+function SoundNews({ listening }: { listening: Hearing }) {
+  const { busy, failure, converting } = listening;
+  const place = useInView<HTMLParagraphElement>(failure);
+  if (converting?.preparation)
+    return (
+      <p className={styles.news} role="status">
+        {describePreparation(converting.preparation)}{" "}
+        <button className="text-link" onClick={converting.cancel}>
+          Cancel
+        </button>
+      </p>
+    );
+  if (busy || !failure) return null;
+  return (
+    <p ref={place} className={`${styles.news} ${styles.error}`} role="alert">
+      <WhyNotHeard listening={listening} />
+    </p>
+  );
+}
+
 function WaveformButton({
-  listening: { busy, share, error, start },
+  listening: { busy, share, start },
   blocked,
 }: {
   listening: Listening;
   blocked: boolean;
 }) {
   return (
-    <>
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
+    <button
+      className={styles.tool}
+      disabled={busy || blocked}
+      onClick={() => void start()}
+    >
+      {busy ? (
+        <LoaderCircle size={14} className="spin" aria-hidden="true" />
+      ) : (
+        <AudioLines size={14} aria-hidden="true" />
       )}
-      <button
-        className={styles.tool}
-        disabled={busy || blocked}
-        onClick={() => void start()}
-      >
-        {busy ? (
-          <LoaderCircle size={14} className="spin" aria-hidden="true" />
-        ) : (
-          <AudioLines size={14} aria-hidden="true" />
-        )}
-        {busy
-          ? `Reading audio on this device… ${Math.round(share * 100)}%`
-          : "Show audio waveform"}
-      </button>
-    </>
+      {busy ? (
+        <span>
+          Reading audio<span className={styles.where}> on this device</span>…{" "}
+          {Math.round(share * 100)}%
+        </span>
+      ) : (
+        "Show audio waveform"
+      )}
+    </button>
   );
 }

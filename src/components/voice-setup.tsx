@@ -13,6 +13,7 @@ import {
   ScriptControls,
 } from "./recording-fields";
 import { Teleprompter } from "./teleprompter";
+import { describePreparation, type Preparing } from "./use-preparing";
 import { useDeviceList } from "./use-recordings";
 import player from "./player.module.css";
 import recording from "./recording.module.css";
@@ -201,10 +202,13 @@ export function RecordButton({
 /** What there is to know about the last thing that was said, or the next one. */
 export function VoiceNews({
   state,
+  preparing: { preparation, cancel },
   isStuck,
   hint,
 }: {
   state: VoiceState;
+  /** A file with a voice may have to be converted. */
+  preparing: Preparing;
   /** The clip should play by now, but it does not. */
   isStuck: boolean;
   hint?: string;
@@ -213,7 +217,15 @@ export function VoiceNews({
   if (state.stage === "reading")
     return (
       <p className={player.news} role="status">
-        <LoaderCircle size={14} className="spin" /> Getting your voice ready…
+        <LoaderCircle size={14} className="spin" />{" "}
+        {preparation
+          ? describePreparation(preparation)
+          : "Getting your voice ready…"}{" "}
+        {preparation && (
+          <button className="text-link" onClick={cancel}>
+            Cancel
+          </button>
+        )}
       </p>
     );
   if (isStuck || problem)

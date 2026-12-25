@@ -3,12 +3,15 @@ import {
   BlobSource,
   CustomAudioDecoder,
   Input,
+  MovOutputFormat,
   registerDecoder,
 } from "mediabunny";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NoAudioError } from "../src/lib/no-audio-error";
 import { readSound } from "../src/lib/read-sound";
+import { withEdits } from "./helpers/edits";
 import { film } from "./helpers/films";
+import { makeMedia } from "./helpers/media-files";
 import { wavOf } from "./helpers/wav";
 
 const toWav = vi.hoisted(() => vi.fn());
@@ -58,6 +61,29 @@ describe("what can be heard in a file", () => {
     const [file, follow, signal] = toWav.mock.lastCall!;
     expect([file, follow]).toEqual([strange, onProgress]);
     expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("is only what is left of it, if somebody has cut it", async () => {
+    const wav = wavOf([half], RATE);
+    toWav.mockResolvedValue(wav);
+    const format = new MovOutputFormat({ fastStart: false });
+    const talk = await makeMedia(format, { sound: "pcm-s32" });
+    expect(await read(talk).sound).toEqual({ media: talk, duration: 1 });
+    const later = await withEdits(talk, { soun: [[0.6, 0.4]] });
+    expect((await read(later).sound).media).toBe(later);
+    expect(toWav).not.toHaveBeenCalled();
+    // Nothing that reads it here would know about that.
+    const shorter = await withEdits(talk, { soun: [[0.5, 0]] });
+    expect((await read(shorter).sound).media).toBe(wav);
+    const parts = [
+      [0.3, 0],
+      [0.2, 0.7],
+    ] as const;
+    const cut = await withEdits(talk, { soun: parts });
+    expect((await read(cut).sound).media).toBe(wav);
+    expect(toWav.mock.calls.map(([file]) => file as Blob)).toEqual([
+      ...[shorter, cut],
+    ]);
   });
 
   it("is a WAV of it, if there is no decoder for it", async () => {

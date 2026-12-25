@@ -12,6 +12,7 @@ import { convertSource } from "../src/lib/convert-source";
 import { boxesOf } from "../src/lib/mp4-boxes";
 import type { openRawEncoder } from "../src/lib/raw-encoder";
 import { factsOf } from "../src/lib/source-facts";
+import { withEdits } from "./helpers/edits";
 import { ffmpeg, forget, tell } from "./helpers/ffmpeg";
 import { makeMedia } from "./helpers/media-files";
 
@@ -24,7 +25,7 @@ const open = vi.hoisted(() => vi.fn<typeof openRawEncoder>());
 vi.mock("../src/lib/raw-encoder", () => ({ openRawEncoder: open }));
 
 /** What `ffprobe` says about a film. */
-const answer = (changes: object = {}) => ({
+const answer = (changes: object = {}, sound: object = {}) => ({
   streams: [
     {
       ...{ index: 0, codec_type: "video", codec_name: "h264" },
@@ -32,7 +33,10 @@ const answer = (changes: object = {}) => ({
       ...{ r_frame_rate: "25/1", avg_frame_rate: "25/1" },
       ...changes,
     },
-    { index: 1, codec_type: "audio", codec_name: "ac3", channels: 6 },
+    {
+      ...{ index: 1, codec_type: "audio", codec_name: "ac3", channels: 6 },
+      ...sound,
+    },
   ],
   chapters: [
     { start_time: "0.0", tags: { title: "Hello" } },
@@ -107,12 +111,14 @@ const file = new Blob(["something old"]);
 function convert(
   works: (text: string, media: Blob) => boolean = () => true,
   controller = new AbortController(),
+  check?: (seconds: number) => void,
+  input: Blob = file,
 ) {
   const onProgress = vi.fn();
   const { signal } = controller;
-  const converting = convertSource(file, {
+  const converting = convertSource(input, {
     works: async (media) => works(await textOf(media), media),
-    ...{ signal, onProgress },
+    ...{ signal, onProgress, check },
   });
   return { converting, onProgress };
 }
@@ -127,7 +133,7 @@ describe("converting a film", () => {
       { time: 0, title: "Hello" },
       { time: 9, title: "Rent" },
     ]);
-    expect(commands()).toEqual([copying(filmOf(answer())).args]);
+    expect(commands()).toEqual([copying(filmOf(answer()), false).args]);
     expect(open).not.toHaveBeenCalled();
     expect(onProgress).toHaveBeenCalledExactlyOnceWith(0.5);
     expect(ffmpeg.mount.mock.calls).toEqual(
@@ -149,7 +155,8 @@ describe("converting a film", () => {
     found(answer({ codec_name }));
     await convert().converting;
     expect(canPlayType).toHaveBeenCalledExactlyOnceWith(type);
-    expect(commands()).toEqual([copying(filmOf(answer({ codec_name }))).args]);
+    const film = filmOf(answer({ codec_name }));
+    expect(commands()).toEqual([copying(film, false).args]);
     // Browsers are careful with what they promise.
     canPlayType.mockReturnValue("maybe");
     expect(await textOf((await convert().converting).media)).toBe("copied");
@@ -196,13 +203,60 @@ describe("converting a film", () => {
     expect(tried).toEqual(["copied", "by the browser", "encoded"]);
     const film = filmOf(answer());
     expect(commands()).toEqual([
-      copying(film).args,
+      copying(film, false).args,
       decoding(film),
       encoding(film).args,
     ]);
     // Whatever one of them has met, the next one knows nothing about it.
     expect(ffmpeg.load).toHaveBeenCalledTimes(4);
     expect(ffmpeg.terminate).toHaveBeenCalledTimes(4);
+  });
+
+  it("only takes another sound if that is what is strange", async () => {
+    const aac = { codec_name: "aac", channels: 2 };
+    found(answer({}, aac));
+    const film = filmOf(answer({}, aac));
+    await convert().converting;
+    expect(commands()).toEqual([copying(film, true).args]);
+    // Some of them begin or end in a way that nobody here can read.
+    ffmpeg.exec.mockClear();
+    let tries = 0;
+    await convert(() => ++tries === 2).converting;
+    expect(commands()).toEqual([
+      copying(film, true).args,
+      copying(film, false).args,
+    ]);
+    // There is only one way for the pictures of the web.
+    ffmpeg.exec.mockClear();
+    found(answer({ codec_name: "vp9" }, aac));
+    await convert((text) => text !== "copied").converting;
+    const web = filmOf(answer({ codec_name: "vp9" }, aac));
+    expect(commands()).toEqual([copying(web, false).args, decoding(web)]);
+  });
+
+  it("does not copy what somebody has cut", async () => {
+    found(answer({}, { codec_name: "aac" }));
+    const film = filmOf(answer({}, { codec_name: "aac" }));
+    const format = new Mp4OutputFormat({ fastStart: false });
+    const whole = await makeMedia(format, { picture: "avc", sound: "aac" });
+    const commandsFor = async (input: Blob) => {
+      ffmpeg.exec.mockClear();
+      await convert(undefined, undefined, undefined, input).converting;
+      return commands();
+    };
+    expect(await commandsFor(whole)).toEqual([copying(film, true).args]);
+    const parts = [
+      [0.3, 0],
+      [0.2, 0.7],
+    ] as const;
+    const quiet = await withEdits(whole, { soun: parts });
+    expect(await commandsFor(quiet)).toEqual([copying(film, false).args]);
+    const shorter = await withEdits(whole, { vide: parts, soun: parts });
+    expect(await commandsFor(shorter)).toEqual([decoding(film)]);
+    // Its last pictures would come back, too.
+    const until = [[0.5, 0]] as const;
+    const ended = await withEdits(whole, { vide: until, soun: until });
+    expect(await commandsFor(ended)).toEqual([decoding(film)]);
   });
 
   it("goes on after a way that fails, or makes nothing", async () => {
@@ -284,6 +338,30 @@ describe("converting a sound", () => {
       recording(sound!, cover).args,
       recording(sound!).args,
     ]);
+  });
+});
+
+describe("a file that is too long", () => {
+  const convertIfFits = (check: (seconds: number) => void) =>
+    convert(undefined, undefined, check).converting;
+
+  it("is refused before anybody has to wait for it", async () => {
+    const check = vi.fn(() => expect(ffmpeg.exec).not.toHaveBeenCalled());
+    await convertIfFits(check);
+    expect(check).toHaveBeenCalledExactlyOnceWith(20);
+    ffmpeg.exec.mockClear();
+    const refused = convertIfFits(() => {
+      throw new Error("Choose something shorter.");
+    });
+    await expect(refused).rejects.toThrow("Choose something shorter.");
+    expect(ffmpeg.exec).not.toHaveBeenCalled();
+  });
+
+  it("may only turn out to be so later on", async () => {
+    found(podcast());
+    const check = vi.fn();
+    await convertIfFits(check);
+    expect(check).not.toHaveBeenCalled();
   });
 });
 

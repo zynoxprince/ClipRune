@@ -1,13 +1,14 @@
 import { readerOf } from "./audio-reader";
 import { cleanAudio } from "./clean-audio";
 import { noiseUnder } from "./clip-noise";
-import { channelsOf, decodeAudio, readSeconds } from "./decode-audio";
+import { channelsOf, decodeAudio, decodeFile } from "./decode-audio";
 import { fitsOneClip } from "./export-settings";
 import { decibels, measureLoudness } from "./loudness";
 import { MIX_RATE } from "./mix-audio";
 import { NoAudioError } from "./no-audio-error";
 import { createQuietDetector } from "./quiet";
 import { NOISE_LEFT, type Range } from "./sound-mix";
+import type { Converting } from "./source-file";
 import { placePhrases, type VoiceTake } from "./voice-takes";
 
 /** A take as it was recorded, and without most of the noise behind it. */
@@ -24,8 +25,8 @@ type Wanted = Pick<ReadTake, "id" | "name"> & {
 
 /** Gets a recording ready to be heard at the moments that it was made for. */
 export async function readTake(file: Blob, wanted: Wanted): Promise<ReadTake> {
-  const voice = await voiceIn(
-    file,
+  const voice = voiceIn(
+    await decodeAudio(file, "a voice"),
     "Nothing was heard. Check the microphone, then try again.",
   );
   return takeOf(voice, withoutHandling(speechIn(voice)), wanted);
@@ -33,11 +34,21 @@ export async function readTake(file: Blob, wanted: Wanted): Promise<ReadTake> {
 /** The same for a file that somebody has, which begins at some moment. */
 export async function readVoiceFile(
   file: File,
-  { id, begins }: Pick<Wanted, "id" | "begins">,
+  {
+    id,
+    begins,
+    converting,
+  }: Pick<Wanted, "id" | "begins"> & { converting?: Converting },
 ): Promise<ReadTake> {
-  if (!fitsOneClip(await readSeconds(file)))
-    throw new Error("Choose a file of up to 30 minutes.");
-  const voice = await voiceIn(file, "This file is silent. Choose another one.");
+  const { buffer } = await decodeFile(file, {
+    as: "a voice",
+    check(seconds) {
+      if (!fitsOneClip(seconds))
+        throw new Error("Choose a file of up to 30 minutes.");
+    },
+    converting,
+  });
+  const voice = voiceIn(buffer, "This file is silent. Choose another one.");
   return takeOf(voice, speechIn(voice), {
     ...{ id, begins },
     name: file.name.replace(/\.[^.]*$/, "").trim() || "Your file",
@@ -52,8 +63,8 @@ type Voice = Pick<ReadTake, "recorded" | "loudness"> & {
   /** When nobody says anything. */
   quiet: readonly Range[];
 };
-async function voiceIn(file: Blob, silence: string): Promise<Voice> {
-  const [left, right] = channelsOf(await decodeAudio(file, "a voice"));
+function voiceIn(buffer: AudioBuffer, silence: string): Voice {
+  const [left, right] = channelsOf(buffer);
   const recorded = right
     ? left.map((value, at) => (value + right[at]) / 2)
     : left;

@@ -1,4 +1,5 @@
 import { MIX_RATE } from "./mix-audio";
+import { readSourceFile, type Converting } from "./source-file";
 
 /** All of a file's sound in memory, at the rate that everything is mixed at. */
 export async function decodeAudio(
@@ -15,6 +16,52 @@ export async function decodeAudio(
     throw new Error(
       `This browser cannot read this file as ${as}. Try an MP3, M4A or WAV file.`,
     );
+  }
+}
+
+/**
+ * The same for a file that somebody has chosen, whatever kind it is. One that
+ * this browser cannot read is converted, so there is another one to keep then.
+ */
+export async function decodeFile(
+  file: Blob,
+  {
+    as,
+    check,
+    converting,
+  }: {
+    as?: string;
+    /** Throws if it is too long. */
+    check: (seconds: number) => void;
+    /** Without this, it has to be a file that this browser can read. */
+    converting?: Converting;
+  },
+): Promise<{ media: Blob; buffer: AudioBuffer }> {
+  check(await readSeconds(file));
+  let problem: unknown;
+  try {
+    return { media: file, buffer: await decodeAudio(file, as) };
+  } catch (error) {
+    if (!converting) throw error;
+    problem = error;
+  }
+  try {
+    const { media } = await readSourceFile(file, {
+      ...converting,
+      check(seconds) {
+        try {
+          check(seconds);
+        } catch (error) {
+          problem = error;
+          throw error;
+        }
+      },
+    });
+    return { media, buffer: await decodeAudio(media, as) };
+  } catch {
+    converting.signal.throwIfAborted();
+    // What else has not worked says less about what somebody can do.
+    throw problem;
   }
 }
 

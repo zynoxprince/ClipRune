@@ -21,6 +21,22 @@ Voices are recorded as they are, without the filters for calls that browsers add
 
 **Nothing gets lost.** Every two seconds are written to the disk. Close the dialog, reload the page or let the browser crash: the recording is listed under **Not in a project yet** until you use it or delete it. **Save the file** gives you the video itself.
 
+## Nearly any file
+
+ClipRune takes videos and sounds from phones, cameras, recorders, other programs and old archives: MP4, MOV, MKV and WebM, but also AVI, WMV, MPG, FLV, 3GP, DV, MXF, VOB and what camcorders write (`.mts`), and MP3, M4A, WAV, FLAC and Ogg, but also AIFF, CAF, WMA, AC-3, DTS, AMR and more. That holds wherever a file is asked for: for a new project, music, sound effects, your voice, videos over a clip and [separate recordings](#separate-recordings).
+
+It goes by what is in a file, not by its name. If your browser can show and play all of it, the file stays as it is. If not, ClipRune makes a copy in which it can, on your device. You see how far it is and how long it will take, can use other tabs meanwhile, and can call it off.
+
+- **Only what has to change does.** Many cameras record a picture that every browser shows, with a sound (AC-3) that none can play. Then the picture is copied as it is, and that takes seconds.
+- **A new picture** is H.264 with the shape of the old one, up to 2560 × 1440 pixels and 60 pictures a second. The lines of old interlaced recordings are put together. How long it takes depends on the format: 20 seconds of an old AVI or MPG film took 4 to 7 seconds on four processor cores, and 20 seconds of ProRes or HEVC in full HD about 40.
+- **A new sound** is AAC with 256 kbit/s in one or two channels; surround sound becomes stereo. Titles, covers and [chapters](#chapters) come along.
+- **What was cut out stays out.** Some programs cut a film by only noting which parts of it should be played, and leave the rest in the file. ClipRune shows, transcribes and exports the same parts as a player.
+- **Nothing goes missing without a word.** If there is a picture or a sound that nobody can read, ClipRune says so and does not go on without it.
+
+A project keeps the copy, which **Device storage** can save, and never touches your file. Keep that one if you may need it in its full quality.
+
+Older projects can have a video that is seen but not heard. The timeline tells you so when it looks for the waveform, and **Convert it on this device** gives the video a sound that your browser can play. Clips and captions stay as they are.
+
 ## Several videos at once
 
 Choose or drop several files together, or share them with the installed app. ClipRune puts them in order (2 comes before 10, and the parts of a GoPro recording stay together), and asks what they should become:
@@ -75,7 +91,7 @@ What a long video is about, and from when on. Chapters are a list next to the tr
 - **Find chapters** looks for places where a talk turns to something else: other words are repeated than before, a question or a "let's talk about" introduces it, or another video begins. The title is what was announced, asked, or said most. It takes a second at most, on your device, and knows [the same languages](#find-clips) as finding clips. In others it goes by the words that are repeated.
 - **Find with AI** lets your model do it, which gives better titles. It gets your captions through OpenRouter.
 - **By hand:** press `C`, and a chapter begins with the words at the playhead. Change its title in the list, and drag its beginning on the timeline, or go somewhere and press **Begin here**.
-- **Or paste a list** that exists already, such as the one below a video. Files that come with chapters keep them: podcasts, and streams or recordings in which somebody has set marks. If one of several videos has some, every other one becomes a chapter as well.
+- **Or paste a list** that exists already, such as the one below a video. Files that come with chapters keep them: podcasts, and streams or recordings in which somebody has set marks. (Those of MKV and WebM files are only read if the file has to be converted.) If one of several videos has some, every other one becomes a chapter as well.
 
 They go where people look for them:
 
@@ -89,7 +105,7 @@ If [bleep words](#bleep-words) are hidden in captions, they are hidden in chapte
 
 ## Podcasts without video
 
-Import a sound file like a video: MP3, M4A, AAC, WAV, FLAC, OGG, Opus or WebM. ClipRune takes the title and the cover art from the file, and starts with a layout made for it. What is different from a video:
+Import a sound file like a video, of [nearly any kind](#nearly-any-file). ClipRune takes the title and the cover art from the file, and starts with a layout made for it. What is different from a video:
 
 - **Cover art** (in **Layout**) is the picture. **Use another picture** changes it. Without one, ClipRune draws a cover with the name of the project in your accent color. It is part of the project and its backups.
 - The **sound wave** (in **Effects**) follows the finished sound of the clip. **Bars** jump with every syllable, **Memo** passes by like a voice message, **Ribbon** swells softly, and **Blocks** stack up as on an old stereo. Size and color can be changed. The color is the accent color until you choose another one. Videos can have a sound wave as well.
@@ -321,7 +337,7 @@ Cameras are far away from whoever talks. If a recorder, a phone or a wireless mi
 
 **Use this sound** makes it a part of the video. The picture stays exactly as it is, and so do your clips, cuts and captions. **Undo** and **Device storage** work as with a [voice-over](#voice-over).
 
-Recordings can be what recorders write: WAV with up to 32 bits and 192 kHz, MP3, M4A, FLAC, AIFF, CAF, WMA and more, or the sound of another video. What your browser cannot read is converted first, on your device. For a podcast without a video, all of this works as well.
+Recordings can be of [nearly any kind](#nearly-any-file), also WAV with 32 bits and 192 kHz, or the sound of another video. For a podcast without a video, all of this works as well.
 
 On its own, a sound that you import is a podcast, and one that you drop on a project is music. If it was meant as the sound of the video, the message that follows takes one click to change that. Files with names that recorders give, such as `ZOOM0003.wav`, are never taken for music.
 
@@ -425,7 +441,7 @@ The timeline has chapters, pictures from the video, the waveform, captions, your
 ClipRune stays on your device after the first visit. It opens without a connection, with all your projects.
 
 - **On your device**, at the top of the start page, shows what works offline. On phones it is **Install or use offline** at the bottom.
-- **Get everything ready** brings the converter for MP4 and MP3, what finds faces, and the speech model that you have chosen: about 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
+- **Get everything ready** brings the converter for MP4, MP3 and files that your browser cannot read, what finds faces, and the speech model that you have chosen: about 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
 - **Install ClipRune** is there when the browser offers it. In others, look for “Install” or “Add to Home Screen” in the menu, or in the share menu of an iPhone or iPad.
 - An installed ClipRune can be chosen to open video and sound files, and takes those that another app shares with it. They go straight to the studio and not to a server. Which of this works depends on the browser and the system; Chrome and Edge do the most.
 - AI models that use your key and link imports always need a connection. ClipRune says so when there is none, and loses nothing.

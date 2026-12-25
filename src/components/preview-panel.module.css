@@ -346,3 +346,14 @@
     display: none;
   }
 }
+
+/* The smallest phones, and windows at 400 percent. */
+@media (max-width: 350px) {
+  .transport {
+    column-gap: 4px;
+  }
+
+  .options :global(.icon-button) {
+    width: 36px;
+  }
+}

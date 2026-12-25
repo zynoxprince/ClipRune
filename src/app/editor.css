@@ -455,6 +455,13 @@ select + .check-row {
     top: 0;
     z-index: 15;
   }
+  /* The name of the project needs the room. */
+  .editor-heading .command-button {
+    flex: none;
+  }
+  .editor-heading .command-button > :not(svg) {
+    display: none;
+  }
   .editor-grid {
     grid-template:
       "clips preview" 540px
@@ -499,9 +506,6 @@ select + .check-row {
   }
   .editor-title input.title-input {
     font-size: 16px;
-  }
-  .editor-heading .command-button {
-    flex: none;
   }
   .editor-heading .icon-button {
     width: 40px;
@@ -591,5 +595,11 @@ select + .check-row {
   .editing .toast {
     top: auto;
     bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+}
+/* The smallest phones, and windows at 400 percent. */
+@media (max-width: 350px) {
+  .editor-heading > .button-row .icon-button {
+    width: 36px;
   }
 }

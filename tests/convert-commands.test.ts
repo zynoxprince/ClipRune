@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canKeepSound,
   colorsOf,
   copying,
   decoding,
@@ -31,7 +32,7 @@ const asAac = ["-c:a", "aac", "-b:a", "256000"];
 
 describe("leaving pictures as they are", () => {
   it("only takes another sound", () => {
-    expect(copying(film)).toEqual({
+    expect(copying(film, false)).toEqual({
       args: [
         ...["-fflags", "+genpts", ...input, "-map", "0:0", "-c:v", "copy"],
         ...["-map", "0:2", "-af", evened, "-ac", "2", ...asAac],
@@ -42,7 +43,7 @@ describe("leaving pictures as they are", () => {
   });
 
   it("leaves a sound alone that everybody knows", () => {
-    const { args } = copying({ ...film, sound: { ...sound, codec: "aac" } });
+    const { args } = copying(film, true);
     expect(args).toEqual([
       ...["-fflags", "+genpts", ...input, "-map", "0:0", "-c:v", "copy"],
       ...["-map", "0:2", "-c:a", "copy"],
@@ -51,16 +52,16 @@ describe("leaving pictures as they are", () => {
   });
 
   it("needs no sound", () => {
-    const { args } = copying({ ...film, sound: undefined });
-    expect(after(args, "-map")).toEqual(["0:0"]);
-    expect(args).not.toContain("-c:a");
+    for (const keepsSound of [true, false]) {
+      const { args } = copying({ ...film, sound: undefined }, keepsSound);
+      expect(after(args, "-map")).toEqual(["0:0"]);
+      expect(args).not.toContain("-c:a");
+    }
   });
 
   it("gives them the name under which Safari knows them", () => {
-    const { args } = copying({
-      ...film,
-      picture: { ...picture, codec: "hevc" },
-    });
+    const hevc = { ...film, picture: { ...picture, codec: "hevc" } };
+    const { args } = copying(hevc, false);
     expect(after(args, "-tag:v")).toEqual(["hvc1"]);
     expect(after(args, "-f")).toEqual(["mp4"]);
   });
@@ -69,19 +70,34 @@ describe("leaving pictures as they are", () => {
     "keeps %s in the kind of file it is from",
     (codec) => {
       // AAC cannot be in there, and the Opus of this converter crashes.
-      for (const heard of ["ac3", "aac"]) {
-        const { args, type } = copying({
-          ...film,
-          picture: { ...picture, codec },
-          sound: { ...sound, codec: heard },
-        });
-        expect(type).toBe("video/webm");
-        expect(after(args, "-f")).toEqual(["webm"]);
-        expect(after(args, "-c:a")).toEqual(["libvorbis"]);
-        expect(after(args, "-b:a")).toEqual(["256000"]);
-      }
+      const web = { ...film, picture: { ...picture, codec } };
+      const { args, type } = copying(web, false);
+      expect(type).toBe("video/webm");
+      expect(after(args, "-f")).toEqual(["webm"]);
+      expect(after(args, "-c:a")).toEqual(["libvorbis"]);
+      expect(after(args, "-b:a")).toEqual(["256000"]);
     },
   );
+});
+
+describe("a sound that goes along with the pictures", () => {
+  it("is one that can be in the same kind of file", () => {
+    const keeps = (heard: string | undefined, seen = "h264") =>
+      canKeepSound({
+        ...film,
+        picture: { ...picture, codec: seen },
+        sound: heard === undefined ? undefined : { ...sound, codec: heard },
+      });
+    expect(["h264", "hevc", "av1"].map((seen) => keeps("aac", seen))).toEqual([
+      ...[true, true, true],
+    ]);
+    expect(["vp8", "vp9"].map((seen) => keeps("aac", seen))).toEqual([
+      ...[false, false],
+    ]);
+    expect(["ac3", "mp3", "", undefined].map((heard) => keeps(heard))).toEqual([
+      ...[false, false, false, false],
+    ]);
+  });
 });
 
 describe("making pictures anew", () => {

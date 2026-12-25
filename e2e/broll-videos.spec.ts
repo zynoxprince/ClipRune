@@ -376,15 +376,13 @@ test("files without a picture are refused with a reason", async ({
   const broken = testInfo.outputPath("broken.mp4");
   writeFileSync(broken, "This is no video.");
   await files(page).setInputFiles(broken);
-  await expect(
-    toast(page, "Your browser cannot read this file."),
-  ).toBeVisible();
+  const reason =
+    "ClipRune can find neither a picture nor a sound in this file.";
+  await expect(toast(page, reason)).toBeVisible();
   // One of them does not keep the other from being added.
   const waves = numberedFilm(testInfo, "waves.mp4", { seconds: 2 });
   await files(page).setInputFiles([broken, waves]);
-  await expect(toast(page, "Added 1 of 2 videos.")).toContainText(
-    "Your browser cannot read this file.",
-  );
+  await expect(toast(page, "Added 1 of 2 videos.")).toContainText(reason);
   await expect(list(page).getByRole("listitem")).toHaveCount(1);
 });
 

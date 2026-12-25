@@ -11,7 +11,12 @@ import { PROJECT_LIMITS } from "./project-limits";
 import { clipOfAll } from "./recorded-project";
 import { isScreenRecording, SCREEN_ONLY } from "./screen-recordings";
 import { soundsFor } from "./sound-settings";
-import { projectFrom, readSourceFile, type SourceFile } from "./source-file";
+import {
+  projectFrom,
+  readSourceFile,
+  type Converting,
+  type SourceFile,
+} from "./source-file";
 import type { Between } from "./transitions";
 import type { Part, Project } from "./types";
 
@@ -87,7 +92,16 @@ const NEAR = 1;
 export async function joinAgain(
   files: readonly File[],
   { parts = [], duration, audioOnly, width, height }: Project,
-  options: { signal: AbortSignal; onProgress: (share: number) => void },
+  {
+    converting,
+    ...options
+  }: {
+    signal: AbortSignal;
+    /** How much of them is together, from 0 to 1. */
+    onProgress: (share: number) => void;
+    /** For those that this browser cannot read. */
+    converting: (file: File) => Converting;
+  },
 ): Promise<SourceFile> {
   if (files.length !== parts.length)
     throw new Error(
@@ -95,7 +109,8 @@ export async function joinAgain(
     );
   const left: (SourceFile & { name: string })[] = [];
   for (const file of inOrder(files)) {
-    left.push({ ...(await readSourceFile(file)), name: file.name });
+    const source = await readSourceFile(file, converting(file));
+    left.push({ ...source, name: file.name });
     options.signal.throwIfAborted();
   }
   const lengths = parts.map(

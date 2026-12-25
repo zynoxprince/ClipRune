@@ -35,10 +35,32 @@ const FIRST_SHARE = 0.03;
 
 /** Estimates what is left of a job, starting now, from how much is done. */
 export function followShare(now = () => performance.now()) {
-  const started = now();
+  let started = now();
+  let last = 0;
   return (share: number): string | undefined => {
+    // Something did not work out, and begins anew in another way.
+    if (share < last) started = now();
+    last = share;
     const spent = (now() - started) / 1000;
     if (spent < FIRST_SECONDS || !(share >= FIRST_SHARE && share < 1)) return;
     return describeTimeLeft(spent / share - spent);
   };
 }
+
+/** How far something is. */
+export type Progress = {
+  /** From 0 to 1. */
+  share: number;
+  /** How long the rest takes, once that can be told. */
+  left?: string;
+};
+/** Adds the time that is left to all reports about a job that starts now. */
+export function withTimeLeft(
+  report: (progress: Progress) => void,
+): (share: number) => void {
+  const timeLeft = followShare();
+  return (share) => report({ share, left: timeLeft(share) });
+}
+/** Such as “42% · about 3 min left”. */
+export const describeProgress = ({ share, left }: Progress) =>
+  `${Math.round(share * 100)}%${left ? ` · ${left}` : ""}`;

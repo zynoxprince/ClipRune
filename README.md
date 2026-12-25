@@ -10,7 +10,7 @@ Your video never leaves your device. Everything you need to make a clip works wi
 
 ## From an idea to a post
 
-1. **Import** a video, or a podcast without one: drop the file anywhere on the page, up to 8 GB. Several at once can share a project, and more can join them later. Or **record** something new right here.
+1. **Import** a video, or a podcast without one: drop the file anywhere on the page, up to 8 GB. Nearly any kind will do, also from old cameras and archives; what your browser cannot read is converted on your device. Several files at once can share a project, and more can join them later. Or **record** something new right here.
 2. **Find clips.** One button transcribes it if there are no captions yet, looks for strong openings and finished thoughts, and hands you clips with a title, highlighted key words, dead air cut out and the crop on whoever talks.
 3. **Adjust** what you don't like. Cut a clip by its text, drag captions and the crop right on the picture, write something on it, or pick another template. Everything can be undone.
 4. **Export** one clip or all of them, in several shapes at once, with captions and a post for each.
@@ -58,7 +58,7 @@ There is a sample to explore first, which needs neither a video nor a key.
 
 **Podcasts without video**
 
-- An MP3, M4A or WAV file becomes a video: its cover art on a calm background, captions, and a **sound wave** that moves with the voice.
+- A sound file becomes a video, whether it is an MP3, M4A, WAV or something else: its cover art on a calm background, captions, and a **sound wave** that moves with the voice.
 - Everything finds its place by itself in every shape. In wide videos the words stand next to the cover.
 - **Or let it stay a podcast.** Cut out pauses and mistakes by reading, clean up the voices, and save the whole episode as an MP3 with its title and cover, hours long if you like.
 - All other tools work as well, from finding clips to batch exports.
@@ -103,15 +103,15 @@ More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face fram
 
 ## What leaves your device
 
-| What you do                                                                                                           | Where it happens                                                                |
-| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Recording, editing, previews, finding clips and chapters on the device, pauses, face framing, drafts, covers, exports | In your browser                                                                 |
-| Translating with **This device**                                                                                      | In your browser, which may download a language pack the first time              |
-| Transcribing with Whisper                                                                                             | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
-| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                                  | The **sound** goes to OpenRouter and the model's provider                       |
-| Finding clips and chapters, writing posts, picking key words, planning B-roll and translating with AI                 | The **text** goes to OpenRouter and the model's provider                        |
-| Drawing pictures with AI                                                                                              | The **description** of the picture goes there                                   |
-| Importing a link                                                                                                      | Your browser downloads the file from that address                               |
+| What you do                                                                                                                       | Where it happens                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Recording, converting, editing, previews, finding clips and chapters on the device, pauses, face framing, drafts, covers, exports | In your browser                                                                 |
+| Translating with **This device**                                                                                                  | In your browser, which may download a language pack the first time              |
+| Transcribing with Whisper                                                                                                         | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
+| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                                              | The **sound** goes to OpenRouter and the model's provider                       |
+| Finding clips and chapters, writing posts, picking key words, planning B-roll and translating with AI                             | The **text** goes to OpenRouter and the model's provider                        |
+| Drawing pictures with AI                                                                                                          | The **description** of the picture goes there                                   |
+| Importing a link                                                                                                                  | Your browser downloads the file from that address                               |
 
 The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips and translating with AI pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
 
@@ -150,6 +150,7 @@ Installing copies the video converter, the speech engine and the face framing ru
 | Project       | 20,000,000 bytes of captions, clips, styles and AI history, without the video                      |
 
 - **Browsers.** Desktop Chromium is tested most. Exports use the browser's own encoder where it has one and fall back to recording in real time. No browser writes MP3, and some cannot write AAC sound; a converter (31 MB, once) then does that part. Exports go on while you use other tabs; only a recording waits until its tab is visible again.
+- **Files.** MP4, WebM, MOV and MKV open at once if your browser can show and play what is in them. Others are converted first by the same converter, such as AVI, WMV, MPG, ProRes, videos of camcorders and sound in AC-3 or DTS. If only the sound has to change, that takes seconds. A new picture takes from a third of the length of an old film to twice that of one in full HD, and more in 4K. It has up to 2560 × 1440 pixels then.
 - **Private windows** keep at most about 2 GB of files in memory, which limits long exports.
 - **Storage.** Browsers may clear their storage when space runs out, and there is no cloud sync. Safari also clears it when a page has not been used for a week, unless it is on the home screen. Keep your original video, and download backups. Own pictures and music are not part of a backup.
 - **Suggestions are suggestions.** Scores don't predict views, transcripts contain mistakes (and speech recognition invents words over noise), and faces can be missed or mixed up. Look at a clip before you post it.
@@ -169,7 +170,7 @@ npm run test:e2e   # needs ffmpeg and ffprobe
 - **Next.js, React, TypeScript** for the interface and two stateless routes.
 - **IndexedDB** for projects, videos, recordings, pictures and music, each in a store of its own. Zod checks everything that is read from files, models and storage.
 - **Canvas** with one renderer for previews, thumbnails, covers and exports, so they cannot differ.
-- **Mediabunny and WebCodecs** to read, decode and encode; **MediaRecorder** as a fallback; **FFmpeg.wasm** for AAC where the browser has no encoder.
+- **Mediabunny and WebCodecs** to read, decode and encode; **MediaRecorder** as a fallback; **FFmpeg.wasm** for files that a browser cannot read, for MP3, and for AAC where the browser has no encoder.
 - **Web Workers** for speech recognition (Transformers.js, Whisper), listening for pauses, faces (MediaPipe), joining a screen with a camera, and conversion. A **service worker** keeps the studio on the device.
 - **Vitest and Playwright.** Browser tests export real files and measure them with FFmpeg: frames, colors, timing of the sound, loudness. They make their own media, answer AI requests themselves, and check accessibility in both themes.
 

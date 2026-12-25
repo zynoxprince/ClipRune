@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   FileVideo,
   Upload,
@@ -10,10 +10,19 @@ import {
 } from "lucide-react";
 import { RECORDED_FILES } from "@/lib/dropped-file";
 import { USUAL_STYLE } from "@/lib/starting-style";
+import { describeProgress } from "@/lib/time-left";
 import { Dialog } from "./dialog";
+import { GoesOn } from "./goes-on";
+import { Problem } from "./problem";
 import { StartingStyle } from "./starting-style";
+import { useClosing } from "./use-closing";
+import type { Preparation } from "./use-preparing";
 import type { StyleTools } from "./use-styles";
 import { WorkProgress } from "./work-progress";
+
+/** Why something could not be opened, and what it was. */
+export type Refusal = { what: "file" | "link" | "project"; reason: string };
+
 export function ImportDialog({
   onClose,
   onFiles,
@@ -22,6 +31,9 @@ export function ImportDialog({
   onLink,
   onCancelLink,
   linkProgress,
+  preparation,
+  onCancel,
+  refusal,
   styles,
   busy,
 }: {
@@ -35,6 +47,10 @@ export function ImportDialog({
   onCancelLink: () => void;
   /** Set while a link is downloading. */
   linkProgress: { loaded: number; total?: number } | null;
+  /** Set while a file takes longer, because it has to be converted. */
+  preparation?: Preparation;
+  onCancel: () => void;
+  refusal?: Refusal;
   styles: StyleTools;
   busy: boolean;
 }) {
@@ -45,48 +61,57 @@ export function ImportDialog({
   const video = useRef<HTMLInputElement>(null),
     project = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
+  const { close, warning } = useClosing(
+    preparation && "This file is not ready yet, and would have to start again.",
+    () => {
+      if (preparation || !busy) onClose();
+    },
+  );
+  const problemWith = (what: Refusal["what"]) =>
+    refusal?.what === what && <Problem>{refusal.reason}</Problem>;
   return (
-    <Dialog
-      title="Every great clip starts here"
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-    >
+    <Dialog title="Every great clip starts here" onClose={close}>
       <p className="muted">
         Bring a conversation, a tutorial, a story. Make the best part impossible
         to scroll past. A podcast without video gets its cover art and a moving
         sound wave, and a video the sound of a separate microphone, if you bring
         both files.
       </p>
-      <button
-        className={`drop-zone ${drag ? "dragging" : ""}`}
-        disabled={busy || downloading}
-        onClick={() => video.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDrag(true);
-        }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDrag(false);
-          const files = [...e.dataTransfer.files];
-          if (files.length && !busy) onFiles(files);
-        }}
-      >
-        <span className="upload-icon">
-          <Upload size={25} />
-        </span>
-        <strong>
-          {busy
-            ? "Preparing your workspace…"
-            : "Drop videos or podcasts, or browse files"}
-        </strong>
-        <span>MP4, MOV, WebM, MP3, M4A, WAV · up to 8 GB</span>
-        <span className="local-tag">
-          <FileVideo size={13} /> Stays on your device
-        </span>
-      </button>
+      {preparation ? (
+        <Waiting preparation={preparation} onCancel={onCancel}>
+          {warning}
+        </Waiting>
+      ) : (
+        <button
+          className={`drop-zone ${drag ? "dragging" : ""}`}
+          disabled={busy || downloading}
+          onClick={() => video.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            const files = [...e.dataTransfer.files];
+            if (files.length && !busy) onFiles(files);
+          }}
+        >
+          <span className="upload-icon">
+            <Upload size={25} />
+          </span>
+          <strong>
+            {busy
+              ? "Preparing your workspace…"
+              : "Drop videos or podcasts, or browse files"}
+          </strong>
+          <span>Nearly any video or sound file · up to 8 GB</span>
+          <span className="local-tag">
+            <FileVideo size={13} /> Stays on your device
+          </span>
+        </button>
+      )}
       <input
         ref={video}
         type="file"
@@ -101,6 +126,7 @@ export function ImportDialog({
           if (files.length) onFiles(files);
         }}
       />
+      {problemWith("file")}
       {/* Whoever starts out has enough to choose already. */}
       {(styles.own.length > 0 || styles.starting !== USUAL_STYLE) && (
         <StartingStyle tools={styles} />
@@ -143,6 +169,7 @@ export function ImportDialog({
             Import link
           </button>
         </div>
+        {problemWith("link")}
         {downloading ? (
           <WorkProgress
             share={
@@ -190,6 +217,46 @@ export function ImportDialog({
           if (f) onRestore(f);
         }}
       />
+      {problemWith("project")}
     </Dialog>
+  );
+}
+
+/** Stands where files are chosen while one of them is converted. */
+function Waiting({
+  preparation,
+  onCancel,
+  children,
+}: {
+  preparation: Preparation;
+  onCancel: () => void;
+  children: ReactNode;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // What somebody has just pressed is gone.
+    if (document.activeElement === document.body) cancel.current?.focus();
+  }, []);
+  return (
+    <div className="drop-zone waiting">
+      <strong>{preparation.what}…</strong>
+      <WorkProgress share={preparation.share}>
+        <span>{describeProgress(preparation)}</span>
+        <button
+          ref={cancel}
+          type="button"
+          className="text-link"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      </WorkProgress>
+      <p className="hint">
+        Your browser cannot work with this file as it is, so ClipRune makes a
+        copy that it can. Nothing leaves your device.
+      </p>
+      <GoesOn recording={false} />
+      {children}
+    </div>
   );
 }
