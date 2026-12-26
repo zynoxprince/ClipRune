@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   loadTokenizer: vi.fn(),
   openNative: vi.fn(),
   transcribe: vi.fn<typeof transcribeSpeechWindows>(),
+  bring: vi.fn(),
+  open: vi.fn(),
   environment: {
     allowLocalModels: true,
     remotePathTemplate: "{model}/resolve/{revision}/",
@@ -36,6 +38,10 @@ vi.mock("../src/lib/speech-windowing", async (importOriginal) => ({
   transcribeSpeechWindows: state.transcribe,
 }));
 
+vi.mock("../src/lib/model-files", () => ({ getModelFiles: state.bring }));
+vi.mock("../src/lib/speech-recognizer", () => ({
+  openRecognizer: state.open,
+}));
 vi.mock("../src/lib/native-audio-source", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/native-audio-source")>()),
   openNativeAudioSource: state.openNative,
@@ -49,7 +55,7 @@ let worker: {
 function request(
   audio = new Float32Array(16000),
   language = "english",
-  model?: unknown,
+  model: unknown = "tiny",
 ) {
   return worker.onmessage!(
     new MessageEvent("message", {
@@ -131,6 +137,7 @@ describe("transcription worker protocol", () => {
       source: new Blob(["source"]),
       duration: 2,
       language: "english",
+      model: "tiny" as const,
     };
     await worker.onmessage!(new MessageEvent("message", { data: source }));
     await worker.onmessage!(new MessageEvent("message", { data: source }));
@@ -148,6 +155,7 @@ describe("transcription worker protocol", () => {
           jobId: "another-job",
           audio: new Float32Array(16000),
           language: "english",
+          model: "tiny",
         },
       }),
     );
@@ -175,7 +183,7 @@ describe("transcription worker protocol", () => {
         true,
       );
   });
-  it("loads the pinned Tiny default and preserves complete output", async () => {
+  it("loads the pinned Tiny model and preserves complete output", async () => {
     await request(undefined, "japanese");
     expect(state.environment.allowLocalModels).toBe(false);
     expect(state.loadModel).toHaveBeenCalledWith(
@@ -334,7 +342,7 @@ describe("transcription worker protocol", () => {
 
 function sourceRequest(
   duration = 2,
-  model?: unknown,
+  model: unknown = "tiny",
   language = "english",
   excerpt?: Extract<Request, { type: "transcribe-source" }>["excerpt"],
 ) {
@@ -737,4 +745,115 @@ describe("speech model selection", () => {
       );
     },
   );
+});
+
+describe("models other than Whisper", () => {
+  const files = { bytes: vi.fn(), text: vi.fn() };
+  const said = [
+    { text: "Hello", start: 0.2, end: 0.5 },
+    { text: "there.", start: 0.5, end: 0.9 },
+  ];
+  const messages = () =>
+    worker.postMessage.mock.calls.map(([{ jobId, ...message }]) => {
+      expect(jobId).toBe("test-job");
+      return message;
+    });
+  const loud = (seconds: number) => new Float32Array(seconds * 16000).fill(0.1);
+  beforeEach(() => {
+    state.bring.mockReset().mockResolvedValue(files);
+    state.open.mockReset().mockResolvedValue({
+      listen: async () => said,
+      windows: { enough: 480_000, split: () => 320_000 },
+    });
+  });
+
+  it("bring their own files, and tell how far that is", async () => {
+    const bytes = 436_871_043;
+    state.bring.mockImplementation(async (_model, onProgress) => {
+      for (const part of [0.102, 0.104, 0.502, 1])
+        onProgress(Math.round(bytes * part));
+      return files;
+    });
+    await request(loud(1), "spanish", "cohere");
+    expect(state.loadModel).not.toHaveBeenCalled();
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "cohere" }),
+      files,
+      "spanish",
+    );
+    const progress = messages().filter(({ type }) => type === "progress");
+    // Whole percents are enough.
+    expect(progress.map(({ progress }) => progress)).toEqual([
+      ...[
+        [10, 0.102],
+        [50, 0.502],
+        [100, 1],
+      ].map(([progress, part]) => ({
+        ...{ status: "progress", file: "cohere", progress },
+        loaded: Math.round(bytes * part),
+      })),
+      { status: "loading" },
+    ]);
+  });
+  it("tell when every word is said, window by window", async () => {
+    await request(loud(50), "english", "cohere");
+    const chunks = said.map(({ text, start, end }) => ({
+      text,
+      timestamp: [start, end],
+    }));
+    const [first, second] = messages().filter(({ type }) => type === "partial");
+    expect(first.part).toEqual({ chunks, words: said });
+    expect(second.part.words[0]).toMatchObject({ text: "Hello", start: 20.2 });
+    expect(
+      messages()
+        .filter(({ type }) => type === "status")
+        .map(({ message }) => message),
+    ).toEqual([
+      "Transcribing audio on your device… 0%",
+      "Transcribing audio on your device… 40%",
+      "Transcribing audio on your device… 80%",
+      "Finishing transcript…",
+    ]);
+    expect(messages().at(-1)).toMatchObject({
+      type: "complete",
+      output: { text: "Hello there. Hello there. Hello there." },
+    });
+  });
+  it("only promise what they know", async () => {
+    await request(loud(1), "russian", "gigaam");
+    const { output } = messages().at(-1);
+    expect(output.chunks).toHaveLength(2);
+    expect(output).not.toHaveProperty("words");
+  });
+  it("can be brought before anything has to be understood", async () => {
+    const data: Request = {
+      ...{ type: "load-model", jobId: "test-job", model: "indic" },
+    };
+    await worker.onmessage!(new MessageEvent("message", { data }));
+    expect(state.bring).toHaveBeenCalledOnce();
+    expect(state.open).not.toHaveBeenCalled();
+    expect(messages()).toEqual([{ type: "model-ready" }]);
+  });
+  it("say what is missing without a connection", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    state.bring.mockRejectedValue(new TypeError("Failed to fetch"));
+    await request(loud(1), "hindi", "indic");
+    expect(messages().at(-1)).toEqual({
+      type: "error",
+      message:
+        "This speech model is not on this device yet. Connect to the internet once to get it.",
+    });
+  });
+  it("say when a device is too small for them", async () => {
+    state.open.mockRejectedValue(
+      new RangeError("Array buffer allocation failed"),
+    );
+    await request(loud(1), "english", "cohere");
+    expect(messages().at(-1).message).toContain(
+      "too little free memory for Cohere Transcribe",
+    );
+    state.open.mockRejectedValue(new Error("This is no ONNX model."));
+    await request(loud(1), "english", "cohere");
+    expect(messages().at(-1).message).toBe("This is no ONNX model.");
+  });
 });

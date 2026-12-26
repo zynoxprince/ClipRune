@@ -53,9 +53,13 @@ export function countWords(text: string): number {
   return Math.max(words.length, Math.round(letters));
 }
 
-/** Between these, a space would be a mistake. */
-const NO_SPACE =
-  /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
+/** Letters and signs between which a space would be a mistake. */
+const UNSPACED_SIGNS =
+  "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー・、。，；：！？「」『』（）]";
+const NO_SPACE = new RegExp(
+  `(?<=${UNSPACED_SIGNS})\\s+(?=${UNSPACED_SIGNS})`,
+  "gu",
+);
 /** What captions say one after the other, as one line of text. */
 export const joinCaptions = (texts: readonly string[]) =>
   texts.join(" ").replace(/\s+/g, " ").trim().replace(NO_SPACE, "");
@@ -84,7 +88,7 @@ export function joinSentences(cues: readonly Cue[]): Cue[] {
       joined[joined.length - 1] = {
         ...last,
         end: Math.max(last.end, cue.end),
-        text: `${last.text} ${cue.text}`,
+        text: joinCaptions([last.text, cue.text]),
       };
     else {
       joined.push(cue);

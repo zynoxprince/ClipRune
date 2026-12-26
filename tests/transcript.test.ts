@@ -658,6 +658,33 @@ describe("speech caption segmentation", () => {
         ).map(({ text }) => text),
       ).toEqual([first, second]);
   });
+  it("puts no spaces where a language has none, and counts its letters", async () => {
+    const { speechChunksToCues } = await import("../src/lib/transcript");
+    const captions = (...texts: string[]) =>
+      speechChunksToCues(
+        texts.map((text, at) => ({
+          text,
+          timestamp: [at * 0.4, (at + 1) * 0.4],
+        })),
+        60,
+      ).map(({ text }) => text);
+    expect(
+      captions(
+        "興味を",
+        "そそられる",
+        "村を",
+        "散策するのは",
+        "価値が",
+        "あります。",
+      ),
+    ).toEqual(["興味をそそられる村を", "散策するのは価値が", "あります。"]);
+    expect(
+      captions("我觉得", "这", "毫无", "道理", "；", "显然", "不公平。"),
+    ).toEqual(["我觉得这毫无道理；显然", "不公平。"]);
+    expect(captions("シュリー・", "シャム", "と", "Next.js", "です")).toEqual([
+      "シュリー・シャムと Next.js です",
+    ]);
+  });
   it("keeps pauses, clamps missing end times, and rejects invalid chunks", async () => {
     const { speechChunksToCues } = await import("../src/lib/transcript");
     const cues = speechChunksToCues(

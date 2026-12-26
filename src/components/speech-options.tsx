@@ -1,10 +1,13 @@
 "use client";
 import {
   CLOUD_SPEECH_MODELS,
+  getSpeechModel,
   getTranscriptionModel,
   isCloudSpeechModel,
-  SPEECH_MODELS,
+  speechModelFor,
+  speechModelsFor,
   SPOKEN_LANGUAGES,
+  type SpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 
@@ -18,9 +21,23 @@ export type SpeechChoice = {
   onLatinChange: (latin: boolean) => void;
 };
 
+/** What it takes to use a model on this device, and what comes of it. */
+const describe = ({ modelDownloadBytes, timesWords, languages }: SpeechModel) =>
+  [
+    `Downloads about ${Math.round(modelDownloadBytes / 1e6)} MB of model files once, plus the speech engine.`,
+    timesWords
+      ? "Knows when every word is said, so single words and “um” can be cut."
+      : "Does not know when every single word is said.",
+    timesWords && languages.length > 1
+      ? "Needs about 1 GB of memory; choose Whisper on phones and older computers."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
 /** Which model listens to the video, and in what language. */
 export function SpeechOptions({
-  model,
+  model: preferred,
   onModelChange,
   language,
   onLanguageChange,
@@ -28,6 +45,7 @@ export function SpeechOptions({
   onLatinChange,
   disabled,
 }: SpeechChoice & { disabled?: boolean }) {
+  const model = speechModelFor(preferred, language);
   return (
     <>
       <label className="field-label" htmlFor="speech-model">
@@ -47,18 +65,16 @@ export function SpeechOptions({
             {option.label} — {option.strength}, uses your key
           </option>
         ))}
-        {SPEECH_MODELS.map((option) => (
+        {speechModelsFor(language).map((option) => (
           <option key={option.id} value={option.id}>
-            {option.label} — {option.id === "tiny" ? "faster" : "larger model"}
+            {option.label} — {option.strength}
           </option>
         ))}
       </select>
       <p id="speech-model-help" className="hint">
         {isCloudSpeechModel(model)
           ? "Billed to your OpenRouter account by audio length. Needs an internet connection."
-          : model === "tiny"
-            ? "About 44 MB of model files, plus the speech engine. Faster processing and lower memory use."
-            : "About 80 MB of model files, plus the speech engine. May improve recognition; takes longer and uses more memory. Choose Tiny on slower devices."}
+          : describe(getSpeechModel(model))}
       </p>
       <label className="field-label" htmlFor="language">
         Spoken language

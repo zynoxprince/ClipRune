@@ -21,6 +21,8 @@ import { hasScreen } from "@/lib/screen-recordings";
 import { speechSizeProblem } from "@/lib/speech-limits";
 import {
   isCloudSpeechModel,
+  speechModelFor,
+  timesWords,
   workingSpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
@@ -100,7 +102,10 @@ export function FindClipsDialog({
   const listens = silent || !!only;
   const source = sourceWord(project);
   const [picked, setPicked] = useState<TranscriptionModelId>();
-  const model = picked ?? workingSpeechModel(speech.model, hasKey);
+  const { language } = speech;
+  const model = picked
+    ? speechModelFor(picked, language)
+    : workingSpeechModel(speech.model, hasKey, language);
   /** Why this video cannot be transcribed yet. */
   const obstacle = (() => {
     if (mediaBytes === undefined)
@@ -112,15 +117,14 @@ export function FindClipsDialog({
     );
     if (tooLarge) return `${tooLarge} You can still import captions.`;
     if (isCloudSpeechModel(model) && !hasKey)
-      return "This speech model needs your OpenRouter key. Add it in AI settings, or choose Whisper.";
+      return "This speech model needs your OpenRouter key. Add it in AI settings, or choose one that runs on this device.";
   })();
   const lengths = lengthProblem(options, project.duration);
   /** Whether the words of this video tell ClipRune more than their number. */
   const understands = silent || idiomOf(project.cues).isKnown;
   // Pauses can be heard in the video itself; fillers need every word's timing.
   const canTighten = mediaBytes !== undefined || knowsPauses(project);
-  const fillers =
-    (listens && isCloudSpeechModel(model)) || knowsFillers(project);
+  const fillers = (listens && timesWords(model)) || knowsFillers(project);
   const canLevel =
     mediaBytes !== undefined || !!project.waveform?.loudness?.length;
   const canFollow = mediaBytes !== undefined && !nothingToFollow(project);
@@ -388,7 +392,7 @@ export function FindClipsDialog({
                 ? `Attach the source ${source}, so ClipRune can listen for silence`
                 : fillers
                   ? "Removes “um”, “uh” and dead air"
-                  : "Removes dead air. Cutting “um” and “uh” needs a cloud speech model"}
+                  : "Removes dead air. Cutting “um” and “uh” needs a speech model that times every word"}
             </small>
           </span>
         </label>

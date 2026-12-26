@@ -122,8 +122,8 @@ export function CaptionControls({
       <p className="hint">You can also drag captions on the picture.</p>
       {followsWords && (
         <p className="hint">
-          Words follow the exact timing from cloud transcription, and estimated
-          timing for captions you have edited or imported.
+          Words follow the exact timing from the transcription where it has one,
+          and estimated timing for captions you have edited or imported.
         </p>
       )}
       <CaptionDetails project={project} update={update} />

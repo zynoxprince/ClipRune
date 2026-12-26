@@ -50,7 +50,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function start(
-  model?: "tiny" | "base",
+  model: "tiny" | "base" = "tiny",
   excerpt?: Parameters<typeof runTranscriptionJob>[0]["excerpt"],
 ) {
   const controller = new AbortController();
@@ -490,6 +490,7 @@ describe("speech job ownership", () => {
       source: new Blob(["source"]),
       duration: 2,
       language: "english",
+      model: "tiny" as const,
       signal: controller.signal,
     };
     for (const duration of [0, -1, NaN, Infinity, 1200.1])

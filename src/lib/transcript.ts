@@ -1,7 +1,7 @@
 import { decodeHTML, decodeHTMLStrict } from "entities/decode";
 import { translationsOfParts } from "./caption-languages";
 import { PROJECT_LIMITS } from "./project-limits";
-import { wordsOf } from "./sentences";
+import { countWords, joinCaptions, wordsOf } from "./sentences";
 import { givenName, nameFrom, speakerLabels } from "./speakers";
 import type { Cue, SpeakerInfo } from "./types";
 
@@ -394,7 +394,7 @@ export function speechChunksToCues(
         id: `speech-${output.length}`,
         start: group.start,
         end: group.end,
-        text: group.words.join(" "),
+        text: joinCaptions(group.words),
         ...(group.speaker === undefined ? {} : { speaker: group.speaker }),
       });
     group = null;
@@ -420,14 +420,17 @@ export function speechChunksToCues(
       group &&
       (chunk.speaker !== group.speaker ||
         start - group.end > 0.6 ||
-        group.words.length + words.length > maxWords ||
+        countWords(joinCaptions([...group.words, ...words])) > maxWords ||
         end - group.start > 3.5)
     )
       flush();
     if (!group) group = { start, end, words: [], speaker: chunk.speaker };
     group.end = end;
     group.words.push(...words);
-    if (/[.!?。！？؟۔।॥]$/.test(text) || group.words.length >= maxWords)
+    if (
+      /[.!?。！？؟۔।॥]$/.test(text) ||
+      countWords(joinCaptions(group.words)) >= maxWords
+    )
       flush();
   }
   flush();

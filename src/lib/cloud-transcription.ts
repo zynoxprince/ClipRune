@@ -2,6 +2,11 @@ import { prepareAudioSamples } from "./audio-preparation";
 import { samplesOf, type Excerpt } from "./excerpts";
 import { turnsIn, type KnownVoices } from "./known-voices";
 import { PROJECT_LIMITS } from "./project-limits";
+import {
+  SpeechWindower,
+  WINDOW_SECONDS,
+  type SpeechWindow,
+} from "./quiet-windows";
 import { fitsInMemory, speechSizeProblem } from "./speech-limits";
 import {
   CLOUD_SPEECH_MODEL,
@@ -21,10 +26,6 @@ import { createSoundProfile, profileSound, type Waveform } from "./waveform";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/audio/transcriptions";
 const SAMPLE_RATE = 16000;
-/** Each request carries at most ~2 minutes of audio (about 3.8 MB of WAV). */
-const WINDOW_SECONDS = 120;
-/** Windows end at the quietest moment in this trailing span, not mid-word. */
-const SPLIT_SEARCH_SECONDS = 8;
 const REQUEST_TIMEOUT_MS = 180_000;
 /** Windows quieter than this peak amplitude are skipped as silence. */
 const SILENCE_PEAK = 0.002;
@@ -73,104 +74,6 @@ export function encodeWav(samples: Float32Array, sampleRate = SAMPLE_RATE) {
     view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
   return new Uint8Array(buffer);
-}
-
-/** Index of the quietest 50 ms frame ending within the last `search` samples. */
-function quietSplit(samples: Float32Array, size: number, search: number) {
-  const frame = Math.round(0.05 * SAMPLE_RATE);
-  let best = size;
-  let bestEnergy = Infinity;
-  for (let at = Math.max(0, size - search); at <= size; at += frame) {
-    let energy = 0;
-    const end = Math.min(samples.length, at + frame);
-    for (let i = at; i < end; i++) energy += samples[i] * samples[i];
-    if (energy < bestEnergy) {
-      bestEnergy = energy;
-      best = Math.min(samples.length, Math.round(at + frame / 2));
-    }
-  }
-  return best;
-}
-
-/** Split into ~WINDOW_SECONDS windows, cutting at the quietest nearby frame. */
-export function windowBoundaries(
-  samples: Float32Array,
-  windowSeconds = WINDOW_SECONDS,
-  searchSeconds = SPLIT_SEARCH_SECONDS,
-): Array<[number, number]> {
-  const size = Math.round(windowSeconds * SAMPLE_RATE);
-  const search = Math.round(searchSeconds * SAMPLE_RATE);
-  const result: Array<[number, number]> = [];
-  let start = 0;
-  while (start < samples.length) {
-    if (samples.length - start <= size + search) {
-      result.push([start, samples.length]);
-      break;
-    }
-    const end =
-      start +
-      quietSplit(samples.subarray(start, start + size + 1), size, search);
-    result.push([start, end]);
-    start = end;
-  }
-  return result;
-}
-
-export type SpeechWindow = { startFrame: number; samples: Float32Array };
-
-/**
- * Cut a live stream of contiguous 16 kHz samples into windows at quiet frames,
- * holding only about one window of audio at a time.
- */
-export class SpeechWindower {
-  private pending: Float32Array[] = [];
-  private pendingFrames = 0;
-  private baseFrame = 0;
-  private readonly size: number;
-  private readonly search: number;
-
-  constructor(
-    windowSeconds = WINDOW_SECONDS,
-    searchSeconds = SPLIT_SEARCH_SECONDS,
-  ) {
-    this.size = Math.round(windowSeconds * SAMPLE_RATE);
-    this.search = Math.round(searchSeconds * SAMPLE_RATE);
-  }
-
-  push(samples: Float32Array): SpeechWindow[] {
-    this.pending.push(samples);
-    this.pendingFrames += samples.length;
-    const out: SpeechWindow[] = [];
-    while (this.pendingFrames >= this.size + this.search) {
-      const merged = this.merge();
-      const split = quietSplit(merged, this.size, this.search);
-      out.push({ startFrame: this.baseFrame, samples: merged.slice(0, split) });
-      this.baseFrame += split;
-      const rest = merged.slice(split);
-      this.pending = rest.length ? [rest] : [];
-      this.pendingFrames = rest.length;
-    }
-    return out;
-  }
-
-  flush(): SpeechWindow[] {
-    if (!this.pendingFrames) return [];
-    const merged = this.merge();
-    this.pending = [];
-    this.pendingFrames = 0;
-    return [{ startFrame: this.baseFrame, samples: merged }];
-  }
-
-  private merge() {
-    if (this.pending.length === 1) return this.pending[0];
-    const merged = new Float32Array(this.pendingFrames);
-    let at = 0;
-    for (const part of this.pending) {
-      merged.set(part, at);
-      at += part.length;
-    }
-    return merged;
-  }
 }
 
 type SttWord = {
@@ -237,7 +140,7 @@ function requestError(status: number, body: unknown): Error {
     );
   if (status === 402)
     return new Error(
-      "Your OpenRouter account is out of credits. Add credits or choose on-device Whisper.",
+      "Your OpenRouter account is out of credits. Add credits or choose a speech model on this device.",
     );
   if (status === 429)
     return new Error(
@@ -343,7 +246,7 @@ async function transcribeWindow(
         error instanceof DOMException && error.name === "TimeoutError"
           ? new Error("Cloud transcription timed out. Try again.")
           : new Error(
-              "Could not reach OpenRouter. Check your connection or choose on-device Whisper.",
+              "Could not reach OpenRouter. Check your connection or choose a speech model on this device.",
             );
     }
     if (response) {

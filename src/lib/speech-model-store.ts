@@ -1,3 +1,4 @@
+import { addressOf, MODEL_STORE } from "./model-files";
 import {
   SPEECH_MODELS,
   type SpeechModel,
@@ -8,32 +9,16 @@ import type {
   TranscriptionResponse,
 } from "./transcription-protocol";
 
-/** Where Transformers.js keeps what it has downloaded. */
-const STORE = "transformers-cache";
-/** It asks for more files, but cannot understand anybody without these. */
-const FILES = [
-  "encoder_model_quantized.onnx",
-  "decoder_model_merged_quantized.onnx",
-  "tokenizer.json",
-  "preprocessor_config.json",
-];
-
 /** The speech models that are on this device already. */
 export async function keptSpeechModels(): Promise<SpeechModel[]> {
-  if (!(await caches.has(STORE))) return [];
-  const store = await caches.open(STORE);
-  const kept = (await store.keys()).map(({ url }) => url);
-  return SPEECH_MODELS.filter(({ repository, revision }) =>
-    FILES.every((file) =>
-      kept.some(
-        (url) =>
-          url.includes(`/${repository}/resolve/${revision}/`) &&
-          url.endsWith(`/${file}`),
-      ),
-    ),
+  if (!(await caches.has(MODEL_STORE))) return [];
+  const store = await caches.open(MODEL_STORE);
+  const kept = new Set((await store.keys()).map(({ url }) => url));
+  return SPEECH_MODELS.filter((model) =>
+    Object.keys(model.files).every((path) => kept.has(addressOf(model, path))),
   );
 }
-export const removeSpeechModels = () => caches.delete(STORE);
+export const removeSpeechModels = () => caches.delete(MODEL_STORE);
 
 /** Brings a speech model before it is used for the first time. */
 export function keepSpeechModel(

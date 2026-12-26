@@ -17,7 +17,11 @@ import { namesOf } from "@/lib/names";
 import { PROJECT_LIMITS, transcriptLimitError } from "@/lib/project-limits";
 import { wordsOf } from "@/lib/sentences";
 import { speechSizeProblem } from "@/lib/speech-limits";
-import { getCloudSpeechModel } from "@/lib/speech-models";
+import {
+  getCloudSpeechModel,
+  localSpeechModel,
+  getSpeechModel,
+} from "@/lib/speech-models";
 import { goOnAt } from "./go-on-at";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
 import styles from "./transcript-dialog.module.css";
@@ -370,8 +374,8 @@ export function TranscriptDialog({
           <h3>{cloud ? "Accurate cloud captions." : "Private by design."}</h3>
           <p className="muted">
             {cloudModel
-              ? `${cloudModel.name} sends the audio to OpenRouter and ${cloudModel.vendor} using your OpenRouter key, and returns word-level timing. Choose on-device Whisper if the audio must stay on this device. Review generated captions and timing.`
-              : "Whisper transcribes on your device. First use downloads the model and speech engine; your audio stays local. Review generated captions and timing."}
+              ? `${cloudModel.name} sends the audio to OpenRouter and ${cloudModel.vendor} using your OpenRouter key, and returns word-level timing. Choose a model on this device if the audio must stay here. Review generated captions and timing.`
+              : `${getSpeechModel(localSpeechModel(model, language)).label} transcribes on your device. First use downloads the model and speech engine; your audio stays local. Review generated captions and timing.`}
           </p>
           {waiting.length > 0 && !busy && (
             <>
@@ -480,7 +484,7 @@ export function TranscriptDialog({
                 !hasKey && (
                   <p className="error-text">
                     Add your OpenRouter API key in AI settings to use{" "}
-                    {cloudModel.name}, or choose on-device Whisper.
+                    {cloudModel.name}, or choose a model on this device.
                   </p>
                 )
               )}

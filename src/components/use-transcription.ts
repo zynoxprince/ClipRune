@@ -17,7 +17,7 @@ import { captionsOfParts } from "@/lib/part-captions";
 import { captionsFromScript } from "@/lib/script-captions";
 import {
   getCloudSpeechModel,
-  getSpeechModel,
+  localSpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
 import { serializeSubtitles, type SpeechChunk } from "@/lib/transcript";
@@ -231,7 +231,7 @@ export function useTranscription({
           })
         : await runTranscriptionJob({
             ...options,
-            model: getSpeechModel(model).id,
+            model: localSpeechModel(model, language),
           });
       if (!active()) return;
       const heard = { ...output, chunks: output.chunks ?? [] };

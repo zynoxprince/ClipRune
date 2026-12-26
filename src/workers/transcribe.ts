@@ -5,6 +5,8 @@ import {
   env,
 } from "@huggingface/transformers";
 import { isOffline, missingTool } from "../lib/connection";
+import { getModelFiles } from "../lib/model-files";
+import { recognizeSpeech } from "../lib/recognize-speech";
 import {
   getSpeechModel,
   type SpeechModel,
@@ -20,6 +22,7 @@ import {
 } from "../lib/speech-windowing";
 import { MAX_AUDIO_PREPARATION_SECONDS } from "../lib/audio-preparation";
 import type {
+  TranscriptionOutput,
   TranscriptionRequest,
   TranscriptionResponse,
 } from "../lib/transcription-protocol";
@@ -29,7 +32,7 @@ import { speechEngineFiles } from "../lib/speech-engine";
 import { fitsInMemory, speechSizeProblem } from "../lib/speech-limits";
 import { SoundUnsupportedError } from "../lib/open-sound";
 import { openSpeechStream, type SpeechStream } from "../lib/speech-stream";
-import { createTimeEstimate } from "../lib/time-left";
+import { createTimeEstimate, followShare } from "../lib/time-left";
 import { createSoundProfile } from "../lib/waveform";
 
 /** Up to this many windows, counting them says more than a percentage. */
@@ -42,6 +45,18 @@ if (engine?.wasm && engine.versions?.web)
     engine.versions.web,
     self.location.origin,
   );
+
+/** Tells the editor about a job. */
+type Tell = (message: DistributiveOmit<TranscriptionResponse, "jobId">) => void;
+type DistributiveOmit<T, K extends string> = T extends unknown
+  ? Omit<T, K>
+  : never;
+/** Understands a sound of that many samples. */
+type Understand = (
+  sound: AsyncIterable<SpeechAudioChunk> | Iterable<SpeechAudioChunk>,
+  frames: number,
+  signal: AbortSignal,
+) => Promise<TranscriptionOutput>;
 
 type Transcriber = {
   model: Awaited<
@@ -62,7 +77,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   const request = event.data;
   if (!request || typeof request.jobId !== "string" || !request.jobId) return;
   const { jobId } = request;
-  const post = (message: TranscriptionResponse) => self.postMessage(message);
+  const tell: Tell = (message) => self.postMessage({ ...message, jobId });
   if (fallback && fallback.jobId !== jobId) return;
   busy = true;
   const controller = new AbortController();
@@ -73,8 +88,9 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   try {
     const selectedModel = getSpeechModel(request.model);
     if (request.type === "load-model") {
-      await loadModel(selectedModel, jobId, post);
-      post({ type: "model-ready", jobId });
+      if (isWhisper(selectedModel)) await loadWhisper(selectedModel, tell);
+      else await bringModel(selectedModel, tell);
+      tell({ type: "model-ready" });
       return;
     }
     const { language } = request;
@@ -112,7 +128,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
           );
         // Compatibility is a preflight-only choice. Never restart after decoding.
         fallback = { jobId, model: selectedModel.id, language };
-        post({ type: "needs-audio", jobId, reason: error.message });
+        tell({ type: "needs-audio", reason: error.message });
         return;
       }
     } else if (request.type === "transcribe-audio") {
@@ -129,21 +145,13 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
     } else {
       throw new Error("Unsupported transcription request.");
     }
-    const { model, processor, tokenizer } =
-      transcriber ?? (await loadModel(selectedModel, jobId, post));
-    if (
-      !model ||
-      !processor ||
-      !tokenizer ||
-      !("timestamp_begin" in tokenizer) ||
-      typeof tokenizer.timestamp_begin !== "number"
-    )
-      throw new Error("The speech model did not load the expected components.");
+    const understand = isWhisper(selectedModel)
+      ? await prepareWhisper(selectedModel, language, tell)
+      : await prepareRecognizer(selectedModel, language, tell);
     const frames =
       request.type === "transcribe-source"
         ? Math.round((request.excerpt ?? request).duration * SPEECH_SAMPLE_RATE)
         : request.audio.length;
-    const total = speechWindowCount(frames);
     let chunks: AsyncIterable<SpeechAudioChunk> | Iterable<SpeechAudioChunk>;
     if (stream) {
       const heard = new SpeechChannel<SpeechAudioChunk>(controller.signal);
@@ -166,51 +174,16 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
     } else {
       throw new Error("Native audio preparation did not initialize.");
     }
-    const estimate = total > FEW_WINDOWS ? createTimeEstimate(total) : null;
-    const report = (completed: number) => {
-      const left = estimate && completed && estimate.step(performance.now());
-      const progress = estimate
-        ? `${Math.floor((completed / total) * 100)}%${left ? ` · ${left}` : ""}`
-        : `window ${completed + 1} of ${total}`;
-      post({
-        type: "status",
-        jobId,
-        message:
-          completed < total
-            ? `Transcribing audio on your device… ${progress}`
-            : "Finishing transcript…",
-      });
-    };
-    report(0);
-    const output = await transcribeSpeechWindows(
-      speechAudioWindows(chunks, { signal: controller.signal }),
-      {
-        model,
-        processor,
-        tokenizer: {
-          timestamp_begin: tokenizer.timestamp_begin,
-          all_special_ids: tokenizer.all_special_ids,
-          decode: (tokens) => tokenizer.decode(tokens),
-        },
-      },
-      {
-        language,
-        signal: controller.signal,
-        onWindow: report,
-        onSegments: (chunks) =>
-          post({ type: "partial", jobId, part: { chunks } }),
-      },
-    );
+    const output = await understand(chunks, frames, controller.signal);
     await decode;
-    if (sound) post({ type: "waveform", jobId, waveform: sound.finish() });
-    post({ type: "complete", jobId, output });
+    if (sound) tell({ type: "waveform", waveform: sound.finish() });
+    tell({ type: "complete", output });
   } catch (error) {
     controller.abort(error);
     channel?.fail(error);
     await decode?.catch(() => {});
-    post({
+    tell({
       type: "error",
-      jobId,
       message: error instanceof Error ? error.message : "Transcription failed.",
     });
   } finally {
@@ -219,11 +192,125 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
   }
 };
 
+const isWhisper = ({ id }: SpeechModel) => id === "base" || id === "tiny";
+const LISTENING = "Transcribing audio on your device…";
+const FINISHING = "Finishing transcript…";
+
+async function prepareWhisper(
+  selected: SpeechModel,
+  language: string,
+  tell: Tell,
+): Promise<Understand> {
+  const { model, processor, tokenizer } =
+    transcriber ?? (await loadWhisper(selected, tell));
+  if (
+    !model ||
+    !processor ||
+    !tokenizer ||
+    !("timestamp_begin" in tokenizer) ||
+    typeof tokenizer.timestamp_begin !== "number"
+  )
+    throw new Error("The speech model did not load the expected components.");
+  const { timestamp_begin } = tokenizer;
+  return (sound, frames, signal) => {
+    const total = speechWindowCount(frames);
+    const estimate = total > FEW_WINDOWS ? createTimeEstimate(total) : null;
+    const report = (completed: number) => {
+      const left = estimate && completed && estimate.step(performance.now());
+      const progress = estimate
+        ? `${Math.floor((completed / total) * 100)}%${left ? ` · ${left}` : ""}`
+        : `window ${completed + 1} of ${total}`;
+      tell({
+        type: "status",
+        message: completed < total ? `${LISTENING} ${progress}` : FINISHING,
+      });
+    };
+    report(0);
+    return transcribeSpeechWindows(
+      speechAudioWindows(sound, { signal }),
+      {
+        model,
+        processor,
+        tokenizer: {
+          timestamp_begin,
+          all_special_ids: tokenizer.all_special_ids,
+          decode: (tokens) => tokenizer.decode(tokens),
+        },
+      },
+      {
+        language,
+        signal,
+        onWindow: report,
+        onSegments: (chunks) => tell({ type: "partial", part: { chunks } }),
+      },
+    );
+  };
+}
+
+/** Gets the files of any other model, which stay in this browser as well. */
+async function bringModel(model: SpeechModel, tell: Tell) {
+  let last = -1;
+  try {
+    return await getModelFiles(model, (loaded) => {
+      const progress = Math.floor((loaded / model.modelDownloadBytes) * 100);
+      if (progress === last) return;
+      last = progress;
+      tell({
+        type: "progress",
+        progress: { status: "progress", file: model.id, loaded, progress },
+      });
+    });
+  } catch (error) {
+    if (!isOffline()) throw error;
+    throw new Error(missingTool("This speech model"), { cause: error });
+  }
+}
+
+async function prepareRecognizer(
+  model: SpeechModel,
+  language: string,
+  tell: Tell,
+): Promise<Understand> {
+  const files = await bringModel(model, tell);
+  tell({ type: "progress", progress: { status: "loading" } });
+  const { openRecognizer } = await import("../lib/speech-recognizer");
+  const recognizer = await openRecognizer(model, files, language).catch(
+    (error) => {
+      if (!isShortOfMemory(error)) throw error;
+      throw new Error(
+        `This device has too little free memory for ${model.label}. Close other tabs, or choose a lighter speech model.`,
+        { cause: error },
+      );
+    },
+  );
+  return (sound, frames, signal) => {
+    const timeLeft = followShare();
+    const report = (heard: number) => {
+      const share = heard / frames;
+      const left = timeLeft(share);
+      const progress = `${Math.floor(share * 100)}%${left ? ` · ${left}` : ""}`;
+      tell({
+        type: "status",
+        message: share < 1 ? `${LISTENING} ${progress}` : FINISHING,
+      });
+    };
+    report(0);
+    return recognizeSpeech(sound, recognizer, {
+      timesWords: model.timesWords,
+      signal,
+      onHeard: report,
+      onPartial: (part) => tell({ type: "partial", part }),
+    });
+  };
+}
+/** Browsers and the engine say so in many ways. */
+const isShortOfMemory = (error: unknown) =>
+  error instanceof RangeError || /memory|alloc/i.test(String(error));
+
 /** Transformers keeps the files in this browser, so they come only once. */
-async function loadModel(
+async function loadWhisper(
   { id, repository, revision }: SpeechModel,
-  jobId: string,
-  post: (message: TranscriptionResponse) => void,
+  tell: Tell,
 ): Promise<Transcriber> {
   // Transformers 4.3 tokenizer discovery omits loader revision options.
   // This worker owns one model; pin its public URL template too so discovery
@@ -232,7 +319,7 @@ async function loadModel(
   const options = {
     revision,
     progress_callback: (progress: { status: string; progress?: number }) =>
-      post({ type: "progress", jobId, progress }),
+      tell({ type: "progress", progress }),
   };
   try {
     const model = await WhisperForConditionalGeneration.from_pretrained(

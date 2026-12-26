@@ -93,10 +93,9 @@ import {
   TranscriptionStatus,
 } from "./transcription-status";
 import {
-  DEFAULT_SPEECH_MODEL,
   DEFAULT_TRANSCRIPTION_MODEL,
   getTranscriptionModel,
-  isCloudSpeechModel,
+  localSpeechModel,
   SPOKEN_LANGUAGES,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
@@ -3677,9 +3676,7 @@ export function Studio() {
       )}
       {modal === "offline" && (
         <OfflineDialog
-          speech={
-            isCloudSpeechModel(speechModel) ? DEFAULT_SPEECH_MODEL : speechModel
-          }
+          speech={localSpeechModel(speechModel, speechLanguage)}
           onStorage={() => setModal("storage")}
           onClose={() => setModal(null)}
         />

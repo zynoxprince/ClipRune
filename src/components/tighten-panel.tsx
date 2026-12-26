@@ -261,7 +261,7 @@ function AutomaticCuts({
           Remove filler words ({sounds})
           <small>
             {!fillers
-              ? "Needs the word timing of a cloud transcription"
+              ? "Needs a transcription that times every word"
               : found.fillers
                 ? `${found.fillers.toLocaleString("en-US")} found in this clip`
                 : "None found in this clip"}
@@ -270,7 +270,7 @@ function AutomaticCuts({
       </label>
       {!fillers && (
         <button className="text-link" onClick={onTranscribe}>
-          Transcribe with a cloud model
+          Transcribe with word timing
         </button>
       )}
     </>

@@ -309,7 +309,7 @@ function Bleeped({
           out a little more around it. Listen to every one, and move its edges
           if something can still be heard.{" "}
           <button className="text-link" onClick={onTranscribe}>
-            Transcribe with a cloud model
+            Transcribe with word timing
           </button>{" "}
           to have exact times.
         </p>

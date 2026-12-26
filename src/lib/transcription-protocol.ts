@@ -7,7 +7,7 @@ import type { Waveform } from "./waveform";
 export type TranscriptionOutput = {
   text: string;
   chunks: SpeechChunk[];
-  /** Per-word timing and speakers; only hosted models provide it. */
+  /** When every word is said, and by whom, if a model knows that. */
   words?: Word[];
 };
 
@@ -22,7 +22,7 @@ export type TranscriptionRequest =
       /** Only gets everything here that recognizing speech needs. */
       type: "load-model";
       jobId: string;
-      model?: SpeechModelId;
+      model: SpeechModelId;
     }
   | {
       type: "transcribe-source";
@@ -32,14 +32,14 @@ export type TranscriptionRequest =
       /** Only this is wanted of the source, as if there was nothing else. */
       excerpt?: Pick<Excerpt, "duration" | "stretches">;
       language: string;
-      model?: SpeechModelId;
+      model: SpeechModelId;
     }
   | {
       type: "transcribe-audio";
       jobId: string;
       audio: Float32Array;
       language: string;
-      model?: SpeechModelId;
+      model: SpeechModelId;
     };
 
 export type TranscriptionResponse = { jobId: string } & (

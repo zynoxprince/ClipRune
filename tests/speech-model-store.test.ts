@@ -50,7 +50,10 @@ describe("speech models on this device", () => {
     await download("tiny");
     expect(await kept()).toEqual(["tiny"]);
     await download("base");
-    expect(await kept()).toEqual(["tiny", "base"]);
+    expect(await kept()).toEqual(["base", "tiny"]);
+    const { files } = getSpeechModel("cohere");
+    await download("cohere", Object.keys(files));
+    expect(await kept()).toEqual(["cohere", "base", "tiny"]);
     await removeSpeechModels();
     expect(await kept()).toEqual([]);
   });

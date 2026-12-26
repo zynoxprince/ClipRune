@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  SpeechWindower,
   encodeWav,
   retryPolicy,
   responseToChunks,
   transcribeSamples,
-  windowBoundaries,
 } from "@/lib/cloud-transcription";
+import { SpeechWindower, windowBoundaries } from "@/lib/quiet-windows";
 import { speechChunksToCues } from "@/lib/transcript";
 import {
   CLOUD_SPEECH_MODEL,

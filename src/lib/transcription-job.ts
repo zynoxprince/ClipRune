@@ -17,7 +17,7 @@ type TranscriptionJobOptions = {
   /** Only this is wanted of it. All times are those of the excerpt then. */
   excerpt?: Pick<Excerpt, "duration" | "stretches">;
   language: string;
-  model?: SpeechModelId;
+  model: SpeechModelId;
   signal: AbortSignal;
   onStatus?: (message: string) => void;
   onPartial?: (part: PartialTranscription) => void;

@@ -6,6 +6,7 @@ import {
   countWords,
   ENDS_SENTENCE,
   isPunctuated,
+  joinCaptions,
   joinSentences,
   PAUSE,
   spokenSentences,
@@ -160,7 +161,7 @@ function readLines(
       (closes[next - 1] < 0.5 || countWords(idiom.tidy(said)) < 4);
       next++
     )
-      said += ` ${ordered[next].text}`;
+      said = joinCaptions([said, ordered[next].text]);
     const thought = firstThought(said, idiom);
     const tokens = wordsOf(cue.text);
     const words = countWords(cue.text);
@@ -194,7 +195,7 @@ function firstThought(text: string, { tidy }: Idiom): string {
   const parts = spokenSentences(text);
   let thought = "";
   for (const part of parts) {
-    thought = thought ? `${thought} ${part}` : part;
+    thought = joinCaptions([thought, part]);
     if (countWords(tidy(thought)) >= 4) break;
   }
   return thought || text;
