@@ -140,7 +140,7 @@ The service worker only answers:
 - **Nothing else is touched.** Requests to other hosts, AI routes and headers pass by. Shared files are the exception: the worker takes the `POST` to `/share` and puts the files away for the studio, so that they never get to the server.
 - If another app answers at the address of the studio, which happens on `localhost`, the worker removes itself and the store. The development server does the same with one that a build has left behind.
 
-Big files of single tools (converter, faces, speech engine) are kept from their first use, or fetched ahead in the dialog. The weights of speech models are in the cache of Transformers.js.
+Big files of single tools (converter, faces, speech engine) are kept from their first use, or fetched ahead in the dialog. The weights of all speech models are in the cache that Transformers.js uses.
 
 ## People and their background
 

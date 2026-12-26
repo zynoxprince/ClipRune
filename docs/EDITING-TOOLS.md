@@ -117,9 +117,9 @@ Files that don't say where each moment is, such as most MP3 files, get a table w
 
 ## Tighten
 
-- **Edit by text** shows what is said. Press a word to cut it from the video, press it again to bring it back. Drag, hold Shift or use the arrow keys for longer passages. Without the timing of single words (on-device transcripts and imported captions), it cuts by sentence.
+- **Edit by text** shows what is said. Press a word to cut it from the video, press it again to bring it back. Drag, hold Shift or use the arrow keys for longer passages. Without the timing of single words (transcripts from Whisper, in Russian on your device, and imported captions), it cuts by sentence.
 - **Shorten long pauses** needs no captions. ClipRune listens to the video once and finds silence by comparing it with the voice and the noise of the room. Pauses keep a short natural breath.
-- **Remove filler words** cuts "um", "uh", "er" and the like, and also "euh", "ähm", "ehm", "えーと" or "음". Words that can mean something, such as "like", are never touched. Neither is what only sounds like one: "um" is a word in German and Portuguese, and "er" in Dutch and Danish, so they stay where those are spoken. This needs the timing of words from a cloud transcription.
+- **Remove filler words** cuts "um", "uh", "er" and the like, and also "euh", "ähm", "ehm", "えーと" or "음". Words that can mean something, such as "like", are never touched. Neither is what only sounds like one: "um" is a word in German and Portuguese, and "er" in Dutch and Danish, so they stay where those are spoken. This needs a transcription that times every word. The best models on your device do that in every language but Russian, and so do cloud models ([which one does what](SPEECH-MODELS.md)).
 - **Clip speed** plays a clip at 0.5× to 2×. A little faster, such as 1.1×, makes a slow talk livelier without anybody noticing. Voices stay as high as they are, captions, pictures and subtitle files follow, and music, titles and transitions keep their own tempo. The speed next to the play button is another one: it is only for you, while you watch.
 
 Every cut is listed, can be listened to and restored. In a long talk with thousands of them, the list begins where the playhead is. Cuts are kept in the time of the source, so captions, crop and pictures stay where they belong. At each joint the sound crossfades for 10 ms, so it neither clicks nor drops.
@@ -394,7 +394,7 @@ Words that you choose by hand count in every clip that has them. Lists can be di
 
 Files with captions and the drafts of posts have the stars as well, unless you switch them off. The transcript itself keeps what was really said: it is only for you, and finding clips and translating work better with it.
 
-**How exact is it?** Transcripts from a cloud model say when each word is heard. Everything else, such as captions from Whisper on your device or from a file, only says when a whole line is heard, so the time of a word is estimated and more is left out around it. With captions of up to six words, that covered 98% of the longer words in recordings of people who read sentences aloud. In a long sentence without captions of its own it was 94%, and people who talk freely are less even. The list says which times are estimates. ClipRune also listens for pauses then, because no word is said in one.
+**How exact is it?** Most transcripts say when each word is heard. Everything else, such as captions from Whisper or from a file, only says when a whole line is heard, so the time of a word is estimated and more is left out around it. With captions of up to six words, that covered 98% of the longer words in recordings of people who read sentences aloud. In a long sentence without captions of its own it was 94%, and people who talk freely are less even. The list says which times are estimates. ClipRune also listens for pauses then, because no word is said in one.
 
 ### Sound effects
 
@@ -463,7 +463,7 @@ The timeline has chapters, pictures from the video, the waveform, captions, your
 ClipRune stays on your device after the first visit. It opens without a connection, with all your projects.
 
 - **On your device**, at the top of the start page, shows what works offline. On phones it is **Install or use offline** at the bottom.
-- **Get everything ready** brings the converter for MP4, MP3 and files that your browser cannot read, what finds faces, and the speech model that you have chosen: about 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
+- **Get everything ready** brings the converter for MP4, MP3 and files that your browser cannot read, what finds faces, and the speech model for your language: about 500 MB with Cohere Transcribe, or 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
 - **Install ClipRune** is there when the browser offers it. In others, look for “Install” or “Add to Home Screen” in the menu, or in the share menu of an iPhone or iPad.
 - An installed ClipRune can be chosen to open video and sound files, and takes those that another app shares with it. They go straight to the studio and not to a server. Which of this works depends on the browser and the system; Chrome and Edge do the most.
 - AI models that use your key and link imports always need a connection. ClipRune says so when there is none, and loses nothing.

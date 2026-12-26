@@ -142,7 +142,7 @@ describe("Cohere Transcribe", () => {
     // It remembers what it has written.
     expect(pasts).toEqual([0, 1, 2, 3, 4]);
   });
-  it("only uses the engine that comes with the app, and not all of a computer", async () => {
+  it("only uses the engine that comes with the app, and a few threads", async () => {
     hear([4], []);
     await openRecognizer(getSpeechModel("cohere"), files(), "japanese");
     expect(engine.env.wasm).toEqual({

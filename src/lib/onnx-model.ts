@@ -2,13 +2,8 @@ import { env, InferenceSession, type Tensor } from "onnxruntime-web/wasm";
 import { withoutWeights } from "./onnx-weights";
 import { speechEngineFiles } from "./speech-engine";
 
-/** More of them rarely help, and all the others are slower ones. */
+/** More of them rarely help, as the other processor cores are slower ones. */
 const MOST_THREADS = 4;
-/** Leaves one for everything else that happens on the page. */
-const threads = () =>
-  self.crossOriginIsolated
-    ? Math.min(MOST_THREADS, Math.max(1, navigator.hardwareConcurrency - 1))
-    : 1;
 
 /** Opens a model with the engine that comes with the app. */
 export function openModel(file: Uint8Array): Promise<InferenceSession> {
@@ -16,7 +11,11 @@ export function openModel(file: Uint8Array): Promise<InferenceSession> {
     env.versions.web!,
     self.location.origin,
   );
-  env.wasm.numThreads = threads();
+  // One core is left for the page. All others wait for the slowest thread. Only
+  // pages that are isolated from all others may use more than one.
+  env.wasm.numThreads = self.crossOriginIsolated
+    ? Math.min(MOST_THREADS, Math.max(1, navigator.hardwareConcurrency - 1))
+    : 1;
   const path = "weights";
   return InferenceSession.create(withoutWeights(file, path), {
     executionProviders: ["wasm"],

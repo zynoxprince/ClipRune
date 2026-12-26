@@ -12,12 +12,21 @@ import assert from "node:assert/strict";
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(path.join(repository, "package.json"));
 const { chromium } = require("@playwright/test");
+/** Where each model on the device comes from, and a language to try it in. */
+const MODELS = {
+  cohere: ["ryusei-46/cohere-transcribe-2-nano-ONNX", "english"],
+  indic: ["Soothsayer-CK/indicconformer", "hindi"],
+  gigaam: ["istupakov/gigaam-v4-onnx", "russian"],
+  base: ["onnx-community/whisper-base", "english"],
+  tiny: ["onnx-community/whisper-tiny", "english"],
+};
 const allowed = new Set([
   "source",
   "url",
   "output",
   "model-cache",
   "model",
+  "language",
   "expect-text",
   "expect-empty",
   "min-windows",
@@ -29,7 +38,7 @@ const args = Object.fromEntries(
     const match = /^--([^=]+)=(.*)$/.exec(argument);
     if (!match || !allowed.has(match[1]))
       throw new Error(
-        `Unknown argument: ${argument}. Use --source=path and optional --url, --output, --model, --model-cache, --expect-text, --expect-empty, --min-windows, --require-native, --timeout-seconds.`,
+        `Unknown argument: ${argument}. Use --source=path and optional --url, --output, --model, --language, --model-cache, --expect-text, --expect-empty, --min-windows, --require-native, --timeout-seconds.`,
       );
     return [match[1], match[2]];
   }),
@@ -75,9 +84,16 @@ if (
 const expectEmpty = args["expect-empty"] === "true";
 if (expectEmpty && args["expect-text"])
   throw new Error("--expect-empty=true cannot be combined with --expect-text.");
-const model = args.model ?? "tiny";
-assert(["tiny", "base"].includes(model), "--model must be tiny or base.");
+const model = args.model ?? "cohere";
+assert(
+  Object.hasOwn(MODELS, model),
+  `--model must be one of ${Object.keys(MODELS).join(", ")}.`,
+);
+const [modelRepository, usualLanguage] = MODELS[model];
+const language = args.language ?? usualLanguage;
+const isWhisper = modelRepository.includes("whisper");
 if (cache) {
+  assert(isWhisper, "--model-cache only works with Whisper.");
   const config = JSON.parse(
     await readFile(path.join(cache, "config.json"), "utf8"),
   );
@@ -128,6 +144,7 @@ const report = {
   modelCache: cache ?? null,
   cacheAssets: {},
   model,
+  language,
   requireNative: nativeRequired,
   expectEmpty,
   minWindows,
@@ -148,7 +165,7 @@ const context = await browser.newContext({ serviceWorkers: "block" });
 const page = await context.newPage();
 page.setDefaultTimeout(30_000);
 page.on("pageerror", (error) => report.pageErrors.push(error.message));
-const modelPrefix = `https://huggingface.co/onnx-community/whisper-${model}/resolve/`;
+const modelPrefix = `https://huggingface.co/${modelRepository}/resolve/`;
 page.on("request", (request) => {
   if (new URL(request.url()).hostname === "huggingface.co")
     report.modelRequests.push({
@@ -244,7 +261,10 @@ try {
     .getByRole("button", { name: "Add transcript", exact: true })
     .first()
     .click();
-  await page.getByRole("button", { name: "On-device transcription" }).click();
+  await page.getByRole("button", { name: "Transcribe audio" }).click();
+  await page
+    .getByLabel("Spoken language", { exact: true })
+    .selectOption(language);
   await page.getByLabel("Speech model", { exact: true }).selectOption(model);
   await page
     .getByRole("button", { name: "Download model & transcribe" })
@@ -292,7 +312,7 @@ try {
   );
   assert(
     report.modelRequests.every((request) =>
-      request.path.startsWith(`/onnx-community/whisper-${model}/resolve/`),
+      request.path.startsWith(`/${modelRepository}/resolve/`),
     ),
     "A model request used an unexpected repository or discovery endpoint.",
   );
@@ -345,10 +365,13 @@ try {
         waveforms[0].waveform.peaks.length <= 4096,
     );
   }
+  // Whisper counts its windows. All others tell their words after each one.
   const windows = new Set(
     state.messages
-      .filter((message) => message.type === "status")
-      .map((message) => /window (\d+) of/.exec(message.message)?.[1])
+      .filter(({ type }) => type === (isWhisper ? "status" : "partial"))
+      .map((message, index) =>
+        isWhisper ? /window (\d+) of/.exec(message.message)?.[1] : index + 1,
+      )
       .filter(Boolean),
   );
   assert(

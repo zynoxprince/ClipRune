@@ -430,7 +430,7 @@ test("times that nobody knows are said to be estimated", async ({ page }) => {
   await page.getByText("Choose words in the text").click();
   await word(page, "euros").click();
   expect(await bleeped(page)).toEqual(["damn", "euros"]);
-  await button(page, "Transcribe with a cloud model").click();
+  await button(page, "Transcribe with word timing").click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 

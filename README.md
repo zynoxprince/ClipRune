@@ -41,7 +41,7 @@ Use it for podcasts, interviews, webinars, lessons, streams and screen recording
 
 1. **Drop in a video or a podcast**, up to 8 GB. Nearly any format opens, from phone videos to old camcorder files. Or record your camera, your screen or both.
 2. **Press "Transcribe and find clips".** ClipRune listens on your device and suggests clips with a strong opening and a finished thought.
-3. **Make them yours.** Pick a template, cross out sentences, drag captions and the crop right on the picture. Everything can be undone.
+3. **Make them yours.** Pick a template, cross out words, drag captions and the crop right on the picture. Everything can be undone.
 4. **Export** one clip or fifty, in 9:16, 4:5, 1:1 and 16:9 at once, with captions and, if you like, a drafted post for each.
 
 **[Open the studio](https://cliprune.vercel.app)**, or explore the built-in sample first. It needs neither a video nor a key.
@@ -78,20 +78,20 @@ Twelve templates restyle captions, color and movement while your clip plays. Cha
   <img src="docs/assets/edit-video-by-text.gif" width="100%" alt="Four sentences of small talk are crossed out in the transcript and disappear from the video. Shortening long pauses then takes the clip from 34.5 to 24.6 seconds.">
 </p>
 
-Drag across what nobody needs, and it is gone from the video. One checkbox then shortens every long pause. Here, that took the clip from 34.5 to 24.6 seconds. On-device transcripts are cut by the sentence, cloud transcripts by the single word.
+Drag across what nobody needs, and it is gone from the video. One checkbox then shortens every long pause. Here, that took the clip from 34.5 to 24.6 seconds. Press a single word to cut only that one, or let ClipRune take out every “um” and “uh”.
 
 ## Everything it can do
 
-| Area           | What you get                                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **Find clips** | On the device in 8 languages, or with an AI model of your choice                                                  |
-| **Captions**   | On-device Whisper or cloud speech models, 12 templates, 9 fonts, emoji, word-by-word highlighting, SRT and WebVTT |
-| **Framing**    | Speaker tracking, split screen, picture in picture, zooms, blurred or replaced backgrounds                        |
-| **Editing**    | Cut by text, remove pauses, change speed, B-roll, titles, 21 sound effects, music that makes room for voices      |
-| **Sound**      | Noise removal, even loudness, voice-over, sync with a separate microphone, bleeping in 14 languages               |
-| **Podcasts**   | Cover art and a moving sound wave for audio without video, chapters, MP3 export with cover and chapters           |
-| **Export**     | MP4 and WebM in 720p or 1080p, up to 50 clips in 4 shapes per batch                                               |
-| **Publishing** | Drafted titles, captions and hashtags, covers, and checks for YouTube, Instagram, TikTok, LinkedIn and X          |
+| Area           | What you get                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Find clips** | On the device in 8 languages, or with an AI model of your choice                                                          |
+| **Captions**   | Accurate on-device transcription in 13 languages, 12 templates, 9 fonts, emoji, word-by-word highlighting, SRT and WebVTT |
+| **Framing**    | Speaker tracking, split screen, picture in picture, zooms, blurred or replaced backgrounds                                |
+| **Editing**    | Cut by text, remove pauses, change speed, B-roll, titles, 21 sound effects, music that makes room for voices              |
+| **Sound**      | Noise removal, even loudness, voice-over, sync with a separate microphone, bleeping in 14 languages                       |
+| **Podcasts**   | Cover art and a moving sound wave for audio without video, chapters, MP3 export with cover and chapters                   |
+| **Export**     | MP4 and WebM in 720p or 1080p, up to 50 clips in 4 shapes per batch                                                       |
+| **Publishing** | Drafted titles, captions and hashtags, covers, and checks for YouTube, Instagram, TikTok, LinkedIn and X                  |
 
 <details>
 <summary><strong>See the full list of features</strong></summary>
@@ -116,7 +116,8 @@ Drag across what nobody needs, and it is gone from the video. One checkbox then 
 
 **Captions and transcript**
 
-- Transcribes up to 4 hours: on the device with Whisper, or in the cloud with ElevenLabs Scribe v2 or Google Gemini 3.5 Transcribe, which also time every word and tell speakers apart.
+- **Transcribes up to 4 hours on your device**, in 13 languages, each with the open speech model that did best in tests: Cohere Transcribe for most of them, AI4Bharat's IndicConformer for Hindi and GigaAM for Russian ([how good they are](docs/SPEECH-MODELS.md#how-good-they-are)). In every language but Russian, they know when each single word is said. On phones, ClipRune begins with a smaller Whisper model.
+- Or in the cloud with ElevenLabs Scribe v2 or Google Gemini 3.5 Transcribe, which also tell speakers apart.
 - **Who is talking**: give the people in an interview a name and a color. Captions can show both, and names go into WebVTT and text files. Cloud models know the same person through a whole recording; for all other captions, a menu next to them says who talks from there on.
 - **Names and terms that are always right.** List your product, your guests and your jargon once, and every new transcript gets them right, also where a speech model has never heard of them. Correct one by hand, and ClipRune offers to do the same everywhere else.
 - **Correct misheard words** by comparing them with the text that was read. Names, terms and punctuation become right; what was said in other words is up to you.
@@ -187,15 +188,15 @@ More about each tool is in the guides to [editing](docs/EDITING-TOOLS.md) and [f
 
 Everything you need to make a clip works without an account or a key. Cloud AI is optional: it uses an [OpenRouter](https://openrouter.ai) key of your own, and sends only what this table says.
 
-| What you do                                                                                                                                    | Where it happens                                                                |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Recording, converting, editing, previews, finding clips and chapters on the device, pauses, face framing, backgrounds, drafts, covers, exports | In your browser                                                                 |
-| Translating with **This device**                                                                                                               | In your browser, which may download a language pack the first time              |
-| Transcribing with Whisper                                                                                                                      | In your browser. The model (44 or 80 MB) comes from Hugging Face the first time |
-| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                                                           | The **sound** goes to OpenRouter and the model's provider                       |
-| Finding clips and chapters, writing posts, picking key words, planning B-roll and translating with AI                                          | The **text** goes to OpenRouter and the model's provider                        |
-| Drawing pictures with AI                                                                                                                       | The **description** of the picture goes there                                   |
-| Importing a link                                                                                                                               | Your browser downloads the file from that address                               |
+| What you do                                                                                                                                    | Where it happens                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Recording, converting, editing, previews, finding clips and chapters on the device, pauses, face framing, backgrounds, drafts, covers, exports | In your browser                                                                                                                  |
+| Translating with **This device**                                                                                                               | In your browser, which may download a language pack the first time                                                               |
+| Transcribing on the device                                                                                                                     | In your browser. The speech model (437 MB for most languages, 44 MB for the smallest one) comes from Hugging Face the first time |
+| Transcribing with Scribe v2 or Gemini 3.5 Transcribe                                                                                           | The **sound** goes to OpenRouter and the model's provider                                                                        |
+| Finding clips and chapters, writing posts, picking key words, planning B-roll and translating with AI                                          | The **text** goes to OpenRouter and the model's provider                                                                         |
+| Drawing pictures with AI                                                                                                                       | The **description** of the picture goes there                                                                                    |
+| Importing a link                                                                                                                               | Your browser downloads the file from that address                                                                                |
 
 The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips and translating with AI pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
 
@@ -225,7 +226,11 @@ ClipRune is one. It finds clips in long videos, adds captions, and reframes them
 
 ### Does ClipRune upload my video?
 
-No. Importing, transcribing with Whisper, finding clips, following faces, editing and exporting all run in your browser. If you choose a cloud model, the sound or the text it needs goes to OpenRouter and the model's provider. The video file itself never does.
+No. Importing, transcribing on your device, finding clips, following faces, editing and exporting all run in your browser. If you choose a cloud model, the sound or the text it needs goes to OpenRouter and the model's provider. The video file itself never does.
+
+### How accurate is the transcription?
+
+Accurate enough to cut single words. In a test with seven people for each language who read sentences aloud, ClipRune got 0.7% of the words wrong in English, 0.6% in Spanish and Italian, 1.6% in German and 7% in Hindi, all of it on the device. People who talk freely or over music are harder to understand. [All 13 languages, and how this was measured](docs/SPEECH-MODELS.md#how-good-they-are).
 
 ### Do I need a graphics card or an API key?
 
@@ -245,7 +250,7 @@ Yes, from a video file, but not from a YouTube link. Download your own video fro
 
 ### Which languages does ClipRune support?
 
-ClipRune finds clips best in Dutch, English, French, German, Hindi, Italian, Portuguese and Spanish. Whisper transcribes many more, and captions can be translated into 49 languages. Hindi can also be written in Latin letters, as Hinglish.
+ClipRune finds clips best in Dutch, English, French, German, Hindi, Italian, Portuguese and Spanish. It also transcribes Arabic, Chinese, Japanese, Korean and Russian on your device, and captions can be translated into 49 languages. Hindi can also be written in Latin letters, as Hinglish.
 
 ### Which browsers work?
 
@@ -325,17 +330,17 @@ npm run test:e2e   # needs ffmpeg and ffprobe
 - **IndexedDB** for projects, videos, recordings, pictures and music, each in a store of its own. Zod checks everything that is read from files, models and storage.
 - **Canvas** with one renderer for previews, thumbnails, covers and exports, so they cannot differ.
 - **Mediabunny and WebCodecs** to read, decode and encode; **MediaRecorder** as a fallback; **FFmpeg.wasm** for files that a browser cannot read, for MP3, and for AAC where the browser has no encoder.
-- **Web Workers** for speech recognition (Transformers.js, Whisper), listening for pauses, faces and people (MediaPipe), joining a screen with a camera, and conversion. A **service worker** keeps the studio on the device.
+- **Web Workers** for speech recognition (ONNX Runtime with Cohere Transcribe, IndicConformer and GigaAM, Transformers.js with Whisper), listening for pauses, faces and people (MediaPipe), joining a screen with a camera, and conversion. A **service worker** keeps the studio on the device.
 - **Vitest and Playwright.** Browser tests export real files and measure them with FFmpeg: frames, colors, timing of the sound, loudness. They make their own media, answer AI requests themselves, and check accessibility in both themes.
 
-| Document                                                                                                | About                                              |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| [Editing tools](docs/EDITING-TOOLS.md)                                                                  | What each tool does, and how                       |
-| [Face framing](docs/FACE-FRAMING.md)                                                                    | How the crop decides where to look                 |
-| [Speech models](docs/SPEECH-MODELS.md)                                                                  | Cloud and on-device models, their sizes and limits |
-| [Sound](docs/INCREMENTAL-AUDIO.md)                                                                      | How sound stays in sync, from any source           |
-| [Development](docs/DEVELOPMENT.md)                                                                      | Structure, decisions and measurements              |
-| [Export benchmark](docs/EXPORT-BENCHMARK.md), [transcription check](docs/TRANSCRIPTION-VERIFICATION.md) | Scripts to try both on your own files              |
+| Document                                                                                                | About                                            |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| [Editing tools](docs/EDITING-TOOLS.md)                                                                  | What each tool does, and how                     |
+| [Face framing](docs/FACE-FRAMING.md)                                                                    | How the crop decides where to look               |
+| [Speech models](docs/SPEECH-MODELS.md)                                                                  | On-device and cloud models, and how well they do |
+| [Sound](docs/INCREMENTAL-AUDIO.md)                                                                      | How sound stays in sync, from any source         |
+| [Development](docs/DEVELOPMENT.md)                                                                      | Structure, decisions and measurements            |
+| [Export benchmark](docs/EXPORT-BENCHMARK.md), [transcription check](docs/TRANSCRIPTION-VERIFICATION.md) | Scripts to try both on your own files            |
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). And if ClipRune saves you an evening of editing, a star helps other creators find it.
 

@@ -92,7 +92,7 @@ export const SPEECH_MODELS: readonly SpeechModel[] = Object.freeze([
     // It only knows that roughly, which is enough for captions but not to cut.
     timesWords: false,
   }),
-  // Whisper writes Hindi in the letters of Urdu, and hardly any of it is right.
+  // Whisper cannot write Hindi: hardly any of its words are right.
   Object.freeze({
     id: "base",
     label: "Whisper Base",

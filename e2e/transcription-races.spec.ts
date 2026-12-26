@@ -791,6 +791,10 @@ test("speech model and language survive fallback and reopening an active job", a
   await page
     .getByLabel("Spoken language", { exact: true })
     .selectOption("hindi");
+  // Whisper cannot write Hindi, so the one that can takes over.
+  await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
+    "indic",
+  );
   await expect(
     page.getByRole("button", { name: "Download model & transcribe" }),
   ).toBeInViewport({ ratio: 1 });
@@ -821,8 +825,8 @@ test("speech model and language survive fallback and reopening an active job", a
         (window as unknown as SpeechHarnessWindow).__speechWorkers[0].commands,
     ),
   ).toEqual([
-    { type: "transcribe-source", model: "base", language: "hindi" },
-    { type: "transcribe-audio", model: "base", language: "hindi" },
+    { type: "transcribe-source", model: "indic", language: "hindi" },
+    { type: "transcribe-audio", model: "indic", language: "hindi" },
   ]);
   await page.getByRole("button", { name: "Close dialog" }).click();
   // On phones the transcript lives under the Clips tab of the bottom bar.
@@ -832,7 +836,7 @@ test("speech model and language survive fallback and reopening an active job", a
     .click();
   await openTranscript(page);
   await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
-    "base",
+    "indic",
   );
   await expect(page.getByLabel("Speech model", { exact: true })).toBeDisabled();
   await expect(page.getByLabel("Spoken language", { exact: true })).toHaveValue(
@@ -850,11 +854,18 @@ test("speech model and language survive fallback and reopening an active job", a
     .click();
   await page.getByRole("button", { name: "Transcribe audio" }).click();
   await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
-    "base",
+    "indic",
   );
   await expect(page.getByLabel("Speech model", { exact: true })).toBeEnabled();
   await expect(page.getByLabel("Spoken language", { exact: true })).toHaveValue(
     "hindi",
+  );
+  // For another language it is the chosen one again.
+  await page
+    .getByLabel("Spoken language", { exact: true })
+    .selectOption("german");
+  await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
+    "base",
   );
   await expect(
     page.getByText("Transcription needs attention", { exact: true }),

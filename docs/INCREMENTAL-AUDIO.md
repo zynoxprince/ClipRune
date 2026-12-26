@@ -25,7 +25,7 @@ There are two readers with the same interface (`AudioReader` in `src/lib/audio-r
 
 `speech-stream.ts` mixes a reader's channels to mono and `audio-resampler.ts` brings them to 16 kHz: one continuous windowed-sinc filter over all chunks, with exact positions, so nothing drifts over hours. The result feeds
 
-- overlapping 30-second windows for Whisper, or windows of about two minutes for the cloud, cut at quiet moments,
+- windows of 8 to 30 seconds for the models on the device and of about two minutes for the cloud, cut at quiet moments (`quiet-windows.ts`), or overlapping ones of 30 seconds for Whisper,
 - the waveform (at most 4,096 peaks),
 - how loud the voice is twenty times a second (`sound-levels.ts`), one character each, for the sound wave in the picture,
 - the pause detector (`quiet.ts`), which judges silence against the recording itself, so the noise of a room counts as silence and constant music does not,
