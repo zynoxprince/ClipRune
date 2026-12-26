@@ -1,23 +1,102 @@
-# ClipRune
+<p align="center">
+  <a href="https://cliprune.vercel.app"><img src="public/icon.svg" alt="ClipRune logo" width="72" height="72"></a>
+</p>
 
-**Big ideas. Small clips.** An open-source video studio that records you, or takes what you have recorded, and turns it into short clips with captions, ready to post. It runs in your browser.
+<h1 align="center">ClipRune: the open-source AI video clipper</h1>
 
-**Try it:** [cliprune.vercel.app](https://cliprune.vercel.app). No sign-up, no watermark, no subscription.
+<p align="center">
+  <strong>Turn long videos and podcasts into captioned short clips.</strong><br>
+  Free, private, and right in your browser. No sign-up, no upload, no watermark.
+</p>
 
-![A conversation in the ClipRune editor: clips on the left, the upright picture in the middle, layout tools on the right and the timeline below](docs/assets/studio-editor.png)
+<p align="center">
+  <a href="https://cliprune.vercel.app"><strong>Try it now</strong></a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#see-it-work">See it work</a> &nbsp;·&nbsp;
+  <a href="#faq">FAQ</a> &nbsp;·&nbsp;
+  <a href="#run-it-yourself">Run it yourself</a>
+</p>
 
-Your video never leaves your device. Everything you need to make a clip works without an account or a key: transcribing, finding clips, following faces, editing and exporting. An [OpenRouter](https://openrouter.ai) key of your own adds AI models for transcription, clip finding, posts, translations and pictures. See [what leaves your device](#what-leaves-your-device).
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-d4f77d?style=flat-square&labelColor=162014" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/watermark-never-d4f77d?style=flat-square&labelColor=162014" alt="No watermark">
+  <img src="https://img.shields.io/badge/account-not_needed-d4f77d?style=flat-square&labelColor=162014" alt="No account needed">
+  <img src="https://img.shields.io/badge/works-offline-d4f77d?style=flat-square&labelColor=162014" alt="Works offline">
+</p>
 
-## From an idea to a post
+<p align="center">
+  <img src="docs/assets/cliprune-ai-video-clipper.gif" width="100%" alt="A 10-minute podcast is dropped into ClipRune. It transcribes the podcast on the device, finds five clips, and plays them as vertical videos with captions.">
+</p>
+<p align="center"><sub>A real recording of the real app, with one misheard word corrected. Only the wait is sped up.</sub></p>
 
-1. **Import** a video, or a podcast without one: drop the file anywhere on the page, up to 8 GB. Nearly any kind will do, also from old cameras and archives; what your browser cannot read is converted on your device. Several files at once can share a project, and more can join them later. Or **record** something new right here.
-2. **Find clips.** One button transcribes it if there are no captions yet, looks for strong openings and finished thoughts, and hands you clips with a title, highlighted key words, dead air cut out and the crop on whoever talks.
-3. **Adjust** what you don't like. Cut a clip by its text, drag captions and the crop right on the picture, write something on it, or pick another template. Everything can be undone.
-4. **Export** one clip or all of them, in several shapes at once, with captions and a post for each.
+**One podcast in, five clips out.** This 10-minute episode became five clips with titles, scores, captions and a crop that follows the speaker, less than five minutes after pressing one button. That was on four processor cores, without a graphics card, an account or an API key.
 
-There is a sample to explore first, which needs neither a video nor a key.
+## What is ClipRune?
 
-## What it can do
+ClipRune is a free, open-source video studio that turns long videos into short clips for TikTok, Instagram Reels, YouTube Shorts and LinkedIn. It transcribes your video, finds the moments worth sharing, crops them around whoever is talking, adds captions, and exports MP4 files. All of that happens in your browser, so your video never leaves your device.
+
+Use it for podcasts, interviews, webinars, lessons, streams and screen recordings.
+
+## How it works
+
+1. **Drop in a video or a podcast**, up to 8 GB. Nearly any format opens, from phone videos to old camcorder files. Or record your camera, your screen or both.
+2. **Press "Transcribe and find clips".** ClipRune listens on your device and suggests clips with a strong opening and a finished thought.
+3. **Make them yours.** Pick a template, cross out sentences, drag captions and the crop right on the picture. Everything can be undone.
+4. **Export** one clip or fifty, in 9:16, 4:5, 1:1 and 16:9 at once, with captions and, if you like, a drafted post for each.
+
+**[Open the studio](https://cliprune.vercel.app)**, or explore the built-in sample first. It needs neither a video nor a key.
+
+## See it work
+
+### Clips that are ready to post
+
+<p align="center">
+  <img src="docs/assets/podcast-to-shorts-clips.gif" width="100%" alt="Four vertical clips made from one podcast: word-by-word captions, a split screen with both speakers, a headline with boxed captions, and bold captions over a whiteboard drawing">
+</p>
+
+Four clips from the same recording, exactly as ClipRune exported them in 1080 × 1920. The second one shows both speakers at once: ClipRune found their faces and framed each of them.
+
+### The crop follows whoever is talking
+
+<p align="center">
+  <img src="docs/assets/speaker-tracking-vertical-crop.gif" width="100%" alt="A widescreen podcast on the left with a moving frame around the person who is talking, and the finished vertical clip on the right">
+</p>
+
+When the camera cuts to two people, ClipRune picks the one who talks and glides along with every move. Face tracking runs on your device. Nobody is identified, and you can always place the crop yourself.
+
+### Animated captions in one click
+
+<p align="center">
+  <img src="docs/assets/auto-captions-templates.gif" width="100%" alt="Caption templates being switched while a podcast clip plays: Bold hook, Neon, Comic, Notebook, Friendly and Podcast">
+</p>
+
+Twelve templates restyle captions, color and movement while your clip plays. Change fonts, colors, emoji and highlighted words, then save the result as your own style. Captions can appear in 49 languages, or in two at once.
+
+### Edit video by crossing out text
+
+<p align="center">
+  <img src="docs/assets/edit-video-by-text.gif" width="100%" alt="Four sentences of small talk are crossed out in the transcript and disappear from the video. Shortening long pauses then takes the clip from 34.5 to 24.6 seconds.">
+</p>
+
+Drag across what nobody needs, and it is gone from the video. One checkbox then shortens every long pause. Here, that took the clip from 34.5 to 24.6 seconds. On-device transcripts are cut by the sentence, cloud transcripts by the single word.
+
+## Everything it can do
+
+| Area           | What you get                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Find clips** | On the device in 8 languages, or with an AI model of your choice                                                  |
+| **Captions**   | On-device Whisper or cloud speech models, 12 templates, 9 fonts, emoji, word-by-word highlighting, SRT and WebVTT |
+| **Framing**    | Speaker tracking, split screen, picture in picture, zooms, blurred or replaced backgrounds                        |
+| **Editing**    | Cut by text, remove pauses, change speed, B-roll, titles, 21 sound effects, music that makes room for voices      |
+| **Sound**      | Noise removal, even loudness, voice-over, sync with a separate microphone, bleeping in 14 languages               |
+| **Podcasts**   | Cover art and a moving sound wave for audio without video, chapters, MP3 export with cover and chapters           |
+| **Export**     | MP4 and WebM in 720p or 1080p, up to 50 clips in 4 shapes per batch                                               |
+| **Publishing** | Drafted titles, captions and hashtags, covers, and checks for YouTube, Instagram, TikTok, LinkedIn and X          |
+
+<details>
+<summary><strong>See the full list of features</strong></summary>
+
+<br>
 
 **Record**
 
@@ -100,9 +179,13 @@ There is a sample to explore first, which needs neither a video nor a key.
 - Projects are saved in the browser as you go. Backups are small files that open on other devices.
 - Works on phones, with a keyboard and with screen readers, in a light and a dark theme.
 
-More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face framing](docs/FACE-FRAMING.md).
+</details>
 
-## What leaves your device
+More about each tool is in the guides to [editing](docs/EDITING-TOOLS.md) and [face framing](docs/FACE-FRAMING.md).
+
+## Your video never leaves your device
+
+Everything you need to make a clip works without an account or a key. Cloud AI is optional: it uses an [OpenRouter](https://openrouter.ai) key of your own, and sends only what this table says.
 
 | What you do                                                                                                                                    | Where it happens                                                                |
 | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -116,9 +199,69 @@ More about each tool is in [editing tools](docs/EDITING-TOOLS.md) and [face fram
 
 The OpenRouter key stays in the memory of the tab and is gone after a reload. Finding clips and translating with AI pass through this app's own `/api/analyze` and `/api/translate`, which forward the request and neither store nor log it; if you host ClipRune, keep request headers and bodies out of your logs. All other requests go from the browser to OpenRouter directly. AI requests are billed to your OpenRouter account. Models default to Claude Sonnet 5.5 for text and GPT Image 2.6 Sunburst in low quality for pictures; **AI settings** has others.
 
+## Is ClipRune right for you?
+
+**Yes, if you want to**
+
+- turn podcasts, interviews or streams into Shorts, Reels and TikToks without paying per minute,
+- keep unreleased or confidential recordings on your own computer,
+- have clips without a watermark, and code that you can read, change and host yourself.
+
+**Look elsewhere if you need**
+
+- posts that are scheduled and published for you,
+- shared projects and cloud storage for a team,
+- downloads from YouTube links. ClipRune works with your own files.
+
+## FAQ
+
+### Is ClipRune really free?
+
+Yes. ClipRune is MIT licensed, and has no subscription, no credits and no watermark. The only thing that can cost money is optional: if you add your own OpenRouter key for cloud AI, OpenRouter bills you for those requests.
+
+### Is there an open-source alternative to OpusClip?
+
+ClipRune is one. It finds clips in long videos, adds captions, and reframes them for vertical feeds. It is MIT licensed, needs no account, and does the work in your browser. It does not schedule or publish posts. ClipRune is an independent project and not affiliated with OpusClip.
+
+### Does ClipRune upload my video?
+
+No. Importing, transcribing with Whisper, finding clips, following faces, editing and exporting all run in your browser. If you choose a cloud model, the sound or the text it needs goes to OpenRouter and the model's provider. The video file itself never does.
+
+### Do I need a graphics card or an API key?
+
+Neither. Everything in the recording at the top ran on four processor cores without a key. A faster computer shortens the wait.
+
+### How do I turn a podcast into short clips?
+
+Open [cliprune.vercel.app](https://cliprune.vercel.app), drop in the episode, and press **Transcribe and find clips**. Pick the clips you like, choose a template, and press **Export clip**. Audio-only podcasts work too: they get their cover art and a moving sound wave.
+
+### Can I add captions to a video for free, without a watermark?
+
+Yes. Import the video, let ClipRune transcribe it, and choose **Or use all of it as one clip**. Then pick a caption style and export. You can also save the captions as an SRT or WebVTT file.
+
+### Can ClipRune make clips from a YouTube video?
+
+Yes, from a video file, but not from a YouTube link. Download your own video from YouTube Studio and drop it in. Direct links to a video file work as well, if their host allows it.
+
+### Which languages does ClipRune support?
+
+ClipRune finds clips best in Dutch, English, French, German, Hindi, Italian, Portuguese and Spanish. Whisper transcribes many more, and captions can be translated into 49 languages. Hindi can also be written in Latin letters, as Hinglish.
+
+### Which browsers work?
+
+Chrome and Edge on a computer are tested most and support every feature. Safari and Firefox have fallbacks for what they lack, but have not been tested as thoroughly. The editor also works on phones.
+
+### How long can my videos be?
+
+Source files can have up to 8 GB, and up to 4 hours can be transcribed. A finished clip can be up to 30 minutes long in 720p, or 20 minutes in 1080p.
+
+### Can I host ClipRune myself?
+
+Yes. ClipRune is a Next.js app without a database or server keys. Clone it and run it, or import the repository into Vercel.
+
 ## Run it yourself
 
-Use Node.js 22 or newer.
+You need Node.js 22 or newer.
 
 ```sh
 git clone https://github.com/zynoxprince/ClipRune.git
@@ -129,6 +272,8 @@ npm run dev
 
 Open **http://localhost:3000**. The ONNX flag skips native GPU binaries that are not used here; in PowerShell, set `$env:ONNXRUNTIME_NODE_INSTALL="skip"` first.
 
+[![Deploy ClipRune with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fzynoxprince%2FClipRune)
+
 Installing copies the video converter, the speech engine and the face framing runtime into `public/`, and downloads and verifies four small models that find faces and people. These files are not in Git. If you install with scripts disabled, run `npm run postinstall` before you start or build.
 
 **Vercel:** import the repository, choose the Next.js preset with Node.js 22 or later, and keep the commands from `vercel.json`. There is no key or database to set up.
@@ -137,7 +282,12 @@ Installing copies the video converter, the speech engine and the face framing ru
 
 **Other hosts:** serve the headers from `next.config.ts` for all paths. Without `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, on-device transcription only uses one processor core. HTTPS is needed everywhere except on localhost.
 
-## Limits
+## Limits worth knowing
+
+<details>
+<summary><strong>Sizes, lengths, browsers and what can go wrong</strong></summary>
+
+<br>
 
 |               |                                                                                                    |
 | ------------- | -------------------------------------------------------------------------------------------------- |
@@ -158,7 +308,9 @@ Installing copies the video converter, the speech engine and the face framing ru
 - **People and their background.** Somebody is told from the room by a small model, picture by picture. That works best up to about 4 meters away. Hair and fingers can get lost, and an animal or a cup close to the camera can count as a person. Don't rely on it to hide something private.
 - ClipRune does not publish for you, and does not download from sites like YouTube. See [link import](docs/EDITING-TOOLS.md#long-videos-and-links) for what is possible.
 
-## Develop
+</details>
+
+## For developers
 
 ```sh
 npm run typecheck
@@ -185,8 +337,10 @@ npm run test:e2e   # needs ffmpeg and ffprobe
 | [Development](docs/DEVELOPMENT.md)                                                                      | Structure, decisions and measurements              |
 | [Export benchmark](docs/EXPORT-BENCHMARK.md), [transcription check](docs/TRANSCRIPTION-VERIFICATION.md) | Scripts to try both on your own files              |
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). And if ClipRune saves you an evening of editing, a star helps other creators find it.
 
-## License
+## License and credits
 
 ClipRune's own code is MIT licensed. A part of the speech recognition is adapted from Transformers.js (Apache-2.0), Mediabunny is MPL-2.0, and the FFmpeg core is a separate GPL-2.0-or-later component. See the [third-party notices](public/licenses/NOTICE.txt) for these, the fonts and the models.
+
+Demo footage: short excerpts from _Figuring Out with Raj Shamani_, episode FO559 with Dr. Sahar Yousef. All rights to it belong to its owners. They are not affiliated with ClipRune and do not endorse it.
