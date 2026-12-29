@@ -29,7 +29,7 @@
 </p>
 <p align="center"><sub>A real recording of the real app, with one misheard word corrected. Only the wait is sped up.</sub></p>
 
-**One podcast in, five clips out.** This 10-minute episode became five clips with titles, scores, captions and a crop that follows the speaker, less than five minutes after pressing one button. That was on four processor cores, without a graphics card, an account or an API key.
+**One podcast in, five clips out.** This 10-minute episode became five clips with titles, scores, captions and a crop that follows the speaker, about three minutes after pressing one button. That was on four processor cores, without a graphics card, an account or an API key.
 
 ## What is ClipRune?
 
@@ -40,7 +40,7 @@ Use it for podcasts, interviews, webinars, lessons, streams and screen recording
 ## How it works
 
 1. **Drop in a video or a podcast**, up to 8 GB. Nearly any format opens, from phone videos to old camcorder files. Or record your camera, your screen or both.
-2. **Press "Transcribe and find clips".** ClipRune listens on your device and suggests clips with a strong opening and a finished thought.
+2. **Press "Transcribe and find clips".** ClipRune listens on your device and suggests clips with a strong opening and a finished thought. A short video only needs **Add captions**.
 3. **Make them yours.** Pick a template, cross out words, drag captions and the crop right on the picture. Everything can be undone.
 4. **Export** one clip or fifty, in 9:16, 4:5, 1:1 and 16:9 at once, with captions and, if you like, a drafted post for each.
 
@@ -75,10 +75,10 @@ Twelve templates restyle captions, color and movement while your clip plays. Cha
 ### Edit video by crossing out text
 
 <p align="center">
-  <img src="docs/assets/edit-video-by-text.gif" width="100%" alt="Four sentences of small talk are crossed out in the transcript and disappear from the video. Shortening long pauses then takes the clip from 34.5 to 24.6 seconds.">
+  <img src="docs/assets/edit-video-by-text.gif" width="100%" alt="Some small talk is crossed out in the transcript and disappears from the video. Shortening long pauses then takes the clip from 34.4 to 24.2 seconds.">
 </p>
 
-Drag across what nobody needs, and it is gone from the video. One checkbox then shortens every long pause. Here, that took the clip from 34.5 to 24.6 seconds. Press a single word to cut only that one, or let ClipRune take out every “um” and “uh”.
+Drag across what nobody needs, and it is gone from the video. One checkbox then shortens every long pause. Here, that took the clip from 34.4 to 24.2 seconds. Press a single word to cut only that one, or let ClipRune take out every “um” and “uh”.
 
 ## Everything it can do
 
@@ -134,7 +134,7 @@ Drag across what nobody needs, and it is gone from the video. One checkbox then 
 - **Tighten** shows what is said in a clip. Press a word to cut it from the video, or remove all pauses and filler words at once.
 - **Clip speed** from 0.5× to 2×, with voices as high as they were, captions in step and music at its own tempo.
 - A timeline with pictures from the video, waveform, zoom, trim handles and snapping to words.
-- Shortcuts for everything (press `?`), and a command menu that finds tools, clips and captions (`Ctrl` or `⌘` `K`).
+- Shortcuts for everything (press `?`), and a command menu that finds every tool, setting, clip and caption by its name (`Ctrl` or `⌘` `K`).
 
 **Podcasts without video**
 
@@ -176,6 +176,7 @@ Drag across what nobody needs, and it is gone from the video. One checkbox then 
 
 **And it is made to be used**
 
+- **Calm by default.** You see the next step and what most people need. The rest is folded away right where it belongs, with a word about what is chosen there.
 - **Install it** like an app, and it works without a connection. One button brings the tools for MP4, MP3, faces, backgrounds and speech ahead of time. The installed app also opens videos from your files, and takes the ones that other apps share with it.
 - Projects are saved in the browser as you go. Backups are small files that open on other devices.
 - Works on phones, with a keyboard and with screen readers, in a light and a dark theme.
@@ -242,7 +243,7 @@ Open [cliprune.vercel.app](https://cliprune.vercel.app), drop in the episode, an
 
 ### Can I add captions to a video for free, without a watermark?
 
-Yes. Import the video, let ClipRune transcribe it, and choose **Or use all of it as one clip**. Then pick a caption style and export. You can also save the captions as an SRT or WebVTT file.
+Yes. Import the video and press **Add captions**. A video of up to three minutes becomes one clip right away, and for a longer one there is **Or use all of it as one clip**. Then pick a caption style and export. You can also save the captions as an SRT or WebVTT file.
 
 ### Can ClipRune make clips from a YouTube video?
 

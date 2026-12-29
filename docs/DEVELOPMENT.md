@@ -10,6 +10,7 @@ ClipRune is a Next.js app without a backend of its own. Two stateless routes for
 | `src/components/studio.tsx`                  | The coordinator of the editor: the open project, its history, saving, and what is running                                                   |
 | `src/components/use-*.ts`                    | What the studio delegates: playback, listening, transcribing, polishing, following faces, posts, sound, batches                             |
 | `src/components/*-panel.tsx`, `*-dialog.tsx` | One file for each tool and dialog                                                                                                           |
+| `src/components/menu.tsx`, `section.tsx`     | What keeps the editor calm, see [below](#interface)                                                                                         |
 | `src/lib`                                    | Everything that can be thought about without React, most of it pure functions                                                               |
 | `src/workers`                                | Listening, speech recognition, faces, people and their background, what happens on a screen, a screen with a camera, and the service worker |
 | `src/vendor`                                 | A wrapper around FFmpeg.wasm                                                                                                                |
@@ -182,6 +183,19 @@ Words have to have spaces in between. Languages that write without them, such as
 
 ## Interface
 
+The editor can do more than fits on a screen, so it shows what is needed for the next step and keeps the rest one step away. These rules decide where something new goes:
+
+- **A thing is in one place.** Two buttons for the same thing look like two things. Only the command menu repeats everything, for those who know what they want.
+- **What is needed now and then has its name in a menu** (`menu.tsx`), not an icon in sight. `app-menu.tsx` is the same everywhere; clips, captions and exports have one of their own.
+- **Parts of a tool can be folded away** (`section.tsx`). A closed part says what is chosen in it (`state`) or what does not work (`problem`), so nobody has to open all of them to find something. `open-sections.ts` knows which ones are open for somebody new, and keeps what was changed about that in this browser. A new part needs an id there, and a line in `SECTIONS` of `studio-commands.ts` if people may look for it by name. Whoever clicks on something in the picture gets the part that belongs to it (`showTool()` in `studio.tsx`).
+- **Dialogs ask what has to be known,** and keep the rest in `more-options.tsx`, with what is chosen there in its line. What leaves the device and what costs money is never folded away.
+- **Nothing moves away from under a pointer.** Of two clicks in a row, the second one would press something else. What a click brings up has a fixed place, like the controls of a caption at the bottom of the transcript, or takes no clicks for a moment, like the buttons of a clip (`settle` in `clip-list.module.css`).
+- **Nobody is taken away from what they write.** What arrives by itself, such as captions, only changes the list while nobody types in it (`turnTo()` in `studio.tsx`).
+- **What nobody asked for is no edit.** ClipRune listens to short videos by itself for their waveform. That adds no step to Undo, doesn't save the project, and never takes it away from another tab.
+- **The keyboard goes on where it was.** `use-modal.ts` returns the focus after a dialog, if somebody has come there with keys. After a click, the space bar plays.
+
+And these hold it together:
+
 - Colors are tokens in `:root` of `globals.css`, with a matching list for the dark theme. Unit tests hold both to the contrast of WCAG AA. Never write a color into a component.
 - Up to 1000 px the page scrolls as a whole. Up to 760 px it shows one section at a time.
 - Messages (toasts) offer to take back what happened without being asked to. Results of exports stay in the footer of their dialog.
@@ -193,6 +207,8 @@ Words have to have spaces in between. Languages that write without them, such as
 `npm run test:e2e` starts the app in development mode if it is not running. On GitHub, four machines share these tests and run them against the production build; `E2E_SERVER="npm run start" npm run test:e2e` does the same here after `npm run build`, and is quicker. Tests make their media with FFmpeg, answer AI requests themselves and never load a speech model. Files that the app exports are measured from the outside: frames and colors, the timing of sound to a few milliseconds, loudness, and the structure of MP4 files. Face framing has one test with the real models and drawn faces, all others use a stand-in for its worker.
 
 Playwright blocks service workers in all tests but `e2e/offline.spec.ts`, so that every request can be watched and changed. That file needs the production build and is left out on a development server. It gives the studio a server of its own, which can be updated, replaced, or gone.
+
+In tests, all parts of the tools are open from the start (`playwright.config.ts`), so that they say what they are about and not how to get there. `e2e/calm.spec.ts` begins like somebody new and tests just that. `e2e/helpers/menu.ts` opens menus and folded parts of dialogs.
 
 Run a file with `npx playwright test e2e/timeline.spec.ts --trace off`. Tests that depend on the clock of the machine should wait for a state, not for a time; slow machines have to pass as well.
 

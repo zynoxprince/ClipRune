@@ -2,7 +2,17 @@
 
 What each tool does, and how. Unless it says otherwise, a tool works on the selected clip, on the device, and can be undone.
 
-Most looks and sounds can apply to **All clips** or to **This clip**; the switch is at the top of the tools. A clip with settings of its own keeps them when the settings for all clips change.
+## Where to find what
+
+The editor shows what most people need, and keeps the rest one step away.
+
+- **At the top:** the name of the project, undo, and **Export clip** with an arrow that has [more ways to export](#export). **Menu** has what is needed now and then: adding videos, a backup, a new project, AI settings, device storage, working offline, the dark theme and all shortcuts.
+- **On the left:** clips, transcript and chapters. The button with three dots has everything else that can be done with them.
+- **On the right:** the tools. Each of them is divided into parts that can be opened and closed. A closed one says what is chosen in it, in green if that is not as usual, or what does not work, in red. ClipRune remembers which ones you have opened.
+- **By name:** `Ctrl` or `⌘` with `K` finds any tool, clip or caption. Type "fade" or "watermark", and the right part opens.
+- **On a phone**, the bar at the bottom changes between **Clips** (with the transcript), **Preview** and **Style**, which has the tools. Undo and redo are next to them.
+
+Most looks and sounds can apply to **All clips** or to **This clip**; the switch is at the top of a tool as soon as there is more than one clip. A clip with settings of its own keeps them when the settings for all clips change.
 
 ## Record
 
@@ -49,13 +59,13 @@ Sounds that you choose together with videos are [what a recorder has heard meanw
 
 For the first two, they become one file on your device. Videos that were made in the same way, by one camera for example, are joined within seconds and stay exactly as they are. Others are encoded anew, in the shape that is seen the longest; those of another shape are shown as a whole, on a blurred copy of themselves. Up to 100 files fit into a project, with 8 GB and 24 hours together. A video has at most 30 minutes in the end, so longer files are there to find clips in. For recordings without a picture there is no such limit, since their sound can be exported at any length.
 
-The timeline shows where each file begins, and what it is called. Captions, suggested clips and playback stop where a file ends. Edges of clips snap to that place, but can go beyond it. **Or make a clip of each video**, in the empty list of clips or in the command menu, does that later.
+The timeline shows where each file begins, and what it is called. Captions, suggested clips and playback stop where a file ends. Edges of clips snap to that place, but can go beyond it. **Make a clip of each video**, in the empty list of clips or in the menu above it, does that later.
 
 To attach the files of a restored backup again, choose all of them. They find their places by their names and lengths.
 
 ### Add more later
 
-**Add videos** (above the timeline, below the clips and in the command menu) lists the videos of the project. Or drop new ones on the editor. Add more, move them with the arrows or drag them, and leave out what you don't need. A new video can become a clip of its own, a part of the selected clip, or just something to make clips of later.
+**Add videos**, in **Menu** and in the menu above the clips, lists the videos of the project. Or drop new ones on the editor. Add more, move them with the arrows or drag them, and leave out what you don't need. A new video can become a clip of its own, a part of the selected clip, or just something to make clips of later.
 
 Everything goes along. Captions, cuts, focus points, views, texts and pictures stay with the moments that they were made for, a clip shows what it has shown before, and results of AI models that you have paid for find their new places. What you leave out takes its captions and clips with it, and the dialog says how many. **Undo** brings back everything, the videos from before included.
 
@@ -73,16 +83,20 @@ Files with captions can be for one video. `Beach 2.srt` or `Beach 2.en.vtt` find
 
 **Find clips** needs captions. Without any, it offers to transcribe the video first, or those of the videos that have none.
 
+**A video of up to three minutes is a clip already.** **Add captions** listens to it and makes one clip of all of it, which is ready to style and export. **Or find clips in it** still looks for parts of it.
+
 - **On this device** judges whole sentences: a strong opening, a finished thought, a good pace, something to take away. It is quick, free and works offline. It knows how people talk in Dutch, English, French, German, Hindi, Italian, Portuguese and Spanish: which words greet, stall or say goodbye, and which ones make somebody listen. In other languages it goes by questions, numbers and pauses.
 - **With AI** sends the transcript to the model you chose in **AI settings**. It understands wishes such as "surprising takes" better.
 
 Both take a length, a number of clips and what you are looking for. **Ready to post** adds a template or a style of yours, a title on the picture, highlighted key words, tight cuts, even loudness, less noise, a drafted post, a crop that follows faces, and views that switch by themselves in a split screen. New clips are added to the ones you have.
 
-**Polish this clip** and **Polish all** do the same for clips that exist, and only add what is missing. A message says what was done, with a button to take it back.
+**Polish**, below the selected clip, does the same for one that exists, and only adds what is missing. **Polish all** is in the menu above the clips. A message says what was done, with a button to take it back.
 
 **Make a highlight reel** joins whole clips, or only their strongest lines, up to a length you choose. The reel is an ordinary clip whose cuts leave out everything else, so every tool below works on it. Flash, fade, zoom or slide join its moments; they appear only where at least two seconds were left out, or where another video begins.
 
-**Clips by hand:** press `N` at the playhead, or choose **Start** and **End** beside two captions of the transcript and then **Create clip**. **Or use all of it as one clip** takes the whole video. If that is too long for one, there is still its sound.
+**Clips by hand:** press `N` at the playhead, or point at two captions of the transcript, choose **Start clip** and **End clip**, and then **Create clip**. **Or use all of it as one clip** takes the whole video. If that is too long for one, there is still its sound.
+
+**Another title:** press the pencil below a clip, or double-click the clip.
 
 ## Chapters
 
@@ -126,7 +140,7 @@ Every cut is listed, can be listened to and restored. In a long talk with thousa
 
 ## Captions
 
-- **Transcribe audio** runs on the device or in the cloud, see [speech models](SPEECH-MODELS.md). **Import transcript** takes SRT, WebVTT or plain text. Captions can be edited, split, added, searched and replaced, and exported as SRT, WebVTT or text.
+- **Transcribe audio** runs on the device or in the cloud, see [speech models](SPEECH-MODELS.md). On the device, you can read what it hears while it goes on, so a wrong language does not cost you the whole wait. **Import transcript** takes SRT, WebVTT or plain text. Captions can be edited and searched right in the transcript. Click one, and below the list are its exact times and what divides or deletes it. The menu next to the search adds, replaces and translates them, and saves all of them as SRT, WebVTT or text.
 - **Styles**, 9 fonts, letter case, entrances, outline, colors and the number of words on screen. **Vertical position** can also be dragged on the picture, where it snaps to the middle and the safe area.
 - **Highlight key words** colors the most important word of a caption, and **Add emoji** places a fitting one now and then. **Quick pick** decides on the device, in the same languages as [the search for clips](#find-clips); **Pick with AI** asks your model, and only words that really occur are accepted.
 - Word by word styles follow the real timing of each word where a cloud model has measured it, and an even split otherwise.
@@ -139,7 +153,7 @@ Subtitles are plain text. Balanced formatting such as `<b>…</b>` is removed wh
 
 ### Misheard words
 
-Speech models write names and technical terms the way they sound: "cooper netties" for Kubernetes. The button with a check mark above the transcript (**Correct misheard words**) compares captions with something that knows better. That can be a list of names, or the text that was read.
+Speech models write names and technical terms the way they sound: "cooper netties" for Kubernetes. **Correct misheard words**, in the menu above the transcript, compares captions with something that knows better. That can be a list of names, or the text that was read.
 
 **Names and terms** is one list for all of your videos: your product, your guests, your jargon, one on each line.
 
@@ -164,7 +178,7 @@ Both comparisons happen on your device. The list of names stays in this browser,
 
 ### Other languages
 
-**Translate captions**, above the transcript, or **Add a language** in **Captions** or **Post**. What was said is never replaced: a translation is a second layer on every caption, and goes with it wherever it moves. The same goes for the titles, texts and posts of your clips, which are translated along with it. Choose one of 49 languages, whether people see only this one or both, and who translates:
+**Translate captions**, in the menu above the transcript, or **Add a language** in **Captions** or **Post**. What was said is never replaced: a translation is a second layer on every caption, and goes with it wherever it moves. The same goes for the titles, texts and posts of your clips, which are translated along with it. Choose one of 49 languages, whether people see only this one or both, and who translates:
 
 - **This device** is the translator of your browser. It is free, and nobody else reads your captions. The first time, the browser may download a language pack; after that, it also works without a connection. Chrome and Edge on a computer have one, other browsers do not yet. Writing Hindi with Latin letters works in all of them.
 - **AI** asks your model with your own key. It works for every language, and its answers are saved: what has been paid for can be used again, also after a failure in the middle.
@@ -198,7 +212,7 @@ To have both letters in a video, [translate](#other-languages) your captions int
 
 ### Who is talking
 
-The button with two people above the transcript lists everybody who talks. Give them a name and a color, and press play next to somebody to hear their voice. The menu next to each caption says who is talking. It counts from there until somebody else does, or only for that caption.
+**Who is talking**, in the menu above the transcript, lists everybody who talks. Give them a name and a color, and press play next to somebody to hear their voice. The menu next to each caption then says who is talking. It counts from there until somebody else does, or only for that caption.
 
 - **Cloud transcription** tells people apart by itself, and somebody keeps the same number through a whole recording. If one person has two numbers all the same, give both the same name: ClipRune offers to make them one.
 - For captions from anywhere else, you say who talks. In an interview, that is one choice for each change of speaker.
@@ -259,8 +273,8 @@ So look at a clip before you share it, and don't rely on it to hide something pr
 - When a video becomes wide or upright, texts change their size so that they look as big as before.
 - **A card finds its place by itself.** It takes the room that the title, the captions and the sound wave leave free, and in a wide video the words stand next to it. Drag the card or the wave on the picture to put them somewhere else; **Place it automatically** takes that back.
 - Aim the crop by dragging the picture. `Ctrl` or `⌘` with the wheel, or two fingers, zoom around its middle.
-- **Focus points** move the crop over time. Pause, press **Add focus point**, go on to another moment and aim again: the crop travels between them. Points that follow each other within a hundredth of a second are a jump, as at a camera cut. Dragging the picture where the crop stands still moves all of that stretch. A clip can have up to 2,000 points. They use the time of the source, so trimming a clip does not move them.
-- **Face framing** sets such points for you, see [its own document](FACE-FRAMING.md).
+- **Face framing** keeps people in the picture without that, see [its own document](FACE-FRAMING.md).
+- **Aim it by hand** has sliders for the same, and **focus points**, which move the crop over time. Face framing sets them for you, and you can set your own: pause, press **Add focus point**, go on to another moment and aim again. The crop travels between them. Points that follow each other within a hundredth of a second are a jump, as at a camera cut. Dragging the picture where the crop stands still moves all of that stretch. A clip can have up to 2,000 points. They use the time of the source, so trimming a clip does not move them.
 - **Safe zones** on the preview show roughly what vertical video apps cover.
 
 ### Closer looks
@@ -278,7 +292,7 @@ Zoom in when something matters, and out again when it is over:
 
 ### Recorded screens
 
-**Zoom in for me** in **Layout** looks closer where somebody writes, points or opens something, from just before that begins, and steps back while nothing happens:
+**Zoom in for me**, in **Layout** under **Closer looks**, looks closer where somebody writes, points or opens something, from just before that begins, and steps back while nothing happens:
 
 - **Fit whole video** shows all of the screen in between, and a closer look can grow until it fills the frame. With **Fill frame** the picture goes to where something happens and stays there, without ever leaving room around it.
 - It never gets so close that it looks blurred, and keeps what happens out from behind captions wherever that is possible.
@@ -308,7 +322,7 @@ A split screen does not have to stay one. Introduce yourself alone, show both vi
 
 ### Views that switch by themselves
 
-**Switch views for me** in **Layout** does all of this for you:
+**Switch views for me**, in **Layout** under **Views over time**, does all of this for you:
 
 - **A screen and a camera:** it looks closer where somebody writes, points or opens something, from just before that begins. While nothing happens on the screen and somebody talks, the camera has the frame. Whatever is new can be read first, for up to four seconds if most of the screen has changed. If the camera in the corner would cover what happens, the screen is shown without it.
 - **Two people:** whoever talks for a while is seen alone, and both of them while they talk to each other.
@@ -424,7 +438,7 @@ Sounds belong to a moment of the video, like captions. Trimming or splitting a c
 
 Videos that you drop while this tool is open are shown over the clip. At any other time, ClipRune takes them for more of [your material](#several-videos-at-once), and the window that opens offers to show them over the clip instead.
 
-**AI pictures:** **Plan with AI** reads the captions of the clip and picks up to four moments of 1.5 to 5 seconds, away from the hook and the closing line. An image model draws a picture for each; the descriptions can be edited first. The default is GPT Image 2.6 Sunburst in low quality, which is the cheapest; **AI settings** has other qualities and Nano Banana 2.1. OpenRouter asks for a balance of at least $1.00 for pictures. Look at them before you publish, above all when they seem to show real places.
+**AI pictures:** **Plan with AI**, in **Let AI make pictures**, reads the captions of the clip and picks up to four moments of 1.5 to 5 seconds, away from the hook and the closing line. An image model draws a picture for each; the descriptions can be edited first. The default is GPT Image 2.6 Sunburst in low quality, which is the cheapest; **AI settings** has other qualities and Nano Banana 2.1. OpenRouter asks for a balance of at least $1.00 for pictures. Look at them before you publish, above all when they seem to show real places.
 
 All pictures and videos stay in this browser and are not in backups. A project that was restored elsewhere says which ones are missing and lets you choose the files again; a video with the same name keeps its part.
 
@@ -432,39 +446,41 @@ All pictures and videos stay in this browser and are not in backups. A project t
 
 The title, caption and hashtags to publish a clip with. **Draft it** uses the words of the clip and stays on the device; **Write with AI** sends its captions to your model, for one clip or for all that have none yet. A draft begins with the point, not with "So, um, honestly", and its hashtags name what the clip is about. That works best in [the languages that ClipRune knows](#find-clips). ClipRune says where the text fits: YouTube, Instagram, TikTok, LinkedIn and X.
 
-**Save cover** makes a full HD picture of the moment at the playhead, with the title and captions if you like.
+**Cover image** makes a full HD picture of the moment at the playhead, with the title and captions if you like.
 
 ## Export
 
+**Export clip** is for the selected one. The arrow next to it also has **Several clips or shapes** and **Only the sound**.
+
 - **One clip:** MP4 (H.264 and AAC) or WebM, in 720p or 1080p. Your post is ready to copy next to the result, and phones can hand the video to another app.
 - **Only the sound:** everything that is heard in the video, with its cuts, music and effects, as a file of its own. **MP3** plays everywhere, **M4A** is as clear at the same size, and **WAV** is for going on in another program. There is no limit but 2 GB for a file: a whole episode is fine, and the edited sound of a video can become a podcast. MP3 and M4A files carry the title of the clip, your name or @handle, your cover art, and the [chapters](#chapters). Every browser needs the converter (31 MB, once) for MP3. Search for “mp3” in the command menu to get there directly.
-- **Batch export:** up to 50 clips, each in the shape it was edited in and in up to three more, and in every [language](#other-languages) of the project. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
+- **Several clips or shapes:** up to 50 clips, each in the shape it was edited in and in up to three more, and in every [language](#other-languages) of the project. A shape changes only what would look wrong: text gets smaller in wide frames, cards and sound waves look for a new place, titles make room for a logo, and a crop that follows faces is aimed again.
 - **Save into a folder** writes each video to the disk as soon as it is ready. It needs Chrome or Edge on a computer. No file is ever replaced, and a batch that was cancelled goes on where it stopped.
 - **Download as ZIP** has the videos or sounds, captions, posts, the chapters of long clips and a manifest, up to 2 GB.
-- **Export method:** Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. It waits while its tab is hidden.
+- **If something looks wrong**, change the **Export method** there. Automatic encodes frame by frame, usually faster than the clip plays. **Compatibility recording** plays the clip in real time and records it; use it if a source makes trouble. It waits while its tab is hidden.
 - **Meanwhile, use other tabs.** The title of the tab shows how far the work is. Press **Notify me at the end** once, and a notification tells you when a video, captions or clips are ready. On a phone, stay in the browser.
 
 An export uses the state from the moment it started, whatever you go on editing. An export that has not started always shows the newest state. ClipRune remembers which formats and resolution you like.
 
 ## Timeline and keyboard
 
-The timeline has chapters, pictures from the video, the waveform, captions, your texts and pictures, what is seen when, and all clips. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
+The timeline has chapters, pictures from the video, the waveform, captions, your texts and pictures, what is seen when, and all clips. The waveform of a video of up to half an hour comes by itself; for a longer one, or on a slow computer, there is a button. Scroll with `Ctrl` or `⌘` to zoom, with Shift to move along. Edges, texts and pictures snap to words, captions and other cuts. With a mouse, a card shows the moment under the pointer and what is said there.
 
 `Space` plays, `J` `K` `L` and the arrows move, `,` and `.` go by single frames, `I` and `O` set the start and the end of a clip, `S` splits, `D` copies, `C` begins a chapter, `T` adds a text, `V` records a voice-over, `B` bleeps a word, `[` and `]` change the clip, and `E` exports. `4` zooms in from the playhead on, and out again; in a split screen, `1` to `3` choose its views. Press `?` for all of them, or `Ctrl` or `⌘` with `K` to find any tool, clip or caption by name.
 
 ## Long videos and links
 
 - Videos may be up to **8 GB**, transcriptions up to **4 hours**. Long videos are read piece by piece. Saving a very large one in the browser can fail for lack of space; the editor then goes on working and asks you to download a backup.
-- **Import link** downloads a video file (`.mp4`, `.mov`, `.webm`) up to 2 GB. Its host must allow downloads from other sites (CORS). YouTube, TikTok and similar links are web pages and are refused with an explanation: save the file yourself and import it. For your own YouTube videos, YouTube Studio has a download button that keeps more quality.
+- **Paste a link**, in **New project**, downloads a video or sound file (such as `.mp4`, `.webm` or `.mp3`) up to 2 GB. Its host must allow downloads from other sites (CORS). YouTube, TikTok and similar links are web pages and are refused with an explanation: save the file yourself and import it. For your own YouTube videos, YouTube Studio has a download button that keeps more quality.
 - **Page links** can go through a **download service that you run yourself**. Add its address in **AI settings** under _Video download service_ (https, or http on this computer). ClipRune asks it `GET <service>?url=<link>` and accepts the video itself or JSON `{"url": "https://host/file.mp4"}` that points to a file. A `Content-Disposition` file name becomes the name of the project. The service must allow requests from browsers (CORS). ClipRune ships no downloader and cannot vouch for what a service does. Only use videos that you own or may use; downloading from a site can break its terms.
 
 ## Install it, and work offline
 
 ClipRune stays on your device after the first visit. It opens without a connection, with all your projects.
 
-- **On your device**, at the top of the start page, shows what works offline. On phones it is **Install or use offline** at the bottom.
+- **Use it offline**, or **Install or use offline**, in **Menu** shows what works without a connection.
 - **Get everything ready** brings the converter for MP4, MP3 and files that your browser cannot read, what finds faces, and the speech model for your language: about 500 MB with Cohere Transcribe, or 100 MB with Whisper Tiny. Otherwise each of them comes with its first use and stays from then on. The same place removes them again.
-- **Install ClipRune** is there when the browser offers it. In others, look for “Install” or “Add to Home Screen” in the menu, or in the share menu of an iPhone or iPad.
+- **Install app** is in the same menu when the browser offers it. In others, look for “Install” or “Add to Home Screen” in the menu, or in the share menu of an iPhone or iPad.
 - An installed ClipRune can be chosen to open video and sound files, and takes those that another app shares with it. They go straight to the studio and not to a server. Which of this works depends on the browser and the system; Chrome and Edge do the most.
 - AI models that use your key and link imports always need a connection. ClipRune says so when there is none, and loses nothing.
 
@@ -474,4 +490,4 @@ With a connection, the newest version opens. If its server does not answer withi
 
 Projects are saved in the browser with every change, and open again after a reload. If the same project is open in two tabs, the second one to save is told, and nothing is overwritten; it can keep a backup of its edits before it loads the newer version.
 
-**Backup** downloads the project as one file with captions, clips, styles, posts and AI history, but without the video, what you put over it, music and your API key. Restore it on another device and attach the original video there. A project can hold 20,000,000 bytes; near that, download the results you want to keep and delete old AI history.
+**Download a backup**, in **Menu**, saves the project as one file with captions, clips, styles, posts and AI history, but without the video, what you put over it, music and your API key. To open it on another device, drop it there or choose **Open project file** in **New project**, and attach the original video. A project can hold 20,000,000 bytes; near that, download the results you want to keep and delete old AI history.
