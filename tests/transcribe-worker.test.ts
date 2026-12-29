@@ -222,17 +222,17 @@ describe("transcription worker protocol", () => {
       {
         type: "status",
         jobId: "test-job",
-        message: "Transcribing audio on your device… window 1 of 3",
+        message: "Listening… window 1 of 3",
       },
       {
         type: "status",
         jobId: "test-job",
-        message: "Transcribing audio on your device… window 2 of 3",
+        message: "Listening… window 2 of 3",
       },
       {
         type: "status",
         jobId: "test-job",
-        message: "Transcribing audio on your device… window 3 of 3",
+        message: "Listening… window 3 of 3",
       },
       { type: "status", jobId: "test-job", message: "Finishing transcript…" },
     ]);
@@ -565,7 +565,7 @@ describe("native source transcription", () => {
     const statuses = messages
       .filter((message) => message.type === "status")
       .map((message) => message.message);
-    const prefix = "Transcribing audio on your device… ";
+    const prefix = "Listening… ";
     expect(statuses[0]).toBe(`${prefix}0%`);
     expect(statuses[60]).toBe(`${prefix}50% · about 5 min left`);
     expect(statuses.at(-2)).toBe(`${prefix}99% · less than a minute left`);
@@ -795,6 +795,27 @@ describe("models other than Whisper", () => {
       { status: "loading" },
     ]);
   });
+  it("tell that they wait for their files, and that they go on", async () => {
+    state.bring.mockImplementation(async (_model, onProgress) => {
+      const loaded = 218_435_522;
+      for (const isInterrupted of [false, true, true, false])
+        onProgress(loaded, isInterrupted);
+      return files;
+    });
+    await request(loud(1), "spanish", "cohere");
+    const progress = messages().filter(({ type }) => type === "progress");
+    expect(
+      progress.map(({ progress }) => [
+        progress.progress,
+        progress.isInterrupted,
+      ]),
+    ).toEqual([
+      [50, undefined],
+      [50, true],
+      [50, undefined],
+      [undefined, undefined],
+    ]);
+  });
   it("tell when every word is said, window by window", async () => {
     await request(loud(50), "english", "cohere");
     const chunks = said.map(({ text, start, end }) => ({
@@ -809,9 +830,9 @@ describe("models other than Whisper", () => {
         .filter(({ type }) => type === "status")
         .map(({ message }) => message),
     ).toEqual([
-      "Transcribing audio on your device… 0%",
-      "Transcribing audio on your device… 40%",
-      "Transcribing audio on your device… 80%",
+      "Listening… 0%",
+      "Listening… 40%",
+      "Listening… 80%",
       "Finishing transcript…",
     ]);
     expect(messages().at(-1)).toMatchObject({

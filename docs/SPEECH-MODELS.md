@@ -52,7 +52,7 @@ A model runs on the processor, in a worker of the browser. It uses up to four co
 | Whisper Base      | [`1846881b…`](https://huggingface.co/onnx-community/whisper-base/tree/1846881b6b3a3024392c1eea3ad983695bc23925)             |
 | Whisper Tiny      | [`ff417702…`](https://huggingface.co/onnx-community/whisper-tiny/tree/ff4177021cc41f7db950912b73ea4fdf7d01d8e7)             |
 
-Big files break off on bad connections. ClipRune then goes on where it was (`model-files.ts`), and keeps a file only when it is complete.
+Big files break off on bad connections. ClipRune then goes on where it was (`model-files.ts`), and gives up only after five minutes in which nothing has come. A file is kept when it is complete.
 
 Browsers without a streaming audio decoder have to decode all of the sound at once. There, the limit is 20 minutes and 100 MiB, and ClipRune says so.
 

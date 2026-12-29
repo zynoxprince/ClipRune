@@ -80,6 +80,27 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe("what a speech job says about its model", () => {
+  it("is how much of it is here, and whether it has to wait", () => {
+    const { worker, options } = start();
+    const tell = (progress: object) =>
+      worker.emit({
+        type: "progress",
+        progress: { status: "progress", ...progress },
+      });
+    tell({ progress: 38.6 });
+    tell({ progress: 39, isInterrupted: true });
+    tell({ status: "loading" });
+    worker.emit({ type: "status", message: "Listening… 0%" });
+    expect(options.onStatus.mock.calls).toEqual([
+      ["Downloading speech model… 39%"],
+      ["Downloading speech model… 39% · interrupted, trying again"],
+      ["Loading speech model…"],
+      ["Listening… 0%", true],
+    ]);
+  });
+});
+
 describe("speech job ownership", () => {
   it("sends the source without materializing PCM and releases its worker after success", async () => {
     const job = start();

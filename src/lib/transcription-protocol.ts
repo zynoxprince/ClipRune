@@ -50,6 +50,8 @@ export type TranscriptionResponse = { jobId: string } & (
         status: string;
         /** In percent, and in bytes, of one file. */
         progress?: number;
+        /** The connection has broken, and it tries again. */
+        isInterrupted?: boolean;
         file?: string;
         loaded?: number;
       };

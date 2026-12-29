@@ -19,7 +19,8 @@ type TranscriptionJobOptions = {
   language: string;
   model: SpeechModelId;
   signal: AbortSignal;
-  onStatus?: (message: string) => void;
+  /** Gets what happens, and whether the model is listening by now. */
+  onStatus?: (message: string, isListening?: boolean) => void;
   onPartial?: (part: PartialTranscription) => void;
   onWaveform?: (waveform: Waveform) => void;
 };
@@ -137,14 +138,14 @@ export async function runTranscriptionJob({
             const progress = data.progress;
             onStatus?.(
               progress.status === "progress"
-                ? `Downloading speech model… ${Math.round(Math.max(0, Math.min(100, progress.progress ?? 0)))}%`
+                ? `Downloading speech model… ${Math.round(Math.max(0, Math.min(100, progress.progress ?? 0)))}%${progress.isInterrupted ? " · interrupted, trying again" : ""}`
                 : "Loading speech model…",
             );
             return;
           }
           case "status":
             nativeStarted = true;
-            onStatus?.(data.message);
+            onStatus?.(data.message, true);
             return;
           case "partial":
             nativeStarted = true;

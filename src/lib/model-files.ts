@@ -1,4 +1,4 @@
-import { isOffline } from "./connection";
+import { isOffline, missingTool } from "./connection";
 import type { SpeechModel } from "./speech-models";
 
 /** Where Transformers.js keeps what it has downloaded, and so does this. */
@@ -10,18 +10,35 @@ export const addressOf = (
   path: string,
 ): string => `https://huggingface.co/${repository}/resolve/${revision}/${path}`;
 
-/** How often a connection may break without anything coming in between. */
-const MAX_ATTEMPTS = 5;
-/** Before trying again; tests shrink it. */
-export const downloadPolicy = { baseDelayMs: 1000 };
+/**
+ * Seconds to wait before trying again, as long as nothing comes in between.
+ * They are five minutes in all: enough for a computer to find its network
+ * again, or for a server that wants to be left alone for a while.
+ */
+const WAITS = [1, 2, 4, 8, 15, 30, 30, 30, 30, 30, 30, 30, 30, 30];
+/** Half a minute is enough to see that a server cannot be reached at all. */
+const FIRST_WAITS = 5;
+/** How long such a second takes; tests shrink it. */
+export const downloadPolicy = { secondMs: 1000 };
 /** There is no use in asking for it again. */
 class RefusedError extends Error {}
+/** What people can do about it. Browsers only speak of a network error. */
+const explain = (error: unknown) =>
+  error instanceof TypeError
+    ? new Error(missingTool("This speech model"), { cause: error })
+    : error;
 
+/** How much is here, and whether it is waiting for more right now. */
+type OnProgress = (bytes: number, isInterrupted?: boolean) => void;
 /** Goes on where it was when a connection breaks, as these files are big. */
 function download(
   url: string,
   size: number,
-  onProgress: (bytes: number) => void,
+  /** Something else has come from there before. */
+  isReachable: boolean,
+  onProgress: OnProgress,
+  /** Whoever reads the stream may only get to know that it has broken off. */
+  onFailure: (reason: unknown) => void,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
   let reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>> | undefined;
   let loaded = 0;
@@ -36,9 +53,12 @@ function download(
     });
     const { ok, status, body } = response;
     if (!ok || !body) {
-      const message = `The speech model could not load (${status}).`;
       const isBusy = status === 429 || status >= 500;
-      throw isBusy ? new Error(message) : new RefusedError(message);
+      throw isBusy
+        ? new Error(
+            `The server with the speech models is busy (${status}). Try again in a few minutes.`,
+          )
+        : new RefusedError(`The speech model could not load (${status}).`);
     }
     known = status === 206 ? 0 : loaded;
     return body.getReader();
@@ -63,10 +83,19 @@ function download(
           void reader?.cancel().catch(() => {});
           reader = undefined;
           const isHopeless =
-            error instanceof RefusedError || (!loaded && isOffline());
-          if (isHopeless || ++attempts >= MAX_ATTEMPTS) throw error;
+            error instanceof RefusedError ||
+            (!loaded && isOffline()) ||
+            (!loaded && !isReachable && attempts >= FIRST_WAITS);
+          const wait = isHopeless ? undefined : WAITS[attempts++];
+          if (wait === undefined) {
+            const reason = explain(error);
+            onFailure(reason);
+            throw reason;
+          }
+          // Most connections are back before anybody could read about it.
+          if (attempts > 1) onProgress(loaded, true);
           await new Promise((resolve) =>
-            setTimeout(resolve, downloadPolicy.baseDelayMs * attempts),
+            setTimeout(resolve, wait * downloadPolicy.secondMs),
           );
         }
       if (loaded === size) controller.close();
@@ -101,7 +130,7 @@ export type ModelFiles = {
 export async function getModelFiles(
   model: SpeechModel,
   /** Gets how much of the model is here, while some of it comes. */
-  onProgress: (bytes: number) => void,
+  onProgress: OnProgress,
 ): Promise<ModelFiles> {
   const sizes = Object.entries(model.files);
   const files = new Map<string, ModelFile>();
@@ -119,19 +148,34 @@ export async function getModelFiles(
     before += size;
     if (!files.has(path)) {
       const url = addressOf(model, path);
+      let failure: unknown;
       const come = () =>
-        new Response(download(url, size, (bytes) => onProgress(start + bytes)));
-      if (isKept)
-        try {
-          await store.put(url, come());
-        } catch (error) {
-          // There was less space than the browser had thought.
-          if (!(error instanceof Error && error.name === "QuotaExceededError"))
-            throw error;
-        }
+        new Response(
+          download(
+            url,
+            size,
+            start > 0,
+            (bytes, ...rest) => onProgress(start + bytes, ...rest),
+            (reason) => (failure = reason),
+          ),
+        );
+      try {
+        if (isKept) await store.put(url, come());
+      } catch (error) {
+        // There was less space than the browser had thought.
+        const isFull =
+          error instanceof Error && error.name === "QuotaExceededError";
+        if (failure || !isFull) throw failure ?? error;
+      }
+      const kept = isKept ? await store.match(url) : undefined;
       files.set(
         path,
-        (isKept && (await store.match(url))) || (await come().blob()),
+        kept ??
+          (await come()
+            .blob()
+            .catch((error) => {
+              throw failure ?? error;
+            })),
       );
     }
   }

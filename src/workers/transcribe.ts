@@ -193,7 +193,7 @@ self.onmessage = async (event: MessageEvent<TranscriptionRequest>) => {
 };
 
 const isWhisper = ({ id }: SpeechModel) => id === "base" || id === "tiny";
-const LISTENING = "Transcribing audio on your device…";
+const LISTENING = "Listening…";
 const FINISHING = "Finishing transcript…";
 
 async function prepareWhisper(
@@ -250,14 +250,19 @@ async function prepareWhisper(
 /** Gets the files of any other model, which stay in this browser as well. */
 async function bringModel(model: SpeechModel, tell: Tell) {
   let last = -1;
+  let waits = false;
   try {
-    return await getModelFiles(model, (loaded) => {
+    return await getModelFiles(model, (loaded, isInterrupted = false) => {
       const progress = Math.floor((loaded / model.modelDownloadBytes) * 100);
-      if (progress === last) return;
+      if (progress === last && isInterrupted === waits) return;
       last = progress;
+      waits = isInterrupted;
       tell({
         type: "progress",
-        progress: { status: "progress", file: model.id, loaded, progress },
+        progress: {
+          ...{ status: "progress", file: model.id, loaded, progress },
+          ...(isInterrupted && { isInterrupted }),
+        },
       });
     });
   } catch (error) {
