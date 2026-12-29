@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef, useId, type ReactNode } from "react";
+import { useRef, useId, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useModal } from "./use-modal";
 export function Dialog({
   title,
   children,
@@ -16,11 +17,7 @@ export function Dialog({
   const titleId = useId();
   /** What somebody was using when they pressed Escape. */
   const focused = useRef<Element>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
+  useModal(ref);
   return (
     <dialog
       ref={ref}

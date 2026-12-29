@@ -1,0 +1,74 @@
+.more {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.more + .more {
+  margin-top: 8px;
+}
+
+.more summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.more summary::-webkit-details-marker {
+  display: none;
+}
+
+.more summary:hover {
+  background: var(--raised);
+}
+
+.more summary span {
+  flex: none;
+}
+
+.more summary small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more summary svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.more small + svg {
+  margin-left: 0;
+}
+
+.more[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.body {
+  padding: 2px 14px 16px;
+}
+
+.body > :global(.field-label):first-child {
+  margin-top: 6px;
+}
+
+.body > :global(.hint):last-child,
+.body > :global(.segmented):last-child {
+  margin-bottom: 0;
+}

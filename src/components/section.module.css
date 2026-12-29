@@ -1,0 +1,105 @@
+/* A list of names as long as nobody needs what is behind them. */
+.section {
+  border-top: 1px solid var(--line);
+}
+
+.section h3 {
+  margin: 0;
+  font-family: inherit;
+  /* Below what stays at the top of a tool. */
+  scroll-margin-top: 56px;
+}
+
+/* It is only focused to go on from here. */
+.section h3:focus {
+  outline: none;
+}
+
+.section h3 button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+/* Below what stays at the top of a tool. */
+.section h3 button {
+  scroll-margin-top: 56px;
+}
+
+.section h3 span {
+  flex: none;
+}
+
+.section h3 small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section h3 .changed {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.section h3 .problem {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.section h3 svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.section h3 small + svg {
+  margin-left: 0;
+}
+
+.section h3 button:hover svg {
+  color: var(--ink);
+}
+
+.section h3 [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.body {
+  padding: 2px 0 20px;
+}
+
+/* What it begins with needs no room above, and the last thing none below. */
+.body > :global(.field-label):first-child,
+.body > :global(.range-heading):first-child {
+  margin-top: 4px;
+}
+
+.body > :global(.hint):last-child,
+.body > :global(.segmented):last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .section h3 button {
+    min-height: 52px;
+    font-size: 14.5px;
+  }
+
+  .section h3 small {
+    font-size: 13px;
+  }
+}

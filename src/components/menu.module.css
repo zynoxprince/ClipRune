@@ -1,0 +1,105 @@
+/* The browser shows it above everything else. Its place comes from the button. */
+.menu {
+  inset: auto;
+  width: max-content;
+  min-width: 210px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 40px var(--shadow);
+}
+
+/* Its items come a moment later, and then it finds its place. */
+.menu:empty {
+  visibility: hidden;
+}
+
+.group + .group {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+
+.title {
+  padding: 7px 10px 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+
+.item > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.item > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+
+.item small {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.item:hover,
+.item:focus {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.item:focus-visible {
+  outline-offset: -2px;
+}
+
+.item[aria-disabled] {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.removes,
+.removes:hover,
+.removes:focus,
+.removes > svg {
+  color: var(--danger);
+}
+
+.keys {
+  flex: none;
+  margin-left: 14px;
+}
+
+@media (max-width: 760px) {
+  .item {
+    min-height: 44px;
+    font-size: 14.5px;
+  }
+
+  /* Phones have no keys to show. */
+  .keys {
+    display: none;
+  }
+}

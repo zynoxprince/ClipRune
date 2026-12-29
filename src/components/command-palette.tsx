@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { searchCommands, type Command } from "@/lib/commands";
 import { ShortcutKeys } from "./shortcut-keys";
+import { useModal } from "./use-modal";
 import styles from "./command-palette.module.css";
 
 /** Enough to scroll through; typing narrows it down further. */
@@ -49,11 +50,7 @@ export function CommandPalette({
       ].slice(0, MAX_RESULTS),
     [commands, searchCaptions, typed],
   );
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
+  useModal(dialog);
   useEffect(() => {
     list.current
       ?.querySelector('[aria-selected="true"]')
