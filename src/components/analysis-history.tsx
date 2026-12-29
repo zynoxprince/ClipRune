@@ -91,7 +91,10 @@ export function AnalysisHistory({
         <div className="panel-empty">
           <Sparkles size={28} />
           <h3>Your next good idea starts here.</h3>
-          <p>Choose Find clips, then With AI, to start your history.</p>
+          <p>
+            Choose Find clips, then With AI under “Where and how many”, to start
+            your history.
+          </p>
         </div>
       ) : (
         <div className="analysis-history">
@@ -203,10 +206,10 @@ export function AnalysisHistory({
         </div>
       )}
       <p className="hint">
-        History stays on this device and is included in project backups.
-        Download result JSON archives to read outside ClipRune; use project
-        Backup to restore editable projects. Provider-reported costs may be
-        unavailable; check OpenRouter for your final bill.
+        History stays on this device and is included in project backups. Result
+        JSON archives are for reading outside ClipRune; to go on editing
+        elsewhere, download a backup of the project. Provider-reported costs may
+        be unavailable; check OpenRouter for your final bill.
       </p>
     </Dialog>
   );

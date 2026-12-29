@@ -17,8 +17,6 @@ import { RUN_UP, WordPicker, type PlaceInClip } from "./word-picker";
 import list from "./clip-items.module.css";
 import styles from "./bleep-controls.module.css";
 
-/** Where the command menu goes. */
-export const BLEEPS_ID = "bleep-words";
 const NO_WORDS: readonly string[] = [];
 /** More of them at once would only be in the way of everything else. */
 const FEW = 4;
@@ -403,7 +401,7 @@ export function BleepPicker({
       visible={visible}
       purpose="bleep"
       label="Words to bleep in this clip"
-      hint="Press a word to bleep it in every clip, and again to hear it. Drag across words to bleep a whole phrase."
+      hint="Press or drag across words to bleep them in every clip."
       time={time}
       playing={playing}
       onChange={(first, final, isLeftOut) => {

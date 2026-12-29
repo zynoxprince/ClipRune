@@ -1,17 +1,4 @@
+/* Another way to get pictures, below those that are there. */
 .model {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  margin-top: 26px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-
-.model h4 {
-  margin: 0;
-  font-size: 13px;
-}
-
-.model p {
-  margin: 0;
+  margin-top: 22px;
 }

@@ -4,12 +4,14 @@ import type { Clip, Cue, Project, Word } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { fakeSpeech } from "./helpers/speech";
 import { backup, openTalk } from "./helpers/talk";
+import { fromMenu } from "./helpers/menu";
+import { captionCount } from "./helpers/captions";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 /** Compares captions with a text. That is where it begins if there is one. */
 async function openText(page: Page) {
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   await button(page, "What was read").click();
 }
 const dialog = (page: Page) =>
@@ -158,7 +160,7 @@ test("a place can be heard before somebody decides", async ({
   page,
 }, testInfo) => {
   await openMisheard(page, testInfo, { script: SCRIPT });
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   await button(page, "Hear “can” at 00:05.0").click();
   const stop = button(page, "Stop “can” at 00:05.0");
   await expect(stop).toBeVisible();
@@ -243,7 +245,7 @@ test("a pasted text gets its times from the voice", async ({ page }) => {
   await button(page, "Download model & transcribe").click();
   await speech.finish();
   await expect(toast(page)).toContainText(
-    "Added 4 caption segments, with one misheard word corrected by your script.",
+    "Added 4 captions, with one misheard word corrected by your script.",
   );
   await expect
     .poll(() => captions(page))
@@ -263,12 +265,12 @@ test("a pasted text gets its times from the voice", async ({ page }) => {
       "is free and there is no",
       "catch at all",
     ]);
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   await expect(text(page)).toHaveValue(/^Nobody tells you this: ClipRune/);
   await expect(choice(page, "clip rune", "ClipRune")).toBeChecked();
   await button(page, "Close dialog").click();
   await button(page, "Undo").click();
-  await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
+  await expect(captionCount(page, 0)).toBeVisible();
   await expect(button(page, "Undo")).toBeDisabled();
   await button(page, "Redo").click();
   await button(page, "Redo").click();
@@ -292,7 +294,7 @@ test("a cloud model listens to somebody who reads a script", async ({
     await route.fulfill({ json: { text: "", words } });
   });
   await openTalk(page, testInfo, { script: SCRIPT });
-  await button(page, "AI settings").first().click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("sk-test");
   await button(page, "Save settings").click();
   await button(page, "Transcript").click();
@@ -339,7 +341,7 @@ test("a long list begins with the words that come first", async ({
     words: undefined,
     script: days.map(say(300)).join(" "),
   });
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   const rows = dialog(page).getByRole("listitem");
   await expect(rows).toHaveCount(60);
   await expect(rows.first()).toContainText(
@@ -384,16 +386,16 @@ for (const [name, viewport] of [
         );
         expect(wide).toBeLessThanOrEqual(0);
       };
-      await expect(button(page, "Correct misheard words")).toBeInViewport({
+      await expect(button(page, "More for captions")).toBeInViewport({
         ratio: 1,
       });
       await check(".editor");
-      await button(page, "Correct misheard words").click();
+      await fromMenu(page, "Correct misheard words", "More for captions");
       await expect(choice(page, "can", "can't")).toBeVisible();
       await check("dialog");
       await button(page, "Close dialog").click();
 
-      await button(page, "Replace").click();
+      await fromMenu(page, "Replace all captions", "More for captions");
       await page.getByLabel("Or paste a transcript").fill(SCRIPT);
       await expect(button(page, "Use transcript")).toBeInViewport({ ratio: 1 });
       await check("dialog");

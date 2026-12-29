@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { fromMenu } from "./helpers/menu";
 
 test("oversized captions are rejected without replacing the transcript", async ({
   page,
@@ -9,7 +10,7 @@ test("oversized captions are rejected without replacing the transcript", async (
   const original = await page
     .getByLabel("Caption 1", { exact: true })
     .inputValue();
-  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Or paste a transcript").fill("x".repeat(20001));
   await dialog

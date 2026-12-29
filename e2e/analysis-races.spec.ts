@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { fromMenu } from "./helpers/menu";
 test("late analysis persistence preserves newer edits and the active dialog", async ({
   page,
 }) => {
@@ -26,7 +27,7 @@ test("late analysis persistence preserves newer edits and the active dialog", as
   }`);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore a sample" }).click();
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-race-key-12345");
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.route("**/api/analyze", (route) =>
@@ -55,7 +56,7 @@ test("late analysis persistence preserves newer edits and the active dialog", as
   )
     await page.getByRole("button", { name: "Close dialog" }).click();
   await page.getByLabel("Project name").fill("Edited while saving AI results");
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.waitForFunction("window.__delayedCompletionReturned === true");
   await expect(
     page.getByRole("dialog", { name: "Your AI, your choice" }),

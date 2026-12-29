@@ -1,8 +1,17 @@
-.summary {
+.summary,
+.none {
   border-radius: 9px;
   background: var(--tint);
   color: var(--tint-ink);
   font-size: 12.5px;
+}
+
+/* As high as the line that takes its place. */
+.none {
+  margin: 0;
+  padding: 9px 13px;
+  background: var(--sunken);
+  color: var(--muted);
 }
 
 .summary summary {
@@ -10,7 +19,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 13px;
+  padding: 9px 13px;
   border-radius: 9px;
   list-style: none;
   cursor: pointer;

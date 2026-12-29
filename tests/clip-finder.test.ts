@@ -3,6 +3,7 @@ import {
   CLIP_LENGTHS,
   DEFAULT_FINDER,
   finderPlace,
+  isShort,
   lengthProblem,
   parseFinder,
   serializeFinder,
@@ -64,6 +65,12 @@ describe("clip finder options", () => {
     expect(finderPlace({}, false)).toBe("device");
     expect(finderPlace({}, true)).toBe("ai");
     expect(finderPlace({ place: "device" }, true)).toBe("device");
+  });
+
+  it("takes a video of up to three minutes for a clip already", () => {
+    expect(isShort({ duration: 12 })).toBe(true);
+    expect(isShort({ duration: 180 })).toBe(true);
+    expect(isShort({ duration: 180.1 })).toBe(false);
   });
 
   it("explains lengths that cannot work", () => {

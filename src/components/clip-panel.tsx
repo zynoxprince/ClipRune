@@ -25,6 +25,7 @@ export function ClipPanel({
   busy,
   canFind,
   polishing,
+  awaited,
   search,
   clipActions,
   transcript,
@@ -43,6 +44,8 @@ export function ClipPanel({
   canFind: boolean;
   /** What has to happen before clips can be polished, while it does. */
   polishing?: string;
+  /** Clips are looked for as soon as the captions are there. */
+  awaited: boolean;
   /** Faces are looked for in the background. */
   search?: ClipSearchStatus;
   clipActions: ClipActions;
@@ -95,10 +98,10 @@ export function ClipPanel({
         <ClipList
           project={project}
           selectedId={selectedId}
-          time={time}
           stills={stills}
           canFind={canFind}
           polishing={polishing}
+          awaited={awaited}
           search={search && <FollowStatus {...search} />}
           actions={clipActions}
         />

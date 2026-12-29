@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fromMenu } from "./helpers/menu";
+import { captionCount } from "./helpers/captions";
 
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 
@@ -129,13 +131,14 @@ async function importVideo(page: Page) {
 }
 
 async function openTranscript(page: Page, hasCaptions = false) {
-  await page
-    .getByRole("button", {
-      name: hasCaptions ? "Replace" : "Add transcript",
-      exact: true,
-    })
-    .first()
-    .click();
+  if (hasCaptions)
+    await fromMenu(page, "Replace all captions", "More for captions");
+  else
+    await page
+      .getByRole("button", {
+        name: /^(Add transcript|Use a transcript instead)$/,
+      })
+      .click();
 }
 
 async function startTranscription(page: Page, hasCaptions = false) {
@@ -246,7 +249,7 @@ async function readBackup(page: Page) {
     predicate: (download) =>
       download.suggestedFilename().endsWith(".cliprune.json"),
   });
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const download = await pending;
   const project: {
     name: string;
@@ -297,7 +300,7 @@ test("late speech completion downloads its SRT without replacing newer captions"
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     newerCaption,
   );
-  await expect(page.getByText("1 segments", { exact: true })).toBeVisible();
+  await expect(captionCount(page, 1)).toBeVisible();
   expect(
     await page.evaluate(
       () =>
@@ -368,7 +371,7 @@ test("cancelling audio preparation queues a restart until the native decode fini
 }) => {
   await installSpeechHarness(page, { gateFirstDecode: true });
   await importVideo(page);
-  await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
+  await expect(captionCount(page, 0)).toBeVisible();
   await startTranscription(page);
   await page.waitForFunction(
     () => (window as unknown as SpeechHarnessWindow).__firstDecodeReady,
@@ -396,7 +399,9 @@ test("cancelling audio preparation queues a restart until the native decode fini
     }),
   ).toEqual({ decodes: 1, workers: 2 });
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Getting ready to listen…" }),
+  ).toBeVisible();
 
   await page.evaluate(() =>
     (window as unknown as SpeechHarnessWindow).__releaseFirstDecode(),
@@ -412,7 +417,6 @@ test("cancelling audio preparation queues a restart until the native decode fini
     }),
   ).toEqual({ decodes: 2, workers: 2 });
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await completeWorker(page, 1, "Only the restarted transcription completes.");
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
@@ -479,9 +483,7 @@ test("removing the active source cancels speech and ignores its late waveform an
     downloads.push(download.suggestedFilename()),
   );
 
-  await page
-    .getByRole("button", { name: "Device storage", exact: true })
-    .click();
+  await fromMenu(page, "Device storage");
   await page
     .getByRole("button", { name: "Remove video copy", exact: true })
     .click();
@@ -536,7 +538,7 @@ test("reopening the same project ignores the previous editor's speech events", a
     .getByRole("button", { name: "Back to projects", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+    page.getByRole("heading", { name: "Your projects" }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -590,7 +592,7 @@ test("background speech progress stays visible and can be cancelled from the mob
   await expect(
     page.getByText("Transcribing on your device", { exact: true }),
   ).toBeVisible();
-  const message = "Transcribing audio on your device… window 2 of 10";
+  const message = "Listening… window 2 of 10";
   await page.evaluate((message) => {
     const worker = (window as unknown as SpeechHarnessWindow)
       .__speechWorkers[0];
@@ -763,7 +765,7 @@ test("reattaching a failed speech source and changing editor sessions clear scop
     .getByRole("button", { name: "Back to projects", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+    page.getByRole("heading", { name: "Your projects" }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Open test-video", exact: true })
@@ -835,6 +837,7 @@ test("speech model and language survive fallback and reopening an active job", a
     .getByRole("button", { name: "Clips", exact: true })
     .click();
   await openTranscript(page);
+  await page.getByRole("button", { name: "Transcribe audio" }).click();
   await expect(page.getByLabel("Speech model", { exact: true })).toHaveValue(
     "indic",
   );
@@ -939,7 +942,7 @@ test("a transcription that ends early leaves its captions to use", async ({
   // Words that arrive too late change nothing.
   await hear(1, 80, 90);
   await page.getByRole("button", { name: "Use them" }).click();
-  await expect(page.getByText("8 segments", { exact: true })).toBeVisible();
+  await expect(captionCount(page, 8)).toBeVisible();
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     "Heard at 0.",
   );
@@ -959,6 +962,6 @@ test("a transcription that ends early leaves its captions to use", async ({
   expect(accessibility.violations).toEqual([]);
   await page.getByRole("button", { name: "Use them" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("9 segments", { exact: true })).toBeVisible();
+  await expect(captionCount(page, 9)).toBeVisible();
   expect(await awake()).toBe(0);
 });

@@ -1,13 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
+import { fromMenu } from "./helpers/menu";
 
 const dialog = (page: Page) =>
   page.getByRole("dialog", { name: "Translate captions" });
 /** Lets a model translate, whatever else this browser can do. */
 async function openTranslation(page: Page) {
-  await page
-    .getByRole("button", { name: "Translate captions", exact: true })
-    .click();
+  await fromMenu(page, "Translate captions", "More for captions");
   await dialog(page).getByRole("button", { name: "AI", exact: true }).click();
 }
 
@@ -16,11 +15,11 @@ test("translation survives partial failure and refresh, preserves timing, and su
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore a sample" }).click();
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-translation-key");
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
-  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   const srt = Array.from(
     { length: 40 },
     (_, i) =>
@@ -63,7 +62,7 @@ test("translation survives partial failure and refresh, preserves timing, and su
     page.getByRole("button", { name: "Use the 30 that are done" }),
   ).toBeEnabled();
   await page.reload();
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-translation-key");
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
@@ -79,6 +78,7 @@ test("translation survives partial failure and refresh, preserves timing, and su
   await expect(
     page.getByLabel("Caption 40 in Spanish", { exact: true }),
   ).toHaveValue("Línea 40");
+  await inSpanish.click();
   await expect(
     page.getByLabel("Caption 1 start seconds", { exact: true }),
   ).toHaveValue("0");
@@ -100,7 +100,7 @@ test("translation survives partial failure and refresh, preserves timing, and su
   ).toHaveValue("Línea 40");
   expect(lengths).toHaveLength(3);
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const file = await download;
   const project = JSON.parse(await fs.readFile((await file.path())!, "utf8"));
   expect(project.translations[0].translated).toHaveLength(40);
@@ -147,7 +147,7 @@ test("whoever adds a key for a translation comes back to it", async ({
   ).toBeEnabled();
   await page.getByRole("button", { name: "Close dialog" }).click();
   // Nobody who opens the settings for something else ends up there.
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.getByRole("button", { name: "Close dialog" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 });
@@ -157,7 +157,7 @@ test("translation cancellation retains originals and refuses to overwrite later 
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore a sample" }).click();
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-translation-key");
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.getByRole("button", { name: "Transcript", exact: true }).click();

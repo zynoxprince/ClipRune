@@ -8,18 +8,12 @@ import {
   useState,
 } from "react";
 import {
-  ArrowUpRight,
   Film,
   LoaderCircle,
-  Moon,
   Play,
   Scissors,
-  Settings2,
-  ShieldCheck,
   SlidersHorizontal,
-  Sun,
   Upload,
-  WifiOff,
 } from "lucide-react";
 import {
   type Project,
@@ -145,6 +139,7 @@ import {
   type HistoryEntry,
 } from "@/lib/edit-history";
 import { FRAME_STEP, LARGE_STEP, SMALL_STEP } from "@/lib/shortcuts";
+import { openSection, type SectionId } from "@/lib/open-sections";
 import type { ShortcutId } from "@/lib/shortcuts";
 import { MAX_SPEECH_BYTES as MAX_IMPORT_BYTES } from "@/lib/speech-limits";
 import {
@@ -157,6 +152,7 @@ import {
 } from "@/lib/emphasis";
 import {
   DEFAULT_FINDER,
+  isShort,
   parseFinder,
   serializeFinder,
   type FinderOptions,
@@ -197,7 +193,13 @@ import {
 import { listenedTo } from "@/lib/excerpts";
 import { replaceCaptions, speakersIn } from "@/lib/speakers";
 import { overdubbed } from "@/lib/talked-over";
-import { isAim, isReshaped, keepAims, swapViews } from "@/lib/reframe";
+import {
+  followProject,
+  isAim,
+  isReshaped,
+  keepAims,
+  swapViews,
+} from "@/lib/reframe";
 import { scenesOf, withScenes } from "@/lib/scenes";
 import type { Style } from "@/lib/style-templates";
 import { startingStyle, startWith } from "@/lib/starting-style";
@@ -263,7 +265,7 @@ import { useVoicePreview } from "./use-voice-over";
 import { VideosDialog } from "./videos-dialog";
 import { VoiceDialog } from "./voice-dialog";
 import { useWorkTitle } from "./use-work-title";
-import { CommandButton, CommandPalette } from "./command-palette";
+import { CommandPalette } from "./command-palette";
 import { HelpDialog, ShortcutsDialog } from "./help-dialogs";
 import { cannotDirect, hasTwoViews, planAgain } from "@/lib/direct-views";
 import { cannotFollow, describeSearch } from "@/lib/follow-faces";
@@ -274,19 +276,20 @@ import { EditorHeader } from "./editor-header";
 import type { TextId, WrittenTexts } from "./preview-handles";
 import { PreviewPanel } from "./preview-panel";
 import { SeparateDialog } from "./separate-dialog";
-import { Sidebar } from "./sidebar";
+import { UndoRedo } from "./undo-redo";
 import { useTheme } from "./use-theme";
 import {
   captionCommands,
   dashboardCommands,
   editorCommands,
+  toolOf,
   type StudioDialog,
 } from "./studio-commands";
 import type { Waveform } from "@/lib/waveform";
 import { ClipPanel, type ClipPanelTab } from "./clip-panel";
-import { BLEEPS_ID } from "./bleep-controls";
 import { CAPTION_SPEAKERS_ID } from "./caption-speakers";
 import { goOnAt } from "./go-on-at";
+import { showSection } from "./section";
 import { SPEAKERS_ID } from "./speaker-list";
 import { Dashboard } from "./dashboard";
 import {
@@ -321,6 +324,8 @@ const momentWithin = (clip: Clip | undefined, moment?: number) =>
 /** It is the same dialog, which begins with a file or with the sound. */
 const isAboutCaptions = (modal: string | null) =>
   modal === "transcript" || modal === "listen";
+/** Seconds of a source that ClipRune listens to without being asked. */
+const QUICK_TO_HEAR = 30 * 60;
 const misheard = (count: number) =>
   count === 1 ? "one misheard word" : `${count} misheard words`;
 /** The tools for what somebody clicks on the picture. */
@@ -328,6 +333,19 @@ const TOOL_OF: Record<TextId, InspectorTab> = {
   headline: "text",
   caption: "captions",
   wave: "effects",
+};
+const SECTION_OF: Partial<Record<TextId, SectionId>> = {
+  caption: "captions.look",
+  wave: "effects.wave",
+};
+
+/** A project that has just been made of a file. */
+type Begun = {
+  id: string;
+  /** This device has room for it. */
+  saved: boolean;
+  /** It is what somebody sees now. */
+  isOpen: boolean;
 };
 
 export function Studio() {
@@ -356,6 +374,8 @@ export function Studio() {
       imageQuality: DEFAULT_IMAGE_QUALITY,
     });
   const [batchClip, setBatchClip] = useState<string>();
+  /** Somebody only wants to have captions, for all of a short video. */
+  const asOneClip = useRef(false);
   /** The next export begins with a file that has no picture. */
   const [onlySound, setOnlySound] = useState(false);
   const [toast, setToast] = useState<Notice | null>(null),
@@ -512,6 +532,12 @@ export function Studio() {
       setToast((current) => (current === notice ? null : current)),
     [],
   );
+  /** What is offered about a project means nothing once it is closed. */
+  const withdrawOffers = useCallback(
+    () =>
+      setToast((current) => (current?.undo || current?.offer ? null : current)),
+    [],
+  );
   const inDialog = useRef(false);
   useEffect(() => {
     inDialog.current = modal !== null;
@@ -625,6 +651,16 @@ export function Studio() {
   const releaseGeneration = useCallback((id: string) => {
     generationReservations.current.delete(id);
   }, []);
+  /** Where a project opens: at its clips, or at what it takes to get some. */
+  const showBeginning = useCallback(
+    ({ clips }: Project) => {
+      setSelectedId(clips[0]?.id ?? null);
+      showTime(clips[0]?.start ?? 0);
+      setTab(clips.length ? "clips" : "transcript");
+      setMobilePane(clips.length ? "preview" : "clips");
+    },
+    [showTime],
+  );
   useEffect(() => {
     let mounted = true;
     const initialEpoch = editorEpoch.current;
@@ -688,8 +724,7 @@ export function Studio() {
               setSourceUrl(
                 stored.media ? URL.createObjectURL(stored.media) : undefined,
               );
-              setSelectedId(stored.project.clips[0]?.id ?? null);
-              showTime(stored.project.clips[0]?.start ?? 0);
+              showBeginning(stored.project);
               if (new URL(window.location.href).searchParams.has("run"))
                 setModal("history");
               else if (
@@ -710,7 +745,7 @@ export function Studio() {
     return () => {
       mounted = false;
     };
-  }, [notify, replaceProject, setSourceMedia, showTime]);
+  }, [notify, replaceProject, setSourceMedia, showBeginning]);
   useEffect(() => {
     if (
       !project ||
@@ -788,10 +823,23 @@ export function Studio() {
     },
     [commit, notify, mutationError, selectedId],
   );
-  /** Phones show the tools in place of the picture. */
-  function showTool(tool: InspectorTab) {
+  /** Shows a tool, with the part of it that somebody has come for. */
+  function showTool(tool: InspectorTab, section?: SectionId) {
+    if (section) openSection(section);
     setInspector(tool);
+    // Phones show the tools in place of the picture.
     setMobilePane("style");
+  }
+  /** Goes to a part of a tool, for whoever has asked for it by its name. */
+  function goToSection(section: SectionId) {
+    setInspector(toolOf(section));
+    setMobilePane("style");
+    showSection(section);
+  }
+  /** Shows another list, but takes nobody away from what they write. */
+  function turnTo(tab: ClipPanelTab) {
+    const field = document.activeElement;
+    if (!field?.matches(".content-panel :is(input, textarea)")) setTab(tab);
   }
   function showTranscript() {
     setTab("transcript");
@@ -884,7 +932,9 @@ export function Studio() {
     updateAlone,
     notify,
   });
-  useWakeLock(transcribing || listening.busy || !!search);
+  /** Somebody waits for what is heard. */
+  const isListening = transcribing || (listening.busy && !listening.canWait);
+  useWakeLock(isListening || !!search);
   useWorkTitle(
     transcribing
       ? workTitle("Transcribing", transcription.status)
@@ -956,7 +1006,8 @@ export function Studio() {
       if (error) throw new Error(error);
       if (!update({ clips: next.clips }))
         throw new Error("Could not apply the proposed focus points.");
-      changeScope("clip");
+      // The only clip there is has nothing to be told apart from.
+      if (current.clips.length > 1) changeScope("clip");
       setInspector("frame");
       notify(
         `Applied ${points.length} focus points to this clip. Undo restores its previous framing.`,
@@ -969,20 +1020,31 @@ export function Studio() {
   const listenAgain = useEffectEvent(() => {
     void listening.start({ canWait: true });
   });
+  /** Everybody wants to see its sound, and that only takes some seconds. */
+  const isQuickToHear =
+    !!media &&
+    !!project &&
+    !project.waveform &&
+    !attaching &&
+    project.duration <= QUICK_TO_HEAR &&
+    navigator.hardwareConcurrency >= 4;
+  const isForgotten =
+    !!unheard && unheard === media && !project?.waveform?.loudness;
   // Whenever nothing else is going on, until it is known.
   const isUnheard =
-    !!unheard &&
-    unheard === media &&
-    !project?.waveform?.loudness &&
+    (isForgotten || isQuickToHear) &&
+    !listening.busy &&
+    !listening.failure &&
     !talking &&
     !transcribing &&
     !search &&
     !faceFraming.session?.busy;
   useEffect(() => {
     if (!isUnheard) return;
-    const timer = setTimeout(() => listenAgain());
+    // The studio shows its pictures first.
+    const timer = setTimeout(() => listenAgain(), 800);
     return () => clearTimeout(timer);
-  }, [isUnheard]);
+  }, [isUnheard, media]);
   // Whoever talks needs a device that has nothing else to do.
   const makeRoom = useEffectEvent(() => void listening.givesWay());
   useEffect(() => {
@@ -1065,23 +1127,17 @@ export function Studio() {
     const item = selected?.sounds?.find((sound) => sound.id === id);
     effects.open(item?.id);
     if (item) bleeps.open();
-    showTool("sound");
+    showTool("sound", "sound.effects");
     if (item) seek(item.time);
   }
   /** The same for something that nobody gets to hear. */
   function openBleep(item: Hidden) {
     bleeps.open(bleepKey(item));
-    showTool("sound");
+    showTool("sound", "sound.bleeps");
     seek(item.start);
-  }
-  function showBleeps() {
-    showTool("sound");
-    goOnAt(BLEEPS_ID);
   }
   const listeningBlocked =
     transcribing || !!attaching || !!faceFraming.session?.busy;
-  /** Somebody waits for what is heard. */
-  const isListening = transcribing || (listening.busy && !listening.canWait);
   const sound = useSound({
     player: voice.player,
     project: voice.heard.project,
@@ -1161,8 +1217,14 @@ export function Studio() {
     if (videosHaveToWait()) return;
     // It is stored nowhere else anymore, so a browser may have cleaned it up.
     const reading = target.source.media.slice(0, 1).arrayBuffer();
+    // What is heard meanwhile is no edit, and must not be in the way.
+    const isSame = ({ id, updatedAt }: Project) =>
+      id === project.id && updatedAt === project.updatedAt;
     reading.then(
-      () => projectRef.current === project && step(target, forward),
+      () =>
+        projectRef.current &&
+        isSame(projectRef.current) &&
+        step(target, forward),
       () =>
         notify(
           `The ${sourceWord(project)}s from before are gone, so there is no way back to them.`,
@@ -1300,13 +1362,12 @@ export function Studio() {
       p,
       ...previous.filter((item) => item.id !== p.id),
     ]);
-    setSelectedId(p.clips[0]?.id ?? null);
-    showTime(p.clips[0]?.start ?? 0);
+    showBeginning(p);
     setSourceMedia(blob);
     setSourceUrl(blob ? URL.createObjectURL(blob) : undefined);
     setRefusal(undefined);
     setModal(null);
-    setTab(p.clips.length ? "clips" : "transcript");
+    withdrawOffers();
   }
   async function openSaved(id: string) {
     const request = ++navigationVersion.current;
@@ -1379,7 +1440,7 @@ export function Studio() {
   /** Starts a project with one file, and with what recorders heard meanwhile. */
   async function importWith(file: File, sounds: readonly File[]) {
     const begun = await importSource(file);
-    if (begun?.saved) goOnWith(sounds);
+    if (begun?.saved && begun.isOpen) goOnWith(sounds);
   }
   /** Finds out where they belong, once their videos are in the editor. */
   function goOnWith(sounds: readonly File[]) {
@@ -1392,13 +1453,14 @@ export function Studio() {
     file: File,
     /** What is known about it if it was recorded right here. */
     take?: Take,
-  ): Promise<{ id: string; saved: boolean } | undefined> {
+  ): Promise<Begun | undefined> {
     setRefusal(undefined);
     if (file.size > MAX_IMPORT_BYTES) {
       refuse("file", "Choose a file under 8 GB.");
       return;
     }
     setBusy(true);
+    const asked = navigationVersion.current;
     try {
       const read = await importing.run(({ converting }) =>
         readSourceFile(file, converting(file)),
@@ -1411,9 +1473,9 @@ export function Studio() {
       const made = take
         ? recordedProject(source, take)
         : importedProject(source, file.name);
-      const begun = await beginWith(made, media);
+      const begun = await beginWith(made, media, asked);
       const { length } = made.chapters ?? [];
-      if (length && begun.saved)
+      if (length && begun.saved && begun.isOpen)
         notify(`Its ${length} chapters came along.`, undefined, {
           label: "Show them",
           accept: showChapters,
@@ -1485,13 +1547,26 @@ export function Studio() {
     );
   }
   /** Opens a new project, also where this device cannot keep it. */
-  async function beginWith(made: Project, media: Blob) {
+  async function beginWith(
+    made: Project,
+    media: Blob,
+    /** Where somebody was when it was asked for. */
+    asked = navigationVersion.current,
+  ): Promise<Begun> {
     const p = startWith(made, await startingStyle());
     let saved = true;
     try {
       await saveProject(p, media);
     } catch {
       saved = false;
+    }
+    // Big files take a while. Whoever works on something else by now stays there.
+    if (saved && asked !== navigationVersion.current) {
+      notify(`“${p.name}” is ready.`, undefined, {
+        label: "Open it",
+        accept: () => void openSaved(p.id),
+      });
+      return { id: p.id, saved, isOpen: false };
     }
     await open(p, media);
     if (!saved && projectRef.current?.id === p.id) {
@@ -1502,12 +1577,12 @@ export function Studio() {
         `${p.audioOnly ? "Recording" : "Video"} could not be saved to browser storage. You can still edit it; download a project backup before leaving.`,
       );
     }
-    return { id: p.id, saved };
+    return { id: p.id, saved, isOpen: true };
   }
   /** Makes a project of a recording. Only then it can leave its own place. */
   async function takeRecording(take: Take, { views }: { views: boolean }) {
     const project = await importSource(take.file, take);
-    if (project && take.kind !== "voice")
+    if (project?.isOpen && take.kind !== "voice")
       setUnframed({ id: project.id, views });
     if (project?.saved) await removeRecording(take.id).catch(() => {});
   }
@@ -1576,6 +1651,7 @@ export function Studio() {
     editorEpoch.current++;
     setEditorVersion(editorEpoch.current);
     setConflictId(undefined);
+    withdrawOffers();
     replaceProject(null);
     setSourceMedia(undefined);
     setSourceUrl(undefined);
@@ -2059,9 +2135,13 @@ export function Studio() {
     update(planAgain(current, next, seen));
   }
   /** Whether the picture of the selected clip is aimed for this clip only. */
-  function aimedAlone(current: Project) {
+  function aimedAlone(current: Project, changes?: Partial<VisualSettings>) {
     const moving = movementIn(projectForClip(current, selected));
-    return scope === "clip" || !!selected?.appearance?.[moving];
+    if (scope === "clip" || selected?.appearance?.[moving]) return true;
+    // Nobody is asked whom a focus point is for as long as there is one clip.
+    // The next one shows other moments, so it must not get this track.
+    const begins = !!changes?.[moving]?.length && !current[moving]?.length;
+    return begins && !!selected && current.clips.length === 1;
   }
   /**
    * Aims the crop. Focus points follow one shot, so they stay on the track they
@@ -2070,7 +2150,8 @@ export function Studio() {
   function updateFocus(changes: Partial<VisualSettings>) {
     const current = projectRef.current;
     if (!current) return;
-    if (aimedAlone(current)) return updateAppearance(changes, selected?.id);
+    if (aimedAlone(current, changes))
+      return updateAppearance(changes, selected?.id);
     const { cropKeyframes, splitKeyframes, ...rest } = changes;
     const { splitScenes, cropScenes, ...others } = rest;
     const next = {
@@ -2134,7 +2215,7 @@ export function Studio() {
         }
       : undefined;
     const clips = scope === "clip" && selected ? "this clip" : "every clip";
-    showTool("sound");
+    showTool("sound", "sound.music");
     addMusic(file).then(
       (name) =>
         name &&
@@ -2165,10 +2246,16 @@ export function Studio() {
     styles.setNaming(true);
     showTool("templates");
   }
+  function dropOwnStyle(kind: SettingsKind) {
+    const current = projectRef.current;
+    if (!current || !selected) return;
+    const next = followProject(current, kind, selected.id);
+    update(planAgain(current, next, seen));
+  }
   function copyStyleToAll(kind: SettingsKind) {
     const current = projectRef.current;
     const clip = current?.clips.find((clip) => clip.id === selectedId);
-    const own = ownSettings(clip, kind);
+    const own = current && ownSettings(clip, kind, current);
     if (!current || !own) return;
     const next = applyAppearance(current, styleOnly(own));
     if (update(planAgain(current, next, seen)))
@@ -2284,6 +2371,15 @@ export function Studio() {
       ),
     });
   }
+  function renameClip(id: string, title: string) {
+    const { clips } = projectRef.current ?? {};
+    if (clips)
+      update({
+        clips: clips.map((clip) =>
+          clip.id === id ? { ...clip, title } : clip,
+        ),
+      });
+  }
   /** Titles and posts of the selected clip, in one of its languages. */
   function writeOnClip(words: ClipWords, language?: CaptionLanguage) {
     const current = projectRef.current;
@@ -2381,7 +2477,7 @@ export function Studio() {
     setOnlySound(kind === "sound");
     setModal("export");
   }
-  function openDialog(dialog: StudioDialog) {
+  function openDialog(dialog: StudioDialog | "palette" | "shortcuts") {
     if (dialog === "batch") openBatchExport();
     else setModal(dialog);
   }
@@ -2559,15 +2655,20 @@ export function Studio() {
     const current = projectRef.current;
     if (!current) return false;
     const { read, latin, only, complete, ...captions } = heard;
+    // A short video is one clip, unless somebody has made some by now.
+    const whole =
+      asOneClip.current && !current.clips.length && isShort(current)
+        ? clipOfAll(current)
+        : undefined;
     const withCaptions = (found: Captions) => {
       const take = (cues: Cue[]) => {
         const captions = { ...found, cues, speakers };
-        const next = revise(
-          current,
-          only
+        const next = revise(current, {
+          ...(only
             ? addCaptions(current, captions, only)
-            : replaceCaptions(current, captions),
-        );
+            : replaceCaptions(current, captions)),
+          ...(whole && { clips: [whole] }),
+        });
         return complete ? { ...next, ...listenedTo(next, only) } : next;
       };
       const next = take(emphasizeNew(current, found.cues));
@@ -2598,16 +2699,17 @@ export function Studio() {
     setFuture([]);
     lastEdit.current = null;
     commit(next);
+    if (whole) pickClip(whole.id);
     transcription.dismiss();
     setDroppedCaptions(undefined);
     setModal((open) => (isAboutCaptions(open) ? null : open));
-    setTab("transcript");
+    turnTo("transcript");
     const people = speakersIn(only ? captions.cues : next.cues).length;
     const { names, open, corrected: count } = named;
     const isCorrected = next === corrected;
     const { length } = only ? named.captions.cues : next.cues;
     const added = [
-      `Added ${length} caption ${length === 1 ? "segment" : "segments"}${only ? ` to ${nameStretches(current, only).names}` : ""}`,
+      `Added ${length} ${length === 1 ? "caption" : "captions"}${only ? ` to ${nameStretches(current, only).names}` : ""}`,
     ];
     if (people > 1) added.push(`spoken by ${people} people`);
     if (latin && next !== original) added.push("written in Latin letters");
@@ -2855,12 +2957,18 @@ export function Studio() {
     notify,
     onNames: () => setModal("names"),
   });
-  function storeWaveform(waveform: Waveform, source: Blob) {
+  function storeWaveform(waveform: Waveform, source: Blob, isWanted = true) {
     const current = projectRef.current;
     if (!current || current.id !== project?.id || source !== mediaRef.current)
       return;
     const next = revise(current, { waveform });
     const error = mutationError(next);
+    // What nobody has asked for is no edit. It is stored along with the next
+    // one, and never stands in the way of another tab that has the project.
+    if (!isWanted && source !== unheard) {
+      if (!error) replaceProject({ ...current, waveform });
+      return;
+    }
     if (error) {
       notify(error);
       return;
@@ -2985,7 +3093,7 @@ export function Studio() {
     if (!update(next)) return;
     cameraWork.assist(ids, finder, current);
     selectClip(clips[0]);
-    setTab("clips");
+    turnTo("clips");
     setModal((open) => (open === "analyze" ? null : open));
     notify(
       clips.length === 1
@@ -3118,7 +3226,7 @@ export function Studio() {
           update(finishClips(updated, ids, finder.finish, styles.all));
         cameraWork.assist(ids, finder);
       }
-      setTab("clips");
+      turnTo("clips");
       setModal((current) => (current === "analyze" ? null : current));
       try {
         await persistAnalysisRun(project.id, completed, addedClips);
@@ -3182,69 +3290,15 @@ export function Studio() {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <Sidebar
-        editing={!!project}
-        projectCount={projects.length}
-        onHome={goHome}
-        onImport={() => setModal("import")}
-        onSettings={() => setModal("settings")}
-        onStorage={() => setModal("storage")}
-        onHelp={() => setModal("help")}
-      />
       <main id="main" className="main">
-        {!project && (
-          <header className="topbar">
-            <div className="breadcrumbs">
-              <span>Workspace</span>
-              <span>/</span>
-              <strong>All projects</strong>
-            </div>
-            <div className="top-actions">
-              <CommandButton onClick={() => setModal("palette")} />
-              <button
-                className="local-badge"
-                onClick={() => setModal("offline")}
-              >
-                {offline ? <WifiOff size={13} /> : <ShieldCheck size={13} />}
-                {offline ? "Working offline" : "On your device"}
-              </button>
-              <button
-                className="icon-button phone-only"
-                onClick={theme.switchTheme}
-                aria-label={`Switch to the ${theme.other} theme`}
-              >
-                {theme.other === "dark" ? (
-                  <Moon size={18} />
-                ) : (
-                  <Sun size={18} />
-                )}
-              </button>
-              <button
-                className="icon-button phone-only"
-                onClick={() => setModal("settings")}
-                aria-label="AI settings"
-              >
-                <Settings2 size={18} />
-              </button>
-              <a
-                className="github-link"
-                href="https://github.com/zynoxprince/ClipRune"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Star on GitHub <ArrowUpRight size={14} />
-              </a>
-            </div>
-          </header>
-        )}
         {!project ? (
           <Dashboard
             projects={projects}
             ready={ready}
-            onImport={() => setModal("import")}
-            onRecord={() => setModal("record")}
-            onHelp={() => setModal("help")}
-            onOffline={() => setModal("offline")}
+            busy={busy}
+            covered={modal !== null}
+            onFiles={importFiles}
+            onDialog={openDialog}
             onDemo={openSample}
             onOpen={openSaved}
             onDelete={async (id) => {
@@ -3266,6 +3320,7 @@ export function Studio() {
             <h1 className="sr-only">ClipRune video editor</h1>
             <EditorHeader
               name={project.name}
+              source={sourceWord(project)}
               status={
                 conflictId === project.id ? "Changes in another tab" : saveState
               }
@@ -3273,17 +3328,16 @@ export function Studio() {
               canUndo={history.length > 0}
               canRedo={future.length > 0}
               canExport={!!selected}
-              canBatch={project.clips.length > 0}
+              clipCount={project.clips.length}
               onName={(name) => update({ name })}
               onHome={goHome}
-              onCommands={() => setModal("palette")}
-              onSettings={() => setModal("settings")}
+              onOpen={openDialog}
+              onVideos={media ? () => openVideos() : undefined}
               onUndo={undo}
               onRedo={redo}
-              onHistory={() => setModal("history")}
               onBackup={backupProject}
-              onBatch={() => openBatchExport()}
               onExport={() => openExport()}
+              onExportSound={() => openExport("sound")}
             />
             {transcribing && !isAboutCaptions(modal) && (
               <TranscriptionStatus
@@ -3387,6 +3441,7 @@ export function Studio() {
                 busy={modal !== null}
                 canFind={canFind}
                 polishing={polishing}
+                awaited={transcribing && findsNext}
                 search={search}
                 clipActions={{
                   onSelect: (clip) => {
@@ -3398,14 +3453,21 @@ export function Studio() {
                   onUseEach: anyPartFits ? clipOfEveryPart : undefined,
                   onVideos: media ? () => openVideos() : undefined,
                   onDuplicate: duplicateSelectedClip,
-                  onSplit: splitSelectedClip,
                   onDelete: deleteSelectedClip,
+                  onRename: renameClip,
                   onPolish: (ids) => void polish(ids),
                   onReel: () => setModal("reel"),
                   onAnalyze: () => setModal("analyze"),
                   onTranscript: () => setModal("transcript"),
                 }}
                 transcript={{
+                  hearing: transcribing
+                    ? {
+                        hasBegun: transcription.listens,
+                        heard: transcription.heard,
+                        findsClips: findsNext,
+                      }
+                    : undefined,
                   listsSpeakers,
                   onListSpeakers: setListsSpeakers,
                   language: transcriptLanguage,
@@ -3419,6 +3481,7 @@ export function Studio() {
                   onTranscript: () => setModal("transcript"),
                   onListen: media ? () => setModal("listen") : undefined,
                   onFindClips: canFind ? () => setModal("analyze") : undefined,
+                  onUseAll: clipOfEverything,
                   onTranslate: openTranslation,
                   onLatin: () => void writeLatin(),
                   onCorrect: () => setModal("correct"),
@@ -3426,7 +3489,7 @@ export function Studio() {
                   onChapter: chapters.add,
                   onOpenChapter: writeChapter,
                   onCaptions: () => {
-                    showTool("captions");
+                    showTool("captions", "captions.speakers");
                     goOnAt(CAPTION_SPEAKERS_ID);
                   },
                 }}
@@ -3463,7 +3526,7 @@ export function Studio() {
                 onCutaways={(broll) => update({ broll })}
                 onText={(text) => {
                   if (text === "headline") texts.open(TITLE);
-                  showTool(TOOL_OF[text]);
+                  showTool(TOOL_OF[text], SECTION_OF[text]);
                 }}
                 scenes={scenes}
                 onProblem={notify}
@@ -3486,7 +3549,6 @@ export function Studio() {
                 onResize={updateClip}
                 onEdgeHere={setClipEdge}
                 onSplit={splitSelectedClip}
-                onVideos={media ? () => openVideos() : undefined}
                 cutaways={{
                   version: pictures.version,
                   opened: inspector === "broll" ? pictures.opened : undefined,
@@ -3531,7 +3593,7 @@ export function Studio() {
                         onDraft: setMovedScenes,
                         onOpen: (stretch) => {
                           scenes.open(stretch);
-                          showTool("frame");
+                          showTool("frame", "frame.scenes");
                         },
                         onChange: scenes.put,
                       }
@@ -3539,6 +3601,7 @@ export function Studio() {
                 }
                 listening={hearing}
                 blocked={listeningBlocked}
+                hearsItself={isQuickToHear && !listening.failure}
               />
               <Inspector
                 tab={inspector}
@@ -3595,7 +3658,7 @@ export function Studio() {
                   onShow: openSound,
                   bleeps,
                   onShowBleep: openBleep,
-                  onFindBleeps: showBleeps,
+                  onFindBleeps: () => goToSection("sound.bleeps"),
                   onTalkOver: openVoice,
                   onSeparate: () => openSeparate(),
                 }}
@@ -3623,33 +3686,42 @@ export function Studio() {
                 styles={styles}
                 onStyle={restyle}
                 onSaveStyle={nameStyle}
+                onLikeAll={dropOwnStyle}
                 onStyleToAll={copyStyleToAll}
                 onSpeedToAll={copySpeedToAll}
-                onDeleteClip={deleteSelectedClip}
                 onTranscribe={() => setModal("transcript")}
                 onSpeakers={showSpeakers}
                 onTranslate={openTranslation}
               />
             </div>
-            <nav className="mobile-tabs" aria-label="Editor sections">
-              {(
-                [
-                  ["clips", "Clips", Scissors],
-                  ["preview", "Preview", Play],
-                  ["style", "Style", SlidersHorizontal],
-                ] as const
-              ).map(([id, label, Icon]) => (
-                <button
-                  key={id}
-                  className={mobilePane === id ? "active" : ""}
-                  aria-pressed={mobilePane === id}
-                  onClick={() => setMobilePane(id)}
-                >
-                  <Icon size={18} />
-                  {label}
-                </button>
-              ))}
-            </nav>
+            <div className="mobile-bar">
+              <UndoRedo
+                className="mobile-history"
+                canUndo={history.length > 0}
+                canRedo={future.length > 0}
+                onUndo={undo}
+                onRedo={redo}
+              />
+              <nav className="mobile-tabs" aria-label="Editor sections">
+                {(
+                  [
+                    ["clips", "Clips", Scissors],
+                    ["preview", "Preview", Play],
+                    ["style", "Style", SlidersHorizontal],
+                  ] as const
+                ).map(([id, label, Icon]) => (
+                  <button
+                    key={id}
+                    className={mobilePane === id ? "active" : ""}
+                    aria-pressed={mobilePane === id}
+                    onClick={() => setMobilePane(id)}
+                  >
+                    <Icon size={18} />
+                    {label}
+                  </button>
+                ))}
+              </nav>
+            </div>
           </div>
         )}
       </main>
@@ -3829,9 +3901,12 @@ export function Studio() {
             }
             importCues(captions, speakers);
           }}
-          onTranscribe={(script, only) => {
-            if (keepScript(script))
-              void transcribe(speechLanguage, speechModel, only);
+          onTranscribe={async (script, only) => {
+            if (!keepScript(script)) return;
+            // Nobody who only wants to have captions has to look for clips.
+            asOneClip.current = modal === "listen";
+            await transcribe(speechLanguage, speechModel, only);
+            asOneClip.current = false;
           }}
           {...speech}
           hasKey={!!settings.key.trim()}
@@ -3946,9 +4021,11 @@ export function Studio() {
           busy={
             analyzing
               ? "Looking for your best moments…"
-              : listening.busy
-                ? `Listening for pauses… ${Math.round(listening.share * 100)}%`
-                : undefined
+              : transcribing
+                ? "Still listening to your video…"
+                : listening.busy && !listening.canWait
+                  ? `Listening for pauses… ${Math.round(listening.share * 100)}%`
+                  : undefined
           }
           error={analysisError}
           onFind={findClips}
@@ -3973,7 +4050,7 @@ export function Studio() {
             if (!update({ clips: [...project.clips, ...restored] })) return;
             if (restored[0]) selectClip(restored[0]);
             setModal(null);
-            setTab("clips");
+            turnTo("clips");
             notify("Saved suggestions restored. No new AI request was made.");
           }}
         />
@@ -3993,9 +4070,8 @@ export function Studio() {
                   canFind,
                   run: runShortcut,
                   open: openDialog,
-                  onTab: (tab) => {
-                    showTool(tab);
-                  },
+                  onTab: showTool,
+                  onSection: goToSection,
                   onUseAll: clipOfEverything,
                   onUseEach: anyPartFits ? clipOfEveryPart : undefined,
                   onChapters: () => {
@@ -4027,14 +4103,14 @@ export function Studio() {
                         name: directorName(projectForClip(project, selected)),
                         onDirect: () => {
                           directIn(selected && [selected]);
-                          showTool("frame");
+                          showTool("frame", "frame.scenes");
                         },
                         onDirectAll,
                       },
                   onBackground: canShowPeople(project)
                     ? (behindPeople) => {
                         updateAppearance({ behindPeople });
-                        showTool("effects");
+                        showTool("effects", "effects.behind");
                       }
                     : undefined,
                   onLettersBehind:
@@ -4043,34 +4119,34 @@ export function Studio() {
                       : undefined,
                   onEvenLoudness: () => {
                     updateAppearance({ evenLoudness: true });
-                    showTool("sound");
+                    showTool("sound", "sound.voices");
                   },
                   onRemoveNoise: () => {
                     updateAppearance({ noise: "remove" });
-                    showTool("sound");
+                    showTool("sound", "sound.voices");
                   },
                   onBleep: () => {
                     // Whoever hides all of them already keeps that.
                     if (!visualProject?.bleep || visualProject.bleep === "keep")
                       updateAppearance({ bleep: "strong" });
-                    showBleeps();
+                    goToSection("sound.bleeps");
                   },
                   onSound: effects.add,
                   onSoundsByThemselves: () => {
                     updateAppearance({ soundFor: [...HAPPENINGS] });
-                    showTool("sound");
+                    showTool("sound", "sound.effects");
                   },
                   onSpeed:
                     selected &&
                     ((speed) => {
                       updateClip({ speed: withSpeed(selected, speed).speed });
-                      showTool("tighten");
+                      showTool("tighten", "tighten.speed");
                     }),
                   onClip: selectClip,
                   onTranscriptTab: showTranscript,
                   onLanguages: (changes) => {
                     updateAppearance(changes);
-                    showTool("captions");
+                    showTool("captions", "captions.languages");
                   },
                   onLatin: project.cues.some(({ text }) =>
                     hasHindiLetters(text),
@@ -4101,6 +4177,7 @@ export function Studio() {
       )}
       {modal === "help" && (
         <HelpDialog
+          onSearch={project ? () => setModal("palette") : undefined}
           onShortcuts={() => setModal("shortcuts")}
           onClose={() => setModal(null)}
         />

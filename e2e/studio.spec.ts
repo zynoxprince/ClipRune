@@ -2,6 +2,8 @@ import { test, expect } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { fromMenu, newProject } from "./helpers/menu";
+import { clipTitle, renameClip } from "./helpers/clips";
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 test("sample editing, undo, persistence, caption download and project backup", async ({
   page,
@@ -10,13 +12,13 @@ test("sample editing, undo, persistence, caption download and project backup", a
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+    page.getByRole("heading", { name: "Long story. Short-form magic." }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Explore a sample" }).click();
   await expect(page.getByLabel("Project name")).toHaveValue(
     "A different kind of creative workflow",
   );
-  await page.getByLabel("Clip title", { exact: true }).fill("My first clip");
+  await renameClip(page, "My first clip");
   await page.getByRole("button", { name: "Keep it simple. Clean" }).click();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(
@@ -38,7 +40,7 @@ test("sample editing, undo, persistence, caption download and project backup", a
   expect(content).toContain("For years, I thought");
   await page.getByRole("button", { name: "Close dialog" }).click();
   const backup = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const backupDownload = await backup;
   const data = JSON.parse(
     await fs.readFile((await backupDownload.path())!, "utf8"),
@@ -47,15 +49,13 @@ test("sample editing, undo, persistence, caption download and project backup", a
   expect(data.clips[0].title).toBe("My first clip");
   await page.getByRole("button", { name: "Back to projects" }).click();
   await expect(
-    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+    page.getByRole("heading", { name: "Your projects" }),
   ).toBeVisible();
   await page.reload();
   await page
     .getByRole("button", { name: "Open A different kind of creative workflow" })
     .click();
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
-    "My first clip",
-  );
+  await expect(clipTitle(page)).toHaveText("My first clip");
   expect(errors).toEqual([]);
 });
 test("real video import, transcript, clipping, and playable video export", async ({
@@ -134,7 +134,7 @@ test("AI connection flow and controlled response updates the clips", async ({
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore a sample" }).click();
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-e2e-key-123456");
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.route("**/api/analyze", async (route) => {
@@ -159,9 +159,7 @@ test("AI connection flow and controlled response updates the clips", async ({
   });
   await page.getByRole("button", { name: "Find clips" }).click();
   await page.getByRole("button", { name: "Find my clips" }).click();
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
-    "A new AI clip",
-  );
+  await expect(clipTitle(page)).toHaveText("A new AI clip");
   await expect(
     page.getByRole("button", { name: "Clips 4", exact: true }),
   ).toBeVisible();
@@ -169,14 +167,14 @@ test("AI connection flow and controlled response updates the clips", async ({
     "Results and usage saved to your AI notebook.",
   );
   await page.reload();
-  await page.getByRole("button", { name: "Analysis history" }).click();
+  await fromMenu(page, "AI notebook");
   await expect(page.getByText("400 input tokens")).toBeVisible();
   await expect(page.getByText("$0.00042 reported cost")).toBeVisible();
   await page.getByRole("button", { name: "Restore suggestions" }).click();
   await expect(
     page.getByRole("button", { name: "Clips 5", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await expect(page.getByLabel("OpenRouter API key")).toHaveValue("");
 });
 test("mobile layout fits viewport and dialogs remain usable", async ({
@@ -217,12 +215,15 @@ test("caption search, split, and undo preserve timed text", async ({
   await expect(page.getByLabel("Caption 1", { exact: true })).not.toBeVisible();
   await page.getByLabel("Search transcript").fill("");
   await page.getByLabel("Video playhead").fill("14");
+  await page.getByLabel("Caption 3", { exact: true }).click();
   await page
     .getByRole("button", { name: "Split caption 3 at playhead", exact: true })
     .click();
   await expect(page.getByLabel("Caption 3 end seconds")).toHaveValue("14");
+  await page.getByLabel("Caption 4", { exact: true }).click();
   await expect(page.getByLabel("Caption 4 start seconds")).toHaveValue("14");
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByLabel("Caption 3", { exact: true }).click();
   await expect(page.getByLabel("Caption 3 end seconds")).toHaveValue("17");
 });
 
@@ -256,19 +257,15 @@ test("project backup can be restored without losing its edits", async ({
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore a sample" }).click();
-  await page.getByLabel("Clip title", { exact: true }).fill("Portable story");
+  await renameClip(page, "Portable story");
   await page.getByLabel("Project name", { exact: true }).fill("");
   const saved = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const file = (await (await saved).path())!;
   await page.getByRole("button", { name: "Back to projects" }).click();
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles(file);
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
-    "Portable story",
-  );
+  await expect(clipTitle(page)).toHaveText("Portable story");
   await expect(page.getByLabel("Project name", { exact: true })).toHaveValue(
     "",
   );
@@ -294,15 +291,13 @@ test("batch export creates one ZIP containing both completed videos and captions
     { id: "two", title: "Second moment", start: 1, end: 2 },
   ];
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "batch.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
-  await page.getByRole("button", { name: "Batch export", exact: true }).click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   await page.getByLabel("Format", { exact: true }).selectOption("webm");
   await page.getByRole("button", { name: "Export selected" }).click();
   await expect(
@@ -367,7 +362,7 @@ test("a failed autosave keeps the editor open so edits can be backed up", async 
     "Keep these unsaved edits",
   );
   const backup = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const data = JSON.parse(
     await fs.readFile((await (await backup).path())!, "utf8"),
   );

@@ -1,35 +1,4 @@
 /* The editor fills the window: clips, picture and tools above a timeline. */
-.editing .sidebar {
-  align-items: center;
-  width: 62px;
-  padding: 14px 8px 12px;
-}
-.editing .brand {
-  padding: 0;
-}
-.editing .sidebar .brand > span:last-child,
-.editing .workspace-label,
-.editing .nav-count,
-.editing .sidebar-bottom {
-  display: none;
-}
-.editing .sidebar nav {
-  width: 100%;
-  margin-top: 24px;
-}
-.editing .nav-item {
-  justify-content: center;
-  gap: 0;
-  padding: 13px 0;
-  font-size: 0;
-}
-.editing .sidebar-help {
-  margin-top: auto;
-  margin-bottom: 0;
-}
-.editing .main {
-  margin-left: 62px;
-}
 .editor {
   display: flex;
   flex-direction: column;
@@ -41,8 +10,8 @@
   flex: none;
   align-items: center;
   gap: 16px;
-  height: 58px;
-  padding: 0 16px 0 10px;
+  height: 56px;
+  padding: 0 14px 0 10px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -51,11 +20,8 @@
   justify-content: flex-end;
   gap: 4px;
 }
-.editor-heading .button {
-  margin-left: 8px;
-}
 .editor-heading .command-button {
-  flex: 0 1 290px;
+  flex: 0 1 270px;
 }
 .editor-title {
   display: flex;
@@ -85,6 +51,9 @@
 .editor-title input.title-input:focus {
   background: var(--field);
 }
+.save-status small {
+  font-size: inherit;
+}
 .save-status {
   display: flex;
   align-items: center;
@@ -92,6 +61,7 @@
   padding-left: 7px;
   color: var(--muted);
   font-size: 11.5px;
+  white-space: nowrap;
 }
 .missing-media {
   display: flex;
@@ -116,7 +86,7 @@
   grid-template:
     "clips preview inspector" minmax(0, 1fr)
     "timeline timeline timeline" auto
-    / 284px minmax(300px, 1fr) 364px;
+    / 300px minmax(300px, 1fr) 368px;
   min-height: 0;
 }
 .content-panel {
@@ -141,13 +111,17 @@
   opacity: 0;
   pointer-events: none;
 }
-.mobile-tabs {
+.mobile-bar {
   display: none;
 }
-/* Toasts would cover the timeline at the bottom of the window. */
+/* Over the search, where toasts cover neither the picture nor the timeline. The
+   buttons beside it stay in reach. */
 .editing .toast {
-  top: 70px;
+  top: 5px;
   bottom: auto;
+  max-width: min(600px, 100vw - 610px);
+  min-height: 46px;
+  padding-block: 5px;
 }
 
 /* Clips and transcript */
@@ -192,17 +166,7 @@
 
 /* Inspector */
 .inspector-body {
-  padding: 19px 17px 26px;
-}
-.control-heading h3 {
-  font-size: 14px;
-  font-weight: 650;
-}
-.control-heading p {
-  margin: 5px 0 17px;
-  color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.5;
+  padding: 0 var(--space) 26px;
 }
 .range-heading {
   display: flex;
@@ -227,6 +191,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  margin-bottom: 18px;
 }
 .style-option {
   padding: 0;
@@ -302,15 +267,15 @@
 }
 .aspect-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 9px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
 }
 .aspect-grid button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 13px 6px;
+  gap: 3px;
+  padding: 11px 2px 9px;
   border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--text);
@@ -334,46 +299,15 @@
 }
 .aspect-grid small {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 .source-info {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  margin-top: 25px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-.source-info h4 {
-  margin-bottom: 3px;
-  color: var(--text);
-  font-size: 12.5px;
-}
-.danger-link {
-  margin-top: 20px;
-  padding: 0;
-  color: var(--danger);
-  font-size: 12.5px;
-}
-.danger-link:hover {
-  text-decoration: underline;
-}
-.style-scope {
-  margin-bottom: 18px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--line);
-}
-.style-scope .segmented {
-  margin-bottom: 8px;
-}
-.style-scope .field-label {
-  margin-top: 0;
-}
-.style-scope .hint {
-  margin: 0;
 }
 .tighten {
   display: flex;
@@ -420,19 +354,6 @@ select + .check-row {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 18px 0;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-/* One line is enough between two of them. */
-.emphasis + .emphasis {
-  margin-top: -18px;
-  border-top: 0;
-}
-.emphasis h4 {
-  margin: 0;
-  font-size: 13px;
 }
 @media (min-width: 1500px) {
   .editor-grid {
@@ -446,6 +367,10 @@ select + .check-row {
 }
 /* Tablets: the tools move below the timeline and the page scrolls. */
 @media (max-width: 1000px) {
+  .editing .toast {
+    top: 62px;
+    max-width: min(600px, 92vw);
+  }
   .editor {
     height: auto;
     min-height: 100dvh;
@@ -477,49 +402,44 @@ select + .check-row {
   .inspector-body {
     max-width: 640px;
     margin: auto;
-    padding: 22px;
+    padding-bottom: 26px;
   }
   .style-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  .aspect-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
 }
 /* Phones: one part at a time with tabs at the bottom. */
 @media (max-width: 760px) {
-  .editing .main {
-    margin-left: 0;
-  }
   .editor {
     display: block;
     padding-bottom: calc(64px + env(safe-area-inset-bottom));
   }
   .editor-heading {
-    flex-wrap: wrap;
-    gap: 2px;
-    height: auto;
-    padding: 6px 12px 7px 8px;
+    gap: 4px;
+    height: 58px;
+    padding: 0 10px 0 4px;
   }
   .editor-title {
-    gap: 4px;
+    gap: 0;
   }
   .editor-title input.title-input {
     font-size: 16px;
+  }
+  /* The rest of it needs more room than there is. */
+  .save-status small {
+    display: none;
   }
   .editor-heading .icon-button {
     width: 40px;
     height: 40px;
   }
   .editor-heading > .button-row {
-    flex: 1 1 100%;
+    flex: none;
     flex-wrap: nowrap;
-    justify-content: flex-start;
-    gap: 2px;
+    gap: 0;
   }
   .editor-heading .button {
     min-height: 40px;
-    margin-left: auto;
   }
   .editor-grid {
     display: block;
@@ -550,7 +470,7 @@ select + .check-row {
     z-index: 12;
   }
   .content-panel {
-    min-height: calc(100dvh - 164px);
+    min-height: calc(100dvh - 122px);
     overflow: visible;
   }
   .panel-tabs {
@@ -565,17 +485,32 @@ select + .check-row {
   .inspector textarea {
     font-size: 16px;
   }
-  .mobile-tabs {
+  .mobile-bar {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 30;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    display: flex;
     padding-bottom: env(safe-area-inset-bottom);
     border-top: 1px solid var(--line);
     background: var(--surface);
+  }
+  .mobile-history {
+    display: flex;
+    align-items: center;
+    margin: 8px 0;
+    padding: 0 5px;
+    border-right: 1px solid var(--line);
+  }
+  .mobile-history .icon-button {
+    width: 40px;
+    height: 40px;
+  }
+  .mobile-tabs {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(3, 1fr);
   }
   .mobile-tabs button {
     display: flex;
@@ -599,7 +534,7 @@ select + .check-row {
 }
 /* The smallest phones, and windows at 400 percent. */
 @media (max-width: 350px) {
-  .editor-heading > .button-row .icon-button {
-    width: 36px;
+  .editor-heading .icon-button {
+    width: 32px;
   }
 }

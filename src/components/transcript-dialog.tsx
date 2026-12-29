@@ -105,7 +105,7 @@ export function TranscriptDialog({
   const cloudModel = getCloudSpeechModel(model);
   const cloud = cloudModel !== null;
   const [tab, setTab] = useState<"file" | "local">(
-      busy || problem || listens ? "local" : "file",
+      problem || listens ? "local" : "file",
     ),
     [text, setText] = useState(""),
     [script, setScript] = useState(known),

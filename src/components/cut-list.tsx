@@ -1,7 +1,7 @@
 "use client";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Play } from "lucide-react";
-import { keptSeconds, removedSeconds } from "@/lib/cuts";
+import { keptSeconds } from "@/lib/cuts";
 import { shorten } from "@/lib/local-suggestions";
 import { wordsInCuts, type ClipText } from "@/lib/text-cuts";
 import { formatLength, formatTime } from "@/lib/transcript";
@@ -15,7 +15,10 @@ const RUN_UP = 1.5;
 /** Hours of a talk have thousands of cuts, which take long to draw at once. */
 const PAGE = 100;
 
-/** How much shorter a clip has become, and every single cut to look at. */
+/**
+ * How much shorter a clip has become, and every single cut to look at. It has
+ * its place before there is any, so the first one moves no words.
+ */
 export function CutSummary({
   clip,
   ...rows
@@ -30,8 +33,8 @@ export function CutSummary({
   const { cuts = [] } = clip;
   if (!cuts.length)
     return (
-      <p className="hint" role="status">
-        Nothing is cut from this clip yet.
+      <p className={styles.none} role="status">
+        Nothing cut yet · {formatLength(clip.end - clip.start)}
       </p>
     );
   return <Summary clip={clip} cuts={cuts} {...rows} />;
@@ -53,7 +56,6 @@ function Summary({ onChange, ...rows }: Props) {
           {cuts.length.toLocaleString("en-US")} cut
           {cuts.length === 1 ? "" : "s"} · {formatLength(clip.end - clip.start)}{" "}
           → <strong>{formatLength(keptSeconds(clip))}</strong>
-          <small>saves {formatLength(removedSeconds(clip))}</small>
         </span>
         <ChevronDown size={15} aria-hidden="true" />
       </summary>

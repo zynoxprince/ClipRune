@@ -6,6 +6,7 @@ import { expectAccessible, showColors } from "./helpers/accessible";
 import { decodeSound } from "./helpers/decoded-sound";
 import { tapSpeakers } from "./helpers/speakers";
 import { backup } from "./helpers/talk";
+import { newProject, unfold } from "./helpers/menu";
 
 /** Six seconds of a 440 Hz "voice" without any rest. */
 const VIDEO = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
@@ -63,7 +64,7 @@ async function open(page: Page, changes: Partial<Project> = {}) {
     ...changes,
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "said.json",
     mimeType: "application/json",
@@ -78,6 +79,7 @@ async function open(page: Page, changes: Partial<Project> = {}) {
 }
 async function exportVideo(page: Page, options: Record<string, string> = {}) {
   await button(page, "Export clip").click();
+  await unfold(page, "If something looks wrong");
   for (const [label, value] of Object.entries(options))
     await page.getByLabel(label).selectOption(value);
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
@@ -273,8 +275,9 @@ test("words are chosen in the text, with a mouse or a keyboard", async ({
   await choice(page, "What pressing a word does", "Bleep").click();
   expect(await bleeped(page)).toEqual(["costs", "Anna", "euros"]);
   await button(page, "Find swear words and names for me").click();
+  // Not its button, or the space bar would fold it away again.
   await expect(
-    page.getByRole("heading", { name: "Bleep words" }),
+    page.getByRole("heading", { name: /^Bleep words/ }),
   ).toBeFocused();
   // The end of another word is heard in this clip, too.
   await expect(entries(page)).toHaveText([
@@ -459,7 +462,7 @@ test("a command bleeps swear words, and shows where to change that", async ({
   await page.getByLabel("Search commands, clips and captions").fill("curse");
   await page.keyboard.press("Enter");
   await expect(
-    page.getByRole("heading", { name: "Bleep words" }),
+    page.getByRole("button", { name: /^Bleep words/ }),
   ).toBeFocused();
   await expect(choice(page, "Swear words", "Strong ones")).toHaveAttribute(
     "aria-pressed",
@@ -473,7 +476,7 @@ test("a command bleeps swear words, and shows where to change that", async ({
   await page.getByLabel("Search commands, clips and captions").fill("curse");
   await page.keyboard.press("Enter");
   await expect(
-    page.getByRole("heading", { name: "Bleep words" }),
+    page.getByRole("button", { name: /^Bleep words/ }),
   ).toBeFocused();
   await expect(choice(page, "Swear words", "All")).toHaveAttribute(
     "aria-pressed",

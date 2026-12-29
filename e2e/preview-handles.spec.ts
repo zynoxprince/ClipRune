@@ -106,8 +106,7 @@ test("dragging the picture aims the crop and keeps other clips' focus points", a
   await undo(page).click();
   await expect(focus).toHaveValue("50");
 
-  // One clip follows focus points of its own.
-  await page.getByRole("button", { name: "This clip", exact: true }).click();
+  // Focus points belong to the clip that they are made for.
   await page.getByRole("button", { name: "Add focus point" }).click();
   const points = page
     .getByRole("list", { name: "Focus points" })

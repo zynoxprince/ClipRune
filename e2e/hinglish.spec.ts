@@ -4,6 +4,7 @@ import type { Clip, Cue, Project, Word } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { fakeSpeech, type Heard } from "./helpers/speech";
 import { backup, openTalk } from "./helpers/talk";
+import { fromMenu } from "./helpers/menu";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
@@ -103,7 +104,7 @@ test("Hindi is written with the letters that somebody wants to have", async ({
   await button(page, "Download model & transcribe").click();
   await speech.finish();
   await expect(toast(page)).toContainText(
-    "Added 3 caption segments, written in Latin letters. Review the timing before exporting.",
+    "Added 3 captions, written in Latin letters. Review the timing before exporting.",
   );
   await expect.poll(() => captions(page)).toEqual(LATIN);
   await expect(link(page)).toHaveCount(0);
@@ -121,7 +122,7 @@ test("Hindi is written with the letters that somebody wants to have", async ({
   ).toBeVisible();
   await page.reload();
   await button(page, "Transcript").click();
-  await button(page, "Replace").click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await button(page, "Transcribe audio").click();
   await expect(language(page)).toHaveValue("hindi");
   await expect(wish(page)).toBeChecked();
@@ -138,7 +139,7 @@ test("whoever sees Hindi letters is asked whether others are better", async ({
   await language(page).selectOption("hindi");
   await button(page, "Download model & transcribe").click();
   await speech.finish();
-  const added = toast(page).filter({ hasText: "Added 3 caption segments." });
+  const added = toast(page).filter({ hasText: "Added 3 captions." });
   await expect(added).toBeVisible();
   await expect.poll(() => captions(page)).toEqual(HINDI);
   await added
@@ -156,7 +157,7 @@ test("whoever sees Hindi letters is asked whether others are better", async ({
   await expect.poll(() => captions(page)).toEqual(HINDI);
 
   // That counts for captions from a file as well.
-  await button(page, "Replace").click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await page.getByLabel("Import subtitle file").setInputFiles({
     name: "talk.srt",
     mimeType: "application/x-subrip",
@@ -165,7 +166,7 @@ test("whoever sees Hindi letters is asked whether others are better", async ({
     ),
   });
   await expect(toast(page)).toContainText(
-    "Added 2 caption segments, written in Latin letters.",
+    "Added 2 captions, written in Latin letters.",
   );
   await expect
     .poll(() => captions(page))
@@ -204,9 +205,9 @@ test("titles, posts and names follow the letters of the captions", async ({
   ]);
   await button(page, "Take it back").click();
   await expect.poll(() => captions(page)).toEqual(HINDI);
-  const { updatedAt: _now, ...rest } = await backup(page);
-  void _now;
-  expect(rest).toEqual({ ...before, updatedAt: undefined });
+  // A video is listened to at any time, which is no part of this.
+  const own = { updatedAt: undefined, waveform: undefined };
+  expect({ ...(await backup(page)), ...own }).toEqual({ ...before, ...own });
   await expect(button(page, "Undo")).toBeDisabled();
 
   // The command menu knows it by the word that others use for it.
@@ -248,7 +249,7 @@ test("captions and what was read can have different letters", async ({
   page,
 }, testInfo) => {
   await openHindi(page, testInfo);
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   const dialog = page.getByRole("dialog", { name: "Correct misheard words" });
   const more = button(page, "Write your captions in Latin letters, too");
   await expect(more).toHaveCount(0);
@@ -304,7 +305,7 @@ test("on a phone everything about the letters fits", async ({
     );
   await expect(link(page)).toBeInViewport();
   expect(await fits()).toBe(true);
-  await button(page, "Replace").click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await button(page, "Transcribe audio").click();
   await language(page).selectOption("hindi");
   await expect(wish(page)).toBeVisible();

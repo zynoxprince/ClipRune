@@ -11,6 +11,7 @@ import { saveVideo } from "./helpers/saved-video";
 import { tapSpeakers } from "./helpers/speakers";
 import { fakeSpeech } from "./helpers/speech";
 import { backup } from "./helpers/talk";
+import { fromMenu, newProject } from "./helpers/menu";
 
 /** Six seconds of a 440 Hz sound, which goes on all the time. */
 const VIDEO = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
@@ -47,7 +48,7 @@ async function open(page: Page, changes: Partial<Project> = {}, file = VIDEO) {
     ...changes,
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "trip.json",
     mimeType: "application/json",
@@ -547,7 +548,7 @@ test("only the file with the voice brings it back", async ({ page }) => {
   const video = await saveVideo(page);
   const remove = async () => {
     await expect(page.getByText("Saved on this device")).toBeVisible();
-    await button(page, "Device storage").first().click();
+    await fromMenu(page, "Device storage");
     await button(page, "Remove video copy").click();
     await expect(page.getByRole("dialog")).toContainText(
       "No other file has your voice-over in it, so save the video first.",

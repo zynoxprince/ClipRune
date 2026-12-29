@@ -40,30 +40,44 @@
 .scale {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
 }
 
-.zoom,
-.scale {
-  gap: 4px;
+/* The first one begins where the track does. */
+.trim {
+  margin-left: -9px;
 }
 
 .zoom {
   margin-left: auto;
 }
 
-.trim label {
+/* The same in numbers, for whoever wants to be exact. */
+.exact {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  margin-left: 14px;
   color: var(--muted);
   font-size: 12px;
 }
 
-.timeline .trim input {
-  width: 74px;
-  padding: 5px 7px;
+.timeline .exact input {
+  width: auto;
+  min-width: 34px;
+  max-width: 84px;
+  padding: 4px 6px;
+  field-sizing: content;
+  border-color: transparent;
+  background: none;
   font-size: 12.5px;
+  text-align: center;
+}
+
+.timeline .exact input:hover,
+.timeline .exact input:focus {
+  border-color: var(--line-strong);
+  background: var(--field);
 }
 
 .length {
@@ -94,16 +108,9 @@
 }
 
 .note {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
   width: 100%;
   color: var(--muted);
   font-size: 11.5px;
-}
-
-.note span {
-  margin-left: auto;
 }
 
 .news {
@@ -740,11 +747,6 @@
     padding-right: 16px;
     padding-left: 16px;
   }
-
-  /* It is at the end of the list of clips, too. */
-  .videos {
-    display: none;
-  }
 }
 
 @media (max-width: 1000px) {
@@ -804,35 +806,23 @@
   }
 
   .trim {
-    display: grid;
-    grid-template-columns: auto auto 1fr auto auto;
+    flex-wrap: wrap;
+    justify-content: space-between;
     flex: 1 1 100%;
-    gap: 6px 12px;
+    margin-inline: -8px;
   }
 
-  .trim label:last-of-type,
-  .trim .tool {
-    grid-row: 2;
+  .exact {
+    flex: 1 1 100%;
+    justify-content: center;
+    margin: 0;
   }
 
-  .trim .tool {
-    grid-column: 4 / -1;
-    justify-self: end;
-  }
-
-  .length {
-    justify-self: center;
-  }
-
-  .timeline .trim input {
-    width: 84px;
+  .timeline .exact input {
+    width: 92px;
     min-height: 40px;
+    border-color: var(--line);
     font-size: 16px;
-  }
-
-  .trim :global(.text-link) {
-    min-height: 40px;
-    font-size: 13.5px;
   }
 
   .tool {
@@ -875,7 +865,11 @@
 
 /* The smallest phones, and windows at 400 percent. */
 @media (max-width: 350px) {
-  .trim {
-    gap: 6px 8px;
+  .trim .tool {
+    padding-inline: 5px;
+  }
+
+  .timeline .exact input {
+    width: 78px;
   }
 }

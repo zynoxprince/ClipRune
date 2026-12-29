@@ -18,6 +18,7 @@ import {
   tell,
   type Somebody,
 } from "./helpers/face-worker";
+import { fromMenu, newProject } from "./helpers/menu";
 
 type RevokedWindow = Window & { __faceRevokedUrls: string[] };
 
@@ -103,9 +104,7 @@ async function setup(page: Page, testInfo: TestInfo) {
     ],
   };
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file", { exact: true }).setInputFiles({
     name: "faces.cliprune.json",
     mimeType: "application/json",
@@ -139,7 +138,7 @@ async function backup(page: Page): Promise<Project> {
     predicate: (download) =>
       download.suggestedFilename().endsWith(".cliprune.json"),
   });
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   return JSON.parse(await fs.readFile((await (await waiting).path())!, "utf8"));
 }
 

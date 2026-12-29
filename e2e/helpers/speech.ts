@@ -38,8 +38,10 @@ export async function fakeSpeech(page: Page, heard: Heard) {
           Object.assign(window, {
             __speech: {
               asked: () => ({ duration, excerpt }),
-              part: () =>
-                tell({ type: "partial", part: { chunks: chunksOf(usual) } }),
+              part: () => {
+                tell({ type: "status", message: "Listening… 50%" });
+                tell({ type: "partial", part: { chunks: chunksOf(usual) } });
+              },
               fail: (message: string) => end({ type: "error", message }),
               finish: (heard = usual) => {
                 const output = { text: "", chunks: chunksOf(heard) };

@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fromMenu, unfold } from "./helpers/menu";
+import { renameClip } from "./helpers/clips";
 
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 
@@ -22,13 +24,12 @@ async function chooseSubtitles(
   buffer: Buffer,
   replace = false,
 ) {
-  await page
-    .getByRole("button", {
-      name: replace ? "Replace" : "Add transcript",
-      exact: true,
-    })
-    .first()
-    .click();
+  if (replace)
+    await fromMenu(page, "Replace all captions", "More for captions");
+  else
+    await page
+      .getByRole("button", { name: "Add transcript", exact: true })
+      .click();
   await page
     .getByRole("button", { name: "Import transcript", exact: true })
     .click();
@@ -85,6 +86,9 @@ test("imported literal subtitle text survives editing, clip-relative SRT downloa
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     firstText,
   );
+  // All that can be done with a caption is there as soon as it is needed.
+  await expect(page.getByLabel("Caption 1 start seconds")).toHaveCount(0);
+  await page.getByLabel("Caption 1", { exact: true }).click();
   await expect(page.getByLabel("Caption 1 start seconds")).toHaveValue("0.5");
   await expect(page.getByLabel("Caption 1 end seconds")).toHaveValue("2.25");
   await expect(page.getByLabel("Caption 2", { exact: true })).toHaveValue(
@@ -98,9 +102,7 @@ test("imported literal subtitle text survives editing, clip-relative SRT downloa
     .click();
   await page.getByLabel("Clip end seconds").fill("5");
   await page.getByLabel("Clip start seconds").fill("1");
-  await page
-    .getByLabel("Clip title", { exact: true })
-    .fill("Round-trip window");
+  await renameClip(page, "Round-trip window");
   await page.getByRole("button", { name: "Export clip", exact: true }).click();
   const waiting = page.waitForEvent("download");
   await page.getByRole("button", { name: "SRT captions", exact: true }).click();
@@ -132,15 +134,18 @@ test("imported literal subtitle text survives editing, clip-relative SRT downloa
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     firstText,
   );
+  await page.getByLabel("Caption 1", { exact: true }).click();
   await expect(page.getByLabel("Caption 1 start seconds")).toHaveValue("0");
   await expect(page.getByLabel("Caption 1 end seconds")).toHaveValue("1.25");
   await expect(page.getByLabel("Caption 2", { exact: true })).toHaveValue(
     "1 < 2 & 3 > 2; <i>literal</i> مرحبا 世界 🌍",
   );
+  await page.getByLabel("Caption 2", { exact: true }).click();
+  await expect(page.getByLabel("Caption 1 start seconds")).toHaveCount(0);
   await expect(page.getByLabel("Caption 2 start seconds")).toHaveValue("1.5");
   await expect(page.getByLabel("Caption 2 end seconds")).toHaveValue("4");
   await expect(page.getByLabel("Caption 3", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("2 segments", { exact: true })).toBeVisible();
+  await expect(page.getByPlaceholder("Search 2 captions…")).toBeVisible();
 });
 
 test("excessive subtitle markup reports an error without replacing captions and permits same-name retry", async ({
@@ -160,6 +165,7 @@ test("excessive subtitle markup reports an error without replacing captions and 
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     "Keep my existing caption.",
   );
+  await page.getByLabel("Caption 1", { exact: true }).click();
 
   // This is only about 70 KB, well below the upload cap, but has 20,002 raw
   // formatting tokens. Reject their allocation even though stripping every
@@ -191,6 +197,7 @@ test("excessive subtitle markup reports an error without replacing captions and 
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     "A safe & successful retry.",
   );
+  await page.getByLabel("Caption 1", { exact: true }).click();
   await expect(page.getByLabel("Caption 1 start seconds")).toHaveValue("3");
   await expect(page.getByLabel("Caption 1 end seconds")).toHaveValue("4");
   expect(pageErrors).toEqual([]);
@@ -209,11 +216,7 @@ test("the words of a whole video can be taken along", async ({ page }) => {
   const files: Record<string, string> = {};
   for (const type of ["TXT", "SRT", "VTT"]) {
     const waiting = page.waitForEvent("download");
-    await page
-      .getByRole("button", {
-        name: `Download the whole transcript as ${type}`,
-      })
-      .click();
+    await fromMenu(page, `As ${type}`, "More for captions");
     const download = await waiting;
     files[download.suggestedFilename()] = await fs.readFile(
       (await download.path())!,
@@ -262,6 +265,7 @@ test("a failed export says so where it can be seen", async ({ page }) => {
     };
   });
   await page.getByRole("button", { name: "Export clip", exact: true }).click();
+  await unfold(page, "If something looks wrong");
   await page.getByLabel("Export method").selectOption("capture");
   await page.getByRole("button", { name: "Export video", exact: true }).click();
   const problem = page.getByRole("dialog").getByRole("alert");

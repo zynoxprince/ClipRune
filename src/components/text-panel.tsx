@@ -83,19 +83,7 @@ export function TextPanel({
   /** Chooses for which clips the look of the title changes. */
   scope: ReactNode;
 }) {
-  const heading = (
-    <div className="control-heading">
-      <h3>Put it in words.</h3>
-      <p>Titles, notes and emoji, at any moment and place.</p>
-    </div>
-  );
-  if (!clip)
-    return (
-      <>
-        {heading}
-        <p className="hint">Select a clip to write on it.</p>
-      </>
-    );
+  if (!clip) return <p className="hint">Select a clip to write on it.</p>;
   const language = shownLanguage(project);
   const seen = clipIn(clip, language);
   const texts = visibleTexts(seen);
@@ -107,7 +95,6 @@ export function TextPanel({
     : 0;
   return (
     <>
-      {heading}
       <WordsLanguage
         label="Titles and texts in"
         project={project}

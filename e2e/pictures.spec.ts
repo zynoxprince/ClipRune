@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Project } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
+import { fromMenu, newProject } from "./helpers/menu";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -65,7 +66,7 @@ function grayProject(changes: Partial<Project> = {}): Project {
 
 async function open(page: Page, project: Project, video?: string) {
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "project.json",
     mimeType: "application/json",
@@ -349,7 +350,7 @@ test("a model draws pictures while somebody goes on working", async ({
     }),
     grayVideo(),
   );
-  await button(page, "AI settings").click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-key");
   await button(page, "Save settings").click();
   await page.route("https://openrouter.ai/api/v1/chat/completions", (route) =>

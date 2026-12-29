@@ -75,56 +75,49 @@ const showsAllOfIt = (project: Project, scene: OwnScene) => {
   return least < 100 && zoom <= least;
 };
 
-/**
- * What is seen when, like a closer look or only one view of a split screen,
- * with the settings for whatever is seen at the playhead.
- */
+/** The view that somebody has chosen for what is at the playhead, if any. */
+export function ownViewAt(project: Project, time: number) {
+  const scene = sceneAt(scenesOf(project), time);
+  return isOwn(scene) && (isLone(scene) || isShared(project, time))
+    ? scene
+    : undefined;
+}
+/** How often something else is seen in a clip than before. */
+export const viewChanges = (project: Project, clip: Clip) =>
+  stretchesOf(scenesOf(project), clip).filter(
+    ({ index }) => index !== undefined,
+  ).length;
+
+type Moment = {
+  /** With the clip's own settings applied. */
+  project: Project;
+  clip: Clip;
+  time: number;
+  tools: SceneTools;
+};
+
+/** What is seen when, like a closer look or only one view of a split screen. */
 export function SceneControls({
   project,
   clip,
   time,
   tools,
   director,
-  updateFocus,
   updateStyle,
-  background,
-  follow,
-  room,
-  children,
-}: {
-  /** With the clip's own settings applied. */
-  project: Project;
-  clip: Clip;
-  time: number;
-  tools: SceneTools;
+}: Moment & {
   /** Chooses the views without doing it by hand. */
   director: DirectorControls;
-  /** Aims what is seen. */
-  updateFocus: Update;
   /** Follows the "All clips / This clip" choice. */
   updateStyle: Update;
-  /** What is around a view that does not fill the frame. */
-  background: ReactNode;
-  /** A way to aim views without doing it by hand. */
-  follow: ReactNode;
-  /** How both views of a split screen divide the frame. */
-  room: ReactNode;
-  /** Settings for what is seen as usual. */
-  children: ReactNode;
 }) {
   const hint = useShortcutHint();
   const split = project.frameMode === "split";
   const scenes = scenesOf(project);
   const scene = sceneAt(scenes, time);
   const stretches = stretchesOf(scenes, clip);
-  const changes = stretches.some(({ index }) => index !== undefined);
+  const changes = viewChanges(project, clip) > 0;
   const closer = isOwn(scene) && comparedWithUsual(project, scene) === "closer";
-  const own = isOwn(scene) && (isLone(scene) || isShared(project, time));
   const choices = split ? viewChoices(project) : [];
-  // Nobody has to be followed on a screen.
-  const follows =
-    !split ||
-    (isLone(scene) && viewNames(project)[scene.only].name !== "Screen");
   return (
     <>
       {split && (
@@ -186,26 +179,44 @@ export function SceneControls({
           />
         </>
       )}
-      <div className="divider" />
-      {own ? (
-        <>
-          <OwnView
-            {...{ project, clip, time, tools, scene, background }}
-            update={updateFocus}
-          />
-          {follows && follow}
-          {split && (
-            <details className={inspector.details}>
-              <summary>Room for both views</summary>
-              {room}
-            </details>
-          )}
-        </>
-      ) : (
-        <>
-          {split && room}
-          {children}
-        </>
+    </>
+  );
+}
+
+/** Settings for a view that is only there from the playhead on. */
+export function SceneSettings({
+  scene,
+  background,
+  update,
+  follow,
+  room,
+  ...moment
+}: Moment & {
+  scene: OwnScene;
+  /** What is around a view that does not fill the frame. */
+  background: ReactNode;
+  /** Aims what is seen. */
+  update: Update;
+  /** A way to aim views without doing it by hand. */
+  follow: ReactNode;
+  /** How both views of a split screen divide the frame. */
+  room: ReactNode;
+}) {
+  const { project } = moment;
+  const split = project.frameMode === "split";
+  // Nobody has to be followed on a screen.
+  const follows =
+    !split ||
+    (isLone(scene) && viewNames(project)[scene.only].name !== "Screen");
+  return (
+    <>
+      <OwnView {...{ ...moment, scene, background, update }} />
+      {follows && follow}
+      {split && (
+        <details className={inspector.details}>
+          <summary>Room for both views</summary>
+          {room}
+        </details>
       )}
     </>
   );
@@ -218,13 +229,7 @@ function Scenes({
   time,
   tools,
   stretches,
-}: {
-  project: Project;
-  clip: Clip;
-  time: number;
-  tools: SceneTools;
-  stretches: readonly Stretch[];
-}) {
+}: Moment & { stretches: readonly Stretch[] }) {
   const list = useRef<HTMLOListElement>(null);
   const now = stretches.findIndex(
     ({ start, end }) => time >= start && time < end,
@@ -281,15 +286,7 @@ function OwnView({
   scene,
   background,
   update,
-}: {
-  project: Project;
-  clip: Clip;
-  time: number;
-  tools: SceneTools;
-  scene: OwnScene;
-  background: ReactNode;
-  update: Update;
-}) {
+}: Moment & { scene: OwnScene; background: ReactNode; update: Update }) {
   const split = project.frameMode === "split";
   const panel = viewIn(scene);
   const { zoom, least } = sceneZoom(project, scene);

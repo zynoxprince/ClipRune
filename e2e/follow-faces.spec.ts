@@ -10,6 +10,8 @@ import {
   tell,
 } from "./helpers/face-worker";
 import { backup, openTalk, TWO } from "./helpers/talk";
+import { fromMenu, unfold } from "./helpers/menu";
+import { renameClip } from "./helpers/clips";
 
 const clips: Clip[] = [
   { id: "one", title: "First talk", start: 0, end: 5 },
@@ -73,7 +75,7 @@ test("all clips follow whoever talks, in one step that can be taken back", async
   const searching = page.getByText("Looking for faces… 1%");
   await expect(searching.first()).toBeVisible();
   // The editor can be used in the meantime.
-  await page.getByLabel("Clip title", { exact: true }).fill("Renamed");
+  await renameClip(page, "Renamed");
   await showPeople(page, 0, TWO);
   await expect(toast(page)).toContainText(
     "3 clips keep people in the picture now.",
@@ -127,7 +129,7 @@ test("the crop goes on following when the shape or the zoom changes", async ({
   expect(await focusAt(page, "one", 4.5)).toBeGreaterThan(95);
   // With all of the picture in sight, there is only one place to be. A face
   // that is twice as big is in the middle of the picture again.
-  await page.getByRole("button", { name: "9:16 Reels / Shorts" }).click();
+  await page.getByRole("button", { name: "9:16 Shorts" }).click();
   await page.getByLabel("Zoom", { exact: true }).fill("200");
   const half = 540 * (9 / 16) * 0.25;
   const wanted = ((800 - half) / (960 - 2 * half)) * 100;
@@ -151,6 +153,32 @@ test("the crop goes on following when the shape or the zoom changes", async ({
   const after = (await backup(page)).clips;
   expect(middles(after[0], 270)).toEqual(chosen);
   expect(after[1].appearance).not.toEqual(byHand[1].appearance);
+});
+
+test("a clip gets the look of the others again, and keeps its faces", async ({
+  page,
+}, testInfo) => {
+  await setup(page, testInfo);
+  await button(page, "Layout").click();
+  await button(page, "Follow faces in all clips").click();
+  await asked(page, 0);
+  await showPeople(page, 0, TWO);
+  await expect(toast(page)).toContainText("3 clips keep people");
+  // Whom a clip follows is up to its video, and no choice to take back.
+  const back = button(page, "Use project defaults for this clip");
+  await expect(back).toHaveCount(0);
+  await button(page, "This clip").click();
+  await page.getByRole("button", { name: "4:5 Portrait" }).click();
+  await back.click();
+  await expect(back).toHaveCount(0);
+  await expect(page.locator(".preview-canvas")).toHaveCSS(
+    "aspect-ratio",
+    "9 / 16",
+  );
+  expect(await focusAt(page, "one", 1)).toBeLessThan(5);
+  expect(await focusAt(page, "one", 4.5)).toBeGreaterThan(95);
+  await page.getByLabel("Video playhead").fill("4.5");
+  await expect.poll(() => side(page)).toBe("right");
 });
 
 test("a search can be stopped, fail, or find nobody", async ({
@@ -199,7 +227,7 @@ test("polishing a clip aims its crop, too, but not one that somebody aimed", asy
   page,
 }, testInfo) => {
   await setup(page, testInfo);
-  await button(page, "Polish all").click();
+  await fromMenu(page, "Polish all", "More for clips");
   // The third clip has a focus point of its own.
   expect(await asked(page, 0)).toEqual([
     { first: 0, last: 25 },
@@ -222,7 +250,7 @@ test("taking back a polish calls off its search for faces", async ({
   page,
 }, testInfo) => {
   const project = await setup(page, testInfo);
-  await button(page, "Polish all").click();
+  await fromMenu(page, "Polish all", "More for clips");
   await asked(page, 0);
   await toast(page)
     .getByRole("button", { name: "Take it back", exact: true })
@@ -252,6 +280,8 @@ test("clips from the finder follow faces, unless somebody does not want it", asy
     await page.getByRole("button", { name: /^Clips \d+$/ }).click();
     await button(page, "Find clips").click();
     const dialog = page.getByRole("dialog");
+    await unfold(dialog, "Where and how many");
+    await unfold(dialog, "Ready to post");
     await dialog.getByRole("button", { name: "On this device" }).click();
     await dialog.getByRole("button", { name: "Custom", exact: true }).click();
     await dialog.getByLabel("Minimum length").fill("5");
@@ -278,6 +308,7 @@ test("clips from the finder follow faces, unless somebody does not want it", asy
   expect(found.appearance?.cropKeyframes?.length).toBeGreaterThan(1);
   // The choice is remembered, like the others in this dialog.
   await button(page, "Find clips").click();
+  await unfold(page, "Ready to post");
   await expect(
     page.getByRole("checkbox", { name: /Keep people in the picture/ }),
   ).toBeChecked();

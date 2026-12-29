@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createProject } from "../src/lib/types";
+import { fromMenu, newProject, unfold } from "./helpers/menu";
 
 type ExportProbeWindow = Window & {
   __exportProbe: {
@@ -119,9 +120,7 @@ test("single exports retain caption text and trimmed timing through speech updat
     },
   ];
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "snapshot.cliprune.json",
     mimeType: "application/json",
@@ -134,7 +133,7 @@ test("single exports retain caption text and trimmed timing through speech updat
     page.getByText("Source video attached.", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
-  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await page
     .getByRole("button", { name: "Transcribe audio", exact: true })
     .click();
@@ -156,6 +155,7 @@ test("single exports retain caption text and trimmed timing through speech updat
     dialog.getByText(/This export keeps its original captions/),
   ).toHaveCount(0);
   await dialog.getByLabel("Video format", { exact: true }).selectOption("webm");
+  await unfold(dialog, "If something looks wrong");
   await dialog
     .getByLabel("Export method", { exact: true })
     .selectOption("capture");
@@ -249,6 +249,7 @@ test("single exports retain caption text and trimmed timing through speech updat
   expect(fresh).not.toContain("NEWER BEFORE");
   expect(fresh).not.toContain("ORIGINAL");
   await dialog.getByLabel("Video format", { exact: true }).selectOption("webm");
+  await unfold(dialog, "If something looks wrong");
   await dialog
     .getByLabel("Export method", { exact: true })
     .selectOption("capture");

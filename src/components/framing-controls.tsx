@@ -13,16 +13,23 @@ import {
   cardPosition,
   cardSize,
   frameBackground,
-  showsAll,
+  hasCrop,
 } from "@/lib/picture-area";
+import { describeSearch } from "@/lib/follow-faces";
 import { readArtwork } from "@/lib/picture-file";
 import { moveCard } from "@/lib/reframe";
 import { formatTime } from "@/lib/transcript";
 import { Choice, Slider } from "./controls";
-import { FocusPoints } from "./focus-points";
+import { FilledWith, FocusPoints } from "./focus-points";
 import { PictureField } from "./picture-field";
 import { PlaceByItself } from "./place-by-itself";
-import { SceneControls } from "./scene-controls";
+import {
+  ownViewAt,
+  SceneControls,
+  SceneSettings,
+  viewChanges,
+} from "./scene-controls";
+import { Section } from "./section";
 import { SplitControls } from "./split-controls";
 import { SplitRoomControls } from "./split-room";
 import type { SceneTools } from "./use-scenes";
@@ -30,6 +37,13 @@ import type { DirectorControls } from "./view-director";
 import styles from "./framing-controls.module.css";
 
 type Artwork = Pick<Project, "artwork" | "width" | "height">;
+
+const SHAPES: { value: Aspect; label: string }[] = [
+  { value: "9:16", label: "Shorts" },
+  { value: "4:5", label: "Portrait" },
+  { value: "1:1", label: "Square" },
+  { value: "16:9", label: "YouTube" },
+];
 
 export function FramingControls({
   project,
@@ -81,91 +95,83 @@ export function FramingControls({
       onChange={(cropZoom) => update({ cropZoom })}
     />
   );
-  const focusPoints = (
-    <FocusPoints {...focus} time={time} playing={playing} seek={seek} />
+  const { note, ...aim } = { ...focus, time, playing };
+  const cropped = hasCrop(focus.project);
+  const zoomAndFaces = (
+    <>
+      {zoomSlider}
+      <FilledWith {...aim} />
+      {cropped ? (
+        <p className="hint">
+          Drag the picture {mode === "card" ? "sideways" : "in the preview"} to
+          choose what is seen.
+        </p>
+      ) : (
+        <p className="hint">
+          All of your {recording ? "cover art" : "video"} is seen. Zoom in to
+          choose a part of it.
+        </p>
+      )}
+      {!recording && children}
+    </>
   );
-  const cropped = !showsAll(project) || (project.cropZoom ?? 100) > 100;
   const background = <Background project={project} update={update} />;
   const room = <SplitRoomControls project={project} update={update} />;
+  const own = scenes && ownViewAt(scenes.project, time);
   /** What is seen as long as nothing else was chosen for some time. */
   const usual = {
-    fill: (
-      <>
-        {zoomSlider}
-        {!recording && (
-          <>
-            {children}
-            <div className="divider" />
-          </>
-        )}
-        {focusPoints}
-      </>
-    ),
+    fill: zoomAndFaces,
     fit: (
       <>
         {background}
-        <p className="hint">
-          Keep every edge of the source visible. Captions are placed over the
-          finished frame.
-        </p>
-      </>
-    ),
-    card: (
-      <>
-        {zoomSlider}
         {!recording && children}
-        {cropped && focusPoints}
       </>
     ),
+    card: zoomAndFaces,
     split: (
-      <SplitControls
-        {...focus}
-        time={time}
-        onSwap={onSwapViews}
-        zoom={zoomSlider}
-      >
-        {children}
-      </SplitControls>
+      <>
+        {room}
+        <SplitControls
+          {...focus}
+          time={time}
+          onSwap={onSwapViews}
+          zoom={zoomSlider}
+        >
+          {children}
+        </SplitControls>
+      </>
     ),
   }[mode];
+  const changes = scenes ? viewChanges(scenes.project, scenes.clip) : 0;
   return (
     <>
-      <div className="control-heading">
-        <h3>A frame for every feed.</h3>
-        <p>Make your video feel at home.</p>
-      </div>
-      <span className="field-label">Aspect ratio</span>
-      <div className="aspect-grid">
-        {(["9:16", "1:1", "16:9", "4:5"] as Aspect[]).map((aspect) => (
+      <span className={`field-label ${styles.first}`}>Shape</span>
+      <div className="aspect-grid" role="group" aria-label="Shape">
+        {SHAPES.map(({ value, label }) => (
           <button
-            key={aspect}
-            className={project.aspect === aspect ? "selected" : ""}
-            aria-pressed={project.aspect === aspect}
-            onClick={() => update({ aspect })}
+            key={value}
+            className={project.aspect === value ? "selected" : ""}
+            aria-pressed={project.aspect === value}
+            onClick={() => update({ aspect: value })}
           >
             <span
               className="aspect-symbol"
-              style={{ aspectRatio: aspect.replace(":", "/") }}
+              style={{ aspectRatio: value.replace(":", "/") }}
             />
-            {aspect}
-            <small>
-              {aspect === "9:16"
-                ? "Reels / Shorts"
-                : aspect === "1:1"
-                  ? "Square"
-                  : aspect === "16:9"
-                    ? "YouTube"
-                    : "Portrait"}
-            </small>
+            {value}
+            <small>{label}</small>
           </button>
         ))}
       </div>
       {recording && <ArtworkControls {...{ project, onArtwork }} />}
       {project.demo ? (
-        <p className="hint">
-          The animated sample fills its frame. Import a video to use crop focus
-          and other layouts.
-        </p>
+        <>
+          <p className="hint">
+            The animated sample fills its frame. Import a video to use crop
+            focus and other layouts.
+          </p>
+          {children}
+        </>
       ) : (
         <>
           <span className="field-label">Framing</span>
@@ -175,46 +181,76 @@ export function FramingControls({
             onChange={(frameMode) => update({ frameMode })}
           />
           {mode === "card" && (
-            <>
+            <Section id="frame.card" title="Shape, size and place">
               <CardControls project={project} update={update} />
-              <div className="divider" />
-            </>
+            </Section>
           )}
-          {scenes ? (
-            <SceneControls
-              {...scenes}
-              time={time}
-              updateFocus={focus.update}
-              updateStyle={update}
-              background={background}
-              follow={!recording && mode !== "fit" && children}
-              room={room}
+          <Section
+            id="frame.focus"
+            title={own ? "From here on" : usualName(mode, recording)}
+          >
+            {own ? (
+              <SceneSettings
+                {...scenes}
+                scene={own}
+                time={time}
+                update={focus.update}
+                background={background}
+                follow={!recording && children}
+                room={room}
+              />
+            ) : (
+              usual
+            )}
+          </Section>
+          {!own && cropped && <FocusPoints {...{ ...aim, note, seek }} />}
+          {scenes && (
+            <Section
+              id="frame.scenes"
+              title={mode === "split" ? "Views over time" : "Closer looks"}
+              state={
+                changes === 1
+                  ? "One change"
+                  : changes
+                    ? `${changes} changes`
+                    : "None"
+              }
+              changed={changes > 0}
+              progress={
+                scenes.director.search?.views
+                  ? describeSearch(scenes.director.search)
+                  : undefined
+              }
             >
-              {usual}
-            </SceneControls>
-          ) : (
-            <>
-              {mode === "split" && room}
-              {usual}
-            </>
+              <SceneControls {...scenes} time={time} updateStyle={update} />
+            </Section>
           )}
         </>
       )}
-      {(project.demo || (!recording && mode === "fit")) && children}
-      <div className="source-info">
-        <h4>Source {recording ? "recording" : "video"}</h4>
-        {!recording && (
-          <span>
-            {project.width} × {project.height}
-          </span>
-        )}
-        <span>{formatTime(project.duration)} duration</span>
-        <span>{project.fileName}</span>
-      </div>
+      <Section
+        id="frame.source"
+        title={`Source ${recording ? "recording" : "video"}`}
+      >
+        <div className="source-info">
+          {!recording && (
+            <span>
+              {project.width} × {project.height}
+            </span>
+          )}
+          <span>{formatTime(project.duration)} duration</span>
+          <span>{project.fileName}</span>
+        </div>
+      </Section>
     </>
   );
 }
 
+/** What a layout has to set, as long as nothing else is seen. */
+function usualName(mode: FrameMode, recording: boolean) {
+  if (mode === "fit") return "Around the picture";
+  if (mode === "split") return "Both views";
+  return recording ? "Zoom" : "Zoom and faces";
+}
 type FrameMode = NonNullable<VisualSettings["frameMode"]>;
 function LayoutPicker({
   mode,

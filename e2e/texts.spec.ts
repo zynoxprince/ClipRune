@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Clip, type Project } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
+import { newProject } from "./helpers/menu";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -42,7 +43,7 @@ async function open(page: Page, clips: Clip[], changes: Partial<Project> = {}) {
     ...changes,
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "project.json",
     mimeType: "application/json",

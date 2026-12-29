@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createProject, type Project } from "../src/lib/types";
 import { decodeSound } from "./helpers/decoded-sound";
+import { newProject, unfold } from "./helpers/menu";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -25,7 +26,7 @@ async function open(page: Page) {
     cues: [{ id: "cue", start: 4, end: 7, text: "Higher now" }],
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "project.json",
     mimeType: "application/json",
@@ -45,7 +46,10 @@ async function open(page: Page) {
 async function exported(page: Page, method?: string) {
   await button(page, "Export clip").click();
   await page.getByLabel("Video format").selectOption("webm");
-  if (method) await page.getByLabel("Export method").selectOption(method);
+  if (method) {
+    await unfold(page, "If something looks wrong");
+    await page.getByLabel("Export method").selectOption(method);
+  }
   const download = page.waitForEvent("download", { timeout: 60_000 });
   await button(page, "Export video").click();
   return (await (await download).path())!;

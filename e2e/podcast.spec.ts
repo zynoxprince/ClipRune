@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { decodeSound } from "./helpers/decoded-sound";
+import { fromMenu, newProject } from "./helpers/menu";
 
 const VIDEO = "e2e/fixtures/test-video.mp4";
 const button = (page: Page, name: string) =>
@@ -310,11 +311,11 @@ test("a project keeps its kind of source", async ({ page }) => {
   await importFile(page, file);
   await expect(projectName(page)).toHaveValue("Night people");
   const saving = page.waitForEvent("download");
-  await button(page, "Backup").click();
+  await fromMenu(page, "Download a backup");
   const backup = (await (await saving).path())!;
 
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "night.cliprune.json",
     mimeType: "application/json",

@@ -11,6 +11,7 @@ import {
   WATCHED,
   watching,
 } from "./helpers/watching";
+import { unfold } from "./helpers/menu";
 
 const SECONDS = 32;
 /** A red screen on which somebody writes something green. */
@@ -249,6 +250,7 @@ test("new clips of a recorded screen zoom in if somebody wants that", async ({
   });
   await button(page, "Clips 0").click();
   await button(page, "Find clips").click();
+  await unfold(page, "Ready to post");
   await expect(wish).toBeChecked();
   await expect(
     page.getByRole("checkbox", { name: /^Keep people in the picture/ }),

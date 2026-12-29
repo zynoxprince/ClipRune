@@ -417,8 +417,12 @@ describe("closer looks in a project", () => {
     const [styled] = project.clips;
     expect(projectForClip(project, styled).cropScenes).toEqual(cropScenes);
     expect(project.cropScenes).toBeUndefined();
-    expect(ownSettings(styled, "picture")).toEqual({ captionStyle: "glow" });
-    expect(withoutOwnSettings(styled, "picture")).toEqual({ cropScenes });
+    expect(ownSettings(styled, "picture", project)).toEqual({
+      captionStyle: "glow",
+    });
+    expect(withoutOwnSettings(styled, "picture", project)).toEqual({
+      cropScenes,
+    });
     expect(styleOnly(styled.appearance!)).toEqual({ captionStyle: "glow" });
   });
 

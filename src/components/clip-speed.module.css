@@ -1,9 +1,5 @@
-.speed {
-  margin: 8px 0;
-}
-
 .speed > :global(.segmented) {
-  margin: 12px 0 0;
+  margin: 0;
 }
 
 /* The buttons and the slider set the same number. */

@@ -11,8 +11,9 @@ import {
   type Ref,
 } from "react";
 import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
   AudioLines,
-  ListVideo,
   LoaderCircle,
   Minus,
   MoveHorizontal,
@@ -92,7 +93,7 @@ import { Thumb } from "./broll-panel";
 import { SecondsField } from "./controls";
 import { FilmStrip } from "./film-strip";
 import { followPointer } from "./follow-pointer";
-import { WhyNotHeard, type Hearing } from "./not-heard";
+import { isWorthTelling, WhyNotHeard, type Hearing } from "./not-heard";
 import type { WrittenTexts } from "./preview-handles";
 import { useInView } from "./problem";
 import { stretchName } from "./scene-controls";
@@ -204,7 +205,6 @@ export function EditorTimeline({
   onResize,
   onEdgeHere,
   onSplit,
-  onVideos,
   cutaways,
   texts,
   views,
@@ -213,6 +213,7 @@ export function EditorTimeline({
   chapters: chapterTrack,
   listening,
   blocked = false,
+  hearsItself = false,
 }: {
   ref?: Ref<TimelineHandle>;
   project: Project;
@@ -233,8 +234,6 @@ export function EditorTimeline({
   onResize: (range: Partial<ClipRange>) => void;
   onEdgeHere: (edge: Edge) => void;
   onSplit: () => void;
-  /** Absent without a source that others can be added to. */
-  onVideos?: () => void;
   cutaways: CutawayTools;
   texts: WrittenTexts & Draft<TextOverlay>;
   /** Absent without a clip, and for the sample. */
@@ -244,6 +243,8 @@ export function EditorTimeline({
   chapters: ChapterTrack;
   listening: Hearing;
   blocked?: boolean;
+  /** Its sound comes into view without anybody asking for it. */
+  hearsItself?: boolean;
 }) {
   const { accent, clips, cues, duration, parts, speakers } = project;
   const root = useRef<HTMLElement>(null);
@@ -743,48 +744,13 @@ export function EditorTimeline({
       <div className={styles.toolbar}>
         {shown ? (
           <div className={styles.trim}>
-            <label>
-              In
-              <SecondsField
-                key={selected.id}
-                label="Clip start seconds"
-                value={shown.start}
-                min={0}
-                max={shown.end - 0.1}
-                valid={(next) => next >= 0 && next < shown.end}
-                onChange={(start) => onResize({ start })}
-              />
-            </label>
             <button
-              className="text-link"
+              className={styles.tool}
               title={hint("Start the clip at the playhead", "set-in")}
               onClick={() => onEdgeHere("start")}
             >
-              Set in
+              <ArrowRightToLine size={14} aria-hidden="true" /> Start here
             </button>
-            <span className={styles.length}>
-              {formatTime(outputDuration(shown), true)}
-              {speedOf(shown) !== 1 && ` · ${speedLabel(speedOf(shown))}`}
-            </span>
-            <button
-              className="text-link"
-              title={hint("End the clip at the playhead", "set-out")}
-              onClick={() => onEdgeHere("end")}
-            >
-              Set out
-            </button>
-            <label>
-              Out
-              <SecondsField
-                key={selected.id}
-                label="Clip end seconds"
-                value={shown.end}
-                min={shown.start + 0.1}
-                max={duration}
-                valid={(next) => next > shown.start && next <= duration}
-                onChange={(end) => onResize({ end })}
-              />
-            </label>
             <button
               className={styles.tool}
               disabled={!canSplit(selected, time)}
@@ -793,6 +759,38 @@ export function EditorTimeline({
             >
               <Scissors size={14} aria-hidden="true" /> Split
             </button>
+            <button
+              className={styles.tool}
+              title={hint("End the clip at the playhead", "set-out")}
+              onClick={() => onEdgeHere("end")}
+            >
+              <ArrowLeftToLine size={14} aria-hidden="true" /> End here
+            </button>
+            <div className={styles.exact}>
+              <SecondsField
+                key={`${selected.id} start`}
+                label="Clip start seconds"
+                value={shown.start}
+                min={0}
+                max={shown.end - 0.1}
+                valid={(next) => next >= 0 && next < shown.end}
+                onChange={(start) => onResize({ start })}
+              />
+              <span aria-hidden="true">–</span>
+              <SecondsField
+                key={`${selected.id} end`}
+                label="Clip end seconds"
+                value={shown.end}
+                min={shown.start + 0.1}
+                max={duration}
+                valid={(next) => next > shown.start && next <= duration}
+                onChange={(end) => onResize({ end })}
+              />
+              <span className={styles.length}>
+                {formatTime(outputDuration(shown), true)}
+                {speedOf(shown) !== 1 && ` · ${speedLabel(speedOf(shown))}`}
+              </span>
+            </div>
           </div>
         ) : (
           <p className={styles.note}>
@@ -800,17 +798,7 @@ export function EditorTimeline({
           </p>
         )}
         <div className={styles.zoom}>
-          {onVideos && (
-            <button
-              className={`${styles.tool} ${styles.videos}`}
-              title={`Add ${sourceWord(project)}s to this project, or change their order`}
-              onClick={onVideos}
-            >
-              <ListVideo size={14} aria-hidden="true" /> Add{" "}
-              {sourceWord(project)}s
-            </button>
-          )}
-          {media && !project.waveform && (
+          {media && !project.waveform && !hearsItself && (
             <WaveformButton listening={listening} blocked={blocked} />
           )}
           <div className={styles.scale}>
@@ -1161,12 +1149,9 @@ export function EditorTimeline({
       <div className={styles.footer}>
         {whole ? (
           <p className={styles.note}>
-            {waveform && "Relative audio level · captions below"}
-            <span>
-              {selected
-                ? "Drag a clip’s edges to trim it"
-                : "Click anywhere to move the playhead"}
-            </span>
+            {selected
+              ? "Drag a clip’s edges to trim it"
+              : "Click anywhere to move the playhead"}
           </p>
         ) : (
           <div
@@ -1309,8 +1294,9 @@ const placed = <T extends { id: string }>(
 
 /** What is wrong with the sound of the source, or how far a better one is. */
 function SoundNews({ listening }: { listening: Hearing }) {
-  const { busy, failure, converting } = listening;
-  const place = useInView<HTMLParagraphElement>(failure);
+  const { busy, canWait, failure, converting } = listening;
+  // What nobody has asked for must not move what somebody looks at.
+  const place = useInView<HTMLParagraphElement>(canWait ? null : failure);
   if (converting?.preparation)
     return (
       <p className={styles.news} role="status">
@@ -1320,7 +1306,7 @@ function SoundNews({ listening }: { listening: Hearing }) {
         </button>
       </p>
     );
-  if (busy || !failure) return null;
+  if (busy || !isWorthTelling(listening)) return null;
   return (
     <p ref={place} className={`${styles.news} ${styles.error}`} role="alert">
       <WhyNotHeard listening={listening} />

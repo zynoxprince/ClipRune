@@ -67,30 +67,31 @@ export function TemplatesPanel({
       {more}
     </StyleCard>
   );
+  const hasOwn = tools.own.length > 0;
+  const saving = (
+    <>
+      <button
+        className="text-link"
+        aria-expanded={tools.naming}
+        onClick={() => {
+          setOpenId(undefined);
+          tools.setNaming(!tools.naming);
+        }}
+      >
+        <BookmarkPlus size={14} aria-hidden="true" /> Save this style
+      </button>
+      {tools.naming && <NameStyle project={project} tools={tools} />}
+    </>
+  );
   return (
     <>
-      <div className="control-heading">
-        <h3>One click, whole new mood.</h3>
-        <p>
-          Captions, color and motion together, shown on your video. Your crop
-          stays as it is.
-        </p>
-      </div>
-      <div className={own.heading}>
-        <h4>Your styles</h4>
-        <button
-          className="text-link"
-          aria-expanded={tools.naming}
-          onClick={() => {
-            setOpenId(undefined);
-            tools.setNaming(!tools.naming);
-          }}
-        >
-          <BookmarkPlus size={14} aria-hidden="true" /> Save this style
-        </button>
-      </div>
-      {tools.naming && <NameStyle project={project} tools={tools} />}
-      {tools.own.length > 0 && (
+      {hasOwn && (
+        <div className={own.heading}>
+          <h3>Your styles</h3>
+          {saving}
+        </div>
+      )}
+      {hasOwn && (
         <div className={styles.templates} role="group" aria-label="Your styles">
           {tools.own.map((style) =>
             card(
@@ -119,21 +120,28 @@ export function TemplatesPanel({
           tools={tools}
         />
       )}
-      {!tools.own.length && !tools.naming && (
-        <p className={own.none}>
-          Keep how your clips look now, with your handle and your logo, for the
-          next videos.
-        </p>
-      )}
-      <h4 className={styles.section}>Templates</h4>
+      {hasOwn && <h3 className={styles.section}>For everybody</h3>}
       <div className={styles.templates}>
         {STYLE_TEMPLATES.map((style) => card(style, style === template))}
       </div>
       <p className="hint">
-        Styles never touch your crop or layout, so you can fine-tune anything
-        afterwards. Undo brings the previous look back.
+        They change captions, color and motion at once. Your crop and layout
+        stay as they are.
       </p>
-      <StartingStyle tools={tools} />
+      <div className={own.last}>
+        {!hasOwn && (
+          <div>
+            {!tools.naming && (
+              <p className={own.none}>
+                Keep how your clips look now, with your handle and your logo,
+                for the next videos.
+              </p>
+            )}
+            {saving}
+          </div>
+        )}
+        <StartingStyle tools={tools} />
+      </div>
     </>
   );
 }

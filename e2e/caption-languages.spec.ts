@@ -4,6 +4,7 @@ import type { Cue, Project } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { backup, openTalk } from "./helpers/talk";
 import { askedTranslator, fakeTranslator } from "./helpers/translator";
+import { fromMenu } from "./helpers/menu";
 
 const LINES: [start: number, end: number, text: string][] = [
   [0, 1.5, "So you quit your job,"],
@@ -54,7 +55,7 @@ const allSpanish = async (page: Page) =>
     );
 async function openTranslation(page: Page) {
   await button(page, "Transcript").click();
-  await button(page, "Translate captions").click();
+  await fromMenu(page, "Translate captions", "More for captions");
   await expect(dialog(page)).toBeVisible();
 }
 /** Presses a button that saves a file, and reads it. */
@@ -221,7 +222,7 @@ test("any other translator helps by copy and paste, or with subtitles", async ({
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     LINES[0][2],
   );
-  await button(page, "Translate captions").click();
+  await fromMenu(page, "Translate captions", "More for captions");
   await dialog(page)
     .getByLabel("Subtitle file in Spanish")
     .setInputFiles({
@@ -313,7 +314,7 @@ test("whoever knows the language writes, finds and replaces in it", async ({
   // Both languages can be searched, and only the one that is seen changes.
   await page.getByLabel("Search transcript").fill("quite");
   await expect(page.getByLabel(/^Caption \d+ in Spanish$/)).toHaveCount(1);
-  await button(page, "Find and replace").click();
+  await fromMenu(page, "Find and replace", "More for captions");
   await page.getByLabel("Replace with").fill("exactamente");
   await page.getByRole("button", { name: /^Replace (all|1)/ }).click();
   await expect(spanish(page, 3)).toHaveValue("No exactamente. Primero ahorré.");
@@ -326,10 +327,11 @@ test("whoever knows the language writes, finds and replaces in it", async ({
   await expect(spanish(page, 4)).toBeVisible();
   await page.getByLabel("Search transcript").fill("");
 
-  const { name, text } = await saved(
-    page,
-    "Download the whole transcript as SRT",
-  );
+  const waiting = page.waitForEvent("download");
+  await fromMenu(page, "As SRT", "More for captions");
+  const file = await waiting;
+  const name = file.suggestedFilename();
+  const text = await fs.readFile((await file.path())!, "utf8");
   expect(name).toBe("Two people.es.srt");
   expect(captionsIn(text)).toEqual([
     ...[[LINES[0][2]], [LINES[1][2]], [IN_SPANISH[2]], [IN_SPANISH[3]]],

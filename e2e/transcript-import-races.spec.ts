@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { fromMenu } from "./helpers/menu";
 
 type SubtitleRead = { release: () => Promise<void>; fail: () => void };
 declare global {
@@ -30,7 +31,7 @@ async function openSampleTranscript(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore a sample" }).click();
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
-  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  await fromMenu(page, "Replace all captions", "More for captions");
 }
 
 async function chooseSubtitle(page: Page, name: string, caption: string) {
@@ -66,7 +67,7 @@ test("closing a pending subtitle import prevents it from changing another projec
     .getByRole("button", { name: "Back to projects", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+    page.getByRole("heading", { name: "Your projects" }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Explore a sample", exact: true })

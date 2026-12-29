@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { measureAudioTransition } from "./helpers/audio-transition";
+import { unfold } from "./helpers/menu";
 
 test("compatibility MP4 conversion keeps 30fps and the trimmed audio transition", async ({
   page,
@@ -51,6 +52,7 @@ test("compatibility MP4 conversion keeps 30fps and the trimmed audio transition"
   await page.getByLabel("Clip end seconds").fill("5.5");
   await page.getByRole("button", { name: "Export clip", exact: true }).click();
   await page.getByLabel("Video format", { exact: true }).selectOption("mp4");
+  await unfold(page, "If something looks wrong");
   await page
     .getByLabel("Export method", { exact: true })
     .selectOption("capture");

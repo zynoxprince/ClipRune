@@ -26,10 +26,11 @@ import {
   workingSpeechModel,
   type TranscriptionModelId,
 } from "@/lib/speech-models";
-import type { Style } from "@/lib/style-templates";
+import { STYLE_TEMPLATES, type Style } from "@/lib/style-templates";
 import { sourceWord, type Project } from "@/lib/types";
 import { Choice } from "./controls";
 import { Dialog } from "./dialog";
+import { MoreOptions } from "./more-options";
 import { SpeechOptions, type SpeechChoice } from "./speech-options";
 import { StyleOptions } from "./starting-style";
 import { whatItDoes } from "./view-director";
@@ -135,13 +136,29 @@ export function FindClipsDialog({
       ? `Attach the source ${source}, so ClipRune can see what happens`
       : nothingToDirect(project);
 
+  /** Whether there is something to look closer at, or a view to switch to. */
+  const hasViews = (twoViews || hasScreen(project)) && !project.audioOnly;
+  const look = [...own, ...STYLE_TEMPLATES].find(
+    ({ id }) => id === finish.template,
+  );
+  /** All that new clips get, for whoever does not look at every choice. */
+  const touches = [
+    options.faces && canFollow && !project.screenOnly && "follows faces",
+    options.views && hasViews && !nothingToSee && "switches views",
+    finish.title && "title",
+    finish.keywords && "key words",
+    finish.tighten && canTighten && "tight cuts",
+    finish.loudness && canLevel && "loudness",
+    finish.noise && canLevel && "less noise",
+    finish.post && "post",
+  ].filter((touch) => !!touch);
   const setFinish = (changes: Partial<FinishOptions>) =>
     onOptions({ finish: { ...finish, ...changes } });
   return (
     <Dialog title="Find the moments that matter" onClose={onClose}>
       <p className="muted">
-        ClipRune looks for self-contained stories with a strong hook and a
-        natural ending. New clips are added to the ones you have.
+        ClipRune looks for stories with a strong hook and a natural ending
+        {project.clips.length > 0 && ", and adds them to the clips you have"}.
       </p>
       {(silent || waiting.length > 0) && (
         <section className={styles.first}>
@@ -188,32 +205,6 @@ export function FindClipsDialog({
           )}
         </section>
       )}
-      <span className="field-label">Look for clips</span>
-      <Choice
-        label="Look for clips"
-        value={place}
-        options={PLACES}
-        onChange={(next) => onOptions({ place: next })}
-      />
-      <p className="hint">
-        {place === "device" ? (
-          understands ? (
-            `Free, private and instant. Goes by strong openings, complete thoughts and pace, in ${knownLanguages()}.`
-          ) : (
-            "Free, private and instant. ClipRune does not know this language, so it goes by questions, numbers and pauses. AI understands it better."
-          )
-        ) : (
-          <>
-            {aiModel} reads for meaning and finds subtler moments. Your
-            transcript is sent to OpenRouter and billed to your key.{" "}
-            {!hasKey && (
-              <button className="text-link" onClick={onSettings}>
-                Add your key
-              </button>
-            )}
-          </>
-        )}
-      </p>
       <span className="field-label">Clip length</span>
       <Choice
         label="Clip length"
@@ -270,180 +261,227 @@ export function FindClipsDialog({
         </div>
       )}
       {lengths && <p className="error-text">{lengths}</p>}
-      <div className="two-columns">
-        <div>
-          <label className="field-label" htmlFor="clip-count">
-            Number of suggestions
-          </label>
-          <select
-            id="clip-count"
-            value={options.count}
-            onChange={(event) =>
-              onOptions({ count: Number(event.target.value) })
-            }
-          >
-            {CLIP_COUNTS.map((count) => (
-              <option key={count} value={count}>
-                Up to {count} clips
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="field-label" htmlFor="clip-look">
-            Give them a look
-          </label>
-          <select
-            id="clip-look"
-            value={finish.template ?? ""}
-            onChange={(event) =>
-              setFinish({ template: event.target.value || undefined })
-            }
-          >
-            <option value="">Keep the current look</option>
-            <StyleOptions own={own} />
-          </select>
-        </div>
-      </div>
       <label className="field-label" htmlFor="focus">
         What are you looking for? <span className="muted">Optional</span>
       </label>
       <textarea
         id="focus"
-        rows={2}
+        rows={1}
         maxLength={1000}
         value={options.focus}
         onChange={(event) => onOptions({ focus: event.target.value })}
-        placeholder="Practical advice for first-time founders, surprising takes, funny moments…"
+        placeholder="Practical advice, funny moments…"
       />
-      <div className={styles.finish} role="group" aria-label="Ready to post">
-        {/* Faces on a screen are part of what somebody shows. */}
-        {!project.screenOnly && (
+      <MoreOptions
+        title="Where and how many"
+        state={`${place === "device" ? "On this device" : "With AI"} · up to ${options.count} · ${look?.name ?? "current look"}`}
+        opens={place === "ai" && !hasKey}
+      >
+        <span className="field-label">Look for clips</span>
+        <Choice
+          label="Look for clips"
+          value={place}
+          options={PLACES}
+          onChange={(next) => onOptions({ place: next })}
+        />
+        <p className="hint">
+          {place === "device" ? (
+            understands ? (
+              `Free, private and instant. Goes by strong openings, complete thoughts and pace, in ${knownLanguages()}.`
+            ) : (
+              "Free, private and instant. ClipRune does not know this language, so it goes by questions, numbers and pauses. AI understands it better."
+            )
+          ) : (
+            <>
+              {aiModel} reads for meaning and finds subtler moments.{" "}
+              {!hasKey && (
+                <button className="text-link" onClick={onSettings}>
+                  Add your key
+                </button>
+              )}
+            </>
+          )}
+        </p>
+        <div className="two-columns">
+          <div>
+            <label className="field-label" htmlFor="clip-count">
+              Number of suggestions
+            </label>
+            <select
+              id="clip-count"
+              value={options.count}
+              onChange={(event) =>
+                onOptions({ count: Number(event.target.value) })
+              }
+            >
+              {CLIP_COUNTS.map((count) => (
+                <option key={count} value={count}>
+                  Up to {count} clips
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="clip-look">
+              Give them a look
+            </label>
+            <select
+              id="clip-look"
+              value={finish.template ?? ""}
+              onChange={(event) =>
+                setFinish({ template: event.target.value || undefined })
+              }
+            >
+              <option value="">Keep the current look</option>
+              <StyleOptions own={own} />
+            </select>
+          </div>
+        </div>
+      </MoreOptions>
+      <MoreOptions
+        title="Ready to post"
+        state={touches.join(", ") || "Nothing extra"}
+      >
+        <div className={styles.finish} role="group" aria-label="Ready to post">
+          {/* Faces on a screen are part of what somebody shows. */}
+          {!project.screenOnly && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={options.faces && canFollow}
+                disabled={!canFollow}
+                onChange={(event) => onOptions({ faces: event.target.checked })}
+              />
+              <span>
+                Keep people in the picture
+                <small>
+                  {canFollow
+                    ? "The crop follows faces, and turns to whoever talks"
+                    : mediaBytes === undefined
+                      ? `Attach the source ${source}, so ClipRune can look for faces`
+                      : project.audioOnly
+                        ? "For videos. A recording has nobody to follow"
+                        : "This layout shows all of the video already"}
+                </small>
+              </span>
+            </label>
+          )}
+          {hasViews && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={options.views && !nothingToSee}
+                disabled={!!nothingToSee}
+                onChange={(event) => onOptions({ views: event.target.checked })}
+              />
+              <span>
+                {twoViews
+                  ? "Switch between both views"
+                  : "Zoom in where something happens"}
+                <small>{nothingToSee ?? whatItDoes(project)}</small>
+              </span>
+            </label>
+          )}
           <label className="check-row">
             <input
               type="checkbox"
-              checked={options.faces && canFollow}
-              disabled={!canFollow}
-              onChange={(event) => onOptions({ faces: event.target.checked })}
+              checked={finish.title}
+              onChange={(event) => setFinish({ title: event.target.checked })}
             />
             <span>
-              Keep people in the picture
+              Show the title on screen
+              <small>Over the first seconds of every new clip</small>
+            </span>
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={finish.keywords}
+              onChange={(event) =>
+                setFinish({ keywords: event.target.checked })
+              }
+            />
+            <span>
+              Highlight key words
+              <small>Colors a strong word here and there</small>
+            </span>
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={finish.tighten && canTighten}
+              disabled={!canTighten}
+              onChange={(event) => setFinish({ tighten: event.target.checked })}
+            />
+            <span>
+              {fillers ? "Cut filler words and long pauses" : "Cut long pauses"}
               <small>
-                {canFollow
-                  ? "The crop follows faces, and turns to whoever talks"
-                  : mediaBytes === undefined
-                    ? `Attach the source ${source}, so ClipRune can look for faces`
-                    : project.audioOnly
-                      ? "For videos. A recording has nobody to follow"
-                      : "This layout shows all of the video already"}
+                {!canTighten
+                  ? `Attach the source ${source}, so ClipRune can listen for silence`
+                  : fillers
+                    ? "Removes “um”, “uh” and dead air"
+                    : "Removes dead air. Cutting “um” and “uh” needs a speech model that times every word"}
               </small>
             </span>
           </label>
-        )}
-        {(twoViews || hasScreen(project)) && !project.audioOnly && (
           <label className="check-row">
             <input
               type="checkbox"
-              checked={options.views && !nothingToSee}
-              disabled={!!nothingToSee}
-              onChange={(event) => onOptions({ views: event.target.checked })}
+              checked={finish.loudness && canLevel}
+              disabled={!canLevel}
+              onChange={(event) =>
+                setFinish({ loudness: event.target.checked })
+              }
             />
             <span>
-              {twoViews
-                ? "Switch between both views"
-                : "Zoom in where something happens"}
-              <small>{nothingToSee ?? whatItDoes(project)}</small>
+              Even out loudness
+              <small>
+                {canLevel
+                  ? "Quiet voices get louder, and clips as loud as other posts"
+                  : `Attach the source ${source}, so ClipRune can measure it`}
+              </small>
             </span>
           </label>
-        )}
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={finish.title}
-            onChange={(event) => setFinish({ title: event.target.checked })}
-          />
-          <span>
-            Show the title on screen
-            <small>Over the first seconds of every new clip</small>
-          </span>
-        </label>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={finish.keywords}
-            onChange={(event) => setFinish({ keywords: event.target.checked })}
-          />
-          <span>
-            Highlight key words
-            <small>Colors a strong word here and there</small>
-          </span>
-        </label>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={finish.tighten && canTighten}
-            disabled={!canTighten}
-            onChange={(event) => setFinish({ tighten: event.target.checked })}
-          />
-          <span>
-            {fillers ? "Cut filler words and long pauses" : "Cut long pauses"}
-            <small>
-              {!canTighten
-                ? `Attach the source ${source}, so ClipRune can listen for silence`
-                : fillers
-                  ? "Removes “um”, “uh” and dead air"
-                  : "Removes dead air. Cutting “um” and “uh” needs a speech model that times every word"}
-            </small>
-          </span>
-        </label>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={finish.loudness && canLevel}
-            disabled={!canLevel}
-            onChange={(event) => setFinish({ loudness: event.target.checked })}
-          />
-          <span>
-            Even out loudness
-            <small>
-              {canLevel
-                ? "Quiet voices get louder, and clips as loud as other posts"
-                : `Attach the source ${source}, so ClipRune can measure it`}
-            </small>
-          </span>
-        </label>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={finish.noise && canLevel}
-            disabled={!canLevel}
-            onChange={(event) => setFinish({ noise: event.target.checked })}
-          />
-          <span>
-            Turn background noise down
-            <small>
-              {canLevel
-                ? "Only in clips where people would hear a fan, hiss or hum"
-                : `Attach the source ${source}, so ClipRune can listen for it`}
-            </small>
-          </span>
-        </label>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={finish.post}
-            onChange={(event) => setFinish({ post: event.target.checked })}
-          />
-          <span>
-            Draft a post
-            <small>Title, caption and hashtags in the words of the clip</small>
-          </span>
-        </label>
-      </div>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={finish.noise && canLevel}
+              disabled={!canLevel}
+              onChange={(event) => setFinish({ noise: event.target.checked })}
+            />
+            <span>
+              Turn background noise down
+              <small>
+                {canLevel
+                  ? "Only in clips where people would hear a fan, hiss or hum"
+                  : `Attach the source ${source}, so ClipRune can listen for it`}
+              </small>
+            </span>
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={finish.post}
+              onChange={(event) => setFinish({ post: event.target.checked })}
+            />
+            <span>
+              Draft a post
+              <small>
+                Title, caption and hashtags in the words of the clip
+              </small>
+            </span>
+          </label>
+        </div>
+      </MoreOptions>
       <div className="dialog-footer">
         {error && (
           <p role="alert" className="error-text">
             {error}
+          </p>
+        )}
+        {place === "ai" && (
+          <p className="hint">
+            Your transcript is sent to OpenRouter and billed to your key.
           </p>
         )}
         <button

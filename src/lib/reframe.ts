@@ -1,4 +1,9 @@
-import { applyAppearance, projectForClip } from "./appearance";
+import {
+  applyAppearance,
+  projectForClip,
+  withoutOwnSettings,
+  type SettingsKind,
+} from "./appearance";
 import {
   captionSeam,
   cutawayArea,
@@ -710,26 +715,46 @@ export function keepAims(
   clipId?: string,
 ): Project {
   const index = before.clips.findIndex(({ id }) => id === clipId);
-  const again = (index: number) =>
-    aimAgain(
-      projectForClip(before, before.clips[index]),
-      projectForClip(after, after.clips[index]),
-    );
-  if (index >= 0) return applyAppearance(after, again(index), clipId);
+  if (index >= 0)
+    return applyAppearance(after, aimsAgain(before, after, index), clipId);
   return {
     ...after,
     ...aimAgain(before, after),
-    clips: after.clips.map((clip, index) => {
-      const own: Partial<VisualSettings> = clip.appearance ?? {};
-      // Whatever a clip does not decide for itself comes from the project.
-      const aims = Object.entries(again(index)).filter(
-        ([key]) => own[key as keyof VisualSettings] !== undefined,
-      );
-      return aims.length
-        ? { ...clip, appearance: { ...own, ...Object.fromEntries(aims) } }
-        : clip;
-    }),
+    clips: after.clips.map((_, index) => keepOwnAims(before, after, index)),
   };
+}
+const aimsAgain = (before: Project, after: Project, index: number) =>
+  aimAgain(
+    projectForClip(before, before.clips[index]),
+    projectForClip(after, after.clips[index]),
+  );
+/** Whatever a clip does not decide for itself comes from the project. */
+function keepOwnAims(before: Project, after: Project, index: number): Clip {
+  const clip = after.clips[index];
+  const own: Partial<VisualSettings> = clip.appearance ?? {};
+  const aims = Object.entries(aimsAgain(before, after, index)).filter(
+    ([key]) => own[key as keyof VisualSettings] !== undefined,
+  );
+  return aims.length
+    ? { ...clip, appearance: { ...own, ...Object.fromEntries(aims) } }
+    : clip;
+}
+/** Gives one clip the look or the sound of its project again. */
+export function followProject(
+  project: Project,
+  kind: SettingsKind,
+  clipId: string,
+): Project {
+  const { clips } = project;
+  const index = clips.findIndex(({ id }) => id === clipId);
+  if (index < 0) return project;
+  const appearance = withoutOwnSettings(clips[index], kind, project);
+  const next = {
+    ...project,
+    clips: clips.with(index, { ...clips[index], appearance }),
+  };
+  const clip = keepOwnAims(project, next, index);
+  return { ...next, clips: next.clips.with(index, clip) };
 }
 
 /** The aims that have to change, to look at the same as before. */

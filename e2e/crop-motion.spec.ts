@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import type { Project } from "../src/lib/types";
+import { fromMenu } from "./helpers/menu";
 
 async function previewColor(page: Page) {
   return page.locator(".preview-canvas").evaluate((canvas) => {
@@ -26,7 +27,7 @@ function dominant(pixel: readonly number[]) {
 
 async function backup(page: Page): Promise<Project> {
   const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   return JSON.parse(await fs.readFile((await (await pending).path())!, "utf8"));
 }
 
@@ -64,12 +65,15 @@ test("manual focus points animate preview and trimmed export, stay clip-specific
   await page.getByLabel("Clip end seconds").fill("3");
   await page.getByLabel("Clip start seconds").fill("1");
   await page.getByRole("button", { name: "Layout", exact: true }).click();
-  await page.getByRole("button", { name: "This clip", exact: true }).click();
+  // The only clip there is doesn't have to be told apart from others.
+  await expect(
+    page.getByRole("button", { name: "This clip", exact: true }),
+  ).toHaveCount(0);
   await page.getByLabel("Video playhead").fill("1");
-  await page.getByLabel("Horizontal focus", { exact: true }).fill("0");
   await page
     .getByRole("button", { name: "Add focus point", exact: true })
     .click();
+  await page.getByLabel("Horizontal focus", { exact: true }).fill("0");
   await expect(
     page.getByRole("list", { name: "Focus points" }).getByRole("listitem"),
   ).toHaveCount(1);

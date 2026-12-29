@@ -33,7 +33,6 @@ export function ClipSpeed({
   const alike = others.every((other) => speedOf(other) === speed);
   return (
     <div className={styles.speed}>
-      <h4>Clip speed</h4>
       <Choice
         label="Clip speed"
         value={`${speed}`}

@@ -10,6 +10,7 @@ import {
   startStudio,
   waitUntilKept,
 } from "./helpers/studio-server";
+import { fromMenu, unfold } from "./helpers/menu";
 
 // Everywhere else, tests get every file from the server.
 test.use({ serviceWorkers: "allow" });
@@ -48,6 +49,7 @@ async function exportClip(
     await choose("Sound format", format);
   } else {
     await choose("Video format", format);
+    await unfold(page, "If something looks wrong");
     await choose("Export method", method);
   }
   const waiting = page.waitForEvent("download", { timeout: 90_000 });
@@ -123,7 +125,7 @@ test("one click brings all tools, which then need no connection", async ({
   const film = await drawnConversation(context, testInfo);
   await page.goto("/");
   await haveSpeechModel(page);
-  await button(page, "On your device").click();
+  await fromMenu(page, "Install or use offline");
   await expect(tools(page)).toHaveText([
     "Editing, previews and WebM exportsReady",
     /^Exporting MP4 and MP3\d+ MB$/,
@@ -168,6 +170,16 @@ test("one click brings all tools, which then need no connection", async ({
 
   // They only make room again while something could bring them back.
   await page.goto("/");
+  await expect(page.locator(".project-card").first()).toBeVisible();
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+  await expect(button(page, "New project")).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(viewport);
   await button(page, "Working offline").click();
   const remove = page.getByRole("button", { name: /^Remove the tools that/ });
   await expect(remove).toBeDisabled();
@@ -277,7 +289,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    await button(page, "Install or use offline").click();
+    await fromMenu(page, "Install or use offline");
     await expect(tools(page)).toHaveCount(4);
     await expectAccessible(page, "dialog");
     expect(

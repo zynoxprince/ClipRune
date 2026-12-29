@@ -181,7 +181,7 @@ export function SettingsDialog({
         onChange={(e) => setDownloader(e.target.value)}
       />
       <p className="hint">
-        Lets “Import link” accept YouTube and other page links by asking a
+        Lets “Paste a link” accept YouTube and other page links by asking a
         service that you run. ClipRune includes no downloader. Only use videos
         you own or have permission to use: downloading from a site can break its
         terms.

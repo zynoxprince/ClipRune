@@ -10,6 +10,7 @@ import { CAMERA, filmed, recorded, RECORDER } from "./helpers/recorder";
 import { saveVideo } from "./helpers/saved-video";
 import { tapSpeakers } from "./helpers/speakers";
 import { backup } from "./helpers/talk";
+import { fromMenu, newProject } from "./helpers/menu";
 
 /** Twelve seconds without any sound. */
 const SILENT = path.join(process.cwd(), "e2e/fixtures/video-only.mp4");
@@ -40,7 +41,7 @@ async function open(page: Page, film: string, changes: Partial<Project> = {}) {
     ...changes,
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "talk.json",
     mimeType: "application/json",
@@ -265,10 +266,7 @@ test("a recorder can come along with another video", async ({
   const videos = page.getByRole("dialog", { name: "Videos in this project" });
   const add = async (files: string[]) => {
     const asked = page.waitForEvent("filechooser");
-    await page
-      .getByRole("region", { name: "Clips and transcript" })
-      .getByRole("button", { name: /^Add videos/ })
-      .click();
+    await fromMenu(page, "Add videos", "More for clips");
     await (await asked).setFiles(files);
   };
   // Without a new video, there is nothing to put together before.

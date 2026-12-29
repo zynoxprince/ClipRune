@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fromMenu } from "./helpers/menu";
 test("clip-specific styles survive selection, undo, global changes and refresh", async ({
   page,
 }) => {
@@ -42,7 +43,7 @@ test("clip-specific styles survive selection, undo, global changes and refresh",
     "1 / 1",
   );
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const file = await download;
   const project = JSON.parse(await fs.readFile((await file.path())!, "utf8"));
   expect(project.aspect).toBe("9:16");

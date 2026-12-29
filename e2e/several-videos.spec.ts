@@ -6,6 +6,7 @@ import { decodeSound } from "./helpers/decoded-sound";
 import { colors, watchColors } from "./helpers/preview-colors";
 import { fakeSpeech } from "./helpers/speech";
 import { backup, makeFilm, type Film } from "./helpers/talk";
+import { newProject } from "./helpers/menu";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -339,7 +340,7 @@ test("clips and captions stay within one of the videos", async ({
   await button(page, "Transcribe audio").click();
   await button(page, "Download model & transcribe").click();
   await speech.finish();
-  await expect(toast(page)).toContainText("caption segments");
+  await expect(toast(page)).toContainText(/Added \d+ captions/);
   const { cues, clips, parts } = await backup(page);
   expect(parts?.map(({ start }) => start)).toEqual([0, 3, 5]);
   for (const { start, end } of cues)
@@ -434,7 +435,7 @@ test("several videos can become a project each", async ({ page }, testInfo) => {
   await expect(toast(page)).toContainText(
     "Each of your 3 files has a project now.",
   );
-  await expect(page.locator(".project-card h3")).toHaveText([
+  await expect(page.locator(".project-card h2")).toHaveText([
     "Beach 1",
     "Beach 2",
     "Beach 10",
@@ -460,7 +461,7 @@ test("it says how many of them had room", async ({ page }, testInfo) => {
   await expect(toast(page)).toContainText(
     "Only 1 of your 3 files could be stored on this device. Make room for the others in Device storage.",
   );
-  await expect(page.locator(".project-card h3")).toHaveText(["Beach 10"]);
+  await expect(page.locator(".project-card h2")).toHaveText(["Beach 10"]);
 });
 
 test("putting them together can be stopped", async ({ page }, testInfo) => {
@@ -499,7 +500,7 @@ test("a restored project gets its videos back, in any order", async ({
   await expect(toast(page)).toContainText("in one project now");
   const project = await backup(page);
   await button(page, "Back to projects").click();
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file", { exact: true }).setInputFiles({
     name: "beach.cliprune.json",
     mimeType: "application/json",

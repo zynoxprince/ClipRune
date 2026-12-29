@@ -282,6 +282,9 @@ for (let pair = 1; pair <= pairs; pair++) {
         .getByLabel("Video format", { exact: true })
         .selectOption("mp4");
       await page
+        .locator("summary", { hasText: "If something looks wrong" })
+        .click();
+      await page
         .getByLabel("Export method", { exact: true })
         .selectOption(engine === "hybrid" ? "auto" : "capture");
       await page.getByLabel("Resolution", { exact: true }).selectOption("720");

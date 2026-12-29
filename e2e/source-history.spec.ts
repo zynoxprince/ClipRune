@@ -2,6 +2,8 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { haveCores } from "./helpers/cores";
+import { fromMenu } from "./helpers/menu";
 
 test("undo and redo keep the attached source metadata and discard its old waveform", async ({
   page,
@@ -25,6 +27,8 @@ test("undo and redo keep the attached source metadata and discard its old wavefo
     "copy",
     portrait,
   ]);
+  // On this device, nothing is heard before somebody asks for it.
+  await haveCores(page, 2);
   await page.goto("/");
   await page
     .getByRole("button", { name: "Import a video", exact: true })
@@ -33,9 +37,9 @@ test("undo and redo keep the attached source metadata and discard its old wavefo
     .getByLabel("Upload video", { exact: true })
     .setInputFiles(portrait);
   await page.getByRole("button", { name: "Layout", exact: true }).click();
-  await expect(
-    page.getByLabel("Vertical focus", { exact: true }),
-  ).toBeDisabled();
+  // An upright video fills an upright frame, so there is nothing to aim.
+  await expect(page.getByText(/^All of your video is seen\./)).toBeVisible();
+  await expect(page.getByText("Aim it by hand")).toHaveCount(0);
   await page.getByRole("button", { name: "Show audio waveform" }).click();
   await expect(page.locator(".audio-peaks")).toBeVisible();
 
@@ -82,7 +86,7 @@ test("undo and redo keep the attached source metadata and discard its old wavefo
   await page.getByRole("button", { name: "Redo", exact: true }).click();
 
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const backup = JSON.parse(
     await fs.readFile((await (await downloaded).path())!, "utf8"),
   );

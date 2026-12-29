@@ -46,11 +46,15 @@ export const microphone = (
       const { start } = MediaRecorder.prototype;
       MediaRecorder.prototype.start = async function (...rest) {
         const video = document.querySelector("video")!;
-        const begin = video.currentTime;
+        let begin = video.currentTime;
+        // On a busy machine, the video only goes to its place after this.
+        const follow = () => (begin = video.currentTime);
+        video.addEventListener("seeking", follow);
         start.apply(this, rest);
         // Whoever talks about a picture has to see it first.
-        while (video.currentTime < begin + 0.05)
+        while (video.paused || video.currentTime < begin + 0.05)
           await new Promise((resolve) => setTimeout(resolve, 5));
+        video.removeEventListener("seeking", follow);
         const now = volume.context.currentTime + begin - video.currentTime;
         for (const [from, to] of said[Math.min(count++, said.length - 1)])
           for (let at = from; at < to - 0.001; at += every) {

@@ -85,7 +85,7 @@ test("edits made while a navigation save is pending are flushed before leaving",
   await expect(page).toHaveURL(new RegExp(`project=${id}`));
   await page.evaluate("window.__releaseNavigationSave()");
   await expect(
-    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+    page.getByRole("heading", { name: "Your projects" }),
   ).toBeVisible();
   expect((await savedSnapshot(page, id)).name).toBe("Typed while leaving");
   await page
@@ -121,7 +121,7 @@ test("leaving an unchanged stale tab does not write or conflict with another tab
     .getByRole("button", { name: "Back to projects", exact: true })
     .click();
   await expect(
-    other.getByRole("heading", { name: "Big ideas. Small clips." }),
+    other.getByRole("heading", { name: "Your projects" }),
   ).toBeVisible();
   expect(await savedSnapshot(other, id)).toEqual(before);
   await expect(

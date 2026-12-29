@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Cue, Project, TranslationRun, Word } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { backup, openTalk } from "./helpers/talk";
+import { fromMenu } from "./helpers/menu";
 
 const LINES: [start: number, end: number, speaker: number, text: string][] = [
   [0, 1.5, 0, "So you quit your job, just like that?"],
@@ -65,12 +66,12 @@ const dots = (page: Page, color: string) =>
   }, color);
 async function openPeople(page: Page) {
   await button(page, "Transcript").click();
-  await button(page, "Who is talking").click();
+  await fromMenu(page, "Who is talking", "More for captions");
   await expect(people(page)).toBeVisible();
 }
 async function downloadAs(page: Page, type: string) {
   const waiting = page.waitForEvent("download");
-  await button(page, `Download the whole transcript as ${type}`).click();
+  await fromMenu(page, `As ${type}`, "More for captions");
   return fs.readFile((await (await waiting).path())!, "utf8");
 }
 
@@ -163,7 +164,7 @@ test("somebody says who talks in captions that nobody has told apart", async ({
     .toEqual(["Speaker 1", "Speaker 1", "Speaker 2", "Speaker 1", "Speaker 2"]);
   // A new caption between two of the same person can only be theirs.
   await setTime(page, 1.2);
-  await button(page, "Add caption at playhead").click();
+  await fromMenu(page, "Add caption at playhead", "More for captions");
   await expect.poll(async () => (await tags(page)).length).toBe(6);
   expect((await tags(page)).slice(0, 3)).toEqual(Array(3).fill("Speaker 1"));
   await button(page, "Undo").click();
@@ -243,6 +244,12 @@ test("somebody can be named before they say anything, and be forgotten", async (
   await expect(nameOf(page, 1)).toHaveCount(0);
   await expect(nameOf(page, 2)).toHaveValue("Ben");
   expect((await backup(page)).speakers).toEqual([{}, { name: "Ben" }]);
+
+  // Afterwards, captions show all that can be done with them again.
+  await button(page, "Close the list of people").click();
+  await expect(people(page)).toHaveCount(0);
+  await page.getByLabel("Caption 1", { exact: true }).click();
+  await expect(button(page, "Delete caption 1")).toBeVisible();
 });
 
 test("a voice is heard for as long as its longest turn", async ({
@@ -302,7 +309,7 @@ test("whoever talks still does in another language", async ({
   await expect(page.getByLabel("Caption 2", { exact: true })).toHaveValue(
     "Línea 1",
   );
-  await button(page, "Translate captions").click();
+  await fromMenu(page, "Translate captions", "More for captions");
   await button(page, "AI").click();
   await page.getByLabel("Translate into").selectOption("Spanish");
   await page.getByText("Saved translations (2)").click();
@@ -324,7 +331,7 @@ test("a caption file brings the names of those who talk", async ({ page }) => {
   await page.goto("/");
   await button(page, "Explore a sample").click();
   await button(page, "Transcript").click();
-  await button(page, "Replace").click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await page.getByLabel("Import subtitle file", { exact: true }).setInputFiles({
     name: "talk.vtt",
     mimeType: "text/vtt",
@@ -337,7 +344,7 @@ test("a caption file brings the names of those who talk", async ({ page }) => {
     ),
   });
   await expect(page.locator(".toast")).toContainText(
-    "Added 2 caption segments, spoken by 2 people.",
+    "Added 2 captions, spoken by 2 people.",
   );
   expect(await tags(page)).toEqual(["Anna", "Ben"]);
 

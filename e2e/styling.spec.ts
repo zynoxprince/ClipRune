@@ -132,7 +132,6 @@ test("caption styles are shown with the color and font in use", async ({
   // This style keeps its white text.
   expect((await picture("Keep it simple.")).pink).toBe(0);
 
-  await page.getByText("Font, animation and more").click();
   await page.getByRole("button", { name: "Bebas Neue", exact: true }).click();
   // A narrow typeface.
   await expect

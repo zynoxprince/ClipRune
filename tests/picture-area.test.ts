@@ -11,6 +11,7 @@ import {
   isBeside,
   pictureArea,
   pictureRatio,
+  hasCrop,
   showsAll,
   textColumn,
 } from "@/lib/picture-area";
@@ -195,6 +196,18 @@ describe("where the picture is", () => {
     expect(showsAll(card({ cardShape: "16:9" }))).toBe(true);
     expect(pictureRatio(card({ cardShape: "4:5" }))).toBe(0.8);
     expect(pictureRatio(card())).toBeCloseTo(16 / 9);
+  });
+
+  it("knows whether there is a crop to aim", () => {
+    expect(hasCrop(talk({ aspect: "9:16" }))).toBe(true);
+    expect(hasCrop(talk({ aspect: "16:9" }))).toBe(false);
+    expect(hasCrop(talk({ aspect: "16:9", cropZoom: 120 }))).toBe(true);
+    expect(hasCrop(card())).toBe(false);
+    expect(hasCrop(card({ cardShape: "1:1" }))).toBe(true);
+    // Here, nothing is cut off, or two views cut it differently.
+    for (const frameMode of ["fit", "split"] as const)
+      expect(hasCrop(talk({ frameMode, cropZoom: 120 }))).toBe(false);
+    expect(hasCrop(talk({ demo: true }))).toBe(false);
   });
 
   it("covers only the middle when all of it is fitted in", () => {

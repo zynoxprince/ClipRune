@@ -44,15 +44,88 @@
 }
 
 .body {
+  --space: 17px;
   flex: 1;
   min-width: 0;
   overflow-y: auto;
 }
 
+/* The name of the tool, and for which clips it is. Both stay in sight. */
+.head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 50px;
+  margin-bottom: 4px;
+  margin-inline: calc(-1 * var(--space));
+  padding-inline: var(--space);
+  background: var(--surface);
+}
+
+.head h2 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.body .scope {
+  flex: none;
+  margin: 0;
+  padding: 3px;
+}
+
+.body .scope button {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+/* What makes this clip look or sound different from the others. */
+.own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 14px;
+}
+
+.titleScope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin: 12px 0;
+}
+
+.titleScope > .own {
+  flex-basis: 100%;
+  margin: 10px 0 0;
+}
+
+.titleScope > :global(.field-label) {
+  margin: 0;
+}
+
 .section {
-  margin: 24px 0 11px;
+  margin: 20px 0 11px;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 650;
+}
+
+/* A choice that stands apart from what is above it. */
+.apart {
+  margin-top: 18px;
+}
+
+/* A link at the end of a tool. */
+.last {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 
 .nextRow {
@@ -210,7 +283,7 @@
   font-weight: 650;
 }
 
-/* Extra caption controls stay folded away until they are wanted. */
+/* Something in a part of a tool that is wanted even less often. */
 .details {
   margin: 20px 0 4px;
   border-top: 1px solid var(--line);
@@ -288,6 +361,11 @@
   .body {
     overflow: visible;
     width: 100%;
+  }
+
+  /* The page scrolls here, and other things stay at its top. */
+  .head {
+    position: static;
   }
 
   .templates {

@@ -347,6 +347,10 @@ test("a card stays where it is while its picture gets closer", async ({
   // Together they still are as wide as the card.
   const [closerRed, closerBlue] = [await across("red"), await across("blue")];
   expect(Math.abs(closerRed + closerBlue - red - blue)).toBeLessThan(8);
+  // It can be another card meanwhile.
+  await button(page, "Layout").click();
+  await expect(page.getByLabel("Card size")).toBeVisible();
+  await expect(zoom(page)).toBeVisible();
 });
 
 test("the file gets closer like the preview", async ({ page }, testInfo) => {

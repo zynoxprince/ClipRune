@@ -12,6 +12,7 @@ import {
 import { download, safeName } from "@/lib/media";
 import type { Clip, Project } from "@/lib/types";
 import { FrameThumb, useRestingTime, type FrameSource } from "./frame-thumb";
+import { Section } from "./section";
 import styles from "./post-panel.module.css";
 
 const HEIGHT = 360;
@@ -82,54 +83,57 @@ export function CoverMaker({
     }
   }
   return (
-    <section className={styles.cover} aria-label="Cover image">
-      <h4>Cover image</h4>
-      {available ? (
-        <div className={project.aspect === "16:9" ? styles.wide : undefined}>
-          <FrameThumb
-            project={cover.project}
-            clip={cover.clip}
-            time={time}
-            source={source}
-            films={films}
-            height={HEIGHT}
-          />
-          <div>
-            <p className="hint">
-              Shows the picture at the playhead. Move it to a good moment.
-            </p>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={text.title}
-                onChange={(event) =>
-                  setText({ ...text, title: event.target.checked })
-                }
-              />
-              Title on the cover
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={text.captions}
-                onChange={(event) =>
-                  setText({ ...text, captions: event.target.checked })
-                }
-              />
-              Captions on the cover
-            </label>
-            <button
-              className="button secondary"
-              disabled={saving}
-              onClick={() => void save()}
-            >
-              <ImageDown size={15} aria-hidden="true" /> Save cover
-            </button>
+    <div className={styles.cover}>
+      <Section id="post.cover" title="Cover image">
+        {available ? (
+          <div
+            className={`${styles.shot} ${project.aspect === "16:9" ? styles.wide : ""}`}
+          >
+            <FrameThumb
+              project={cover.project}
+              clip={cover.clip}
+              time={time}
+              source={source}
+              films={films}
+              height={HEIGHT}
+            />
+            <div>
+              <p className="hint">
+                Shows the picture at the playhead. Move it to a good moment.
+              </p>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={text.title}
+                  onChange={(event) =>
+                    setText({ ...text, title: event.target.checked })
+                  }
+                />
+                Title on the cover
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={text.captions}
+                  onChange={(event) =>
+                    setText({ ...text, captions: event.target.checked })
+                  }
+                />
+                Captions on the cover
+              </label>
+              <button
+                className="button secondary"
+                disabled={saving}
+                onClick={() => void save()}
+              >
+                <ImageDown size={15} aria-hidden="true" /> Save cover
+              </button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <p className="hint">Attach the source video to make a cover.</p>
-      )}
-    </section>
+        ) : (
+          <p className="hint">Attach the source video to make a cover.</p>
+        )}
+      </Section>
+    </div>
   );
 }

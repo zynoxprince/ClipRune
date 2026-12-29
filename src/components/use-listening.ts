@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { listen, UnreadableSoundError } from "@/lib/listen";
+import { NoAudioError } from "@/lib/no-audio-error";
 import type { Waveform } from "@/lib/waveform";
 
 export type Listening = ReturnType<typeof useListening>;
@@ -9,6 +10,8 @@ type Failure = {
   message: string;
   /** Only another kind of file helps, however often somebody tries. */
   isUnreadable: boolean;
+  /** There is nothing to hear. */
+  isSilent: boolean;
 };
 type Job = {
   controller: AbortController;
@@ -29,7 +32,8 @@ export function useListening({
   media?: Blob;
   projectId?: string;
   duration: number;
-  onHeard: (waveform: Waveform, source: Blob) => void;
+  /** Also says whether somebody has waited for it. */
+  onHeard: (waveform: Waveform, source: Blob, isWanted: boolean) => void;
 }) {
   /** From 0 to 1 while listening. */
   const [share, setShare] = useState<number>();
@@ -66,7 +70,7 @@ export function useListening({
           onProgress: setShare,
         });
         signal.throwIfAborted();
-        onHeard(waveform, media);
+        onHeard(waveform, media, !job.current?.canWait);
         return waveform;
       } catch (error) {
         if (!signal.aborted)
@@ -76,6 +80,7 @@ export function useListening({
                 ? error.message
                 : "This sound could not be read.",
             isUnreadable: error instanceof UnreadableSoundError,
+            isSilent: error instanceof NoAudioError,
           });
       } finally {
         if (job.current?.controller === controller) {

@@ -8,6 +8,7 @@ import {
   withoutOwnSettings,
 } from "../src/lib/appearance";
 import { projectSchema } from "../src/lib/storage";
+import type { SplitKeyframe } from "../src/lib/types";
 it("applies clip-only styling without changing defaults or sibling clips", () => {
   const original = demoProject();
   const result = applyAppearance(
@@ -41,13 +42,18 @@ it("keeps a clip's own sound apart from its own look", () => {
   const base = demoProject();
   const id = base.clips[0].id;
   const styled = applyAppearance(base, { accent: "#ff0000" }, id);
-  expect(ownSettings(styled.clips[0], "sound")).toBeUndefined();
+  expect(ownSettings(styled.clips[0], "sound", base)).toBeUndefined();
   const { clips } = applyAppearance(styled, { volume: 80, music: null }, id);
-  expect(ownSettings(clips[0], "picture")).toEqual({ accent: "#ff0000" });
+  expect(ownSettings(clips[0], "picture", base)).toEqual({
+    accent: "#ff0000",
+  });
   // No music at all is a decision, too.
-  expect(ownSettings(clips[0], "sound")).toEqual({ volume: 80, music: null });
-  expect(ownSettings(clips[1], "sound")).toBeUndefined();
-  expect(ownSettings(undefined, "sound")).toBeUndefined();
+  expect(ownSettings(clips[0], "sound", base)).toEqual({
+    volume: 80,
+    music: null,
+  });
+  expect(ownSettings(clips[1], "sound", base)).toBeUndefined();
+  expect(ownSettings(undefined, "sound", base)).toBeUndefined();
 });
 it("goes back to the project without forgetting which views are seen when", () => {
   const base = demoProject();
@@ -58,19 +64,53 @@ it("goes back to the project without forgetting which views are seen when", () =
     { accent: "#ff0000", volume: 80, splitScenes },
     id,
   );
-  expect(withoutOwnSettings(clips[0], "picture")).toEqual({
+  expect(withoutOwnSettings(clips[0], "picture", base)).toEqual({
     volume: 80,
     splitScenes,
   });
-  expect(withoutOwnSettings(clips[0], "sound")).toEqual({
+  expect(withoutOwnSettings(clips[0], "sound", base)).toEqual({
     accent: "#ff0000",
     splitScenes,
   });
   // Nobody has to go back to the project because of them.
   const [scenic] = applyAppearance(base, { splitScenes }, id).clips;
-  expect(ownSettings(scenic, "picture")).toBeUndefined();
-  expect(withoutOwnSettings(scenic, "picture")).toEqual({ splitScenes });
-  expect(withoutOwnSettings(clips[1], "picture")).toBeUndefined();
+  expect(ownSettings(scenic, "picture", base)).toBeUndefined();
+  expect(withoutOwnSettings(scenic, "picture", base)).toEqual({ splitScenes });
+  expect(withoutOwnSettings(clips[1], "picture", base)).toBeUndefined();
+});
+it("goes back to the look of the project without losing sight of faces", () => {
+  const base = demoProject();
+  const id = base.clips[0].id;
+  const cropKeyframes = [{ time: 0, x: 20, y: 50 }];
+  const splitKeyframes: SplitKeyframe[] = [
+    {
+      time: 0,
+      parts: [
+        { x: 20, y: 50 },
+        { x: 80, y: 50 },
+      ],
+    },
+  ];
+  const [framed] = applyAppearance(base, { cropKeyframes }, id).clips;
+  // Nobody has chosen anything here that others don't have.
+  expect(ownSettings(framed, "picture", base)).toBeUndefined();
+  const [styled] = applyAppearance(
+    base,
+    { accent: "#ff0000", cropKeyframes, splitKeyframes },
+    id,
+  ).clips;
+  expect(ownSettings(styled, "picture", base)).toEqual({ accent: "#ff0000" });
+  expect(withoutOwnSettings(styled, "picture", base)).toEqual({
+    cropKeyframes,
+    splitKeyframes,
+  });
+  // A project with focus points of its own has something to go back to.
+  const aimed = { ...base, cropKeyframes: [{ time: 0, x: 70, y: 50 }] };
+  expect(ownSettings(framed, "picture", aimed)).toEqual({ cropKeyframes });
+  expect(withoutOwnSettings(framed, "picture", aimed)).toBeUndefined();
+  expect(withoutOwnSettings(styled, "picture", aimed)).toEqual({
+    splitKeyframes,
+  });
 });
 it("does not take focus points for a style that somebody gave a clip", () => {
   const { clips } = applyAppearance(

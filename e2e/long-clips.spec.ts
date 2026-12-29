@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createProject } from "../src/lib/types";
 import { openTalk } from "./helpers/talk";
+import { fromMenu, newProject, unfold } from "./helpers/menu";
+import { clipTitle } from "./helpers/clips";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -9,7 +11,7 @@ async function openEpisode(page: Page, seconds: number) {
   const project = createProject("My episode", seconds, "talk.mp4", 1280, 720);
   project.cues = [{ id: "hello", start: 0, end: 4, text: "Hello and welcome" }];
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "project.json",
     mimeType: "application/json",
@@ -27,13 +29,14 @@ test("a whole episode becomes one clip, and says how it can be exported", async 
   const card = page.getByRole("article");
   await expect(card).toContainText("My episode");
   await expect(card).toContainText("00:00 – 25:00");
-  await expect(page.getByLabel("Clip title")).toHaveValue("My episode");
+  await expect(clipTitle(page)).toHaveText("My episode");
 
   await button(page, "Export clip").click();
   const dialog = page.getByRole("dialog");
   const resolution = dialog.getByLabel("Resolution");
   const method = dialog.getByLabel("Export method");
   const save = button(page, "Export video");
+  await unfold(dialog, "If something looks wrong");
   await resolution.selectOption("1080");
   await expect(
     dialog.getByText(
@@ -102,7 +105,7 @@ test("what is too long for a video can still be heard as a whole", async ({
   await dialog.getByRole("button", { name: "Close dialog" }).click();
 
   // Nothing else can be made of all clips at once either.
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   await expect(sound).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -114,7 +117,7 @@ test("a batch of videos has no place for a whole episode", async ({ page }) => {
   ];
   const film = { width: 160, height: 90, seconds, rate: 1 };
   await openTalk(page, test.info(), { clips }, film);
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   const dialog = page.getByRole("dialog");
   const start = button(page, "Export selected");
   const tooLong = dialog.getByText(

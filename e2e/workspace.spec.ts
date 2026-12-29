@@ -2,6 +2,8 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { keepsWhatIsHeard } from "./helpers/kept-sound";
+import { fromMenu } from "./helpers/menu";
+import { haveCores } from "./helpers/cores";
 
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 const CAPTIONS =
@@ -77,7 +79,7 @@ test("captions dropped on the editor are added, then corrected at once", async (
   await expect(page.getByLabel("Caption 1", { exact: true })).toHaveValue(
     "Hello from Clip Rune.",
   );
-  await page.getByRole("button", { name: "Find and replace" }).click();
+  await fromMenu(page, "Find and replace", "More for captions");
   await page.getByLabel("Search transcript").fill("clip rune");
   await page.getByLabel("Replace with").fill("ClipRune");
   await page.getByRole("button", { name: "Replace all 2" }).click();
@@ -105,6 +107,7 @@ for (const [device, width, height] of [
   test(`the whole editor fits on ${device}`, async ({ page }) => {
     // The timeline has the most to say for as long as it listens.
     await keepsWhatIsHeard(page);
+    await haveCores(page, 2);
     await page.setViewportSize({ width, height });
     await importVideo(page);
     const open = async (section: string | RegExp) => {
@@ -202,7 +205,10 @@ test("phones keep the picture in sight while styling", async ({ page }) => {
   await page.getByRole("button", { name: "Explore a sample" }).click();
   const sections = page.getByRole("navigation", { name: "Editor sections" });
   await sections.getByRole("button", { name: "Style" }).click();
-  await page.getByLabel("Clip title", { exact: true }).scrollIntoViewIfNeeded();
+  // The last thing of a long tool.
+  await page
+    .getByRole("button", { name: "Save this style for other videos" })
+    .scrollIntoViewIfNeeded();
   const canvas = page.locator(".preview-canvas");
   await expect(canvas).toBeInViewport({ ratio: 1 });
   await expect(
@@ -230,11 +236,11 @@ test("each section keeps its own place on a phone", async ({ page }) => {
   await scroll(300);
   await show("Clips");
   expect(await place()).toBe(0);
-  await scroll(120);
+  await scroll(40);
   await show("Style");
   expect(await place()).toBe(300);
   await show("Clips");
-  expect(await place()).toBe(120);
+  expect(await place()).toBe(40);
   await page.getByRole("button", { name: "Back to projects" }).click();
   await expect(sections).toHaveCount(0);
   expect(await place()).toBe(0);

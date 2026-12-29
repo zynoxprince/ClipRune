@@ -44,6 +44,14 @@ export const pictureRatio = (project: Shown): number => {
 /** Whether nothing is cut off, unless somebody zooms in. */
 export const showsAll = (project: Shown): boolean =>
   Math.abs(project.width / project.height - pictureRatio(project)) < 0.001;
+/** Whether something is cut off, and one crop for all of the frame decides what. */
+export const hasCrop = (
+  project: Shown & Pick<Project, "cropZoom" | "demo">,
+): boolean => {
+  const { frameMode = "fill", cropZoom = 100, demo } = project;
+  if (demo || frameMode === "fit" || frameMode === "split") return false;
+  return cropZoom > 100 || !showsAll(project);
+};
 
 /**
  * What says which picture a crop shows, in a recording with two of them. A card

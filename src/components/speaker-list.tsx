@@ -1,6 +1,14 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
-import { Captions, Merge, Pause, Play, Trash2, UserPlus } from "lucide-react";
+import {
+  Captions,
+  Merge,
+  Pause,
+  Play,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { PROJECT_LIMITS } from "@/lib/project-limits";
 import {
   describeSpeaker,
@@ -31,6 +39,7 @@ export function SpeakerList({
   onPlayFrom,
   onStop,
   onCaptions,
+  onClose,
 }: {
   project: Project;
   time: number;
@@ -42,6 +51,7 @@ export function SpeakerList({
   onStop: () => void;
   /** Goes to where captions get these names and colors. */
   onCaptions: () => void;
+  onClose: () => void;
 }) {
   const { cues, speakers } = project;
   const known = useMemo(
@@ -96,6 +106,14 @@ export function SpeakerList({
           onClick={add}
         >
           <UserPlus size={15} />
+        </button>
+        <button
+          className="icon-button"
+          aria-label="Close the list of people"
+          title="Close"
+          onClick={onClose}
+        >
+          <X size={16} />
         </button>
       </header>
       {people.length ? (

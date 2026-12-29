@@ -13,6 +13,7 @@ import { wordsIn } from "@/lib/translate-captions";
 import { captionsIn } from "@/lib/translation-edits";
 import type { CaptionLanguage, Project, VisualSettings } from "@/lib/types";
 import { Choice, Slider } from "./controls";
+import { Section } from "./section";
 import { NotTranslated } from "./translation-parts";
 
 const OWN = "#ffffff";
@@ -49,12 +50,15 @@ export function CaptionLanguages({
   ].sort();
   if (!known.length)
     return (
-      <p className="hint">
-        People who speak something else?{" "}
+      <Section id="captions.languages" title="Languages">
+        <p className="hint">
+          Show captions in another language, or in two at once. What was said
+          stays as it is.
+        </p>
         <button className="text-link" onClick={() => onTranslate()}>
           <Languages size={13} aria-hidden="true" /> Add a language
         </button>
-      </p>
+      </Section>
     );
   const missing = ([first, second] as const).flatMap((language) => {
     if (language === "original" || language === "none") return [];
@@ -62,98 +66,112 @@ export function CaptionLanguages({
     return lines.length ? [{ language, lines }] : [];
   });
   const all: CaptionLanguage[] = ["original", ...known];
+  const shown = [first, ...(second === first ? [] : [second])].filter(
+    (language) => language !== "none",
+  );
   return (
-    <div className="emphasis">
-      <h4>Languages</h4>
-      <div>
-        <label className="field-label" htmlFor={`${id}-first`}>
-          Captions in
-        </label>
-        <select
-          id={`${id}-first`}
-          value={first}
-          onChange={(event) =>
-            update(captionsIn(project, event.target.value as CaptionLanguage))
-          }
-        >
-          {all.map((language) => (
-            <option key={language} value={language}>
-              {nameOfLanguage(language)}
-            </option>
-          ))}
-        </select>
-        <label className="field-label" htmlFor={`${id}-second`}>
-          Below them
-        </label>
-        <select
-          id={`${id}-second`}
-          value={second === first ? "none" : second}
-          onChange={(event) =>
-            update({
-              captionSecond: event.target.value as CaptionLanguage | "none",
-            })
-          }
-        >
-          <option value="none">Nothing</option>
-          {all
-            .filter((language) => language !== first)
-            .map((language) => (
+    <Section
+      id="captions.languages"
+      title="Languages"
+      state={shown.map(nameOfLanguage).join(" + ")}
+      changed={shown.some((language) => language !== "original")}
+      problem={
+        missing.length
+          ? `${missing.reduce((sum, { lines }) => sum + lines.length, 0).toLocaleString("en-US")} not translated`
+          : undefined
+      }
+    >
+      <div className="emphasis">
+        <div>
+          <label className="field-label" htmlFor={`${id}-first`}>
+            Captions in
+          </label>
+          <select
+            id={`${id}-first`}
+            value={first}
+            onChange={(event) =>
+              update(captionsIn(project, event.target.value as CaptionLanguage))
+            }
+          >
+            {all.map((language) => (
               <option key={language} value={language}>
                 {nameOfLanguage(language)}
               </option>
             ))}
-        </select>
-      </div>
-      {second !== "none" && second !== first && (
-        <div>
-          <Slider
-            label="Size of the second line"
-            value={project.captionSecondSize ?? SECOND_SIZE}
-            min={40}
-            max={100}
-            step={5}
-            onChange={(captionSecondSize) => update({ captionSecondSize })}
-          />
-          <span className="field-label">Its color</span>
-          <Choice
-            label="Color of the second line"
-            value={color === "text" || color === "accent" ? color : "own"}
-            options={[
-              { value: "text", label: "Same" },
-              { value: "accent", label: "Accent" },
-              { value: "own", label: "Own" },
-            ]}
-            onChange={(next) =>
-              update({ captionSecondColor: next === "own" ? OWN : next })
+          </select>
+          <label className="field-label" htmlFor={`${id}-second`}>
+            Below them
+          </label>
+          <select
+            id={`${id}-second`}
+            value={second === first ? "none" : second}
+            onChange={(event) =>
+              update({
+                captionSecond: event.target.value as CaptionLanguage | "none",
+              })
             }
-          />
-          {color !== "text" && color !== "accent" && (
-            <div className="background-color">
-              <label htmlFor={`${id}-color`}>Own color</label>
-              <input
-                id={`${id}-color`}
-                type="color"
-                value={color}
-                onChange={(event) =>
-                  update({ captionSecondColor: event.target.value })
-                }
-              />
-            </div>
-          )}
+          >
+            <option value="none">Nothing</option>
+            {all
+              .filter((language) => language !== first)
+              .map((language) => (
+                <option key={language} value={language}>
+                  {nameOfLanguage(language)}
+                </option>
+              ))}
+          </select>
         </div>
-      )}
-      {missing.map((which) => (
-        <p className="hint" key={which.language}>
-          <NotTranslated
-            {...which}
-            where="in your clips"
-            onTranslate={onTranslate}
-          />
-        </p>
-      ))}
-      <button className="text-link" onClick={() => onTranslate()}>
-        <Languages size={13} aria-hidden="true" /> Add a language
-      </button>
-    </div>
+        {second !== "none" && second !== first && (
+          <div>
+            <Slider
+              label="Size of the second line"
+              value={project.captionSecondSize ?? SECOND_SIZE}
+              min={40}
+              max={100}
+              step={5}
+              onChange={(captionSecondSize) => update({ captionSecondSize })}
+            />
+            <span className="field-label">Its color</span>
+            <Choice
+              label="Color of the second line"
+              value={color === "text" || color === "accent" ? color : "own"}
+              options={[
+                { value: "text", label: "Same" },
+                { value: "accent", label: "Accent" },
+                { value: "own", label: "Own" },
+              ]}
+              onChange={(next) =>
+                update({ captionSecondColor: next === "own" ? OWN : next })
+              }
+            />
+            {color !== "text" && color !== "accent" && (
+              <div className="background-color">
+                <label htmlFor={`${id}-color`}>Own color</label>
+                <input
+                  id={`${id}-color`}
+                  type="color"
+                  value={color}
+                  onChange={(event) =>
+                    update({ captionSecondColor: event.target.value })
+                  }
+                />
+              </div>
+            )}
+          </div>
+        )}
+        {missing.map((which) => (
+          <p className="hint" key={which.language}>
+            <NotTranslated
+              {...which}
+              where="in your clips"
+              onTranslate={onTranslate}
+            />
+          </p>
+        ))}
+        <button className="text-link" onClick={() => onTranslate()}>
+          <Languages size={13} aria-hidden="true" /> Add a language
+        </button>
+      </div>
+    </Section>
   );
 }

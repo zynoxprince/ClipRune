@@ -15,6 +15,7 @@ import {
 } from "./helpers/cutout-worker";
 import { drawnSpeaker } from "./helpers/drawn-people";
 import { backup, openTalk, restore, type Film } from "./helpers/talk";
+import { unfold } from "./helpers/menu";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -128,6 +129,7 @@ async function startExport(page: Page, format: string, method: string) {
   const choose = (label: string, value: string) =>
     page.getByLabel(label, { exact: true }).selectOption(value);
   await choose("Video format", format);
+  await unfold(page, "If something looks wrong");
   await choose("Export method", method);
   await button(page, "Export video").click();
 }

@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs/promises";
+import { fromMenu } from "./helpers/menu";
+import { clipTitle, renameClip } from "./helpers/clips";
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 test("storage management backs up edits, removes only video, and reattaches source", async ({
   page,
@@ -13,10 +15,8 @@ test("storage management backs up edits, removes only video, and reattaches sour
   await page.getByLabel("Project name").fill("Keep these edits");
   await page.getByRole("button", { name: "Clips 0", exact: true }).click();
   await page.getByRole("button", { name: "Create a clip manually" }).click();
-  await page.getByLabel("Clip title", { exact: true }).fill("A retained clip");
-  await page
-    .getByRole("button", { name: "Device storage", exact: true })
-    .click();
+  await renameClip(page, "A retained clip");
+  await fromMenu(page, "Device storage");
   await expect(
     page.getByRole("heading", { name: "Keep these edits", exact: true }),
   ).toBeVisible();
@@ -47,13 +47,9 @@ test("storage management backs up edits, removes only video, and reattaches sour
   await expect(page.getByText(/Stored video removed/)).toBeVisible();
   await expect(page.getByText(/No video copy stored/)).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
-    "A retained clip",
-  );
+  await expect(clipTitle(page)).toHaveText("A retained clip");
   await page.reload();
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
-    "A retained clip",
-  );
+  await expect(clipTitle(page)).toHaveText("A retained clip");
   await page
     .getByLabel("Reattach source video", { exact: true })
     .setInputFiles(fixture);
@@ -61,9 +57,7 @@ test("storage management backs up edits, removes only video, and reattaches sour
   await expect(
     page.getByRole("button", { name: "Play", exact: true }),
   ).toBeEnabled();
-  await page
-    .getByRole("button", { name: "Device storage", exact: true })
-    .click();
+  await fromMenu(page, "Device storage");
   await expect(
     page.getByRole("button", { name: "Remove video copy", exact: true }),
   ).toBeVisible();
@@ -91,7 +85,7 @@ test("whoever leaves device storage early does so when all is done", async ({
   await button("Import a video").click();
   await page.getByLabel("Upload video").setInputFiles(fixture);
   await expect(page.getByText("Saved on this device")).toBeVisible();
-  await button("Device storage").click();
+  await fromMenu(page, "Device storage");
   await button("Remove video copy").click();
 
   // What failed has to be seen, even if somebody was about to go.
@@ -135,9 +129,7 @@ test("browser persistence denial is reported accurately", async ({ page }) => {
     });
   });
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Device storage", exact: true })
-    .click();
+  await fromMenu(page, "Device storage");
   await page
     .getByRole("button", { name: "Request persistent storage", exact: true })
     .click();

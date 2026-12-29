@@ -33,6 +33,7 @@ import type { Broll, BrollFilm, BrollFit, Clip, Project } from "@/lib/types";
 import { Choice, Slider } from "./controls";
 import { ItemControls } from "./item-controls";
 import { PreparingFile } from "./preparing";
+import { Section } from "./section";
 import type { Settings } from "./settings";
 import type { BrollTools } from "./use-broll";
 import list from "./clip-items.module.css";
@@ -101,12 +102,6 @@ export function BrollPanel({
     });
   return (
     <>
-      <div className="control-heading">
-        <h3>Show, don’t just tell.</h3>
-        <p>
-          Pictures and videos over parts of a clip, while its sound goes on.
-        </p>
-      </div>
       {!clip ? (
         <p className="hint">Select a clip to add pictures and videos to it.</p>
       ) : (
@@ -141,8 +136,9 @@ export function BrollPanel({
             }}
           />
           <p className="hint">
-            They start at the playhead. While you are here, you can also drop
-            them anywhere in this window, or paste a screenshot.
+            They cover a part of the clip while its sound goes on, from the
+            playhead on. You can also drop them anywhere, or paste a screenshot.
+            They stay on this device and are not part of project backups.
           </p>
           {items.length > 0 && (
             <ul className={list.list} aria-label="B-roll in this clip">
@@ -410,52 +406,49 @@ function ModelPictures({
   const busy = !!tools.drawing;
   const missing = items.filter(({ id }) => isMissing(id));
   return (
-    <section className={styles.model} aria-label="AI B-roll">
-      <h4>Let AI make pictures</h4>
-      <p className="hint">
-        An image model on OpenRouter finds moments in your transcript and makes
-        a picture for each of them, billed to your account ({model.name}
-        {model.quality ? `, ${settings.imageQuality} quality` : ""}).
-        {!hasKey && " Add your OpenRouter key in AI settings to use it."}
-      </p>
-      {!hasCaptions && (
-        <p className="error-text">
-          Add captions first so the AI can read them.
+    <div className={styles.model}>
+      <Section id="broll.ai" title="Let AI make pictures">
+        <p className="hint">
+          An image model on OpenRouter finds moments in your transcript and
+          makes a picture for each of them, billed to your account ({model.name}
+          {model.quality ? `, ${settings.imageQuality} quality` : ""}).
+          {!hasKey && " Add your OpenRouter key in AI settings to use it."}
         </p>
-      )}
-      <div className="button-row">
-        <button
-          className="button secondary compact"
-          disabled={busy || !hasKey || !hasCaptions}
-          onClick={() => void tools.plan()}
-        >
-          <Sparkles size={14} aria-hidden="true" />{" "}
-          {items.length ? "Plan again" : "Plan with AI"}
-        </button>
-        {missing.length > 0 && (
+        {!hasCaptions && (
+          <p className="error-text">
+            Add captions first so the AI can read them.
+          </p>
+        )}
+        <div className="button-row">
           <button
             className="button secondary compact"
-            disabled={busy || !hasKey}
-            onClick={() => void tools.generate(missing)}
+            disabled={busy || !hasKey || !hasCaptions}
+            onClick={() => void tools.plan()}
           >
-            <ImagePlus size={14} aria-hidden="true" /> Generate {missing.length}{" "}
-            missing
+            <Sparkles size={14} aria-hidden="true" />{" "}
+            {items.length ? "Plan again" : "Plan with AI"}
           </button>
-        )}
-      </div>
-      {busy && (
-        <div className="busy-note" role="status">
-          <span>{tools.drawing}</span>
-          <button className="text-link" onClick={tools.cancel}>
-            <X size={12} aria-hidden="true" /> Cancel
-          </button>
+          {missing.length > 0 && (
+            <button
+              className="button secondary compact"
+              disabled={busy || !hasKey}
+              onClick={() => void tools.generate(missing)}
+            >
+              <ImagePlus size={14} aria-hidden="true" /> Generate{" "}
+              {missing.length} missing
+            </button>
+          )}
         </div>
-      )}
-      <p className="hint">
-        All pictures and videos stay on this device and are not part of project
-        backups.
-      </p>
-    </section>
+        {busy && (
+          <div className="busy-note" role="status">
+            <span>{tools.drawing}</span>
+            <button className="text-link" onClick={tools.cancel}>
+              <X size={12} aria-hidden="true" /> Cancel
+            </button>
+          </div>
+        )}
+      </Section>
+    </div>
   );
 }
 

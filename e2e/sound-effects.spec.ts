@@ -5,6 +5,7 @@ import { expectAccessible, showColors } from "./helpers/accessible";
 import { decodeSound } from "./helpers/decoded-sound";
 import { tapSpeakers } from "./helpers/speakers";
 import { backup } from "./helpers/talk";
+import { fromMenu, newProject, unfold } from "./helpers/menu";
 
 /** A 440 Hz "voice" that rests from 2 to 5 seconds. */
 const VIDEO = path.join(process.cwd(), "e2e/fixtures/tone-with-break.mp4");
@@ -79,7 +80,7 @@ async function open(page: Page, changes: Partial<Project> = {}) {
     ...changes,
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "sounds.json",
     mimeType: "application/json",
@@ -94,6 +95,7 @@ async function open(page: Page, changes: Partial<Project> = {}) {
 }
 async function exportVideo(page: Page, options: Record<string, string> = {}) {
   await button(page, "Export clip").click();
+  await unfold(page, "If something looks wrong");
   for (const [label, value] of Object.entries(options))
     await page.getByLabel(label).selectOption(value);
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
@@ -359,7 +361,7 @@ test("a sound whose file is gone says so, and gets it back", async ({
 
   await button(page, "Yours").click();
   await expect(button(page, "Hear Bell")).toBeVisible();
-  await button(page, "Device storage").first().click();
+  await fromMenu(page, "Device storage");
   const library = page.getByRole("region", { name: "Your sounds" });
   await library.getByRole("button", { name: "Remove Bell" }).click();
   await library.getByRole("button", { name: "Remove it" }).click();

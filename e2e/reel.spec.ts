@@ -10,6 +10,8 @@ import {
   letGo,
   showPeople,
 } from "./helpers/face-worker";
+import { fromMenu, newProject } from "./helpers/menu";
+import { clipTitle } from "./helpers/clips";
 
 const fixture = (name: string) =>
   path.join(process.cwd(), "e2e/fixtures", name);
@@ -30,7 +32,7 @@ const clip = (id: string, title: string, start: number, end: number): Clip => ({
 
 async function open(page: Page, project: Project, video?: string) {
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "project.json",
     mimeType: "application/json",
@@ -128,9 +130,7 @@ test("one click polishes a clip, and another takes it back", async ({
   await expect(toast(page)).toContainText(
     /^Polished: cut 1\.\d s of silence, highlighted key words, evened out the loudness, put a title on the picture and drafted a post\./,
   );
-  await expect(page.getByLabel("Clip title")).toHaveValue(
-    "The biggest mistake was free",
-  );
+  await expect(clipTitle(page)).toHaveText("The biggest mistake was free");
   await openTool(page, "Post");
   await expect(page.getByLabel("Post title")).toHaveValue(
     "The biggest mistake was free",
@@ -145,9 +145,9 @@ test("one click polishes a clip, and another takes it back", async ({
     "",
   );
   await openTool(page, "Effects");
-  await expect(page.getByLabel("Clip title")).toHaveValue("Clip 1");
+  await expect(clipTitle(page)).toHaveText("Clip 1");
 
-  await button(page, "Polish all").click();
+  await fromMenu(page, "Polish all", "More for clips");
   await expect(toast(page)).toContainText(/^Polished 2 clips: cut 2\.\d s/);
   await expect(page.getByRole("button", { name: /CLIP 02/ })).toContainText(
     "I lost ten thousand dollars",
@@ -184,18 +184,18 @@ test("a highlight reel plays clip after clip in one exported video", async ({
   await expect(button(page, "Make the reel")).toBeDisabled();
   await dialog.getByRole("checkbox", { name: /Low/ }).check();
   await expect(dialog).toContainText("2 moments · 00:04");
-  await button(page, "Fade").click();
+  await dialog.getByRole("button", { name: "Fade", exact: true }).click();
   await button(page, "Make the reel").click();
 
   await expect(dialog).toHaveCount(0);
   await expect(toast(page)).toContainText("Your reel runs 00:04.");
-  await expect(page.getByLabel("Clip title")).toHaveValue("Highlights");
+  await expect(clipTitle(page)).toHaveText("Highlights");
   await expect(button(page, "Clips 4")).toBeVisible();
   await toast(page).getByRole("button", { name: "Remove it" }).click();
   await expect(button(page, "Clips 3")).toBeVisible();
   await button(page, "Redo").click();
   await expect(button(page, "Clips 4")).toBeVisible();
-  await expect(page.getByLabel("Clip title")).toHaveValue("Highlights");
+  await expect(clipTitle(page)).toHaveText("Highlights");
   await expect(page.locator(".preview-canvas")).toBeVisible();
 
   await button(page, "Export clip").click();

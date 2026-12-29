@@ -13,6 +13,7 @@ import {
 import { Choice, Slider } from "./controls";
 import { NotHeard } from "./not-heard";
 import { PlaceByItself } from "./place-by-itself";
+import { Section } from "./section";
 import type { ListeningControls } from "./tighten-panel";
 import styles from "./inspector.module.css";
 
@@ -58,8 +59,17 @@ export function WaveControls({
   const style = waveStyle(project);
   const { waveColor: chosen = ACCENT } = project;
   return (
-    <>
-      <h4 className={styles.section}>Sound wave</h4>
+    <Section
+      id="effects.wave"
+      title="Sound wave"
+      state={WAVES.find(({ value }) => value === style)?.label}
+      changed={style !== "none"}
+      problem={
+        lacksLevels(project) && !listening.busy && listening.failure
+          ? "Does not move"
+          : undefined
+      }
+    >
       <Choice<ShownWave>
         label="Sound wave"
         value={style}
@@ -109,7 +119,7 @@ export function WaveControls({
           )}
         </>
       )}
-    </>
+    </Section>
   );
 }
 

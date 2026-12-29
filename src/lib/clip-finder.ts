@@ -33,6 +33,12 @@ export const CLIP_LENGTHS = [
   { id: "long", minDuration: 45, maxDuration: 90 },
 ] as const;
 
+/** Seconds. Most platforms take videos of this length as short ones. */
+const SHORT_VIDEO = 180;
+/** Whether something is a clip as it is, and has no others to find in it. */
+export const isShort = ({ duration }: { duration: number }): boolean =>
+  duration <= SHORT_VIDEO;
+
 export const finderPlace = (
   { place }: Pick<FinderOptions, "place">,
   hasKey: boolean,

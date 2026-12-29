@@ -11,6 +11,16 @@ export type Hearing = Listening & {
   converting?: Preparing;
 };
 
+/**
+ * Whether somebody wants to know what went wrong: they have waited for it, or
+ * there is a sound that they can get back. Many videos have none.
+ */
+export const isWorthTelling = ({
+  failure,
+  canWait,
+}: Pick<Listening, "failure" | "canWait">) =>
+  !!failure && (!canWait || failure.isUnreadable);
+
 /** Why nobody knows how the source sounds, and what helps against that. */
 export function NotHeard({ listening }: { listening: Hearing }) {
   const { busy, failure, converting } = listening;
@@ -36,9 +46,11 @@ export function WhyNotHeard({
           Convert it on this device
         </button>
       ) : (
-        <button className="text-link" onClick={() => void start()}>
-          Try again
-        </button>
+        !failure?.isSilent && (
+          <button className="text-link" onClick={() => void start()}>
+            Try again
+          </button>
+        )
       )}
     </>
   );

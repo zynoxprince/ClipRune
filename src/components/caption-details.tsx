@@ -6,7 +6,6 @@ import type {
   VisualSettings,
 } from "@/lib/types";
 import { Choice, FontChoice, Slider } from "./controls";
-import styles from "./inspector.module.css";
 
 /** Typeface, casing, motion and outline: useful, but not needed every time. */
 export function CaptionDetails({
@@ -19,8 +18,7 @@ export function CaptionDetails({
   const style = project.captionStyle;
   const limit = project.captionWordLimit ?? 0;
   return (
-    <details className={styles.details}>
-      <summary>Font, animation and more</summary>
+    <>
       <FontChoice
         value={project.captionFont ?? "auto"}
         other={{ value: "auto", label: "Style default" }}
@@ -85,6 +83,6 @@ export function CaptionDetails({
           />
         </div>
       )}
-    </details>
+    </>
   );
 }

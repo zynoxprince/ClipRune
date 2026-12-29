@@ -11,6 +11,7 @@ import {
   openTrip,
   type Film,
 } from "./helpers/talk";
+import { fromMenu } from "./helpers/menu";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -47,7 +48,7 @@ test("a new video gets captions while those of the others are corrected", async 
   const speech = await fakeSpeech(page, [[0.4, 1.4, "Look at that sunset."]]);
   await openTalk(page, testInfo, { cues: HELLO }, RED);
   const asking = page.waitForEvent("filechooser");
-  await button(page, "Add videos").first().click();
+  await fromMenu(page, "Add videos");
   await (await asking).setFiles(makeFilm(testInfo, GREEN, "Sunset.mp4"));
   await button(page, "Add 1 video").click();
   // The next step is offered right away.
@@ -73,7 +74,7 @@ test("a new video gets captions while those of the others are corrected", async 
   await caption(page, 1).fill("Hello everybody");
   await speech.finish();
   await expect(toast(page)).toContainText(
-    "Added 1 caption segment to “Sunset”. Review the timing before exporting.",
+    "Added 1 caption to “Sunset”. Review the timing before exporting.",
   );
   await expect(caption(page, 2)).toHaveValue("Look at that sunset.");
   expect(lines(await backup(page))).toEqual([
@@ -121,7 +122,7 @@ test("nobody is asked twice about a video in which nobody talks", async ({
   await expect(waiting).toHaveCount(0);
 
   // Whoever wants to know for sure can have all of them listened to.
-  await button(page, "Replace").click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await button(page, "Transcribe audio").click();
   await expect(button(page, "All 3 videos")).toHaveCount(0);
   await button(page, "Download model & transcribe").click();
@@ -130,7 +131,7 @@ test("nobody is asked twice about a video in which nobody talks", async ({
     [1, 3, "Hello again."],
     [6.5, 7.5, "In the park."],
   ]);
-  await expect(toast(page)).toContainText("Added 2 caption segments.");
+  await expect(toast(page)).toContainText("Added 2 captions.");
   // Now there is nothing in the last one, and nobody has missed it.
   const after = await backup(page);
   expect(lines(after)).toEqual([
@@ -186,7 +187,7 @@ test("all videos can be transcribed again instead", async ({
   await button(page, "Download model & transcribe").click();
   expect((await speech.asked()).excerpt).toBeUndefined();
   await speech.finish();
-  await expect(toast(page)).toContainText("Added 3 caption segments.");
+  await expect(toast(page)).toContainText("Added 3 captions.");
   expect(lines(await backup(page))).toEqual([
     [1, 2.5, "Good morning."],
     [6.5, 7.5, "In the park."],
@@ -275,7 +276,7 @@ test("files with captions find the videos that they are called like", async ({
   // Several at once, in any order, dropped anywhere on the window.
   await dropFiles(page, [third, first]);
   await expect(toast(page)).toContainText(
-    "Added 3 caption segments to “Trip 1” and “Trip 3”, spoken by 2 people.",
+    "Added 3 captions to “Trip 1” and “Trip 3”, spoken by 2 people.",
   );
   await expect(dialog(page)).toHaveCount(0);
   const two = await backup(page);
@@ -289,17 +290,15 @@ test("files with captions find the videos that they are called like", async ({
   expect(two.speakers).toEqual([{ name: "Anna" }, { name: "Ben" }]);
 
   // One without a name is for the only one that has no captions yet.
-  await button(page, "Add more").click();
+  await fromMenu(page, "Add more captions", "More for captions");
   const whose = page.getByLabel("For which video");
   await expect(whose.locator("option:checked")).toHaveText("2 · Trip 2");
   await page.getByLabel("Import subtitle file").setInputFiles(second);
-  await expect(toast(page)).toContainText(
-    "Added 1 caption segment to “Trip 2”.",
-  );
+  await expect(toast(page)).toContainText("Added 1 caption to “Trip 2”.");
   expect(lines(await backup(page))[2]).toEqual([6, 7, "In the park."]);
 
   // Together, they have to say what they are for.
-  await button(page, "Replace").click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await page.getByLabel("Import subtitle file").setInputFiles([first, unknown]);
   await expect(dialog(page).getByRole("alert")).toHaveText(
     "Nobody can tell which video “Holiday.srt” is for. Give it the name of the video, or import it alone.",
@@ -307,9 +306,7 @@ test("files with captions find the videos that they are called like", async ({
   // Somebody can also say it.
   await whose.selectOption({ label: "3 · Trip 3" });
   await page.getByLabel("Import subtitle file").setInputFiles(unknown);
-  await expect(toast(page)).toContainText(
-    "Added 1 caption segment to “Trip 3”.",
-  );
+  await expect(toast(page)).toContainText("Added 1 caption to “Trip 3”.");
   expect(lines(await backup(page))).toEqual([
     [1, 2, "On the train."],
     [3, 5, "It is late."],

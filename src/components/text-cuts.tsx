@@ -72,8 +72,8 @@ export function TextCuts({
         label={exact ? "Words in this clip" : "Sentences in this clip"}
         hint={
           exact
-            ? "Press a word to cut it from the clip, and again to bring it back. Drag across words to cut a whole phrase."
-            : "Press a sentence to cut it from the clip, and again to bring it back. Cutting single words needs a transcription that times every word."
+            ? "Press or drag across words to cut them."
+            : "Press a sentence to cut it. Cutting single words needs a transcription that times every word."
         }
         time={time}
         playing={playing}

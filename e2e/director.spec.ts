@@ -16,6 +16,7 @@ import {
   WATCHED,
   watching,
 } from "./helpers/watching";
+import { unfold } from "./helpers/menu";
 
 const SECONDS = 32;
 /** A red screen on which somebody writes something green, and a blue camera. */
@@ -241,6 +242,7 @@ test("new clips switch their views if somebody wants that", async ({
   const find = async (views: boolean) => {
     await button(page, "Clips 0").click();
     await button(page, "Find clips").click();
+    await unfold(page, "Ready to post");
     // What somebody wants is remembered for the next video.
     if (!views) await expect(wish).toBeChecked();
     else await expect(wish).not.toBeChecked();

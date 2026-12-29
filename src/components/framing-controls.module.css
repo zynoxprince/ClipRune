@@ -1,16 +1,14 @@
 /* Each layout with a small drawing of what it does. */
 .layouts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
   gap: 7px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
-/* Beside the preview, a fourth one would be alone in its row. */
-@media (min-width: 761px) {
-  .layouts:has(> :nth-child(4)) {
-    grid-template-columns: repeat(2, 1fr);
-  }
+/* The name of the tool is right above it. */
+.first {
+  margin-top: 8px;
 }
 
 .layouts button {
@@ -18,11 +16,11 @@
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  padding: 10px 4px;
+  padding: 10px 2px;
   border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.25;
 }
 

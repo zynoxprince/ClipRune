@@ -101,9 +101,9 @@ export function PostPanel({
   const { busy, canUseAi } = tools;
   return (
     <>
-      <h4>Post</h4>
-      <p className="hint">
-        What to write when you publish this clip. Batch exports include it.
+      <p className={`hint ${styles.intro}`}>
+        What to write when you publish this clip. It comes along when you export
+        several clips.
       </p>
       <WordsLanguage
         label="Post in"

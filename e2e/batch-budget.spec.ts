@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs/promises";
 import { unzipSync, strFromU8 } from "fflate";
 import { demoProject } from "../src/lib/demo";
+import { fromMenu, newProject } from "./helpers/menu";
 
 type ProbeWindow = Window & {
   __batchBudget: {
@@ -102,15 +103,13 @@ test("an aggregate size failure keeps completed clips, resumes a changed selecti
     { id: "nine", title: "Smaller", ...range },
   ];
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "budget.cliprune.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(project)),
   });
-  await page.getByRole("button", { name: "Batch export", exact: true }).click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   const dialog = page.getByRole("dialog");
   await dialog
     .getByRole("button", { name: "Export selected", exact: true })

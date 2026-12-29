@@ -5,6 +5,7 @@ import {
   encodedProjectBytes,
   MAX_PROJECT_BACKUP_BYTES,
 } from "../src/lib/project-backup";
+import { fromMenu, newProject } from "./helpers/menu";
 
 test("near-limit projects block extra edits and paid requests, archive history, and regain space", async ({
   page,
@@ -38,9 +39,7 @@ test("near-limit projects block extra edits and paid requests, archive history, 
     MAX_PROJECT_BACKUP_BYTES - encodedProjectBytes(project) - 100;
   project.analyses[0].clips[0].reason = "x".repeat(payloadLength);
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "near-limit.json",
     mimeType: "application/json",
@@ -49,7 +48,7 @@ test("near-limit projects block extra edits and paid requests, archive history, 
   await page.getByLabel("Project name").fill("n".repeat(300));
   await expect(page.getByLabel("Project name")).toHaveValue("Near limit");
   await expect(page.locator(".toast")).toContainText("20 MB");
-  await page.getByRole("button", { name: "AI settings", exact: true }).click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-budget-no-charge");
   await page
     .getByRole("button", { name: "Save settings", exact: true })
@@ -68,9 +67,7 @@ test("near-limit projects block extra edits and paid requests, archive history, 
   );
   expect(requests).toBe(0);
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Analysis history", exact: true })
-    .click();
+  await fromMenu(page, "AI notebook");
   const archived = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Download result JSON", exact: true })
@@ -100,7 +97,7 @@ test("near-limit projects block extra edits and paid requests, archive history, 
   ).toBeVisible();
   await page.getByLabel("Project name").fill("Room for the next edit");
   const saved = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   const file = (await (await saved).path())!;
   const backup = JSON.parse(await fs.readFile(file, "utf8"));
   expect(backup.name).toBe("Room for the next edit");
@@ -108,9 +105,7 @@ test("near-limit projects block extra edits and paid requests, archive history, 
   await page
     .getByRole("button", { name: "Back to projects", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles(file);
   await expect(page.getByLabel("Project name")).toHaveValue(
     "Room for the next edit",

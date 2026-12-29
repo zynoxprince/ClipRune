@@ -1,8 +1,18 @@
+/* Below the list, so that it moves none of the captions when it comes. */
 .selection {
   padding: 9px 14px;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
   background: var(--sunken);
   flex-shrink: 0;
+}
+
+/* Phones scroll all of the page, and have other buttons at its end. */
+@media (max-width: 760px) {
+  .selection {
+    position: sticky;
+    z-index: 14;
+    bottom: calc(57px + env(safe-area-inset-bottom));
+  }
 }
 
 .selectionHeading,
@@ -63,11 +73,26 @@
 
 .cueHeader {
   gap: 8px;
+  min-height: 27px;
 }
 
 .boundaries {
   gap: 3px;
   margin-left: auto;
+}
+
+/* They belong to a caption that somebody looks at, or to a choice that has
+   begun. Fingers have nothing to look with, so they always find them. */
+@media (hover: hover) {
+  .boundaries {
+    opacity: 0;
+  }
+
+  .caption:hover .boundaries,
+  .caption:focus-within .boundaries,
+  .choosing .boundaries {
+    opacity: 1;
+  }
 }
 
 .boundaries button {

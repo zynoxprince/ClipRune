@@ -7,6 +7,7 @@ import { interview } from "../tests/fixtures/interview";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { colors } from "./helpers/preview-colors";
 import { backup, openTalk } from "./helpers/talk";
+import { fromMenu } from "./helpers/menu";
 
 /** Four minutes about ten customers, pricing, quitting a job, and hiring. */
 const { cues, duration } = interview();
@@ -523,7 +524,7 @@ test("a batch of sounds has a file with the times of each long one", async ({
       { id: "c", time: 200, title: "Bye" },
     ],
   });
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Only the sound" }).click();
   await expect(dialog).toContainText("Podcast apps show their chapters.");

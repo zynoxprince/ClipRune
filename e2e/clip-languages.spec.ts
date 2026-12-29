@@ -10,6 +10,7 @@ import {
   fakeTranslator,
   translateTheRest,
 } from "./helpers/translator";
+import { fromMenu } from "./helpers/menu";
 
 const CUES: Cue[] = [
   { id: "laughed", start: 0, end: 2, text: "My mother laughed." },
@@ -276,7 +277,7 @@ test("a model translates titles and posts, too, and that is kept", async ({
     });
   });
   await open(page, testInfo);
-  await button(page, "AI settings").click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-translation-key");
   await button(page, "Save settings").click();
   await tool(page, "Post");
@@ -320,7 +321,7 @@ test("a post is drafted, or written by AI, in the language that is chosen", asyn
     cues: inSpanish(2),
     clips: [{ ...BAKERY, post: undefined }, BEST],
   });
-  await button(page, "AI settings").click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("test-key");
   await button(page, "Save settings").click();
   await tool(page, "Post");
@@ -379,7 +380,7 @@ test("a batch has a video, captions and a post in every language", async ({
     },
   };
   await open(page, testInfo, { cues: inSpanish(), clips: [short] });
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   await field(page, "Format").selectOption("webm");
   await expect(languages(page).getByRole("button")).toHaveText([
     /^As edited\s*English$/,
@@ -439,7 +440,7 @@ test("what is missing in a language is told before a batch begins", async ({
   page,
 }, testInfo) => {
   await open(page, testInfo, { cues: inSpanish(2) });
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   const hint = dialog(page).getByText(/no Spanish yet/);
   await expect(hint).toBeHidden();
   await languages(page).getByRole("button", { name: "Spanish" }).click();
@@ -494,7 +495,7 @@ test("the languages of a clip are for everybody, also on a phone", async ({
     await audit(".editor");
     if (isPhone) await section("Clips");
     await button(page, "Clips 2").click();
-    await button(page, "Batch export").click();
+    await fromMenu(page, "Several clips or shapes", "More ways to export");
     await languages(page).getByRole("button", { name: "English" }).click();
     await dialog(page)
       .getByRole("group", { name: "Shapes" })

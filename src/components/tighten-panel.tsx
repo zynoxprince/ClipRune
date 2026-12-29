@@ -6,6 +6,8 @@ import {
   findCuts,
   knowsFillers,
   knowsPauses,
+  speedLabel,
+  speedOf,
   tightenedCuts,
   withSpeed,
   type CutOptions,
@@ -19,7 +21,8 @@ import { BleepPicker } from "./bleep-controls";
 import { ClipSpeed } from "./clip-speed";
 import { Choice } from "./controls";
 import { CutSummary } from "./cut-list";
-import { NotHeard, type Hearing } from "./not-heard";
+import { isWorthTelling, NotHeard, type Hearing } from "./not-heard";
+import { Section } from "./section";
 import { TextCuts } from "./text-cuts";
 import type { BleepTools } from "./use-bleeps";
 import type { usePauses } from "./use-pauses";
@@ -81,7 +84,6 @@ export function TightenPanel({
     );
   return (
     <div className="tighten">
-      <h4>Tighten this clip</h4>
       <AutomaticCuts
         clip={clip}
         sound={project}
@@ -96,59 +98,71 @@ export function TightenPanel({
         onPlayFrom={onPlayFrom}
         onChange={onChange}
       />
-      <ClipSpeed
-        clip={clip}
-        others={project.clips}
-        onChange={(speed) => onChange({ speed: withSpeed(clip, speed).speed })}
-        onAll={onSpeedToAll}
-      />
-      <h4>Edit by text</h4>
-      {text.pieces.length ? (
-        <div>
-          <Choice
-            label="What pressing a word does"
-            value={purpose}
-            options={[
-              { value: "cut", label: "Cut" },
-              { value: "bleep", label: "Bleep" },
-            ]}
-            onChange={setPurpose}
-          />
-          {purpose === "cut" ? (
-            <TextCuts
-              key={clip.id}
-              project={project}
-              clip={clip}
-              text={text}
-              place={place}
-              onChange={onChange}
-            />
+      <div>
+        <Section id="tighten.words" title="Edit by text">
+          {text.pieces.length ? (
+            <div>
+              <Choice
+                label="What pressing a word does"
+                value={purpose}
+                options={[
+                  { value: "cut", label: "Cut" },
+                  { value: "bleep", label: "Bleep" },
+                ]}
+                onChange={setPurpose}
+              />
+              {purpose === "cut" ? (
+                <TextCuts
+                  key={clip.id}
+                  project={project}
+                  clip={clip}
+                  text={text}
+                  place={place}
+                  onChange={onChange}
+                />
+              ) : (
+                <>
+                  <BleepPicker
+                    key={clip.id}
+                    project={project}
+                    tools={bleeps}
+                    place={place}
+                  />
+                  <button className="text-link" onClick={onFindBleeps}>
+                    Find swear words and names for me
+                  </button>
+                </>
+              )}
+            </div>
+          ) : cues.length ? (
+            <p className="hint">Nobody says anything in this clip.</p>
           ) : (
             <>
-              <BleepPicker
-                key={clip.id}
-                project={project}
-                tools={bleeps}
-                place={place}
-              />
-              <button className="text-link" onClick={onFindBleeps}>
-                Find swear words and names for me
+              <p className="hint">
+                With captions, you can cut or bleep words by pressing them here.
+              </p>
+              <button className="button secondary" onClick={onTranscribe}>
+                <Captions size={15} /> Get captions
               </button>
             </>
           )}
-        </div>
-      ) : cues.length ? (
-        <p className="hint">Nobody says anything in this clip.</p>
-      ) : (
-        <>
-          <p className="hint">
-            With captions, you can cut or bleep words by pressing them here.
-          </p>
-          <button className="button secondary" onClick={onTranscribe}>
-            <Captions size={15} /> Get captions
-          </button>
-        </>
-      )}
+        </Section>
+        <Section
+          id="tighten.speed"
+          title="Clip speed"
+          state={speedLabel(speedOf(clip))}
+          changed={speedOf(clip) !== 1}
+        >
+          <ClipSpeed
+            clip={clip}
+            others={project.clips}
+            onChange={(speed) =>
+              onChange({ speed: withSpeed(clip, speed).speed })
+            }
+            onAll={onSpeedToAll}
+          />
+        </Section>
+      </div>
     </div>
   );
 }
@@ -229,7 +243,9 @@ function AutomaticCuts({
           </small>
         </span>
       </label>
-      {!pauses && <NotHeard listening={listening} />}
+      {!pauses && (listening.converting || isWorthTelling(listening)) && (
+        <NotHeard listening={listening} />
+      )}
       {options.pauses && (
         <div>
           <label className="field-label" htmlFor="pause-threshold">

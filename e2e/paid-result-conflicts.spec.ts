@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
 import type { AnalysisRun, Project } from "../src/lib/types";
+import { fromMenu } from "./helpers/menu";
 
 /** Read the committed snapshot without adopting a revision or writing to storage. */
 async function readStoredProject(page: Page, id: string) {
@@ -86,9 +87,7 @@ test("a conflicting AI result stays recoverable without overwriting another tab 
   try {
     await tabB.goto("/");
     await tabB.getByRole("button", { name: "Explore a sample" }).click();
-    await tabB
-      .getByRole("button", { name: "AI settings", exact: true })
-      .click();
+    await fromMenu(tabB, "AI settings");
     await tabB.getByLabel("OpenRouter API key").fill(apiKey);
     await tabB.getByRole("button", { name: "Save settings" }).click();
     await tabB.getByRole("button", { name: "Find clips" }).click();
@@ -129,9 +128,7 @@ test("a conflicting AI result stays recoverable without overwriting another tab 
       }),
     ).toBeVisible();
 
-    await tabB
-      .getByRole("button", { name: "Analysis history", exact: true })
-      .click();
+    await fromMenu(tabB, "AI notebook");
     const notebook = tabB.getByRole("dialog", { name: "Your AI notebook" });
     const result = notebook.locator(".analysis-run").filter({
       hasText: generatedClip.title,

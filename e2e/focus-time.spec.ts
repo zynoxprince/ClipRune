@@ -3,12 +3,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { MAX_CROP_KEYFRAMES } from "../src/lib/crop-motion";
 import { createProject, type Project } from "../src/lib/types";
+import { fromMenu, newProject } from "./helpers/menu";
 
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 
 async function backup(page: Page): Promise<Project> {
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   return JSON.parse(
     await fs.readFile((await (await downloaded).path())!, "utf8"),
   );
@@ -35,9 +36,7 @@ test("a restored precise focus point can be edited when there is no room for mor
     cropKeyframes: points,
   };
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file", { exact: true }).setInputFiles({
     name: "precise-focus.cliprune.json",
     mimeType: "application/json",

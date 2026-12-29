@@ -1,19 +1,3 @@
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 42px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.toolbar > span {
-  margin-right: auto;
-}
-
 .tools {
   display: flex;
   align-items: center;
@@ -28,9 +12,13 @@
   min-width: 0;
 }
 
-.tools button[aria-pressed="true"] {
-  background: var(--tint);
-  color: var(--tint-ink);
+/* What comes next, as long as nobody has made a clip. */
+.next {
+  display: grid;
+  gap: 9px;
+  justify-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
 }
 
 .replace {
@@ -41,7 +29,7 @@
   background: var(--sunken);
 }
 
-.replace > input {
+.replacement input {
   padding: 8px 10px;
   font-size: 12.5px;
 }
@@ -49,6 +37,11 @@
 .replace > div {
   display: flex;
   gap: 16px;
+}
+
+.replace > .replacement {
+  align-items: center;
+  gap: 4px;
 }
 
 .replace label {
@@ -131,10 +124,33 @@
   font-weight: 700;
 }
 
+/* At the end, because it is longer at some times than at others. */
+.heard {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .list {
   min-height: 0;
   padding: 8px 10px;
   overflow: auto;
+}
+
+.list:has(.controls) {
+  padding-bottom: 52px;
 }
 
 /* The people who talk begin where the list does. */
@@ -177,25 +193,30 @@
 }
 
 .cue {
-  padding: 10px 8px;
-  border-bottom: 1px solid var(--line);
-  border-radius: 6px;
+  padding: 7px 8px 6px;
+  border-radius: 8px;
   content-visibility: auto;
-  contain-intrinsic-size: auto 134px;
+  contain-intrinsic-size: auto 78px;
 }
 
-.brief .cue {
-  padding-block: 7px 5px;
-  contain-intrinsic-size: auto 62px;
+.cue:hover,
+.opened {
+  background: var(--raised);
+}
+
+/* Its controls are somewhere else. */
+.opened {
+  content-visibility: visible;
 }
 
 /* As high as the text, where browsers know how. */
-.brief textarea {
+.cue textarea {
   field-sizing: content;
   resize: none;
 }
 
-.current {
+.current,
+.current:hover {
   background: var(--tint);
 }
 
@@ -212,8 +233,8 @@
 }
 
 .cue textarea {
-  margin-top: 3px;
-  padding: 5px 6px;
+  margin-top: 1px;
+  padding: 3px 6px;
   border-color: transparent;
   background: none;
   font-size: 13px;
@@ -229,15 +250,45 @@
   background: var(--field);
 }
 
+/* What is above it stays in sight. */
+.cue textarea:focus-visible {
+  outline-width: 2px;
+  outline-offset: -1px;
+}
+
+/* What can be done with the caption that somebody works on is always at the
+   bottom of the list. Below its caption, it would move all the others away from
+   under the pointer. */
 .controls {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
   gap: 5px;
+  padding: 7px 8px 7px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
   color: var(--muted);
 }
 
+.controls strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 5px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .controls input[type="number"] {
-  width: 64px;
+  flex: none;
+  width: 58px;
   padding: 4px 5px;
   font-size: 12px;
 }
@@ -249,15 +300,6 @@
 
 .controls span + input + :global(.icon-button) {
   margin-left: auto;
-}
-
-.downloads {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 14px 9px;
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .pages {
@@ -282,17 +324,7 @@
 }
 
 @media (max-width: 760px) {
-  .toolbar {
-    min-height: 48px;
-    font-size: 13px;
-  }
-
-  .toolbar :global(.text-link) {
-    min-height: 40px;
-    font-size: 13px;
-  }
-
-  .replace > input,
+  .replacement input,
   .language > select,
   .cue textarea,
   .controls input[type="number"] {
@@ -311,7 +343,25 @@
     height: 40px;
   }
 
+  .controls {
+    position: fixed;
+    z-index: 14;
+    bottom: calc(57px + env(safe-area-inset-bottom));
+  }
+
+  /* There is a clip in the making. */
+  .choosing .controls {
+    position: static;
+    margin-top: 5px;
+    border-top: 0;
+    background: none;
+  }
+
   .list {
     overflow: visible;
+  }
+
+  .list:has(.controls) {
+    padding-bottom: 66px;
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wordsOf } from "@/lib/sentences";
+import { lastSaid, wordsOf } from "@/lib/sentences";
 
 describe("the words of a text", () => {
   it.each([
@@ -31,5 +31,26 @@ describe("the words of a text", () => {
     for (const text of ["?!", "…", "« »", "- -", "♪ music ♪", "a & b", "🔥 !"])
       expect(wordsOf(text).join(" ")).toBe(text);
     expect(wordsOf("rock & roll 🔥")).toHaveLength(4);
+  });
+});
+
+describe("the end of what was said", () => {
+  const said = (...texts: string[]) => texts.map((text) => ({ text }));
+  it("is all of it as long as there is room", () => {
+    expect(lastSaid([], 20)).toBe("");
+    expect(lastSaid(said(" So", " it", " begins."), 20)).toBe("So it begins.");
+  });
+  it("leaves out what was said before", () => {
+    const words = "One two three four five six seven eight".split(" ");
+    expect(lastSaid(said(...words), 12)).toBe("… six seven eight");
+    // Speech models that hear whole sentences say more at once.
+    const sentence = "Nobody tells you this about coffee, and it is the water.";
+    expect(lastSaid(said("Before.", sentence), 20)).toBe("… it is the water.");
+  });
+  it("needs no spaces to do so", () => {
+    expect(lastSaid(said("水", "が", "大事", "です。"), 4)).toBe(
+      "… 大事です。",
+    );
+    expect(lastSaid(said("𠮷".repeat(30)), 5)).toBe(`… ${"𠮷".repeat(5)}`);
   });
 });

@@ -7,6 +7,7 @@ import type { Clip } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { decodeSound } from "./helpers/decoded-sound";
 import { openTalk } from "./helpers/talk";
+import { fromMenu, unfold } from "./helpers/menu";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
@@ -171,7 +172,7 @@ test("a batch of sounds comes with captions, and without anything about pictures
   const post = { title: "Up early", caption: "Coffee first", hashtags: [] };
   const clips = [EVENING, { ...MORNING, post }];
   await openTalk(page, test.info(), { clips, cues: CUES });
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   await dialog(page)
     .getByRole("group", { name: "Shapes" })
     .getByRole("button", { name: "1:1 Square" })
@@ -235,6 +236,7 @@ test("formats are remembered, and nobody gets a sound who wants a video", async 
   await openTalk(page, test.info(), { clips: [EVENING], cues: CUES });
   await button(page, "Export clip").click();
   await dialog(page).getByLabel("Resolution").selectOption("1080");
+  await unfold(dialog(page), "If something looks wrong");
   await dialog(page).getByLabel("Export method").selectOption("capture");
   // Only looking around does not change anything.
   await button(page, "Close dialog").click();
@@ -267,10 +269,10 @@ for (const [device, viewport] of [
     const clips = [EVENING, MORNING];
     await openTalk(page, test.info(), { clips, cues: CUES });
     for (const [open, start] of [
-      ["Export clip", "Export sound"],
-      ["Batch export", "Export selected"],
+      ["This clip", "Export sound"],
+      ["Several clips or shapes", "Export selected"],
     ]) {
-      await button(page, open).click();
+      await fromMenu(page, open, "More ways to export");
       await button(page, "Only the sound").click();
       await expect(button(page, start)).toBeInViewport({ ratio: 1 });
       const wider = await dialog(page).evaluate(

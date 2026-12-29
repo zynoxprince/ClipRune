@@ -1,4 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
+import { SECTION_IDS, SECTIONS_KEY } from "./src/lib/open-sections";
+
+/** Somebody has opened every part of the tools before, so it stays open. */
+const ALL_OPEN = Object.fromEntries(SECTION_IDS.map((id) => [id, true]));
+
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
@@ -18,7 +23,10 @@ export default defineConfig({
       origins: [
         {
           origin: "http://localhost:3000",
-          localStorage: [{ name: "cliprune:speech-model", value: "tiny" }],
+          localStorage: [
+            { name: "cliprune:speech-model", value: "tiny" },
+            { name: SECTIONS_KEY, value: JSON.stringify(ALL_OPEN) },
+          ],
         },
       ],
     },

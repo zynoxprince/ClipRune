@@ -1,14 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowRight,
-  ArrowUpRight,
   Check,
   Clapperboard,
   Film,
   LoaderCircle,
-  MonitorDown,
   Play,
   Plus,
   Search,
@@ -17,80 +15,140 @@ import {
   Upload,
   Video,
   WandSparkles,
+  WifiOff,
 } from "lucide-react";
+import { RECORDED_FILES } from "@/lib/dropped-file";
 import { formatTime } from "@/lib/transcript";
 import type { Project } from "@/lib/types";
+import { AppMenu } from "./app-menu";
+import { CommandButton } from "./command-palette";
 import { ProjectCover, useCovers } from "./project-cover";
+import type { StudioDialog } from "./studio-commands";
+import { useOffline } from "./use-device";
 import { useUnusedRecordings } from "./use-recordings";
 
 /** Ways to begin. */
 type Start = {
-  onImport: () => void;
+  /** Lets somebody choose a file, without a dialog in between. */
+  onChoose: () => void;
   onRecord: () => void;
   onDemo: () => void;
+  /** A file is on its way into a project. */
+  busy: boolean;
 };
 
 export function Dashboard({
   projects,
   ready,
-  onImport,
-  onRecord,
-  onHelp,
-  onOffline,
+  busy,
+  covered,
+  onFiles,
+  onDialog,
   onDemo,
   onOpen,
   onDelete,
 }: {
   projects: Project[];
   ready: boolean;
-  onHelp: () => void;
-  onOffline: () => void;
+  busy: boolean;
+  /** A dialog is open, which has a place for files of its own. */
+  covered: boolean;
+  onFiles: (files: File[]) => void;
+  onDialog: (dialog: StudioDialog | "palette" | "shortcuts") => void;
+  onDemo: () => void;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
-} & Start) {
-  const start = { onImport, onRecord, onDemo };
+}) {
+  const files = useRef<HTMLInputElement>(null);
+  const offline = useOffline();
+  const start: Start = {
+    onChoose: () => files.current?.click(),
+    onRecord: () => onDialog("record"),
+    onDemo,
+    busy,
+  };
   return (
-    <div className="dashboard">
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">LESS EDITING. MORE CREATING.</div>
-          <h1>
-            Big ideas. <span>Small clips.</span>
-          </h1>
-          <p>Your best moments are already in there. Let’s find them.</p>
+    <>
+      <header className="topbar">
+        <Brand />
+        <div className="top-actions">
+          <CommandButton onClick={() => onDialog("palette")} />
+          {offline && (
+            <button
+              className="local-badge"
+              aria-label="Working offline"
+              title="Working offline"
+              onClick={() => onDialog("offline")}
+            >
+              <WifiOff size={15} aria-hidden="true" />
+              <span>Working offline</span>
+            </button>
+          )}
+          <AppMenu onOpen={onDialog} />
+          {projects.length > 0 && (
+            <button
+              className="button primary compact"
+              aria-label="New project"
+              onClick={() => onDialog("import")}
+            >
+              <Plus size={17} aria-hidden="true" /> <span>New project</span>
+            </button>
+          )}
         </div>
-        <button className="button primary" onClick={onImport}>
-          <Plus size={18} /> New project
-        </button>
+      </header>
+      <div className="dashboard">
+        {!covered && (
+          <input
+            ref={files}
+            type="file"
+            multiple
+            accept={RECORDED_FILES}
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Upload video"
+            onChange={(event) => {
+              const chosen = [...(event.target.files ?? [])];
+              // Choosing the same file again has to count as well.
+              event.target.value = "";
+              if (chosen.length) onFiles(chosen);
+            }}
+          />
+        )}
+        <UnusedNotice onLook={start.onRecord} />
+        {!ready ? (
+          <div className="empty-state">
+            <LoaderCircle className="spin" /> Loading your studio…
+          </div>
+        ) : projects.length ? (
+          <Projects
+            projects={projects}
+            start={start}
+            onOpen={onOpen}
+            onDelete={onDelete}
+          />
+        ) : (
+          <>
+            <Hero {...start} onOther={() => onDialog("import")} />
+            <Workflow />
+          </>
+        )}
       </div>
-      <UnusedNotice onLook={onRecord} />
-      {!ready ? (
-        <div className="empty-state">
-          <LoaderCircle className="spin" /> Loading your studio…
-        </div>
-      ) : projects.length ? (
-        <>
-          <QuickStart {...start} />
-          <Projects projects={projects} onOpen={onOpen} onDelete={onDelete} />
-        </>
-      ) : (
-        <>
-          <Hero {...start} />
-          <Workflow />
-        </>
-      )}
-      <footer className="dashboard-footer">
-        <span>Built for creators. Owned by everyone.</span>
-        <div>
-          <button className="text-link" onClick={onOffline}>
-            Install or use offline <MonitorDown size={13} />
-          </button>
-          <button className="text-link" onClick={onHelp}>
-            Meet your new workflow <ArrowUpRight size={13} />
-          </button>
-        </div>
-      </footer>
-    </div>
+    </>
+  );
+}
+
+function Brand() {
+  return (
+    <span className="brand">
+      <span className="brand-mark" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      <span>
+        cliprune<span className="brand-dot">.</span>
+      </span>
+    </span>
   );
 }
 
@@ -113,43 +171,14 @@ function UnusedNotice({ onLook }: { onLook: () => void }) {
   );
 }
 
-function StartButtons({ onImport, onRecord, onDemo }: Start) {
-  return (
-    <div className="button-row">
-      <button className="button primary" onClick={onImport}>
-        <Upload size={16} /> Import a video
-      </button>
-      <button className="button hero-secondary" onClick={onRecord}>
-        <Video size={16} /> Record something
-      </button>
-      <button className="button hero-secondary" onClick={onDemo}>
-        <Play size={15} /> Explore a sample
-      </button>
-    </div>
-  );
-}
-
-function QuickStart(actions: Start) {
-  return (
-    <section className="quick-start" aria-label="Start a project">
-      <div>
-        <h2>Got another one?</h2>
-        <p>
-          Drop a video or a podcast anywhere on this page to start a new
-          project.
-        </p>
-      </div>
-      <StartButtons {...actions} />
-    </section>
-  );
-}
-
 function Projects({
   projects,
+  start,
   onOpen,
   onDelete,
 }: {
   projects: Project[];
+  start: Start;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
@@ -161,10 +190,8 @@ function Projects({
   );
   return (
     <section>
-      <div className="section-heading">
-        <h2>
-          Your projects <span>{projects.length}</span>
-        </h2>
+      <div className="page-heading">
+        <h1>Your projects</h1>
         <div className="search-box">
           <Search size={16} aria-hidden="true" />
           <input
@@ -176,6 +203,7 @@ function Projects({
         </div>
       </div>
       <div className="project-grid">
+        {!query && <NewCard {...start} />}
         {shown.map((project) => (
           <ProjectCard
             key={project.id}
@@ -191,6 +219,31 @@ function Projects({
         <p className="muted">No projects match “{search.trim()}”.</p>
       )}
     </section>
+  );
+}
+
+/** The next project has the first place among all the others. */
+function NewCard({ busy, onChoose, onRecord, onDemo }: Start) {
+  return (
+    <div className="new-card">
+      <button className="new-card-files" disabled={busy} onClick={onChoose}>
+        {busy ? (
+          <LoaderCircle size={22} className="spin" aria-hidden="true" />
+        ) : (
+          <Upload size={22} aria-hidden="true" />
+        )}
+        <strong>{busy ? "Getting your file ready…" : "Import a video"}</strong>
+      </button>
+      <p>or a podcast. You can drop it anywhere.</p>
+      <div>
+        <button className="text-link" disabled={busy} onClick={onRecord}>
+          Record something
+        </button>
+        <button className="text-link" disabled={busy} onClick={onDemo}>
+          Explore a sample
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -225,7 +278,7 @@ function ProjectCard({
       </button>
       <div className="project-details">
         <button onClick={onOpen} title={name}>
-          <h3>{name}</h3>
+          <h2>{name}</h2>
         </button>
         <div>
           <span>
@@ -249,40 +302,74 @@ function ProjectCard({
   );
 }
 
-function Hero(actions: Start) {
+function Hero({
+  busy,
+  onChoose,
+  onRecord,
+  onDemo,
+  onOther,
+}: Start & {
+  /** For links and files of projects, which need a few words. */
+  onOther: () => void;
+}) {
   return (
     <section className="hero">
       <div className="hero-copy">
-        <span className="pill">
-          <Sparkles size={12} /> THE OPEN-SOURCE CREATOR STUDIO
-        </span>
-        <h2>
+        <h1>
           Long story.
           <br />
           <em>Short-form magic.</em>
-        </h2>
+        </h1>
         <p>
-          Turn your videos into scroll-stopping clips.
-          <br />
-          Drop one anywhere on this page to begin.
+          Turn long videos and podcasts into captioned short clips, right in
+          your browser.
         </p>
-        <StartButtons {...actions} />
+        <div className="button-row">
+          <button className="button primary" disabled={busy} onClick={onChoose}>
+            {busy ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <Upload size={16} aria-hidden="true" />
+            )}{" "}
+            {busy ? "Getting your file ready…" : "Import a video"}
+          </button>
+          <button
+            className="button hero-secondary"
+            disabled={busy}
+            onClick={onRecord}
+          >
+            <Video size={16} aria-hidden="true" /> Record something
+          </button>
+          <button
+            className="button hero-secondary"
+            disabled={busy}
+            onClick={onDemo}
+          >
+            <Play size={15} aria-hidden="true" /> Explore a sample
+          </button>
+        </div>
+        <p className="hero-other">
+          Or drop a file anywhere on this page. You can also{" "}
+          <button disabled={busy} onClick={onOther}>
+            use a link or a project file
+          </button>
+          .
+        </p>
         <div className="hero-footnote">
-          {["No watermarks", "No subscriptions", "Works without an AI key"].map(
-            (promise) => (
-              <span key={promise}>
-                <Check size={13} aria-hidden="true" /> {promise}
-              </span>
-            ),
-          )}
+          {[
+            "Stays on your device",
+            "No watermarks",
+            "No account or AI key needed",
+          ].map((promise) => (
+            <span key={promise}>
+              <Check size={13} aria-hidden="true" /> {promise}
+            </span>
+          ))}
         </div>
       </div>
       <div className="hero-art" aria-hidden="true">
         <div className="orbit" />
         <div className="orbit orbit-two" />
-        <div className="floating-label label-top">
-          <Sparkles size={13} /> A little AI. A lot of you.
-        </div>
         <div className="art-card art-back">
           <div className="art-landscape" />
           <span>THE BIGGER PICTURE</span>
@@ -305,8 +392,7 @@ function Hero(actions: Start) {
           </div>
         </div>
         <div className="floating-label label-bottom">
-          <span className="score-dot" /> One great moment. Endless
-          possibilities.
+          <Sparkles size={13} /> One great moment found
         </div>
       </div>
     </section>
@@ -315,9 +401,9 @@ function Hero(actions: Start) {
 
 const STEPS = [
   { Icon: Upload, text: "Bring your video" },
-  { Icon: WandSparkles, text: "Find the good stuff" },
-  { Icon: Clapperboard, text: "Make it unmistakably you" },
-  { Icon: ArrowDownToLine, text: "Export. Post. Repeat." },
+  { Icon: WandSparkles, text: "Find the best moments" },
+  { Icon: Clapperboard, text: "Make them yours" },
+  { Icon: ArrowDownToLine, text: "Export and post" },
 ];
 function Workflow() {
   return (
@@ -327,7 +413,6 @@ function Workflow() {
           <ArrowRight key={`to-${text}`} size={15} aria-hidden="true" />
         ),
         <div key={text}>
-          <span>0{index + 1}</span>
           <Icon size={17} aria-hidden="true" />
           <p>{text}</p>
         </div>,

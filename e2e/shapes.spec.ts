@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { createProject, type Clip, type Project } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
+import { fromMenu, newProject } from "./helpers/menu";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
@@ -41,7 +42,7 @@ function talk(clips: Clip[]): Project {
 
 async function open(page: Page, project: Project) {
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "project.json",
     mimeType: "application/json",
@@ -53,7 +54,7 @@ async function open(page: Page, project: Project) {
     .setInputFiles(video());
 }
 async function openBatch(page: Page) {
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   await dialog(page).getByLabel("Format", { exact: true }).selectOption("webm");
 }
 

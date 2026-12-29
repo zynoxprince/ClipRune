@@ -1,0 +1,43 @@
+.history {
+  display: flex;
+  gap: 4px;
+}
+
+/* One button for what most people want, and one for everything else. */
+.export {
+  display: flex;
+  gap: 1px;
+  margin-left: 8px;
+}
+
+.export > button:first-child {
+  gap: 7px;
+  border-radius: 8px 0 0 8px;
+}
+
+.export > button:last-of-type {
+  padding-inline: 8px;
+  border-radius: 0 8px 8px 0;
+}
+
+/* They would come apart. */
+.export > button:hover:not(:disabled) {
+  transform: none;
+}
+
+.export > button > span {
+  margin-left: -4px;
+}
+
+@media (max-width: 760px) {
+  .export {
+    margin-left: 4px;
+  }
+
+  /* The name of the project needs the room. Thumbs find them at the bottom. */
+  .history,
+  .export > button:first-child > svg,
+  .export > button > span {
+    display: none;
+  }
+}

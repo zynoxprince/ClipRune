@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { createProject } from "../src/lib/types";
+import { fromMenu, newProject } from "./helpers/menu";
 
 type BatchProbeWindow = Window & {
   __batchProbe: {
@@ -126,9 +127,7 @@ test("a cancelled batch and its retries keep the caption snapshot while a new ba
     { id: "second", title: "Second moment", start: 1.3, end: 3.8 },
   ];
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "batch.cliprune.json",
     mimeType: "application/json",
@@ -141,7 +140,7 @@ test("a cancelled batch and its retries keep the caption snapshot while a new ba
     page.getByText("Source video attached.", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
-  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  await fromMenu(page, "Replace all captions", "More for captions");
   await page
     .getByRole("button", { name: "Transcribe audio", exact: true })
     .click();
@@ -157,7 +156,7 @@ test("a cancelled batch and its retries keep the caption snapshot while a new ba
     .toBe(true);
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
 
-  await page.getByRole("button", { name: "Batch export", exact: true }).click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Format", { exact: true }).selectOption("webm");
   await dialog
@@ -262,7 +261,7 @@ test("a cancelled batch and its retries keep the caption snapshot while a new ba
     "NEWER",
   );
   // Closing releases the batch snapshot; the next batch takes current edits.
-  await page.getByRole("button", { name: "Batch export", exact: true }).click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   await dialog.getByLabel("Format", { exact: true }).selectOption("webm");
   await dialog
     .getByLabel("Export method", { exact: true })

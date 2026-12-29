@@ -64,6 +64,21 @@ const NO_SPACE = new RegExp(
 export const joinCaptions = (texts: readonly string[]) =>
   texts.join(" ").replace(/\s+/g, " ").trim().replace(NO_SPACE, "");
 
+/** The end of what was heard, with about as many letters as there is room for. */
+export function lastSaid(
+  chunks: readonly { text: string }[],
+  room: number,
+): string {
+  let from = chunks.length;
+  for (let length = 0; from > 0 && length < room; from--)
+    length += chunks[from - 1].text.length;
+  const said = joinCaptions(chunks.slice(from).map(({ text }) => text));
+  if (said.length <= room * 1.5) return from > 0 ? `… ${said}` : said;
+  // One long piece can say more than that, with or without spaces in it.
+  const end = [...said].slice(-room).join("");
+  return `… ${end.slice(end.indexOf(" ") + 1)}`;
+}
+
 /** Automatic captions often come without any punctuation to go by. */
 export const isPunctuated = (cues: readonly Cue[]) =>
   cues.filter((cue) => ENDS_SENTENCE.test(cue.text)).length > cues.length * 0.1;

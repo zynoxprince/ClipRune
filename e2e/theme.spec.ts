@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fromMenu, inMenu } from "./helpers/menu";
 
 const theme = (page: Page) => page.locator("html").getAttribute("data-theme");
 /** From 0 for black to 255 for white. */
@@ -34,16 +35,19 @@ test("the theme follows the device until somebody chooses another", async ({
   page.on("pageerror", (error) => problems.push(error.message));
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
-  const toLight = page.getByRole("button", { name: "Light theme" });
-  await expect(toLight).toBeVisible();
+  const offersLight = async () => {
+    await expect(await inMenu(page, "Light theme")).toBeVisible();
+    await page.keyboard.press("Escape");
+  };
+  await offersLight();
   expect(await brightness(page)).toBeLessThan(40);
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(() => theme(page)).toBe("light");
 
-  await page.getByRole("button", { name: "Dark theme" }).click();
+  await fromMenu(page, "Dark theme");
   await expect.poll(() => brightness(page)).toBeLessThan(40);
   await page.reload();
-  await expect(toLight).toBeVisible();
+  await offersLight();
   expect(await theme(page)).toBe("dark");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.emulateMedia({ colorScheme: "light" });
@@ -59,10 +63,10 @@ test("the theme follows the device until somebody chooses another", async ({
   expect(problems).toEqual([]);
 });
 
-test("phones switch themes from the top of the page", async ({ page }) => {
+test("phones switch themes from the menu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Switch to the dark theme" }).click();
+  await fromMenu(page, "Dark theme");
   await expect.poll(() => brightness(page)).toBeLessThan(40);
   await page.getByRole("button", { name: "Explore a sample" }).click();
   await expect(page.getByLabel("Project name")).toBeVisible();

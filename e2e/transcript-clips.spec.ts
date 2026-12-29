@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { demoProject } from "../src/lib/demo";
+import { newProject } from "./helpers/menu";
+import { clipTitle } from "./helpers/clips";
 
 test("transcript range selection crosses pages and search, creates a timed clip, and undoes", async ({
   page,
@@ -14,9 +16,7 @@ test("transcript range selection crosses pages and search, creates a timed clip,
     text: `Caption number ${index + 1}`,
   }));
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "range.json",
     mimeType: "application/json",
@@ -43,9 +43,7 @@ test("transcript range selection crosses pages and search, creates a timed clip,
     .click();
   await expect(page.getByLabel("Clip start seconds")).toHaveValue("48");
   await expect(page.getByLabel("Clip end seconds")).toHaveValue("119");
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
-    "Caption number 49",
-  );
+  await expect(clipTitle(page)).toHaveText("Caption number 49");
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Clips 3", exact: true }),
@@ -67,6 +65,7 @@ test("transcript range selection crosses pages and search, creates a timed clip,
         .analyze()
     ).violations,
   ).toEqual([]);
+  await page.getByLabel("Caption 2", { exact: true }).click();
   await page
     .getByRole("button", { name: "Delete caption 2", exact: true })
     .click();
@@ -79,7 +78,8 @@ test("transcript range selection crosses pages and search, creates a timed clip,
     .getByRole("navigation", { name: "Editor sections" })
     .getByRole("button", { name: "Clips", exact: true })
     .click();
-  await expect(selection).toBeVisible();
+  // It stays in sight, however long the list is.
+  await expect(selection).toBeInViewport({ ratio: 1 });
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,

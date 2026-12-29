@@ -310,14 +310,22 @@ try {
     report.modelRequests.length > 0,
     "No model asset requests were observed.",
   );
+  // Hugging Face sends requests for small files on to a cache of its own.
+  const addresses = [
+    `/${modelRepository}/resolve/`,
+    `/api/resolve-cache/models/${modelRepository}/`,
+  ];
+  const paths = report.modelRequests.map(({ path }) => ({
+    path,
+    address: addresses.find((address) => path.startsWith(address)),
+  }));
   assert(
-    report.modelRequests.every((request) =>
-      request.path.startsWith(`/${modelRepository}/resolve/`),
-    ),
+    paths.every(({ address }) => address),
     "A model request used an unexpected repository or discovery endpoint.",
   );
-  const revisions = report.modelRequests.map(
-    (request) => /\/resolve\/([a-f0-9]{40})\//.exec(request.path)?.[1],
+  const revisions = paths.map(
+    ({ path, address }) =>
+      /^([a-f0-9]{40})\//.exec(path.slice(address.length))?.[1],
   );
   assert(
     revisions.every(Boolean),
@@ -410,7 +418,7 @@ try {
       "The expected speech text was not found.",
     );
   report.visibleCaptions = await page
-    .locator(".cue textarea")
+    .getByLabel(/^Caption \d+$/)
     .evaluateAll((nodes) => nodes.map((node) => node.value));
   if (expectEmpty)
     assert.equal(

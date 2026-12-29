@@ -3,6 +3,8 @@ import { languagesIn } from "@/lib/clip-languages";
 import type { Command } from "@/lib/commands";
 import { fitsOneClip } from "@/lib/export-settings";
 import { LANGUAGES } from "@/lib/languages";
+import type { SectionId } from "@/lib/open-sections";
+import { hasCrop } from "@/lib/picture-area";
 import { SHORTCUT_GROUPS, type ShortcutId } from "@/lib/shortcuts";
 import { isOwnStyle, type Style } from "@/lib/style-templates";
 import { formatTime } from "@/lib/transcript";
@@ -49,19 +51,71 @@ const SYNONYMS: Partial<Record<ShortcutId, string>> = {
 };
 const TAB_WORDS: Record<InspectorTab, string> = {
   templates: "style preset look brand",
-  captions: "subtitles font text color emoji keywords",
+  captions: "subtitles text",
   text: "title headline words write font emoji sticker label note",
   frame:
     "crop reframe zoom split screen aspect face corner bubble picture in picture pip reaction gaming",
-  effects:
-    "look filter color progress bar handle watermark logo background blur behind people person picture replace",
-  sound:
-    "volume loudness music level audio mono fade mix song noise effects bleep voice over",
+  effects: "look picture",
+  sound: "volume loudness level audio mono mix voice",
   tighten:
     "cut words edit by text filler um uh pause silence dead air remove speed",
   broll:
     "images cutaway pictures photos screenshot slide insert overlay footage stock film",
-  post: "write title caption hashtags description social copy publish cover thumbnail image picture",
+  post: "write title caption hashtags description social copy publish",
+};
+/** The tool that a part belongs to. */
+export const toolOf = (section: SectionId) =>
+  section.split(".")[0] as InspectorTab;
+/** Parts of the tools that somebody may look for by their names. */
+const SECTIONS: [SectionId, string, string][] = [
+  [
+    "captions.look",
+    "Caption color, size and place",
+    "bigger smaller position move accent",
+  ],
+  [
+    "captions.letters",
+    "Caption font and animation",
+    "typeface letters uppercase case outline entrance words on screen",
+  ],
+  [
+    "captions.emphasis",
+    "Key words and emoji in captions",
+    "highlight emphasis keywords colors automatic",
+  ],
+  [
+    "frame.aim",
+    "Aim the crop by hand",
+    "focus points keyframes position pan move horizontal vertical",
+  ],
+  ["frame.scenes", "Closer looks and changes of view", "zoom scenes list cut"],
+  ["effects.look", "Color look", "filter grade lut vintage mono cinematic"],
+  [
+    "effects.adjust",
+    "Brightness, contrast and saturation",
+    "color correction vignette dark edges exposure",
+  ],
+  [
+    "effects.behind",
+    "What is behind people",
+    "background room replace picture green screen",
+  ],
+  ["effects.motion", "Movement", "slow push punch in zoom ken burns energy"],
+  ["effects.wave", "Sound wave", "audiogram waveform visualizer podcast bars"],
+  ["effects.progress", "Progress bar", "line time left"],
+  ["effects.brand", "Your name and logo", "handle watermark brand channel"],
+  ["sound.music", "Music", "song background track soundtrack"],
+  ["sound.effects", "Sound effects", "sfx library whoosh pop ding own"],
+  ["sound.fades", "Fade the sound in or out", "volume beginning end"],
+  ["post.cover", "Cover image", "thumbnail picture poster"],
+];
+/** Some parts are left out where they could not change anything. */
+const isThere = (id: SectionId, project: Project, hasClip: boolean) => {
+  if (id === "frame.aim") return hasCrop(project);
+  if (id === "frame.scenes") return hasClip && !project.demo;
+  if (id === "post.cover") return hasClip;
+  if (id === "effects.behind") return !project.audioOnly;
+  return id !== "captions.emphasis" || project.captionStyle !== "none";
 };
 /** What people may call a sound that has another name here. */
 const SOUND_WORDS: Record<EffectId, string> = {
@@ -243,6 +297,7 @@ export function editorCommands({
   run,
   open,
   onTab,
+  onSection,
   onUseAll,
   onUseEach,
   onChapters,
@@ -286,6 +341,8 @@ export function editorCommands({
   canFind: boolean;
   run: (id: ShortcutId) => void;
   onTab: (tab: InspectorTab) => void;
+  /** Goes to a part of a tool. */
+  onSection: (section: SectionId) => void;
   onUseAll: () => void;
   /** For projects that were made of several videos. */
   onUseEach?: () => void;
@@ -572,6 +629,12 @@ export function editorCommands({
       keywords: TAB_WORDS[tab.id],
       run: () => onTab(tab.id),
     })),
+    ...SECTIONS.filter(([id]) => isThere(id, project, !!onSpeed)).map(
+      ([id, label, keywords]) => ({
+        ...{ id: `part-${id}`, label, group: "Tools", keywords },
+        run: () => onSection(id),
+      }),
+    ),
     ...(onSuggestFraming
       ? [
           {

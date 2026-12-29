@@ -3,6 +3,9 @@ import path from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { Cue, Word } from "../src/lib/types";
 import { openTalk } from "./helpers/talk";
+import { unfold } from "./helpers/menu";
+import { clipTitle } from "./helpers/clips";
+import { captionCount } from "./helpers/captions";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -50,6 +53,11 @@ test("clips are found on the device, styled, and remembered for next time", asyn
   await page.goto("/");
   await button(page, "Explore a sample").click();
   await button(page, "Find clips").click();
+  // What is chosen can be read without opening anything.
+  await expect(dialog(page)).toContainText("On this device · up to 5");
+  await expect(button(page, "On this device")).toBeHidden();
+  await unfold(dialog(page), "Where and how many");
+  await unfold(dialog(page), "Ready to post");
   await expect(button(page, "On this device")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -107,7 +115,8 @@ test("one click takes a video without captions all the way to clips", async ({
     .setInputFiles(
       path.join(process.cwd(), "e2e/fixtures/three-tone-video.mp4"),
     );
-  await button(page, "Transcribe and find clips").click();
+  // One that is so short is offered as a clip, but others may be in it.
+  await button(page, "Or find clips in it").click();
   // Fifteen seconds are not possible in a video of twelve.
   const go = button(page, "Transcribe and find my clips");
   await expect(dialog(page)).toContainText("only 12 seconds long");
@@ -124,7 +133,7 @@ test("one click takes a video without captions all the way to clips", async ({
   expect(await page.evaluate("window.__speechModel")).toBe("base");
   await page.evaluate("window.__finishSpeech()");
   await expect(button(page, "Clips 1")).toBeVisible();
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
+  await expect(clipTitle(page)).toHaveText(
     "How did you get your first ten customers?",
   );
   await expect(page.getByLabel("Clip end seconds")).toHaveValue("6.9");
@@ -132,7 +141,7 @@ test("one click takes a video without captions all the way to clips", async ({
   await button(page, "Undo").click();
   await expect(button(page, "Clips 0")).toBeVisible();
   await button(page, "Transcript").click();
-  await expect(page.getByText("7 segments", { exact: true })).toBeVisible();
+  await expect(captionCount(page, 7)).toBeVisible();
 });
 
 test("nothing new to find is explained, and nothing is added", async ({
@@ -180,6 +189,7 @@ test("AI suggestions get the same finishing touches, which can be undone", async
     .getByRole("button", { name: "Clips" })
     .click();
   await button(page, "Find clips").click();
+  await unfold(dialog(page), "Where and how many");
   await button(page, "With AI").click();
   expect(
     await dialog(page).evaluate((d) => d.scrollWidth <= d.clientWidth),
@@ -189,7 +199,14 @@ test("AI suggestions get the same finishing touches, which can be undone", async
   await button(page, "Save settings").click();
 
   await button(page, "Find clips").click();
-  await expect(button(page, "With AI")).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog(page)).toContainText("With AI · up to 5");
+  // What leaves the device is said without opening anything.
+  await expect(
+    dialog(page).getByText(
+      "Your transcript is sent to OpenRouter and billed to your key.",
+    ),
+  ).toBeVisible();
+  await unfold(dialog(page), "Ready to post");
   await page.getByLabel("Show the title on screen").check();
   await button(page, "Find my clips").click();
   await expect(button(page, "Clips 4")).toBeVisible();
@@ -248,16 +265,17 @@ test("a video in German gets clips by what is said in German", async ({
     Kanal zu abonnieren. Bis zum nächsten Mal, tschüss.`,
   );
   // The transcript says what comes next, for as long as there is no clip.
-  await button(page, "Find clips for me").click();
+  await button(page, "Or find clips in it").click();
   await expect(dialog(page)).toContainText("in Dutch, English, French, German");
   await button(page, "10–30 s").click();
+  await unfold(dialog(page), "Ready to post");
   await page.getByLabel("Cut filler words and long pauses").check();
   await page.getByLabel("Draft a post").check();
   await button(page, "Find my clips").click();
   await expect(button(page, "Clips 2")).toBeVisible();
   await button(page, "Transcript").click();
-  await expect(page.getByText("Choose Start and End")).toBeVisible();
-  await expect(button(page, "Find clips for me")).toHaveCount(0);
+  await expect(page.getByLabel("Caption 1", { exact: true })).toBeVisible();
+  await expect(button(page, "Or find clips in it")).toHaveCount(0);
   await button(page, "Clips 2").click();
 
   // Nobody is greeted by a clip.
@@ -306,12 +324,13 @@ test("the finder says when it does not know a language", async ({
   await expect(dialog(page)).toContainText(
     "ClipRune does not know this language, so it goes by questions, numbers and pauses.",
   );
+  await unfold(dialog(page), "Where and how many");
   await button(page, "With AI").click();
   await expect(dialog(page)).not.toContainText("does not know this language");
   await button(page, "On this device").click();
   await button(page, "10–30 s").click();
   await button(page, "Find my clips").click();
-  await expect(page.getByLabel("Clip title", { exact: true })).toHaveValue(
+  await expect(clipTitle(page)).toHaveText(
     "Почему так много людей делают одну и ту же ошибку?",
   );
 });

@@ -1,18 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  FileVideo,
-  Upload,
-  ArrowUpRight,
-  FolderOpen,
-  Link2,
-  Video,
-} from "lucide-react";
+import { Upload, ArrowUpRight, FolderOpen, Link2, Video } from "lucide-react";
 import { RECORDED_FILES } from "@/lib/dropped-file";
 import { USUAL_STYLE } from "@/lib/starting-style";
 import { describeProgress } from "@/lib/time-left";
 import { Dialog } from "./dialog";
 import { GoesOn } from "./goes-on";
+import { MoreOptions } from "./more-options";
 import { Problem } from "./problem";
 import { StartingStyle } from "./starting-style";
 import { useClosing } from "./use-closing";
@@ -71,12 +65,6 @@ export function ImportDialog({
     refusal?.what === what && <Problem>{refusal.reason}</Problem>;
   return (
     <Dialog title="Every great clip starts here" onClose={close}>
-      <p className="muted">
-        Bring a conversation, a tutorial, a story. Make the best part impossible
-        to scroll past. A podcast without video gets its cover art and a moving
-        sound wave, and a video the sound of a separate microphone, if you bring
-        both files.
-      </p>
       {preparation ? (
         <Waiting preparation={preparation} onCancel={onCancel}>
           {warning}
@@ -106,9 +94,8 @@ export function ImportDialog({
               ? "Preparing your workspace…"
               : "Drop videos or podcasts, or browse files"}
           </strong>
-          <span>Nearly any video or sound file · up to 8 GB</span>
-          <span className="local-tag">
-            <FileVideo size={13} /> Stays on your device
+          <span>
+            Nearly any video or sound file, up to 8 GB. It stays on your device.
           </span>
         </button>
       )}
@@ -127,6 +114,12 @@ export function ImportDialog({
         }}
       />
       {problemWith("file")}
+      {!preparation && (
+        <p className="hint">
+          Bring several at once if they belong together, such as a video and the
+          file of a separate microphone.
+        </p>
+      )}
       {/* Whoever starts out has enough to choose already. */}
       {(styles.own.length > 0 || styles.starting !== USUAL_STYLE) && (
         <StartingStyle tools={styles} />
@@ -138,65 +131,75 @@ export function ImportDialog({
       >
         <Video size={16} /> Or record something new
       </button>
-      <form
-        className="link-import"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (link.trim() && !busy && !downloading) onLink(link);
-        }}
+      <MoreOptions
+        title="Paste a link"
+        state="To a video or sound file"
+        opens={refusal?.what === "link"}
       >
-        <label className="field-label" htmlFor="video-link">
-          Or paste a link to a video or sound file
-        </label>
-        <div className="input-action">
-          <Link2 size={16} />
-          <input
-            id="video-link"
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="https://example.com/talk.mp4"
-            value={link}
-            disabled={busy || downloading}
-            onChange={(e) => setLink(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="button secondary compact"
-            disabled={busy || downloading || !link.trim()}
-          >
-            Import link
-          </button>
-        </div>
-        {problemWith("link")}
-        {downloading ? (
-          <WorkProgress
-            share={
-              linkProgress.total
-                ? Math.min(1, linkProgress.loaded / linkProgress.total)
-                : 0.08
-            }
-          >
-            <span>
-              Downloading {mb(linkProgress.loaded)} MB
-              {linkProgress.total ? ` of ${mb(linkProgress.total)} MB` : ""}…
-            </span>
-            <button type="button" className="text-link" onClick={onCancelLink}>
-              Cancel
+        <form
+          className="link-import"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (link.trim() && !busy && !downloading) onLink(link);
+          }}
+        >
+          <label className="field-label" htmlFor="video-link">
+            Link to a video or sound file
+          </label>
+          <div className="input-action">
+            <Link2 size={16} />
+            <input
+              id="video-link"
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://example.com/talk.mp4"
+              value={link}
+              disabled={busy || downloading}
+              onChange={(e) => setLink(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="button secondary compact"
+              disabled={busy || downloading || !link.trim()}
+            >
+              Import link
             </button>
-          </WorkProgress>
-        ) : (
-          <p className="hint">
-            Works with direct file links (ending in .mp4, .webm or .mp3) from
-            hosts that allow downloads, up to 2 GB. YouTube and social links are
-            web pages: download your own video from YouTube Studio and drop the
-            file above, or add a download service you run in AI settings.
-          </p>
-        )}
-      </form>
+          </div>
+          {problemWith("link")}
+          {downloading ? (
+            <WorkProgress
+              share={
+                linkProgress.total
+                  ? Math.min(1, linkProgress.loaded / linkProgress.total)
+                  : 0.08
+              }
+            >
+              <span>
+                Downloading {mb(linkProgress.loaded)} MB
+                {linkProgress.total ? ` of ${mb(linkProgress.total)} MB` : ""}…
+              </span>
+              <button
+                type="button"
+                className="text-link"
+                onClick={onCancelLink}
+              >
+                Cancel
+              </button>
+            </WorkProgress>
+          ) : (
+            <p className="hint">
+              For files (.mp4, .webm or .mp3) up to 2 GB, from hosts that allow
+              it. YouTube and social links are web pages: download your own
+              video from YouTube Studio and drop it here, or add a download
+              service that you run in AI settings.
+            </p>
+          )}
+        </form>
+      </MoreOptions>
       <div className="import-footer">
-        <span>Picking up where you left off?</span>
+        <span>Have a project backup?</span>
         <button
           disabled={busy}
           className="text-link"

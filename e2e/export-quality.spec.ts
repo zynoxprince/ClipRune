@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { newProject } from "./helpers/menu";
 
 /** What notifications said, as "title: body". */
 type Told = { told: string[] };
@@ -18,10 +19,7 @@ test("full HD export contains H264/AAC at the requested dimensions", async ({
   page,
 }) => {
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "New project", exact: true })
-    .first()
-    .click();
+  await newProject(page);
   await page
     .getByLabel("Upload video")
     .setInputFiles(path.join(process.cwd(), "e2e/fixtures/test-video.mp4"));
@@ -155,10 +153,7 @@ test("an export goes on in a hidden tab, and its title says when it is done", as
     } as unknown as typeof Notification;
   });
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "New project", exact: true })
-    .first()
-    .click();
+  await newProject(page);
   await page
     .getByLabel("Upload video")
     .setInputFiles(path.join(process.cwd(), "e2e/fixtures/test-video.mp4"));

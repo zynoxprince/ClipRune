@@ -4,6 +4,8 @@ import type { Clip, Cue, Project, Word } from "../src/lib/types";
 import { expectAccessible, showColors } from "./helpers/accessible";
 import { fakeSpeech } from "./helpers/speech";
 import { backup, openTalk } from "./helpers/talk";
+import { fromMenu } from "./helpers/menu";
+import { captionCount } from "./helpers/captions";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
@@ -72,7 +74,7 @@ test("names are written right, and what may be one is a question", async ({
   page,
 }, testInfo) => {
   await openMisheard(page, testInfo);
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   await expect(button(page, "Names and terms")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -118,7 +120,7 @@ test("names are written right, and what may be one is a question", async ({
   expect(script).toBeUndefined();
 
   // The answer about the cloud is remembered, and can be another one.
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   const others = dialog(page).getByRole("region", { name: "Something else" });
   await expect(others.getByRole("checkbox")).toHaveCount(2);
   await expect(cloud).not.toBeChecked();
@@ -138,7 +140,7 @@ test("names are written right, and what may be one is a question", async ({
   await expect(toast(page)).toContainText(
     "These words are left alone from now on.",
   );
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   await expect(others.getByRole("checkbox")).toHaveCount(2);
   await expect(cloud).not.toBeChecked();
 });
@@ -163,7 +165,7 @@ test("every new video gets the names right", async ({ page }) => {
   await button(page, "Download model & transcribe").click();
   await speech.finish();
   await expect(toast(page)).toContainText(
-    "Added 3 caption segments, with “ClipRune” written right. One word may be a name from your list.",
+    "Added 3 captions, with “ClipRune” written right. One word may be a name from your list.",
   );
   const right = [
     "ClipRune is in the cloud",
@@ -184,7 +186,7 @@ test("every new video gets the names right", async ({ page }) => {
   await button(page, "Undo").click();
   await expect(caption(page, 1)).toHaveValue("clip rune is in the cloud");
   await button(page, "Undo").click();
-  await expect(page.getByText("0 segments", { exact: true })).toBeVisible();
+  await expect(captionCount(page, 0)).toBeVisible();
 
   // Files with captions come from speech models as well.
   await button(page, "Add transcript").first().click();
@@ -193,7 +195,7 @@ test("every new video gets the names right", async ({ page }) => {
     .fill("1\n00:00:00,000 --> 00:00:01,000\nclip rune is in the cloud");
   await button(page, "Use transcript").click();
   await expect(toast(page)).toContainText(
-    "Added 1 caption segment, with “ClipRune” written right.",
+    "Added 1 caption, with “ClipRune” written right.",
   );
   await expect(button(page, "Have a look")).toHaveCount(0);
   await button(page, "Keep what was heard").click();
@@ -261,7 +263,7 @@ test("what somebody corrects by hand can be right everywhere", async ({
     await caption(page, 4).focus();
     await expect(toast(page)).toHaveCount(0);
   }
-  await button(page, "Correct misheard words").click();
+  await fromMenu(page, "Correct misheard words", "More for captions");
   await expect(choice(page, "win", "Nguyen")).toBeChecked();
   await button(page, "Correct captions").click();
   await expect(caption(page, 3)).toHaveValue("mister Nguyen likes ClipRune");
@@ -313,7 +315,7 @@ test("words that are found stay where they are while they are corrected", async 
 
   // Replacing all of them leaves the titles, which can be corrected as well.
   await search.fill("clip room");
-  await button(page, "Find and replace").click();
+  await fromMenu(page, "Find and replace", "More for captions");
   await page.getByLabel("Replace with").fill("ClipRune");
   await button(page, "Replace all 1").click();
   await expect(toast(page)).toContainText(
@@ -365,7 +367,7 @@ for (const [name, viewport] of [
         );
         expect(wide).toBeLessThanOrEqual(0);
       };
-      await button(page, "Correct misheard words").click();
+      await fromMenu(page, "Correct misheard words", "More for captions");
       await list(page).fill("ClipRune\nClaude\nKubernetes");
       await expect(choice(page, "clip run", "ClipRune")).toBeVisible();
       // The button is in reach, however long the list is.
@@ -384,7 +386,7 @@ for (const [name, viewport] of [
         await expect(button(page, choice)).toBeInViewport({ ratio: 1 });
       await check(".toast");
 
-      await button(page, "Replace").click();
+      await fromMenu(page, "Replace all captions", "More for captions");
       await button(page, "Transcribe audio").click();
       await expect(button(page, "Download model & transcribe")).toBeInViewport({
         ratio: 1,

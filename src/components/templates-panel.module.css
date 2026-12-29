@@ -1,19 +1,34 @@
 .heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 22px 0 9px;
+  gap: 0 12px;
+  margin: 4px 0 9px;
 }
 
-.heading h4 {
-  margin: 0;
+.heading h3 {
+  font-family: inherit;
   font-size: 12px;
   font-weight: 650;
 }
 
+/* Asks for a name in a row of its own. */
+.heading .form {
+  flex-basis: 100%;
+}
+
+/* What somebody wants once they like what they see. */
+.last {
+  display: grid;
+  gap: 4px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
 .none {
-  margin: 0;
+  margin: 0 0 9px;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.55;

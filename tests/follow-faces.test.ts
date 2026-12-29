@@ -14,6 +14,7 @@ import { splitViewAt } from "../src/lib/split-view";
 import { frameRect } from "../src/lib/framing";
 import {
   cornerRoom,
+  followProject,
   HALVES,
   keepAims,
   WIDE_FIRST,
@@ -244,6 +245,37 @@ describe("following faces when the picture changes", () => {
     // And back again.
     const upright = applyAppearance(next, { aspect: "9:16" });
     expect(followAgain(next, upright, pair)).toEqual(followed);
+  });
+
+  it("stays with them when a clip gets the look of the others again", () => {
+    const own = { aspect: "1:1", accent: "#ff0000", volume: 80 } as const;
+    const styled = followAgain(
+      followed,
+      applyAppearance(followed, own, "one"),
+      pair,
+    );
+    expect(at(styled, 2)).toBeCloseTo(950, 0);
+    const like = followProject(styled, "picture", "one");
+    expect(clipOf(like, "one").appearance).toEqual({
+      cropKeyframes: expect.any(Array),
+      volume: 80,
+    });
+    const next = followAgain(styled, like, pair);
+    expect(at(next, 2)).toBeCloseTo(700, 0);
+    expect(at(next, 8)).toBeCloseTo(1_200, 0);
+    expect(next.clips.slice(1)).toEqual(followed.clips.slice(1));
+    // What somebody has aimed by hand still looks at the same place.
+    const byHand = applyAppearance(
+      followed,
+      { cropKeyframes: [{ time: 0, x: 40, y: 50 }] },
+      "one",
+    );
+    const wider = keepAims(byHand, applyAppearance(byHand, own, "one"), "one");
+    expect(at(followProject(wider, "picture", "one"), 2)).toBeCloseTo(
+      at(wider, 2),
+      0,
+    );
+    expect(followProject(styled, "picture", "gone")).toBe(styled);
   });
 
   it("goes by the shape of a card, not by what is around it", () => {

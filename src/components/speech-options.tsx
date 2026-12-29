@@ -48,34 +48,6 @@ export function SpeechOptions({
   const model = speechModelFor(preferred, language);
   return (
     <>
-      <label className="field-label" htmlFor="speech-model">
-        Speech model
-      </label>
-      <select
-        id="speech-model"
-        value={model}
-        onChange={(event) =>
-          onModelChange(getTranscriptionModel(event.target.value))
-        }
-        disabled={disabled}
-        aria-describedby="speech-model-help"
-      >
-        {CLOUD_SPEECH_MODELS.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label} — {option.strength}, uses your key
-          </option>
-        ))}
-        {speechModelsFor(language).map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label} — {option.strength}
-          </option>
-        ))}
-      </select>
-      <p id="speech-model-help" className="hint">
-        {isCloudSpeechModel(model)
-          ? "Billed to your OpenRouter account by audio length. Needs an internet connection."
-          : describe(getSpeechModel(model))}
-      </p>
       <label className="field-label" htmlFor="language">
         Spoken language
       </label>
@@ -108,6 +80,34 @@ export function SpeechOptions({
           </span>
         </label>
       )}
+      <label className="field-label" htmlFor="speech-model">
+        Speech model
+      </label>
+      <select
+        id="speech-model"
+        value={model}
+        onChange={(event) =>
+          onModelChange(getTranscriptionModel(event.target.value))
+        }
+        disabled={disabled}
+        aria-describedby="speech-model-help"
+      >
+        {CLOUD_SPEECH_MODELS.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label} — {option.strength}, uses your key
+          </option>
+        ))}
+        {speechModelsFor(language).map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label} — {option.strength}
+          </option>
+        ))}
+      </select>
+      <p id="speech-model-help" className="hint">
+        {isCloudSpeechModel(model)
+          ? "Billed to your OpenRouter account by audio length. Needs an internet connection."
+          : describe(getSpeechModel(model))}
+      </p>
     </>
   );
 }

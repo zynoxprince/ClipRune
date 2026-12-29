@@ -16,17 +16,26 @@ export function projectForClip<Styled extends Partial<Project>>(
   );
   return { ...project, ...overrides };
 }
-const isScenes = (key: string) => SCENE_KEYS.some((name) => name === key);
+/** What follows one shot, and is no style that others could have. */
+const TRACKS = ["cropKeyframes", "splitKeyframes"] as const;
+type Tracks = Partial<Pick<VisualSettings, (typeof TRACKS)[number]>>;
 /**
- * What a clip decides for itself, or undefined where it follows the project.
- * What is seen in it when is not among that: no project could decide it.
+ * Whether a clip could leave this to its project. What is seen when is up to
+ * the clip, and so are focus points, unless the project has some as well.
  */
+function isShared(key: string, project: Tracks) {
+  const track = TRACKS.find((name) => name === key);
+  if (track) return !!project[track]?.length;
+  return !SCENE_KEYS.some((name) => name === key);
+}
+/** What a clip decides for itself, or undefined where it follows the project. */
 export function ownSettings(
   clip: Clip | undefined,
   kind: SettingsKind,
+  project: Tracks,
 ): Partial<VisualSettings> | undefined {
   const own = Object.entries(clip?.appearance ?? {}).filter(
-    ([key]) => !isScenes(key) && SOUND.has(key) === (kind === "sound"),
+    ([key]) => isShared(key, project) && SOUND.has(key) === (kind === "sound"),
   );
   return own.length ? Object.fromEntries(own) : undefined;
 }
@@ -34,15 +43,14 @@ export function ownSettings(
 export function withoutOwnSettings(
   clip: Clip | undefined,
   kind: SettingsKind,
+  project: Tracks,
 ): Partial<VisualSettings> | undefined {
-  const others = ownSettings(clip, kind === "sound" ? "picture" : "sound");
-  const scenes = Object.entries(clip?.appearance ?? {}).filter(([key]) =>
-    isScenes(key),
+  const own = ownSettings(clip, kind, project) ?? {};
+  const left = Object.entries(clip?.appearance ?? {}).filter(
+    ([key]) => !Object.hasOwn(own, key),
   );
-  return scenes.length ? { ...others, ...Object.fromEntries(scenes) } : others;
+  return left.length ? Object.fromEntries(left) : undefined;
 }
-/** What follows one shot, and is no style that others could have. */
-const TRACKS = ["cropKeyframes", "splitKeyframes"] as const;
 const MOVEMENT = [...TRACKS, ...SCENE_KEYS] as const;
 type Movement = (typeof MOVEMENT)[number];
 const isMovement = (key: string) => MOVEMENT.some((name) => name === key);

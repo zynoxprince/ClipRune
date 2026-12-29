@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { demoProject } from "../src/lib/demo";
 import path from "node:path";
+import { haveCores } from "./helpers/cores";
+import { newProject } from "./helpers/menu";
 test("long transcripts paginate, search all captions, and jump to the playhead", async ({
   page,
 }) => {
@@ -13,10 +15,7 @@ test("long transcripts paginate, search all captions, and jump to the playhead",
     text: `Caption number ${i + 1}`,
   }));
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "New project", exact: true })
-    .first()
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "long-transcript.json",
     mimeType: "application/json",
@@ -51,6 +50,7 @@ test("long transcripts paginate, search all captions, and jump to the playhead",
 test("waveform uses real decoded audio and survives refresh", async ({
   page,
 }) => {
+  await haveCores(page, 4);
   await page.goto("/");
   await page
     .getByRole("button", { name: "Import a video", exact: true })
@@ -58,12 +58,8 @@ test("waveform uses real decoded audio and survives refresh", async ({
   await page
     .getByLabel("Upload video")
     .setInputFiles(path.join(process.cwd(), "e2e/fixtures/test-video.mp4"));
-  await page
-    .getByRole("button", { name: "Show audio waveform", exact: true })
-    .click();
-  await expect(
-    page.getByText("Relative audio level · captions below"),
-  ).toBeVisible();
+  // Nobody has to ask for the sound of a video that is short.
+  await expect(page.locator(".audio-peaks")).toHaveCount(1);
   const pathData = await page.locator(".audio-peaks").getAttribute("d");
   expect(pathData?.length).toBeGreaterThan(1000);
   await expect(

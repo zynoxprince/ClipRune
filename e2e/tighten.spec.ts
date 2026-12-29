@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Project } from "../src/lib/types";
+import { haveCores } from "./helpers/cores";
 import { keepsWhatIsHeard, tellWhatIsHeard } from "./helpers/kept-sound";
+import { newProject } from "./helpers/menu";
 
 const VIDEO = path.join(process.cwd(), "e2e/fixtures/tone-with-pauses.mp4");
 const button = (page: Page, name: string) =>
@@ -39,7 +41,7 @@ function spokenProject(): Project {
 }
 async function restore(page: Page, project: Project) {
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "spoken.json",
     mimeType: "application/json",
@@ -154,6 +156,7 @@ test("work on a clip goes on while its pauses are looked for", async ({
 });
 
 test("pauses between known words need no listening", async ({ page }) => {
+  await haveCores(page, 2);
   await keepsWhatIsHeard(page);
   const project = spokenProject();
   project.words = project.words!.map((word, index) =>
@@ -192,9 +195,7 @@ test("thousands of cuts are quick to look through", async ({ page }) => {
     clips: [{ id: "all", title: "All", start: 0, end: 6000, cuts }],
   });
   await openTool(page);
-  await expect(summary(page)).toHaveText(
-    "1,500 cuts · 1:40:00 → 1:20:00saves 20:00",
-  );
+  await expect(summary(page)).toHaveText("1,500 cuts · 1:40:00 → 1:20:00");
   // Nobody wants to begin with the first of them.
   await page.getByLabel("Video playhead").fill("4004");
   await page.locator("summary").click();
@@ -225,12 +226,16 @@ test("cutting words with mouse and keyboard cuts them from the video", async ({
 }) => {
   await restore(page, spokenProject());
   await openTool(page);
+  const before = await word(page, "it").boundingBox();
+  await expect(page.getByText("Nothing cut yet · 8.0 s")).toBeVisible();
   await word(page, "thing").click();
   await expect(word(page, "thing")).toHaveAttribute("aria-pressed", "true");
   await expect(summary(page)).toContainText("1 cut · 8.0 s");
 
   // Dragging marks a phrase first and cuts it on release.
   const from = (await word(page, "it").boundingBox())!;
+  // The first cut has not moved it away from under the pointer.
+  expect(from).toEqual(before);
   const to = (await word(page, "works").boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();

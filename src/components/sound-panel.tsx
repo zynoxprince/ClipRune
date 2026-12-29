@@ -4,6 +4,7 @@ import { AudioLines, Mic, Music } from "lucide-react";
 import { keptRanges, outputDuration } from "@/lib/cuts";
 import type { Hidden } from "@/lib/bleep-times";
 import { SOUND_FILES } from "@/lib/dropped-file";
+import { soundKey } from "@/lib/effect-sounds";
 import { DISTURBING, noiseBelowVoice } from "@/lib/noise-level";
 import { knowsSpeech, loudnessGain, SOUND_DEFAULTS } from "@/lib/sound-mix";
 import { formatTime } from "@/lib/transcript";
@@ -14,10 +15,11 @@ import {
   type Project,
   type SoundSettings,
 } from "@/lib/types";
-import { BleepControls, BLEEPS_ID } from "./bleep-controls";
+import { BleepControls } from "./bleep-controls";
 import { Choice, Slider } from "./controls";
 import { NotHeard } from "./not-heard";
 import { PreparingFile } from "./preparing";
+import { Section } from "./section";
 import { SoundEffects } from "./sound-effects";
 import type { ListeningControls } from "./tighten-panel";
 import type { BleepTools } from "./use-bleeps";
@@ -69,159 +71,225 @@ export function SoundPanel({
   onPlayFrom: (time: number) => void;
   onTranscribe: () => void;
 }) {
-  const { evenLoudness = false, mono = false } = project;
-  const { fadeIn = 0, fadeOut = 0 } = project;
+  const { evenLoudness = false, mono = false, noise = "keep" } = project;
+  const { fadeIn = 0, fadeOut = 0, bleep = "keep", music } = project;
+  const { volume = SOUND_DEFAULTS.volume } = project;
+  const voices = [
+    evenLoudness && "Evened out",
+    noise !== "keep" && "Less noise",
+    mono && "Both sides",
+    volume !== SOUND_DEFAULTS.volume && `${volume}%`,
+  ].filter((change) => !!change);
+  const isLost = !!clip?.sounds?.some(({ sound }) =>
+    tools.problems.has(soundKey(sound)),
+  );
+  const placed = clip?.sounds?.length ?? 0;
+  const happens = !!project.soundFor?.length;
+  const { length: bleeped } = tools.bleeps.hidden;
+  const fades = [
+    fadeIn && `${fadeIn} s in`,
+    fadeOut && `${fadeOut} s out`,
+  ].filter((fade) => !!fade);
   return (
     <>
-      <div className="control-heading">
-        <h3>Get heard.</h3>
-        <p>
-          Loudness, noise, bleeps, music and sound effects. Press play to
-          listen.
-        </p>
-      </div>
-      <h4 className={styles.section}>Voices</h4>
-      {project.demo && (
-        <p className="hint">
-          The sample has no voice to work on. Your own videos do.
-        </p>
-      )}
-      <label className="check-row">
-        <input
-          type="checkbox"
-          disabled={project.demo}
-          checked={evenLoudness}
-          onChange={(event) => update({ evenLoudness: event.target.checked })}
-        />
-        <span>
-          Even out loudness
-          <small>
-            {evenLoudness
-              ? levelingNote(project, clip, listening)
-              : "Brings quiet and loud voices closer together, and makes clips as loud as other posts"}
-          </small>
-        </span>
-      </label>
-      {evenLoudness && <NotHeard listening={listening} />}
-      <label className={`check-row ${styles.nextRow}`}>
-        <input
-          type="checkbox"
-          disabled={project.demo}
-          checked={mono}
-          onChange={(event) => update({ mono: event.target.checked })}
-        />
-        <span>
-          Same sound on both sides
-          <small>For a microphone that is only heard left or right</small>
-        </span>
-      </label>
-      <Slider
-        label="Original sound"
-        disabled={project.demo}
-        value={project.volume ?? SOUND_DEFAULTS.volume}
-        min={0}
-        max={200}
-        step={5}
-        onChange={(volume) => update({ volume })}
-      />
-      {!project.demo && (
-        <>
-          <h4 className={styles.section}>Background noise</h4>
-          <Choice<NoiseChoice>
-            label="Background noise"
-            value={project.noise ?? "keep"}
-            options={[
-              { value: "keep", label: "Keep" },
-              { value: "reduce", label: "Reduce" },
-              { value: "remove", label: "Remove" },
-            ]}
-            onChange={(noise) => update({ noise })}
+      <Section
+        id="sound.voices"
+        title="Voices"
+        state={voices.join(", ") || "As recorded"}
+        changed={voices.length > 0}
+      >
+        {project.demo && (
+          <p className="hint">
+            The sample has no voice to work on. Your own videos do.
+          </p>
+        )}
+        <label className="check-row">
+          <input
+            type="checkbox"
+            disabled={project.demo}
+            checked={evenLoudness}
+            onChange={(event) => update({ evenLoudness: event.target.checked })}
           />
-          <p className="hint">{noiseNote(project, clip)}</p>
-        </>
-      )}
-      <h4 className={styles.section}>Separate recording</h4>
-      <button
-        className={`button secondary full ${styles.addMusic}`}
-        disabled={project.demo}
-        onClick={tools.onSeparate}
+          <span>
+            Even out loudness
+            <small>
+              {evenLoudness
+                ? levelingNote(project, clip, listening)
+                : "Brings quiet and loud voices closer together, and makes clips as loud as other posts"}
+            </small>
+          </span>
+        </label>
+        {evenLoudness && <NotHeard listening={listening} />}
+        {!project.demo && (
+          <>
+            <span className="field-label">Background noise</span>
+            <Choice<NoiseChoice>
+              label="Background noise"
+              value={noise}
+              options={[
+                { value: "keep", label: "Keep" },
+                { value: "reduce", label: "Reduce" },
+                { value: "remove", label: "Remove" },
+              ]}
+              onChange={(noise) => update({ noise })}
+            />
+            <p className="hint">{noiseNote(project, clip)}</p>
+          </>
+        )}
+        <Slider
+          label="Original sound"
+          disabled={project.demo}
+          value={volume}
+          min={0}
+          max={200}
+          step={5}
+          onChange={(volume) => update({ volume })}
+        />
+        <label className={`check-row ${styles.apart}`}>
+          <input
+            type="checkbox"
+            disabled={project.demo}
+            checked={mono}
+            onChange={(event) => update({ mono: event.target.checked })}
+          />
+          <span>
+            Same sound on both sides
+            <small>For a microphone that is only heard left or right</small>
+          </span>
+        </label>
+      </Section>
+      <Section
+        id="sound.music"
+        title="Music"
+        state={music?.name ?? "None"}
+        changed={!!music}
+        problem={
+          tools.missing
+            ? "File is missing"
+            : tools.error
+              ? "Cannot be read"
+              : undefined
+        }
       >
-        <AudioLines size={15} aria-hidden="true" />
-        Use a separate recording
-      </button>
-      <p className="hint">
-        {project.demo
-          ? "Import a video to give it the sound of a recorder."
-          : project.audioOnly
-            ? "Was a better microphone on at the same time? Its sound takes the place of the one here, in step with it."
-            : "Was a recorder, a phone or a wireless microphone on while you filmed? Its sound takes the place of the camera’s, in step with the picture."}
-      </p>
-      <h4 id={BLEEPS_ID} tabIndex={-1} className={styles.section}>
-        Bleep words
-      </h4>
-      <BleepControls
-        project={project}
-        clip={clip}
-        tools={tools.bleeps}
-        place={place}
-        update={update}
-        onShow={tools.onShowBleep}
-        onPlayFrom={onPlayFrom}
-        onTranscribe={onTranscribe}
-      />
-      <h4 className={styles.section}>Voice-over</h4>
-      <button
-        className={`button secondary full ${styles.addMusic}`}
-        disabled={project.demo || !clip}
-        onClick={tools.onTalkOver}
+        <MusicControls
+          project={project}
+          clip={clip}
+          tools={tools}
+          update={update}
+        />
+      </Section>
+      <Section
+        id="sound.effects"
+        title="Sound effects"
+        state={
+          placed ? `${placed} in this clip` : happens ? "By themselves" : "None"
+        }
+        changed={placed > 0 || happens}
+        problem={isLost ? "Some cannot be heard" : undefined}
       >
-        <Mic size={15} aria-hidden="true" />
-        Record a voice-over
-      </button>
-      <p className="hint">
-        {project.demo
-          ? "Import a video to talk over it."
-          : clip
-            ? `Talk while this clip plays, or add a file with your voice. It becomes a part of the ${sourceWord(project)}, so captions and cuts work with it.`
-            : "Select a clip to talk over it."}
-      </p>
-      <h4 className={styles.section}>Music</h4>
-      <MusicControls
-        project={project}
-        clip={clip}
-        tools={tools}
-        update={update}
-      />
-      <h4 className={styles.section}>Sound effects</h4>
-      <SoundEffects
-        project={project}
-        clip={clip}
-        tools={tools.effects}
-        library={tools.library}
-        problems={tools.problems}
-        update={update}
-        onShow={tools.onShow}
-        onPlayFrom={onPlayFrom}
-      />
-      <h4 className={styles.section}>Fade the sound</h4>
-      <Slider
-        label="Fade in"
-        value={fadeIn}
-        min={0}
-        max={5}
-        step={0.25}
-        text={fadeIn ? `${fadeIn} s` : "Off"}
-        onChange={(fadeIn) => update({ fadeIn })}
-      />
-      <Slider
-        label="Fade out"
-        value={fadeOut}
-        min={0}
-        max={5}
-        step={0.25}
-        text={fadeOut ? `${fadeOut} s` : "Off"}
-        onChange={(fadeOut) => update({ fadeOut })}
-      />
+        <SoundEffects
+          project={project}
+          clip={clip}
+          tools={tools.effects}
+          library={tools.library}
+          problems={tools.problems}
+          update={update}
+          onShow={tools.onShow}
+          onPlayFrom={onPlayFrom}
+        />
+      </Section>
+      <Section
+        id="sound.voice-over"
+        title="Voice-over"
+        state={project.voiceOver ? "Added" : undefined}
+        changed
+      >
+        <button
+          className="button secondary full"
+          disabled={project.demo || !clip}
+          onClick={tools.onTalkOver}
+        >
+          <Mic size={15} aria-hidden="true" />
+          Record a voice-over
+        </button>
+        <p className="hint">
+          {project.demo
+            ? "Import a video to talk over it."
+            : clip
+              ? `Talk while this clip plays, or add a file with your voice. It becomes a part of the ${sourceWord(project)}, so captions and cuts work with it.`
+              : "Select a clip to talk over it."}
+        </p>
+      </Section>
+      <Section
+        id="sound.bleeps"
+        title="Bleep words"
+        state={
+          bleeped
+            ? `${bleeped.toLocaleString("en-US")} in this clip`
+            : bleep === "keep"
+              ? "None"
+              : "None in this clip"
+        }
+        changed={bleeped > 0}
+      >
+        <BleepControls
+          project={project}
+          clip={clip}
+          tools={tools.bleeps}
+          place={place}
+          update={update}
+          onShow={tools.onShowBleep}
+          onPlayFrom={onPlayFrom}
+          onTranscribe={onTranscribe}
+        />
+      </Section>
+      <Section
+        id="sound.separate"
+        title="Separate recording"
+        state={project.separateSound ? "In use" : undefined}
+        changed
+      >
+        <button
+          className="button secondary full"
+          disabled={project.demo}
+          onClick={tools.onSeparate}
+        >
+          <AudioLines size={15} aria-hidden="true" />
+          Use a separate recording
+        </button>
+        <p className="hint">
+          {project.demo
+            ? "Import a video to give it the sound of a recorder."
+            : project.audioOnly
+              ? "Was a better microphone on at the same time? Its sound takes the place of the one here, in step with it."
+              : "Was a recorder, a phone or a wireless microphone on while you filmed? Its sound takes the place of the camera’s, in step with the picture."}
+        </p>
+      </Section>
+      <Section
+        id="sound.fades"
+        title="Fades"
+        state={fades.join(", ") || "Off"}
+        changed={fades.length > 0}
+      >
+        <Slider
+          label="Fade in"
+          value={fadeIn}
+          min={0}
+          max={5}
+          step={0.25}
+          text={fadeIn ? `${fadeIn} s` : "Off"}
+          onChange={(fadeIn) => update({ fadeIn })}
+        />
+        <Slider
+          label="Fade out"
+          value={fadeOut}
+          min={0}
+          max={5}
+          step={0.25}
+          text={fadeOut ? `${fadeOut} s` : "Off"}
+          onChange={(fadeOut) => update({ fadeOut })}
+        />
+      </Section>
     </>
   );
 }

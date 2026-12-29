@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fromMenu } from "./helpers/menu";
 
 test("navigation waits for reattachment and preserves the latest edits and source video", async ({
   page,
@@ -54,9 +55,7 @@ test("navigation waits for reattachment and preserves the latest edits and sourc
     page.getByText("Saved on this device", { exact: true }),
   ).toBeVisible();
   const id = new URL(page.url()).searchParams.get("project")!;
-  await page
-    .getByRole("button", { name: "Device storage", exact: true })
-    .click();
+  await fromMenu(page, "Device storage");
   await page
     .getByRole("button", { name: "Remove video copy", exact: true })
     .click();
@@ -86,7 +85,7 @@ test("navigation waits for reattachment and preserves the latest edits and sourc
   expect(await page.evaluate("window.__reattachCompletionPending")).toBe(true);
   await page.evaluate("window.__releaseReattachCompletion()");
   await expect(
-    page.getByRole("heading", { name: "Big ideas. Small clips." }),
+    page.getByRole("heading", { name: "Your projects" }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Open Edited during reattach", exact: true })

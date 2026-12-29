@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import { startsOf } from "../../src/lib/parts";
 import { createProject, type Project } from "../../src/lib/types";
 import { fakeFaceWorkers, type Somebody } from "./face-worker";
+import { fromMenu, newProject } from "./menu";
 
 /** Two people at the sides of a wide picture, who take turns every 3 seconds. */
 export const TWO: Somebody[] = [
@@ -87,9 +88,7 @@ export function makeFilm(
 export async function restore(page: Page, project: Project, films: string[]) {
   await fakeFaceWorkers(page);
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Import a video", exact: true })
-    .click();
+  await newProject(page);
   await page.getByLabel("Restore project file", { exact: true }).setInputFiles({
     name: "two.cliprune.json",
     mimeType: "application/json",
@@ -150,6 +149,6 @@ export async function backup(page: Page): Promise<Project> {
     predicate: (download) =>
       download.suggestedFilename().endsWith(".cliprune.json"),
   });
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   return JSON.parse(await fs.readFile((await (await waiting).path())!, "utf8"));
 }

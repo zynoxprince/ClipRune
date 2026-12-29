@@ -10,6 +10,8 @@ import { dropFiles } from "./helpers/drop";
 import { colors } from "./helpers/preview-colors";
 import { saveVideo } from "./helpers/saved-video";
 import { replaceSource } from "./helpers/stored-source";
+import { newProject, unfold } from "./helpers/menu";
+import { haveCores } from "./helpers/cores";
 
 const SECONDS = 6;
 /** What is heard in every film, in Hz. */
@@ -99,12 +101,12 @@ test("a film from before the web is edited and exported like any other", async (
   page,
 }) => {
   test.setTimeout(120_000);
+  await haveCores(page, 4);
   const source = oldFilm();
   await choose(page, source);
   await expect(projectName(page)).toHaveValue("Holiday", { timeout: 30_000 });
   await expect(dialog(page)).toHaveCount(0);
   await expectFilm(page);
-  await button(page, "Show audio waveform").click();
   await expect(page.locator(".audio-peaks")).toBeVisible();
 
   await button(page, "Clips 0").click();
@@ -276,7 +278,8 @@ for (const [device, viewport] of [
     }
     // The next try begins without it.
     await page.route("https://example.com/**", (route) => route.abort());
-    await page.getByLabel("Paste a link").fill("https://example.com/a.mp4");
+    await unfold(dialog(page), "Paste a link");
+    await page.getByLabel("Link to a video").fill("https://example.com/a.mp4");
     await button(page, "Import link").click();
     await expect(problem(page)).toHaveCount(1);
     await expect(problem(page)).toContainText("Could not download that link.");
@@ -435,7 +438,7 @@ test("edits are saved while the source of a project is converted", async ({
   const release = await holdConverter(page);
   const source = oldFilm();
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   const project = createProject("Holiday", SECONDS, "Holiday.avi", 320, 180);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "holiday.cliprune.json",
@@ -470,6 +473,8 @@ test("edits are saved while the source of a project is converted", async ({
 test("nobody has to look for why a sound cannot be read on a phone", async ({
   page,
 }) => {
+  // It has to be asked for on this one, so there is something to look for.
+  await haveCores(page, 2);
   await page.setViewportSize({ width: 390, height: 844 });
   await choose(page, usualFilm("Talk.mp4"));
   await expect(page.getByText("Saved on this device")).toBeVisible();
@@ -497,6 +502,7 @@ test("a project from before can have a sound that everybody hears", async ({
   page,
 }) => {
   test.setTimeout(120_000);
+  await haveCores(page, 4);
   await choose(page, usualFilm("Talk.mp4"));
   await expect(page.getByText("Saved on this device")).toBeVisible();
   // Files like this one were opened without a word, and stayed silent.
@@ -505,7 +511,6 @@ test("a project from before can have a sound that everybody hears", async ({
   await expectFilm(page);
 
   const timeline = page.getByRole("region", { name: "Timeline" });
-  await button(page, "Show audio waveform").click();
   const news = timeline.getByRole("alert");
   await expect(news).toHaveText(
     "This browser cannot read this sound. Convert it on this device",

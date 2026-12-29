@@ -7,7 +7,6 @@ import {
   LayoutTemplate,
   MessageSquareText,
   Scissors,
-  Trash2,
   Type,
   WandSparkles,
 } from "lucide-react";
@@ -15,7 +14,6 @@ import {
   hasOwnStyle,
   movementIn,
   ownSettings,
-  withoutOwnSettings,
   type SettingsKind,
 } from "@/lib/appearance";
 import type { Style } from "@/lib/style-templates";
@@ -106,9 +104,9 @@ export function Inspector({
   styles: saved,
   onStyle,
   onSaveStyle,
+  onLikeAll,
   onStyleToAll,
   onSpeedToAll,
-  onDeleteClip,
   onTranscribe,
   onSpeakers,
   onTranslate,
@@ -152,10 +150,11 @@ export function Inspector({
   onStyle: (style: Style) => void;
   /** Asks for a name for the current style. */
   onSaveStyle: () => void;
+  /** Gives this clip what all others have. */
+  onLikeAll: (kind: SettingsKind) => void;
   /** Gives every clip what this one has decided for itself. */
   onStyleToAll: (kind: SettingsKind) => void;
   onSpeedToAll: () => void;
-  onDeleteClip: () => void;
   onTranscribe: () => void;
   /** Goes to the names and colors of those who talk. */
   onSpeakers: () => void;
@@ -168,15 +167,26 @@ export function Inspector({
   const aimed = !!clip?.appearance?.[moving];
   const kind = tab === "sound" ? "sound" : "picture";
   const place = { time: source.time, playing: source.playing, seek };
-  const scopePicker = (
-    <ScopePicker
-      clip={clip}
-      kind={kind}
-      scope={scope}
-      onScope={onScope}
-      onReset={() => updateClip({ appearance: withoutOwnSettings(clip, kind) })}
-      onStyleToAll={() => onStyleToAll(kind)}
-    />
+  const own = ownSettings(clip, kind, project);
+  // With a single clip, there is nothing to tell apart.
+  const hasScope =
+    project.clips.length > 1 || scope === "clip" || hasOwnStyle(own);
+  const scopePicker = hasScope && (
+    <ScopePicker {...{ clip, kind, scope, onScope }} />
+  );
+  const ownStyle = hasScope && own && (
+    <div className={styles.own}>
+      <button className="text-link" onClick={() => onLikeAll(kind)}>
+        {kind === "sound"
+          ? "Use the project's sound for this clip"
+          : "Use project defaults for this clip"}
+      </button>
+      {hasOwnStyle(own) && (
+        <button className="text-link" onClick={() => onStyleToAll(kind)}>
+          Copy its {kind === "sound" ? "sound" : "style"} to all clips
+        </button>
+      )}
+    </div>
   );
   return (
     <section className={`inspector ${styles.inspector}`}>
@@ -190,6 +200,11 @@ export function Inspector({
       </div>
       {/* Every tool starts at its top. */}
       <div key={tab} className={`inspector-body ${styles.body}`}>
+        <header className={styles.head}>
+          <h2>{INSPECTOR_TABS.find(({ id }) => id === tab)!.label}</h2>
+          {styling && scopePicker}
+        </header>
+        {styling && ownStyle}
         {tab === "tighten" && (
           <TightenPanel
             project={project}
@@ -247,10 +262,17 @@ export function Inspector({
             onShow={onShowText}
             onTranslate={onTranslate}
             notify={notify}
-            scope={scopePicker}
+            scope={
+              hasScope && (
+                <div className={styles.titleScope}>
+                  <span className="field-label">Its look is for</span>
+                  {scopePicker}
+                  {ownStyle}
+                </div>
+              )
+            }
           />
         )}
-        {styling && scopePicker}
         {tab === "templates" && (
           <TemplatesPanel
             project={styled}
@@ -320,13 +342,6 @@ export function Inspector({
             />
           </FramingControls>
         )}
-        {styling && clip && (
-          <ClipDetails
-            clip={clip}
-            updateClip={updateClip}
-            onDelete={onDeleteClip}
-          />
-        )}
       </div>
     </section>
   );
@@ -339,9 +354,8 @@ function focusNote(
   scope: StyleScope,
   moving: ReturnType<typeof movementIn>,
 ) {
-  if (scope === "clip") return;
-  if (clip?.appearance?.[moving])
-    return "This clip has a focus of its own. Changes here are for this clip only.";
+  if (scope === "clip" || project.clips.length < 2) return;
+  if (clip?.appearance?.[moving]) return "Changes here are for this clip only.";
   const others = project.clips.filter(
     ({ appearance }) => appearance?.[moving]?.length,
   ).length;
@@ -351,92 +365,42 @@ function focusNote(
     return `${others} clips have focus points of their own and stay as they are.`;
 }
 
+/** Whether a change is for every clip, or only for the selected one. */
 function ScopePicker({
   clip,
   kind,
   scope,
   onScope,
-  onReset,
-  onStyleToAll,
 }: {
   clip?: Clip;
   kind: SettingsKind;
   scope: StyleScope;
   onScope: (scope: StyleScope) => void;
-  onReset: () => void;
-  onStyleToAll: () => void;
 }) {
   const everyClip = !clip || scope === "all";
-  const own = ownSettings(clip, kind);
   return (
-    <div className="style-scope">
-      <span className="field-label">
-        Apply {kind === "sound" ? "sound" : "style"} changes to
-      </span>
-      <div className="segmented wide">
-        <button
-          className={everyClip ? "active" : ""}
-          aria-pressed={everyClip}
-          onClick={() => onScope("all")}
-        >
-          All clips
-        </button>
-        <button
-          disabled={!clip}
-          className={everyClip ? "" : "active"}
-          aria-pressed={!everyClip}
-          onClick={() => onScope("clip")}
-        >
-          This clip
-        </button>
-      </div>
-      <p className="hint">
-        {everyClip
-          ? "Changes apply to every clip."
-          : "Changes affect this clip only."}
-      </p>
-      {own && (
-        <div className={styles.links}>
-          <button className="text-link" onClick={onReset}>
-            {kind === "sound"
-              ? "Use the project's sound for this clip"
-              : "Use project defaults for this clip"}
-          </button>
-          {hasOwnStyle(own) && (
-            <button className="text-link" onClick={onStyleToAll}>
-              Copy its {kind === "sound" ? "sound" : "style"} to all clips
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ClipDetails({
-  clip,
-  updateClip,
-  onDelete,
-}: {
-  clip: Clip;
-  updateClip: (changes: Partial<Clip>) => void;
-  onDelete: () => void;
-}) {
-  return (
-    <>
-      <div className="divider" />
-      <label className="field-label" htmlFor="clip-title">
-        Clip title
-      </label>
-      <input
-        id="clip-title"
-        value={clip.title}
-        maxLength={150}
-        onChange={(event) => updateClip({ title: event.target.value })}
-      />
-      <button className="text-link danger-link" onClick={onDelete}>
-        <Trash2 size={13} /> Delete clip
+    <div
+      className={`segmented ${styles.scope}`}
+      role="group"
+      aria-label={`Apply ${kind === "sound" ? "sound" : "style"} changes to`}
+    >
+      <button
+        className={everyClip ? "active" : ""}
+        aria-pressed={everyClip}
+        title="Changes apply to every clip"
+        onClick={() => onScope("all")}
+      >
+        All clips
       </button>
-    </>
+      <button
+        disabled={!clip}
+        className={everyClip ? "" : "active"}
+        aria-pressed={!everyClip}
+        title="Changes affect this clip only"
+        onClick={() => onScope("clip")}
+      >
+        This clip
+      </button>
+    </div>
   );
 }

@@ -12,6 +12,7 @@ import { readArtwork } from "@/lib/picture-file";
 import type { BehindPeople, Project, VisualSettings } from "@/lib/types";
 import { ColorRow, Slider } from "./controls";
 import { PictureRow, usePictureFile } from "./picture-field";
+import { Section } from "./section";
 import styles from "./inspector.module.css";
 
 const KINDS: { value: BehindPeople; label: string }[] = [
@@ -41,6 +42,7 @@ export function BehindControls({
       update({ behindPeople: "picture", behindPicture: artwork });
     },
   });
+  const { problem } = usePeopleNews();
   // The music and the voice of a podcast have no picture at all.
   if (project.audioOnly) return null;
   const { behindPeople = "keep", behindPicture, behindAlways } = project;
@@ -48,8 +50,13 @@ export function BehindControls({
     behindPeople === "picture" && !behindPicture ? "keep" : behindPeople;
   const { least, most, usual } = STRENGTH;
   return (
-    <>
-      <h4 className={styles.section}>Behind people</h4>
+    <Section
+      id="effects.behind"
+      title="Behind people"
+      state={KINDS.find(({ value }) => value === kind)?.label}
+      changed={kind !== "keep"}
+      problem={kind !== "keep" && problem ? "People are not found" : undefined}
+    >
       <div className={styles.looks} role="group" aria-label="Behind people">
         {KINDS.map(({ value, label }) => (
           <button
@@ -142,17 +149,16 @@ export function BehindControls({
           </p>
         </>
       )}
-    </>
+    </Section>
   );
 }
 
+const usePeopleNews = () =>
+  useSyncExternalStore(onCutoutNews, cutoutNews, () => NO_NEWS);
+
 /** Whether people can be told from what is behind them, or could be soon. */
 export function PeopleNews() {
-  const { isLoading, problem, retry } = useSyncExternalStore(
-    onCutoutNews,
-    cutoutNews,
-    () => NO_NEWS,
-  );
+  const { isLoading, problem, retry } = usePeopleNews();
   if (problem)
     return (
       <p className="error-text">

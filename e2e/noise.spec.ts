@@ -5,6 +5,7 @@ import { createProject, type Project } from "../src/lib/types";
 import { decodeSound } from "./helpers/decoded-sound";
 import { fakeFaceWorkers } from "./helpers/face-worker";
 import { tapSpeakers } from "./helpers/speakers";
+import { newProject, unfold } from "./helpers/menu";
 
 /** Every 1.5 seconds: 0.5 seconds of rest, and then one of a "voice". */
 const VOICE = 440;
@@ -47,7 +48,7 @@ async function openTalk(
     ...changes,
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "fan.json",
     mimeType: "application/json",
@@ -65,6 +66,7 @@ async function openTalk(
 async function exportSound(page: Page, options: Record<string, string> = {}) {
   await button(page, "Export clip").click();
   const settings = { "Video format": "webm", ...options };
+  await unfold(page, "If something looks wrong");
   for (const [label, value] of Object.entries(settings))
     await page.getByLabel(label).selectOption(value);
   const downloading = page.waitForEvent("download", { timeout: 60_000 });

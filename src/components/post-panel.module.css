@@ -1,3 +1,8 @@
+/* What this is for, right below its name. */
+.intro {
+  margin-top: 0;
+}
+
 .write {
   display: flex;
   flex-wrap: wrap;
@@ -53,27 +58,21 @@
 
 .cover {
   margin-top: 22px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
 }
 
-.cover h4 {
-  margin-bottom: 14px;
-}
-
-.cover > div {
+.shot {
   display: flex;
   align-items: flex-start;
   gap: 14px;
 }
 
-.cover canvas {
+.shot canvas {
   flex: none;
   width: 104px;
   border-radius: 8px;
 }
 
-.cover > .wide {
+.shot.wide {
   flex-direction: column;
   align-items: stretch;
 }
@@ -82,13 +81,13 @@
   width: 100%;
 }
 
-.cover > div > div {
+.shot > div {
   display: grid;
   gap: 8px;
   min-width: 0;
 }
 
-.cover > div .hint {
+.shot > div :global(.hint) {
   margin: 0;
 }
 

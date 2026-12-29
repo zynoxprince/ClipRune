@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createProject, type Project } from "../src/lib/types";
 import { decodeSound } from "./helpers/decoded-sound";
 import { tapSpeakers } from "./helpers/speakers";
+import { fromMenu, newProject, unfold } from "./helpers/menu";
 
 const fixture = (name: string) =>
   path.join(process.cwd(), "e2e/fixtures", name);
@@ -38,7 +39,7 @@ async function openProject(page: Page, changes: Partial<Project> = {}) {
     ...changes,
   };
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await page.getByLabel("Restore project file").setInputFiles({
     name: "sound.json",
     mimeType: "application/json",
@@ -52,6 +53,7 @@ async function openProject(page: Page, changes: Partial<Project> = {}) {
 }
 async function exportVideo(page: Page, options: Record<string, string> = {}) {
   await button(page, "Export clip").click();
+  await unfold(page, "If something looks wrong");
   for (const [label, value] of Object.entries(options))
     await page.getByLabel(label).selectOption(value);
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
@@ -166,7 +168,7 @@ test("one clip can sound different, and says when its music is gone", async ({
   await button(page, "Use the project's sound for this clip").click();
   await expect(page.getByLabel("Music volume")).toBeVisible();
 
-  await button(page, "Device storage").first().click();
+  await fromMenu(page, "Device storage");
   const library = page.getByRole("region", { name: "Your music" });
   await library.getByRole("button", { name: "Remove music" }).click();
   await library.getByRole("button", { name: "Remove it" }).click();

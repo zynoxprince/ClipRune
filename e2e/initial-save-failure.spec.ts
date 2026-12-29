@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs/promises";
 import type { Project } from "../src/lib/types";
+import { fromMenu } from "./helpers/menu";
 
 type StorageFaultWindow = Window & {
   __initialSaveFault: {
@@ -93,7 +94,7 @@ for (const creation of ["video import", "sample creation"] as const) {
     await expect(page.getByText("Save failed", { exact: true })).toBeVisible();
 
     const downloaded = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Backup", exact: true }).click();
+    await fromMenu(page, "Download a backup");
     const backup = JSON.parse(
       await fs.readFile((await (await downloaded).path())!, "utf8"),
     ) as Project;

@@ -4,6 +4,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fromMenu } from "./helpers/menu";
 
 const fixture = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 const button = (page: Page, name: string) =>
@@ -114,7 +115,7 @@ test("an AI model writes posts, and a failure costs none of them", async ({
     });
   });
   await openSample(page);
-  await button(page, "AI settings").first().click();
+  await fromMenu(page, "AI settings");
   await page.getByLabel("OpenRouter API key").fill("sk-test");
   await button(page, "Save settings").click();
   await page.getByLabel(/Also for the 2 other clips/).check();
@@ -261,7 +262,7 @@ test("a batch export has a text file for every post", async ({ page }) => {
   await openTool(page, "Post");
   await title(page).fill("Scales matter");
   await hashtags(page).fill("coffee");
-  await button(page, "Batch export").click();
+  await fromMenu(page, "Several clips or shapes", "More ways to export");
   await page.getByLabel("Format", { exact: true }).selectOption("webm");
   await button(page, "Export selected").click();
   const zip = page.getByRole("button", { name: /completed as ZIP/ });

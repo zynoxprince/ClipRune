@@ -12,6 +12,7 @@ import {
 } from "./helpers/numbered-film";
 import { tapSpeakers } from "./helpers/speakers";
 import { backup, makeFilm, openTalk } from "./helpers/talk";
+import { unfold } from "./helpers/menu";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -55,7 +56,10 @@ async function expectAt(page: Page, time: number, picture: number) {
 async function exported(page: Page, testInfo: TestInfo, method?: "capture") {
   await button(page, "Export clip").click();
   await page.getByLabel("Video format").selectOption("webm");
-  if (method) await page.getByLabel("Export method").selectOption(method);
+  if (method) {
+    await unfold(page, "If something looks wrong");
+    await page.getByLabel("Export method").selectOption(method);
+  }
   const downloading = page.waitForEvent("download", { timeout: 90_000 });
   await button(page, "Export video").click();
   const file = testInfo.outputPath(`${method ?? "direct"}.webm`);

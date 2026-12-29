@@ -5,6 +5,7 @@ import type { FaceFramingResponse } from "../src/lib/face-framing-protocol";
 import type { SeenStretch } from "../src/lib/face-scan";
 import type { Project } from "../src/lib/types";
 import { drawnConversation, LEFT, RIGHT } from "./helpers/drawn-people";
+import { fromMenu } from "./helpers/menu";
 
 // These tests run the real worker with the real models. Nothing that it asks
 // for, sees or answers is made up.
@@ -136,7 +137,7 @@ async function backup(page: Page): Promise<Project> {
     predicate: (download) =>
       download.suggestedFilename().endsWith(".cliprune.json"),
   });
-  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(page, "Download a backup");
   return JSON.parse(await fs.readFile((await (await waiting).path())!, "utf8"));
 }
 
@@ -165,7 +166,6 @@ test("the real face worker loads a matching local engine and preserves framing w
   await page.getByLabel("Clip end seconds").fill("3");
   await page.getByLabel("Clip start seconds").fill("1");
   await page.getByRole("button", { name: "Layout", exact: true }).click();
-  await page.getByRole("button", { name: "This clip", exact: true }).click();
   await page.getByLabel("Horizontal focus", { exact: true }).fill("25");
   await page
     .getByRole("button", { name: "Add focus point", exact: true })

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fromMenu, inMenu } from "./helpers/menu";
 
 // What browsers do for an installed app cannot be started from a test, so the
 // events and the queue that they use for it are stand-ins here.
@@ -104,12 +105,14 @@ test("the shortcut of the app starts a new project, but only once", async ({
   page,
 }) => {
   await page.goto("/?new");
-  const upload = page.getByLabel("Upload video", { exact: true });
-  await expect(upload).toBeAttached();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByLabel("Upload video", { exact: true }),
+  ).toBeAttached();
   expect(new URL(page.url()).search).toBe("");
   await page.reload();
   await expect(button(page, "Import a video")).toBeVisible();
-  await expect(upload).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
 });
 
 test("sharing says when a file got lost on its way", async ({ page }) => {
@@ -125,9 +128,10 @@ test("installing is one click away when the browser offers it", async ({
   page,
 }) => {
   await page.goto("/");
-  const install = button(page, "Install app");
+  const install = () => inMenu(page, "Install app");
   await expect(button(page, "Import a video")).toBeVisible();
-  await expect(install).toHaveCount(0);
+  await expect(await install()).toHaveCount(0);
+  await page.keyboard.press("Escape");
   const offer = () =>
     page.evaluate(() => {
       const event = new Event("beforeinstallprompt", { cancelable: true });
@@ -135,9 +139,10 @@ test("installing is one click away when the browser offers it", async ({
       window.dispatchEvent(Object.assign(event, { prompt }));
     });
   await offer();
-  await install.click();
+  await (await install()).click();
   await expect(page.locator("body")).toHaveClass(/asked/);
-  await expect(install).toHaveCount(0);
+  await expect(await install()).toHaveCount(0);
+  await page.keyboard.press("Escape");
   // Somebody who said no can still change their mind.
   await offer();
   await page.keyboard.press("ControlOrMeta+k");
@@ -161,7 +166,7 @@ test("the app has a manifest, and colors for the parts around it", async ({
     page
       .locator('meta[name="theme-color"]')
       .evaluateAll((all) => all.map((meta) => meta.getAttribute("content")));
-  await button(page, "Dark theme").click();
+  await fromMenu(page, "Dark theme");
   await expect.poll(colors).toEqual(["#121611", "#121611"]);
   // The next visit is dark from the start, whatever the device says.
   await page.reload();

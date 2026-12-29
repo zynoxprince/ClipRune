@@ -80,6 +80,7 @@ test("clips can be cut, copied and removed from the keyboard", async ({
   await expect(clipStart(page)).toHaveValue("16");
 
   // Letters typed into a field are text, not commands.
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
   const title = page.getByLabel("Clip title", { exact: true });
   await title.fill("");
   await title.pressSequentially("sdn");
@@ -89,12 +90,14 @@ test("clips can be cut, copied and removed from the keyboard", async ({
 
 test("a burst of typing is undone at once", async ({ page }) => {
   await openSample(page);
-  const title = page.getByLabel("Clip title", { exact: true });
-  await title.press("End");
-  await title.pressSequentially(" for good");
-  await expect(title).toHaveValue("Stop waiting for inspiration for good");
+  const name = page.getByLabel("Project name", { exact: true });
+  await name.press("End");
+  await name.pressSequentially(" for good");
+  await expect(name).toHaveValue(
+    "A different kind of creative workflow for good",
+  );
   await undo(page).click();
-  await expect(title).toHaveValue("Stop waiting for inspiration");
+  await expect(name).toHaveValue("A different kind of creative workflow");
   await expect(undo(page)).toBeDisabled();
 });
 

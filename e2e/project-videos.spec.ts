@@ -14,6 +14,10 @@ import {
   openTrip,
   type Film,
 } from "./helpers/talk";
+import { fromMenu, inMenu } from "./helpers/menu";
+import { haveCores } from "./helpers/cores";
+import { keepsWhatIsHeard } from "./helpers/kept-sound";
+import { renameClip } from "./helpers/clips";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -25,8 +29,7 @@ const titles = (page: Page) =>
   page.getByRole("button", { name: /^CLIP \d+/i }).locator("strong");
 const saved = (page: Page) =>
   expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
-/** The first one is in the timeline, which is always there. */
-const addVideos = (page: Page) => button(page, "Add videos").first();
+const addVideos = (page: Page) => fromMenu(page, "Add videos");
 
 const RED: Film = { width: 320, height: 180, seconds: 6, tone: 330 };
 const GREEN: Film = { ...RED, color: "0x00ff00", seconds: 2, tone: 550 };
@@ -83,7 +86,7 @@ test("a new video gets a clip in the project that is open", async ({
   const before = await openTalk(page, testInfo, RED_PROJECT, RED);
   // With a single video there is nothing else to do than to choose another.
   const asking = page.waitForEvent("filechooser");
-  await addVideos(page).click();
+  await addVideos(page);
   await (await asking).setFiles(makeFilm(testInfo, GREEN, "Sunset.mp4"));
   await expect(dialog(page)).toContainText("Videos in this project");
   await expect(names(page)).toHaveText(["talk.mp4", "Sunset.mp4"]);
@@ -130,15 +133,15 @@ test("the videos of before come back with undo, and go again with redo", async (
   // They have to come from what this device has stored.
   await page.reload();
   await expect.poll(() => colors(page, [0.5, 0.5])).toEqual(["red"]);
-  await addVideos(page).click();
+  await addVideos(page);
   await addTo(page, makeFilm(testInfo, GREEN, "Sunset.mp4"));
   await button(page, "Move Sunset.mp4 up").click();
   await button(page, "Add 1 video").click();
   await expect(titles(page)).toHaveText(["Sunset", "The beginning"]);
-  await expect(page.getByLabel("Caption 1 start seconds")).toHaveCount(0);
+  await expect(page.getByLabel("Caption 1", { exact: true })).toHaveCount(0);
   await saved(page);
   // Something else that belongs to the new videos, and goes with them.
-  await page.getByLabel("Clip title", { exact: true }).fill("The end");
+  await renameClip(page, "The end");
   await expect(titles(page)).toHaveText(["The end", "The beginning"]);
 
   await button(page, "Undo").click();
@@ -166,6 +169,27 @@ test("the videos of before come back with undo, and go again with redo", async (
   expect(await colorAt(page, 7.9)).toBe("red");
 });
 
+test("going back to the videos of before is not lost for what is heard", async ({
+  page,
+}, testInfo) => {
+  await haveCores(page, 4);
+  await keepsWhatIsHeard(page);
+  await openTalk(page, testInfo, RED_PROJECT, RED);
+  await addVideos(page);
+  await addTo(page, makeFilm(testInfo, GREEN, "Sunset.mp4"));
+  await button(page, "Add 1 video").click();
+  await expect(titles(page)).toHaveText(["The beginning", "Sunset"]);
+  // ClipRune listens to them by itself, and is done at the wrong moment.
+  await page.waitForTimeout(2_000);
+  await page.evaluate(() => {
+    document
+      .querySelector<HTMLElement>(".editor-heading [aria-label=Undo]")!
+      .click();
+    (window as unknown as { __tell(): void }).__tell();
+  });
+  await expect(titles(page)).toHaveText(["The beginning"]);
+});
+
 test("a new video can become a part of the clip", async ({
   page,
 }, testInfo) => {
@@ -178,7 +202,7 @@ test("a new video can become a part of the clip", async ({
     },
     RED,
   );
-  await addVideos(page).click();
+  await addVideos(page);
   await addTo(page, makeFilm(testInfo, GREEN, "Intro.mp4"));
   // A project with one clip of everything goes on like that.
   await expect(button(page, "Part of the clip")).toHaveAttribute(
@@ -236,7 +260,7 @@ test("videos can change places, and one can be left out", async ({
   page,
 }, testInfo) => {
   const before = await openThree(page, testInfo);
-  await addVideos(page).click();
+  await addVideos(page);
   await expect(names(page)).toHaveText([
     "Trip 1.mp4",
     "Trip 2.mp4",
@@ -307,7 +331,7 @@ test("videos dropped on a project come into it, or begin another one", async ({
   await expect.poll(() => colors(page, [0.5, 0.5])).toEqual(["blue"]);
   await saved(page);
   await button(page, "Back to projects").click();
-  await expect(page.locator(".project-card h3")).toHaveText([
+  await expect(page.locator(".project-card h2")).toHaveText([
     "Harbor",
     "Two people",
   ]);
@@ -328,7 +352,7 @@ test("nothing is lost if there is no room for more", async ({
   });
   await openTalk(page, testInfo, RED_PROJECT, RED);
   await saved(page);
-  await addVideos(page).click();
+  await addVideos(page);
   await addTo(page, makeFilm(testInfo, GREEN, "Sunset.mp4"));
   await page.evaluate(() => Object.assign(window, { full: true }));
   await button(page, "Add 1 video").click();
@@ -354,25 +378,26 @@ test("the videos stay as they are while something listens to them", async ({
   await button(page, "Transcribe audio").click();
   await button(page, "Download model & transcribe").click();
   await button(page, "Close dialog").click();
-  await addVideos(page).click();
+  await addVideos(page);
   await expect(toast(page)).toContainText(
     "ClipRune is still working with this video. Try again when that is finished.",
   );
   await expect(dialog(page)).toHaveCount(0);
   await speech.finish();
-  await expect(toast(page)).toContainText("caption segment");
-  await addVideos(page).click();
+  await expect(toast(page)).toContainText(/Added \d+ captions?/);
+  await addVideos(page);
   await expect(dialog(page)).toContainText("Videos in this project");
 });
 
 test("a sound wave belongs to the videos that are there", async ({
   page,
 }, testInfo) => {
+  await haveCores(page, 4);
   await openTalk(page, testInfo, RED_PROJECT, RED);
   const peaks = page.locator(".audio-peaks");
-  await button(page, "Show audio waveform").click();
+  // Short videos are listened to without anybody asking for it.
   await expect(peaks).toHaveCount(1);
-  await addVideos(page).click();
+  await addVideos(page);
   await addTo(page, makeFilm(testInfo, GREEN, "Sunset.mp4"));
   await button(page, "Add 1 video").click();
   await expect(titles(page)).toHaveCount(2);
@@ -431,7 +456,7 @@ test("a recording of a screen and a camera stays alone", async ({
   page,
 }, testInfo) => {
   await openTalk(page, testInfo, { ...RED_PROJECT, cameraAt: 0.6 }, RED);
-  await addVideos(page).click();
+  await addVideos(page);
   await expect(toast(page)).toContainText(
     "A recording of a screen and a camera has two pictures, so nothing else can follow it. Start a new project for other videos.",
   );
@@ -440,7 +465,7 @@ test("a recording of a screen and a camera stays alone", async ({
   await button(page, "Back to projects").click();
   await page.getByRole("button", { name: "Explore a sample" }).click();
   await expect(titles(page)).toHaveCount(3);
-  await expect(button(page, "Add videos")).toHaveCount(0);
+  await expect(await inMenu(page, "Add videos")).toHaveCount(0);
 });
 
 test("the videos of a project fit on a phone, in both themes", async ({
@@ -453,9 +478,7 @@ test("the videos of a project fit on a phone, in both themes", async ({
     .getByRole("button", { name: "Clips" })
     .click();
   await button(page, "Clips 1").click();
-  await page
-    .getByRole("button", { name: /^Add videos\s*To make clips/ })
-    .click();
+  await fromMenu(page, "Add videos", "More for clips");
   await addTo(page, makeFilm(testInfo, GREEN, "Sunset at the pier.mp4"));
   for (const theme of ["light", "dark"] as const) {
     await showColors(page, theme);

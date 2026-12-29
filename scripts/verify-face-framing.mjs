@@ -32,7 +32,7 @@ const source = path.resolve(args.source);
 const baseURL = new URL(args.url ?? "http://localhost:3000");
 const aspect = args.aspect ?? "9:16";
 const labels = {
-  "9:16": "9:16 Reels / Shorts",
+  "9:16": "9:16 Shorts",
   "1:1": "1:1 Square",
   "16:9": "16:9 YouTube",
   "4:5": "4:5 Portrait",
@@ -194,7 +194,6 @@ try {
     .getByLabel("Clip start seconds", { exact: true })
     .fill(String(start));
   await page.getByRole("button", { name: "Layout", exact: true }).click();
-  await page.getByRole("button", { name: "This clip", exact: true }).click();
   await page.getByRole("button", { name: labels[aspect], exact: true }).click();
   await page.getByText("Saved on this device", { exact: true }).waitFor();
   const before = await savedProject();

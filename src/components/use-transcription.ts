@@ -15,6 +15,7 @@ import { knownVoices } from "@/lib/known-voices";
 import type { Range } from "@/lib/moves";
 import { captionsOfParts } from "@/lib/part-captions";
 import { captionsFromScript } from "@/lib/script-captions";
+import { lastSaid } from "@/lib/sentences";
 import {
   getCloudSpeechModel,
   localSpeechModel,
@@ -28,6 +29,8 @@ import type { Waveform } from "@/lib/waveform";
 
 /** Less than this many seconds of captions are quickly made again. */
 const WORTH_KEEPING = 60;
+/** Letters of what is being heard, to see that it goes well. */
+const GLANCE = 150;
 const NOBODY_HEARD =
   "Nobody was heard talking. Check the spoken language, try another speech model, or import a transcript.";
 
@@ -143,6 +146,8 @@ export function useTranscription({
 }) {
   /** What is happening, or undefined when nothing is. */
   const [status, setStatus] = useState<string>();
+  const [listens, setListens] = useState(false);
+  const [heard, setHeard] = useState("");
   const [inCloud, setInCloud] = useState(false);
   const [problem, setProblem] = useState<TranscriptionProblem | null>(null);
   const job = useRef<Job | null>(null);
@@ -196,6 +201,8 @@ export function useTranscription({
     setProblem(null);
     setInCloud(!!cloudModel);
     setStatus("Preparing audio…");
+    setListens(false);
+    setHeard("");
     try {
       if (language === "hindi")
         // Without it, captions have the letters that the model writes.
@@ -207,12 +214,15 @@ export function useTranscription({
         excerpt,
         language,
         signal: controller.signal,
-        onStatus: (message: string) => {
-          if (active()) setStatus(message);
+        onStatus: (message: string, isListening = false) => {
+          if (!active()) return;
+          setStatus(message);
+          setListens(isListening);
         },
         onPartial: ({ chunks, words }: PartialTranscription) => {
           own.chunks.push(...chunks);
           if (words) own.words.push(...words);
+          if (active()) setHeard(lastSaid(own.chunks, GLANCE));
         },
         onWaveform: (waveform: Waveform) => {
           if (active() && source === sourceRef.current)
@@ -303,6 +313,10 @@ export function useTranscription({
   return {
     busy: status !== undefined,
     status: status ?? "",
+    /** Models in the cloud are always there. */
+    listens: inCloud || listens,
+    /** The last words so far. */
+    heard,
     inCloud,
     problem,
     start,

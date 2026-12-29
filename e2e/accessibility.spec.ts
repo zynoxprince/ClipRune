@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { fromMenu } from "./helpers/menu";
 for (const colorScheme of ["light", "dark"] as const)
   test.describe(`in the ${colorScheme}`, () => {
     test.use({ colorScheme });
@@ -22,9 +23,7 @@ for (const colorScheme of ["light", "dark"] as const)
       await page.goto("/");
       await expect(page.getByText("Loading your studio…")).not.toBeVisible();
       await audit("dashboard");
-      await page
-        .getByRole("button", { name: "Device storage", exact: true })
-        .click();
+      await fromMenu(page, "Device storage");
       await audit("storage");
       await page.getByRole("button", { name: "Close dialog" }).click();
       await page.getByRole("button", { name: "Explore a sample" }).click();
@@ -34,9 +33,7 @@ for (const colorScheme of ["light", "dark"] as const)
         .getByRole("button", { name: "Transcript", exact: true })
         .click();
       await audit("transcript");
-      await page
-        .getByRole("button", { name: "Translate captions", exact: true })
-        .click();
+      await fromMenu(page, "Translate captions", "More for captions");
       await audit("translation");
       for (const way of ["AI", "Copy and paste"]) {
         await page.getByRole("button", { name: way, exact: true }).click();
@@ -46,20 +43,16 @@ for (const colorScheme of ["light", "dark"] as const)
       await page.getByRole("button", { name: "Export clip" }).click();
       await audit("export");
       await page.getByRole("button", { name: "Close dialog" }).click();
-      await page
-        .getByRole("button", { name: "AI settings", exact: true })
-        .click();
+      await fromMenu(page, "AI settings");
       await audit("settings");
       await page.getByRole("button", { name: "Close dialog" }).click();
-      await page.getByRole("button", { name: "Batch export" }).click();
+      await fromMenu(page, "Several clips or shapes", "More ways to export");
       await audit("batch");
       await page.getByRole("button", { name: "Close dialog" }).click();
-      await page
-        .getByRole("button", { name: "New project", exact: true })
-        .click();
+      await fromMenu(page, "New project");
       await audit("import");
       await page.getByRole("button", { name: "Close dialog" }).click();
-      await page.getByRole("button", { name: "Replace", exact: true }).click();
+      await fromMenu(page, "Replace all captions", "More for captions");
       await audit("transcript import");
       await page.getByRole("button", { name: "Transcribe audio" }).click();
       await audit("speech recognition");

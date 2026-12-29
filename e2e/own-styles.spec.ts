@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { expectAccessible, showColors } from "./helpers/accessible";
+import { newProject } from "./helpers/menu";
 
 const VIDEO = path.join(process.cwd(), "e2e/fixtures/test-video.mp4");
 const button = (page: Page, name: string) =>
@@ -40,7 +41,7 @@ test("new projects start with a style that was saved, in its shape", async ({
   page,
 }) => {
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   // There is nothing to choose for whoever starts out.
   await expect(starting(page)).toHaveCount(0);
   await page.getByLabel("Upload video").setInputFiles(VIDEO);
@@ -75,7 +76,7 @@ test("new projects start with a style that was saved, in its shape", async ({
 
   // This one is for another channel.
   await page.goto("/");
-  await button(page, "Import a video").click();
+  await newProject(page);
   await expect(starting(page).locator("option:checked")).toHaveText(
     "Evening show",
   );

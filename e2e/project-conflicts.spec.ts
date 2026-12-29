@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
+import { fromMenu } from "./helpers/menu";
 
 async function savedProjectName(page: Page, id: string) {
   return page.evaluate(async (projectId) => {
@@ -60,7 +61,7 @@ test("stale tabs retain local edits for backup and require explicit adoption of 
   expect(await savedProjectName(page, id)).toBe("Saved from tab A");
 
   const downloaded = other.waitForEvent("download");
-  await other.getByRole("button", { name: "Backup", exact: true }).click();
+  await fromMenu(other, "Download a backup");
   const backup = JSON.parse(
     await fs.readFile((await (await downloaded).path())!, "utf8"),
   );

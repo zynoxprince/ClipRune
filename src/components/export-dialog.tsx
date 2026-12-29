@@ -35,6 +35,7 @@ import {
 import { FollowBeforeExport, type ClipSearchStatus } from "./follow-status";
 import { GoesOn } from "./goes-on";
 import { MissingPictures } from "./missing-pictures";
+import { MoreOptions } from "./more-options";
 import { SharePost } from "./share-post";
 import { useWakeLock } from "./use-wake-lock";
 import { useExportTitle } from "./use-work-title";
@@ -243,16 +244,22 @@ export function ExportDialog({
           </div>
           <p className="hint">
             {dimensions.width} × {dimensions.height} pixels at 30 fps.{" "}
-            {CONVERTERS[settings.video]}
-          </p>
-          <MethodField {...fields} />
-          <p className="hint">
-            {engine === "capture" || project.demo
-              ? `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(seconds)} seconds.`
-              : "Automatic is the fastest way your browser has. If something looks wrong, try compatibility recording."}{" "}
             {project.demo &&
-              `The sample exports an animated visual with captions and ${heardOf(project, clip)}.`}
+              `The sample exports an animated visual with captions and ${heardOf(project, clip)}. `}
+            {(engine === "capture" || project.demo) &&
+              `Compatibility recording runs in real time. Keep this tab visible and your device awake for at least ${Math.ceil(seconds)} seconds.`}
           </p>
+          <MoreOptions
+            title="If something looks wrong"
+            state={engine === "capture" ? "Compatibility recording" : undefined}
+            opens={engine === "capture"}
+          >
+            <MethodField {...fields} />
+            <p className="hint">
+              Automatic is the fastest way your browser has.{" "}
+              {CONVERTERS[settings.video]}
+            </p>
+          </MoreOptions>
         </>
       ) : (
         <SoundFormatField

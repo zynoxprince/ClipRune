@@ -235,7 +235,7 @@ test("a screen and a camera share every frame, and are exported", async ({
   await expect
     .poll(() => colors(page, [0.03, 0.5], [0.97, 0.2], [0.8, 0.8], [0.94, 0.8]))
     .toEqual(["red", "blue", "green", "white"]);
-  await page.getByRole("button", { name: "9:16 Reels / Shorts" }).click();
+  await page.getByRole("button", { name: "9:16 Shorts" }).click();
   // Either of them can have all of the frame, and never a piece of both.
   await button(page, "Fill frame").click();
   await expect
